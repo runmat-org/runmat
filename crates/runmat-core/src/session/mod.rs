@@ -279,6 +279,8 @@ pub struct RunMatSession {
     dynamic_eval_enabled: bool,
     /// Preloaded companion statements discovered asynchronously by the request path.
     pending_companion_source_discovery: Option<compile::CompanionSourceDiscovery>,
+    /// The function files a computation was given ([`compile::given_sources`]).
+    given_sources: Option<compile::CompanionSourceDiscovery>,
 }
 
 impl RunMatSession {

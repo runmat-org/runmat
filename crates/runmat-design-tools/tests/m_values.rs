@@ -286,29 +286,6 @@ fn a_value_function_ignores_scripts_and_closes_unended_functions() {
     assert!((v - expected).abs() < 0.03 * expected, "{v} vs {expected}");
 }
 
-#[test]
-fn the_value_script_holds_function_files_only_each_closed_once() {
-    use runmat_design_tools::inspect::m_values::value_script;
-    let sources = [
-        (
-            "/f/f.m".to_owned(),
-            "function y = f(x)\ny = g(x(end));\nfunction z = g(x)\nz = x;\n".to_owned(),
-        ),
-        (
-            "/f/h.m".to_owned(),
-            "% helper\nfunction y = h(x)\nif x > 0\n    y = x;\nelse\n    y = 0;\nend\nend\n"
-                .to_owned(),
-        ),
-        ("/f/run.m".to_owned(), "f(1)\n".to_owned()),
-    ];
-    let script = value_script(&sources, "f", &[2.0]);
-    assert!(script.starts_with("f(2e0)\n"), "{script}");
-    assert!(!script.contains("\nf(1)"), "scripts stay out: {script}");
-    // f.m's two functions each gain an `end`; h.m keeps its own.
-    assert_eq!(script.matches("\nend").count(), 4, "{script}");
-    assert!(script.contains("z = x;\nend"), "{script}");
-}
-
 /// The error of a part's value `size`, computed by a function with `body`, if there is one.
 fn size_error(how: &str, body: &str) -> Option<String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);

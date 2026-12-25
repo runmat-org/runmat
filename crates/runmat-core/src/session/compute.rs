@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::abi::{DiagnosticSeverity, ExecutionRequest, HostExecutionPolicy, SourceInput};
+use crate::design_value::{line_of, DesignCall};
 use runmat_execution::cancellation::CancellationSource;
 use runmat_runtime::context::computation_only::{Place, RefusedOutsideCode, SCRIPT_NAME};
 use runmat_runtime::context::ComputationFiles;
@@ -10,7 +11,7 @@ use runmat_value::Value;
 /// A calculation another thread can stop and look at.
 pub struct RunningComputation {
     pub interrupt: CancellationSource,
-    /// The byte of the script it is at.
+    /// The place in the call's files it is at.
     pub place: Place,
 }
 
@@ -18,11 +19,11 @@ pub struct RunningComputation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComputeError {
     pub message: String,
-    /// The byte of the script the error is at.
-    pub at: Option<usize>,
+    /// The file and line the error is at.
+    pub at: Option<(String, usize)>,
     /// The functions the error came through, outermost first.
     pub callstack: Vec<String>,
-    /// The first call the session refused because it runs outside code, also when the script
+    /// The first call the session refused because it runs outside code, also when the function
     /// caught that error and failed later.
     pub outside_code: Option<RefusedOutsideCode>,
 }
@@ -37,28 +38,39 @@ impl ComputeError {
         }
     }
 
-    /// The error of a script that never ran.
-    fn before_running(error: RunError) -> Self {
-        let (message, at) = match &error {
-            RunError::Syntax(error) => (error.message.clone(), Some(error.position)),
-            RunError::Semantic(error) => (error.message.clone(), error.span.map(|s| s.start)),
-            // A span in another source is no place in this script.
-            RunError::Compile(error) if error.source.is_none() => {
-                (error.message.clone(), error.span.map(|s| s.start))
-            }
-            _ => return Self::new(error),
-        };
-        // Without a place the whole text of the error is the most that can be said.
-        match at {
-            Some(_) => Self {
-                message,
-                at,
-                callstack: Vec::new(),
-                outside_code: None,
-            },
-            None => Self::new(error),
+    pub(super) fn in_file(message: impl std::fmt::Display, file: &str, line: usize) -> Self {
+        Self {
+            at: Some((file.to_owned(), line)),
+            ..Self::new(message)
         }
     }
+
+    /// The error of a call that never ran.
+    fn before_running(error: RunError) -> Self {
+        match error {
+            RunError::SourceCompile(crate::SourceCompileError { error, source }) => {
+                match error.span {
+                    Some(span) => Self::in_file(
+                        error.message,
+                        &source.display_name,
+                        line_of(&source.text, span.start),
+                    ),
+                    None => Self::in_file(error.message, &source.display_name, 1),
+                }
+            }
+            error => Self::new(error),
+        }
+    }
+}
+
+/// The file and line of a rendered frame, `function @ file:line:column`. Evaluated text and the
+/// call itself are no files.
+fn frame_place(frame: &str) -> Option<(String, usize)> {
+    let (_, place) = frame.split_once(" @ ")?;
+    let mut parts = place.rsplitn(3, ':');
+    let line = parts.nth(1)?.parse().ok()?;
+    let file = parts.next()?;
+    file.ends_with(".m").then(|| (file.to_owned(), line))
 }
 
 impl std::fmt::Display for ComputeError {
@@ -70,15 +82,15 @@ impl std::fmt::Display for ComputeError {
     }
 }
 
-/// Runs `script` in a new computation-only session that reads `files`
-/// ([`RunMatSession::for_computation`]), and returns the elements of its last expression.
+/// Makes `call` in a new computation-only session that reads `files`
+/// ([`RunMatSession::for_computation`]), and returns the elements of its result.
 /// `started` gets what another thread needs to stop the session and see where it is.
 pub async fn compute_numbers(
     files: ComputationFiles,
-    script: String,
+    call: &DesignCall,
     started: impl FnOnce(RunningComputation),
 ) -> std::result::Result<Vec<f64>, ComputeError> {
-    let mut answer = std::pin::pin!(compute(files, script, started));
+    let mut answer = std::pin::pin!(compute(files, call, started));
     // Python, MEX functions and native libraries run in processes this driver waits for.
     #[cfg(not(target_arch = "wasm32"))]
     let driver = super::host_driver::host_driver().map_err(ComputeError::new)?;
@@ -96,17 +108,19 @@ pub async fn compute_numbers(
 
 async fn compute(
     files: ComputationFiles,
-    script: String,
+    call: &DesignCall,
     started: impl FnOnce(RunningComputation),
 ) -> std::result::Result<Vec<f64>, ComputeError> {
     #[cfg(not(target_arch = "wasm32"))]
     let outside_code = files.allows_outside_code();
     let mut session = RunMatSession::for_computation(files).map_err(ComputeError::new)?;
+    let place = session.runtime_context.computation_place();
+    place.follow(call.given().iter().map(|(file, _)| file.clone()));
     started(RunningComputation {
         interrupt: session.interrupt_handle(),
-        place: session.runtime_context.computation_place(),
+        place,
     });
-    let answer = run(&mut session, script).await;
+    let answer = run(&mut session, call).await;
     #[cfg(not(target_arch = "wasm32"))]
     if outside_code {
         if let Err(error) = session.shutdown_foreign_runtime().await {
@@ -121,12 +135,14 @@ async fn compute(
 
 async fn run(
     session: &mut RunMatSession,
-    script: String,
+    call: &DesignCall,
 ) -> std::result::Result<Vec<f64>, ComputeError> {
+    let given = super::compile::given_sources::compose(call.given(), session.compat_mode())?;
+    session.given_sources = Some(given);
     let request = ExecutionRequest::for_source(
         SourceInput::Text {
             name: SCRIPT_NAME.into(),
-            text: script,
+            text: call.script(),
         },
         session.compat_mode(),
         HostExecutionPolicy::default(),
@@ -143,7 +159,12 @@ async fn run(
     {
         return Err(ComputeError {
             message: d.message.clone(),
-            at: d.span.map(|span| span.start),
+            // The innermost function in a file: evaluated text has no line to name.
+            at: d
+                .callstack
+                .iter()
+                .rev()
+                .find_map(|frame| frame_place(frame)),
             callstack: d.callstack.clone(),
             outside_code: None,
         });

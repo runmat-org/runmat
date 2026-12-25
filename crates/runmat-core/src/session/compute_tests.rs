@@ -79,8 +79,11 @@ fn a_fork_of_a_computation_only_session_only_computes() {
 #[test]
 fn each_of_two_overlapping_values_keeps_its_own_precision() {
     let value = |digits: u32| {
-        let script = format!("digits({digits}); pause(0.05); digits");
-        Box::pin(compute_numbers(ComputationFiles::none(), script, |_| {}))
+        let text =
+            format!("function v = value()\ndigits({digits});\npause(0.05);\nv = digits;\nend\n");
+        let sources = vec![("/value.m".to_owned(), text)];
+        let call = DesignCall::new(sources, "value".to_owned(), Vec::new());
+        Box::pin(async move { compute_numbers(ComputationFiles::none(), &call, |_| {}).await })
     };
     let mut values = [value(20), value(40)];
     let mut answers = [None, None];

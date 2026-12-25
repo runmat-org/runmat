@@ -15,8 +15,7 @@ pub use outside_code::{
 };
 use runmat_cad::value::m_functions::MRunner;
 use runmat_cad_wasm::runtime::values_host::{with_value_host, ValueHost};
-use runmat_core::design_value::{explain, functions_folder};
-pub use runmat_core::design_value::{source_line, value_script};
+use runmat_core::design_value::{explain, functions_folder, DesignCall};
 use runmat_core::RunningComputation;
 use runmat_execution::CancellationReason;
 use runmat_filesystem::{FsProvider, NativeFsProvider, ProjectReads};
@@ -180,13 +179,11 @@ impl SessionRunner {
         if let Some(message) = stuck().first() {
             return Err(message.clone().into());
         }
-        let script = value_script(sources, function, arguments);
+        let call = DesignCall::new(sources.to_vec(), function.to_owned(), arguments.to_vec());
         let run = Run {
-            script: script.clone(),
+            call: call.clone(),
             files: self.files.clone(),
-            sources: sources.to_vec(),
             file: sources.first().map(|(path, _)| PathBuf::from(path)),
-            function: function.to_owned(),
             outside_code: outside_code == OutsideCode::Allowed,
             reads: self.reads.clone(),
         };
@@ -211,7 +208,7 @@ impl SessionRunner {
         // The line the function was at when it was stopped, else its file.
         let name_place = |running: &Option<RunningComputation>, message: &str| {
             let at = running.as_ref().and_then(|running| running.place.at());
-            match at.and_then(|at| source_line(&script, sources, at)) {
+            match at.and_then(|at| call.line(&at)) {
                 Some((file, line)) => format!("{file}:{line}: {message}"),
                 None => match sources.first() {
                     Some((file, _)) => format!("{file}: {message}"),
@@ -326,14 +323,12 @@ impl MRunner for SessionRunner {
 /// call a value may be inside; the system gives memory only to the part that is used.
 const VALUE_THREAD_STACK_BYTES: usize = 256 << 20;
 
-/// One value's script and the project it reads.
+/// One value's call and the project it reads.
 struct Run {
-    script: String,
+    call: DesignCall,
     files: ProjectFiles,
-    sources: Vec<(String, String)>,
     /// The function's file.
     file: Option<PathBuf>,
-    function: String,
     /// Whether the session may run outside code.
     outside_code: bool,
     reads: Option<ProjectReads>,
@@ -406,7 +401,7 @@ impl Run {
             provider,
             ProjectAccess {
                 root: &root,
-                functions: functions_folder(&file, &self.function),
+                functions: functions_folder(&file, &self.call.function),
                 outside_code: self.outside_code,
                 on_disk: on_disk.as_deref(),
                 reads: self.reads.as_ref(),
@@ -416,20 +411,18 @@ impl Run {
         .unwrap_or_else(|_| ComputationFiles::none())
     }
 
-    /// Runs the script in a fresh session and returns the numbers its call produced.
+    /// Makes the call in a fresh session and returns the numbers its call produced.
     fn run(self, started: &mpsc::Sender<RunningComputation>) -> Result<Vec<f64>, ValueError> {
         futures::executor::block_on(async {
             let files = self.project().await;
-            runmat_core::compute_numbers(files, self.script.clone(), |running| {
+            runmat_core::compute_numbers(files, &self.call, |running| {
                 let _ = started.send(running);
             })
             .await
             .map_err(|error| {
-                let message = explain(&self.script, &self.sources, &error);
+                let message = explain(&error);
                 let outside = error.outside_code.map(|refused| {
-                    let place = refused
-                        .at
-                        .and_then(|at| source_line(&self.script, &self.sources, at));
+                    let place = refused.at.and_then(|at| self.call.line(&at));
                     OutsideCodeUse {
                         kind: refused.kind,
                         function: refused.name,

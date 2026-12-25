@@ -1,5 +1,5 @@
 //! A design value computed by an `.m` function, in a session of its own.
-use runmat_core::design_value;
+use runmat_core::design_value::{self, DesignCall};
 use runmat_filesystem::ProjectReads;
 use runmat_runtime::context::{ComputationFiles, ProjectAccess};
 use serde::{Deserialize, Serialize};
@@ -53,11 +53,11 @@ pub async fn compute_design_value(request: JsValue) -> Result<JsValue, JsValue> 
     )
     .await
     .map_err(|error| JsValue::from_str(&format!("Cannot open the project's files: {error}")))?;
-    let script = design_value::value_script(&sources, &request.function, &request.arguments);
+    let call = DesignCall::new(sources, request.function, request.arguments);
     let mut answer = DesignValueAnswer::default();
-    match runmat_core::compute_numbers(files, script.clone(), |_| {}).await {
+    match runmat_core::compute_numbers(files, &call, |_| {}).await {
         Ok(values) => answer.values = Some(values),
-        Err(error) => answer.error = Some(design_value::explain(&script, &sources, &error)),
+        Err(error) => answer.error = Some(design_value::explain(&error)),
     }
     answer.reads = reads.paths();
     serde_wasm_bindgen::to_value(&answer).map_err(|error| JsValue::from_str(&error.to_string()))

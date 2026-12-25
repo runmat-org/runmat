@@ -1,4 +1,5 @@
 use crate::Span;
+use runmat_types::ProgramSourceId;
 use std::sync::{OnceLock, RwLock};
 
 const DEFAULT_ERROR_NAMESPACE: &str = "RunMat";
@@ -25,6 +26,8 @@ pub struct HirError {
     pub span: Option<Span>,
     pub identifier: Option<String>,
     pub kind: HirErrorKind,
+    /// The source `span` is in, when lowering knows it.
+    pub source: Option<ProgramSourceId>,
 }
 
 /// Structured source-lowering cause. Dynamic text consumers must not infer a
@@ -42,11 +45,17 @@ impl HirError {
             span: None,
             identifier: None,
             kind: HirErrorKind::General,
+            source: None,
         }
     }
 
     pub fn with_span(mut self, span: Span) -> Self {
         self.span = Some(span);
+        self
+    }
+
+    pub fn in_source(mut self, source: ProgramSourceId) -> Self {
+        self.source.get_or_insert(source);
         self
     }
 

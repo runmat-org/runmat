@@ -481,6 +481,7 @@ impl RunMatSession {
             top_level_await_enabled: true,
             dynamic_eval_enabled: true,
             pending_companion_source_discovery: None,
+            given_sources: None,
         };
 
         // Cache the shared plotting context (if a GPU provider is active) so the

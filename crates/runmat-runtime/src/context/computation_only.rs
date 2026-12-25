@@ -19,7 +19,11 @@
 use super::{ComputationFiles, RuntimeContext, RuntimeServicePorts, RuntimeStartupMode};
 use crate::RuntimeError;
 use runmat_types::{CapabilityRequirement, EffectKind};
-use std::{collections::HashSet, sync::OnceLock};
+use std::collections::HashSet;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, OnceLock,
+};
 
 mod calculating;
 use calculating::CALCULATING;
@@ -156,8 +160,8 @@ pub struct RefusedOutsideCode {
     pub kind: OutsideCodeKind,
     /// The function called, as the code names it.
     pub name: String,
-    /// The byte of the session's script it is at.
-    pub at: Option<usize>,
+    /// The file of the computation it is at, and the byte in it.
+    pub at: Option<(String, usize)>,
 }
 
 impl RuntimeContext {
@@ -195,10 +199,12 @@ impl RuntimeContext {
         self.startup_mode() == RuntimeStartupMode::ComputationOnly
     }
 
-    /// Where a frame of `source` reports its place, in a computation-only session's own script.
-    pub fn script_place(&self, source: impl FnOnce() -> Option<String>) -> Option<Place> {
-        (self.is_computation_only() && source().as_deref() == Some(SCRIPT_NAME))
-            .then(|| self.state().place.clone())
+    /// Where a frame of `source` reports its place, when the session's [`Place`] follows it.
+    pub fn followed_place(&self, source: impl FnOnce() -> Option<String>) -> Option<PlaceInFile> {
+        if !self.is_computation_only() {
+            return None;
+        }
+        self.state().place.in_file(&source()?)
     }
 
     /// The place this session reports.
@@ -507,26 +513,59 @@ fn refused(name: &str) -> RuntimeError {
     crate::runtime_error::semantic_error(REFUSED, refusal(name))
 }
 
-/// The name of a computation-only session's own script, which holds the functions it was given.
-/// `<…>` keeps it anonymous, with no path identity of its own.
+/// The name of a computation-only session's own script, the call it makes. `<…>` keeps it
+/// anonymous, with no path identity of its own.
 pub const SCRIPT_NAME: &str = "<design value call>";
 
-/// The byte of its script a computation-only session is at. Another thread can read it, so a
-/// host can name the line of a calculation that doesn't stop.
+/// The place a computation-only session is at, in the files it follows. Another thread can read
+/// it, so a host can name the line of a calculation that doesn't stop.
 #[derive(Clone, Debug, Default)]
-pub struct Place(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+pub struct Place(Arc<Followed>);
+
+#[derive(Debug, Default)]
+struct Followed {
+    files: OnceLock<Vec<String>>,
+    /// The file's number, counted from one, above the byte in it. Zero: nowhere yet.
+    at: AtomicU64,
+}
+
+const BYTE_BITS: u32 = 32;
 
 impl Place {
-    /// Zero stands for no place: the script starts with the call, never with a stuck line.
-    pub fn at(&self) -> Option<usize> {
-        match self.0.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => None,
-            at => Some(at),
-        }
+    /// Names the files to follow. Only the first call counts.
+    pub fn follow(&self, files: impl IntoIterator<Item = String>) {
+        let _ = self.0.files.set(files.into_iter().collect());
     }
 
-    pub fn set(&self, at: usize) {
-        self.0.store(at, std::sync::atomic::Ordering::Relaxed);
+    /// The file and the byte in it.
+    pub fn at(&self) -> Option<(String, usize)> {
+        let at = self.0.at.load(Ordering::Relaxed);
+        let number = usize::try_from(at >> BYTE_BITS).ok()?.checked_sub(1)?;
+        let file = self.0.files.get()?.get(number)?.clone();
+        Some((file, (at as u32) as usize))
+    }
+
+    fn in_file(&self, name: &str) -> Option<PlaceInFile> {
+        let number = self.0.files.get()?.iter().position(|file| file == name)?;
+        Some(PlaceInFile {
+            followed: self.0.clone(),
+            number: (number as u64 + 1) << BYTE_BITS,
+        })
+    }
+}
+
+/// Reports the place of a frame whose code is in one file.
+pub struct PlaceInFile {
+    followed: Arc<Followed>,
+    number: u64,
+}
+
+impl PlaceInFile {
+    pub fn set(&self, byte: usize) {
+        // A followed file is far shorter than 4 GB: its text is limited.
+        self.followed
+            .at
+            .store(self.number | byte as u32 as u64, Ordering::Relaxed);
     }
 }
 

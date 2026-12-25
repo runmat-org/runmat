@@ -352,7 +352,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         #[cfg(feature = "native-accel")]
         fusion_observations.abort();
     })?;
-    let place = context.runtime.script_place(|| {
+    let place = context.runtime.followed_place(|| {
         super::selected_frame_source_basis(bytecode, &context.runtime)
             .map(|(_, source)| source.display_name().to_owned())
     });

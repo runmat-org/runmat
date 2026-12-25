@@ -7,13 +7,14 @@ use runmat_lexer::Token;
 use super::TokenInfo;
 use crate::{ParserOptions, SyntaxError};
 
-/// The length of a source in bytes.
+/// The length of a program's sources in bytes.
 const MAX_SOURCE_BYTES: usize = 1 << 20;
 
 /// Blocks inside blocks, and brackets inside brackets.
 const MAX_NESTING: usize = 100;
 
-/// Functions in one file. The parser reads the ones that have no `end` inside each other.
+/// Functions in a program's sources. The parser reads the ones of a file that have no `end` inside
+/// each other.
 const MAX_FUNCTIONS: usize = 500;
 
 /// Operators one after another in one expression, with those of the brackets it holds.
@@ -57,13 +58,37 @@ impl Level {
 
 /// Whether `source` is within the limits. Text that isn't valid code is left to the parser.
 pub fn check_nesting(source: &str) -> Result<(), SyntaxError> {
-    if source.len() > MAX_SOURCE_BYTES {
+    ProgramSize::default().add(source)
+}
+
+/// The size so far of a program whose sources are checked one after another.
+#[derive(Default)]
+pub struct ProgramSize {
+    bytes: usize,
+    functions: usize,
+}
+
+impl ProgramSize {
+    /// [`check_nesting`] for the program's next source. Its length and its functions count
+    /// together with the ones before.
+    pub fn add(&mut self, source: &str) -> Result<(), SyntaxError> {
+        check_length(source, MAX_SOURCE_BYTES - self.bytes)?;
+        self.bytes += source.len();
+        match super::prepare_parser(source, ParserOptions::default().into(), |_, _| {}, None) {
+            Ok(parser) => check(&parser.tokens, &mut self.functions),
+            Err(_) => Ok(()),
+        }
+    }
+}
+
+fn check_length(source: &str, left: usize) -> Result<(), SyntaxError> {
+    if source.len() > left {
         return Err(SyntaxError {
             message: format!(
                 "This function and the ones it uses are longer than {MAX_SOURCE_BYTES} bytes together. Move data into a file and read it."
             ),
             // The place where it becomes too long.
-            position: (0..=MAX_SOURCE_BYTES)
+            position: (0..=left)
                 .rev()
                 .find(|at| source.is_char_boundary(*at))
                 .unwrap_or(0),
@@ -71,16 +96,12 @@ pub fn check_nesting(source: &str) -> Result<(), SyntaxError> {
             expected: None,
         });
     }
-    match super::prepare_parser(source, ParserOptions::default().into(), |_, _| {}, None) {
-        Ok(parser) => check(&parser.tokens),
-        Err(_) => Ok(()),
-    }
+    Ok(())
 }
 
-fn check(tokens: &[TokenInfo]) -> Result<(), SyntaxError> {
+fn check(tokens: &[TokenInfo], functions: &mut usize) -> Result<(), SyntaxError> {
     let mut levels = vec![Level::default()];
     let mut blocks = 0usize;
-    let mut functions = 0usize;
     for (at, token) in tokens.iter().enumerate() {
         let open = levels.len();
         let inside = open > 1;
@@ -132,8 +153,8 @@ fn check(tokens: &[TokenInfo]) -> Result<(), SyntaxError> {
             Token::End if !inside => blocks = blocks.saturating_sub(1),
             Token::Function if !inside && starts_statement(tokens, at) => {
                 blocks = 0;
-                functions += 1;
-                if functions > MAX_FUNCTIONS {
+                *functions += 1;
+                if *functions > MAX_FUNCTIONS {
                     return Err(too_deep(token, "functions", MAX_FUNCTIONS));
                 }
             }

@@ -373,7 +373,9 @@ impl LoweringCtx {
                 ..
             } = stmt
             {
-                let id = ctx.reserve_module_function(name, outputs, *span)?;
+                let id = ctx
+                    .reserve_module_function(name, outputs, *span)
+                    .map_err(|error| error.in_source(source_for(ordinal)))?;
                 ctx.assembly.modules[ctx.module.0]
                     .top_level_functions
                     .push(id);
@@ -427,7 +429,7 @@ impl LoweringCtx {
                     span,
                 } => {
                     let id = ctx.module_function_names[&ctx.module][name];
-                    let function = ctx.lower_function(LowerFunctionSpec {
+                    let function = LowerFunctionSpec {
                         id,
                         name,
                         inputs,
@@ -441,7 +443,10 @@ impl LoweringCtx {
                         },
                         parent: None,
                         enclosing_class: None,
-                    })?;
+                    };
+                    let function = ctx
+                        .lower_function(function)
+                        .map_err(|error| error.in_source(source_for(ordinal)))?;
                     ctx.assembly.functions.push(function);
                 }
                 AstStmt::ClassDef {
@@ -452,14 +457,16 @@ impl LoweringCtx {
                     members,
                     span,
                 } => {
-                    let class = ctx.lower_class(
-                        attributes,
-                        name,
-                        super_class.as_deref(),
-                        direct_superclasses.as_ref(),
-                        members,
-                        *span,
-                    )?;
+                    let class = ctx
+                        .lower_class(
+                            attributes,
+                            name,
+                            super_class.as_deref(),
+                            direct_superclasses.as_ref(),
+                            members,
+                            *span,
+                        )
+                        .map_err(|error| error.in_source(source_for(ordinal)))?;
                     ctx.assembly.classes.push(class);
                 }
                 _ => {}

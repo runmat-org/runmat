@@ -88,6 +88,7 @@ fn bind_compile_error(
 }
 
 mod facts;
+pub(super) mod given_sources;
 use facts::{function_output_arities, mir_local_fact_count_for_entrypoint};
 
 /// The limits on the source text of a design value, checked before it is parsed. Other sessions
@@ -2142,7 +2143,7 @@ impl RunMatSession {
                     &frozen_initializers,
                 );
             if let Some(error) = frontend.lowering_failure {
-                return Err(error.into());
+                return Err(given_sources::bind_lowering_error(error, &source_table));
             }
             if let Some(error) = frontend.compile_failure {
                 return Err(bind_compile_error(error, &source_table));

@@ -182,6 +182,20 @@ struct CompiledSource {
     implicit_constructor: Option<runmat_types::ClassIdentity>,
 }
 
+/// Byte `at` of a file whose code never ran, as the innermost frame of an error.
+fn place_in_file(file: &str, text: &str, at: usize) -> runmat_runtime::CallFrame {
+    runmat_runtime::CallFrame {
+        function: file.to_owned(),
+        source_id: None,
+        span: Some((at, at)),
+        source_owner: None,
+        diagnostic_source: Some(runmat_runtime::CallFrameDiagnosticSource::new(
+            file.into(),
+            text.into(),
+        )),
+    }
+}
+
 // Both source inspection and callable admission need the authored compiler
 // product. Only a callable needs an entrypoint and a sealed transport bundle.
 async fn compile_dynamic_source(
@@ -208,12 +222,19 @@ async fn compile_dynamic_source(
     let mut ast = super::super::super::compile::admit_source_text(source_text)
         .and_then(|()| parse_with_options(source_text, parser))
         .map_err(|error| {
-            build_runtime_error(format!(
+            let mut failure = build_runtime_error(format!(
                 "Could not parse function source '{}': {error}",
                 path.display()
             ))
-            .with_identifier("RunMat:FunctionParseError")
-            .build()
+            .with_identifier("RunMat:FunctionParseError");
+            if runmat_runtime::context::computation_only::active() {
+                failure = failure.with_call_frames(vec![place_in_file(
+                    &path_name,
+                    source_text,
+                    error.position,
+                )]);
+            }
+            failure.build()
         })?;
     if let Some((name, phase, _)) = callable {
         if staged_plugin {

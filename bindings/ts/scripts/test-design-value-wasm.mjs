@@ -40,6 +40,18 @@ assert.ok(drag.reads.includes("/data/drag.csv"), String(drag.reads));
 assert.deepEqual(await value("/twice.m", "twice", "v = 2 * x;", 0.1 + 0.2), [2 * (0.1 + 0.2)]);
 assert.deepEqual(await value("/value.m", "value", "h = freqz([1 1], 1, 8); v = abs(h(1));"), [2]);
 assert.deepEqual(await value("/value.m", "value", "f = fopen('data/lift.csv'); l = fgetl(f); fclose(f); v = numel(l);"), [3]);
+
+// Each file is a source of its own: `scale` differs in every file, and an error names its file.
+const files = [
+  ["/total.m", "function v = total()\nv = left() + right() + scale();\nend\nfunction s = scale()\ns = 1;\nend\n"],
+  ["/left.m", "function v = left()\nv = scale();\nend\nfunction s = scale()\ns = 20;\nend\n"],
+  ["/right.m", "function v = right()\nv = scale();\nend\nfunction s = scale()\ns = 300;\nend\n"],
+];
+const run = (sources) => computeDesignValue({ root: "/", sources, function: "total", arguments: [] }, wasmModule);
+assert.deepEqual((await run(files)).values, [321]);
+const wrong = ["/right.m", "function v = right()\nv = 1;\nerror('too wide');\nend\n"];
+assert.equal((await run([files[0], files[1], wrong])).error, "/right.m:3: too wide");
+
 for (const [body, says] of [
   ["v = 1;\nwritematrix(1, 'out.csv');", "/value.m:3: 'writematrix' can change files"],
   ["v = 1;\nfopen('out.txt', 'w');", "/value.m:3: 'fopen' can change files"],

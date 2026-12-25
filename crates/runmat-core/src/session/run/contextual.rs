@@ -17,21 +17,24 @@ pub(super) async fn prepare<'a>(
     let _test_services =
         runmat_runtime::testing::install_test_services(session.builtin_test_services());
     session.configure_dynamic_function_services();
-    let companion = super::super::compile::companion_source_statements_for_input_async(
-        session.current_source_fullpath_name(),
-        session.compat_mode,
-        session.project_handoff.as_ref(),
-    )
-    .await
-    .map_err(|error| {
-        RunError::Runtime(
-            build_runtime_error(format!("project composition failed: {error}"))
-                .with_source(error)
-                .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
-                .with_identifier("RunMat:ProjectComposition")
-                .build(),
+    let companion = match session.given_sources.take() {
+        Some(given) => given,
+        None => super::super::compile::companion_source_statements_for_input_async(
+            session.current_source_fullpath_name(),
+            session.compat_mode,
+            session.project_handoff.as_ref(),
         )
-    })?;
+        .await
+        .map_err(|error| {
+            RunError::Runtime(
+                build_runtime_error(format!("project composition failed: {error}"))
+                    .with_source(error)
+                    .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+                    .with_identifier("RunMat:ProjectComposition")
+                    .build(),
+            )
+        })?,
+    };
     session.pending_companion_source_discovery = Some(companion);
     session
         .sync_workspace_binding_metadata()
