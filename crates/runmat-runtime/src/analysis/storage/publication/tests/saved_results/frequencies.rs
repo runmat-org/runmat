@@ -366,38 +366,170 @@ fn an_amplitude_title_replaces_the_word_magnitude() {
     assert_eq!(amplitude_label("velocity magnitude"), "velocity amplitude");
 }
 
+/// The file of the record of `run` below `root`.
+fn record_file(root: &Path, run: &str) -> PathBuf {
+    entries(&root.join("publications"))
+        .into_iter()
+        .map(|publication| publication.join("runs").join(format!("{run}.json")))
+        .find(|path| path.exists())
+        .unwrap()
+}
+
+/// Writes `text` over the file at `path`, which keeps its size and time.
+fn overwrite_unnoticed(path: &Path, text: &str) {
+    let before = fs::metadata(path).unwrap();
+    fs::write(path, text).unwrap();
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(before.modified().unwrap()).unwrap();
+    let after = fs::metadata(path).unwrap();
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+}
+
+/// The record `text` with one frequency changed in one place.
+fn with_one_change(text: &str) -> String {
+    let changed = text.replacen("\"coordinate\":900.0", "\"coordinate\":905.0", 1);
+    assert_ne!(changed, text);
+    changed
+}
+
 /// A record is checked when it is decoded and then kept. One that changes on the disk is refused
-/// whether or not the unchanged one was read before.
+/// whether or not the unchanged one was read before, also when its size and time stay the same.
 #[test]
 fn a_changed_record_is_refused_also_beside_a_kept_one() {
+    for read_before in [false, true] {
+        with_run("sweep", |run, mesh| {
+            let root = Path::new(&mesh).parent().unwrap().parent().unwrap();
+            if read_before {
+                view(run, DISPLACEMENT, "true");
+            }
+            let record = record_file(root, run);
+            let unchanged = fs::read_to_string(&record).unwrap();
+            overwrite_unnoticed(&record, &with_one_change(&unchanged));
+            for _ in 0..2 {
+                assert!(try_view(run, DISPLACEMENT, "true").is_err());
+            }
+            overwrite_unnoticed(&record, &unchanged);
+            view(run, DISPLACEMENT, "true");
+        });
+    }
+}
+
+/// A result opened anew is compared with the digest its publication holds, in every kind of
+/// study, and a difference is named instead of a picture.
+#[test]
+fn a_result_opened_anew_is_compared_with_its_publication() {
     let _guard = tests::analysis_test_guard();
+    let mut kinds = [0, 0];
     for saved in studies() {
-        if saved.name != "sweep" || saved.release != "0.7.8" {
+        if saved.release != "0.7.8" {
             continue;
         }
-        for read_before in [false, true] {
-            with_copy(&saved, |root, _| {
-                forget_ranges();
-                let run = &saved.shown.last().unwrap().0;
-                if read_before {
-                    view(run, DISPLACEMENT, "true");
+        with_copy(&saved, |root, _| {
+            for (run, _) in &saved.shown {
+                let open = || {
+                    let store = FilesystemAnalysisArtifactStore::new(root.to_path_buf());
+                    set_artifact_store_for_tests(Arc::new(store));
+                };
+                open();
+                let undrawn =
+                    |mode| build_scene_view(run, None, mode, 1.0, false, None, &Default::default());
+                if undrawn("undeformed").is_err() {
+                    continue;
                 }
-                let record = entries(&root.join("publications"))
-                    .into_iter()
-                    .map(|publication| publication.join("runs").join(format!("{run}.json")))
-                    .find(|path| path.exists())
-                    .unwrap();
-                let unchanged = fs::read(&record).unwrap();
-                let text = String::from_utf8(unchanged.clone()).unwrap();
-                let changed = text.replacen("\"coordinate\":900.0", "\"coordinate\":905.0", 1);
-                assert_ne!(text, changed);
+                let record = record_file(root, run);
+                let text = fs::read_to_string(&record).unwrap();
+                // The version that saved a result is part of its digest. 0.7.8 did not write it,
+                // and a record is readable with it.
+                let changed = text.replacen(
+                    "\"op_version\"",
+                    "\"runmat_version\":\"0.7.7\",\"op_version\"",
+                    1,
+                );
+                assert_ne!(changed, text);
                 fs::write(&record, changed).unwrap();
-                for _ in 0..2 {
-                    assert!(try_view(run, DISPLACEMENT, "true").is_err());
-                }
-                fs::write(&record, unchanged).unwrap();
-                view(run, DISPLACEMENT, "true");
+                open();
+                let error = undrawn("undeformed").err().unwrap().to_string();
+                assert!(
+                    error.contains("run differs from its committed publication"),
+                    "{}: {error}",
+                    saved.name
+                );
+                let standard = decode_persisted_artifact(text.as_bytes(), run).unwrap();
+                let standard = matches!(standard, PersistedAnalysisArtifact::Standard(_));
+                kinds[usize::from(standard)] += 1;
+            }
+        });
+    }
+    println!("{} frequency results, {} others", kinds[0], kinds[1]);
+    assert!(
+        kinds.iter().all(|&count| count > 0) || std::env::var_os("RUNMAT_SAVED_RESULTS").is_some()
+    );
+}
+
+/// The record of the sweep for a body that reaches to z = 5 m, not 3 m, in as many bytes.
+fn of_a_longer_body(record: &str) -> String {
+    let extent = |z: &str| format!("\"source_bounds\":[[0.0,0.0,0.0],[1.0,2.0,{z}]]");
+    assert_eq!(record.matches(&extent("3.0")).count(), 1);
+    record.replace(&extent("3.0"), &extent("5.0"))
+}
+
+/// How far the picture reaches in z.
+fn shown_length(run: &str) -> f32 {
+    view(run, DISPLACEMENT, "true").bounds.max.z
+}
+
+/// A result that another one replaces under the same run id gives the new picture.
+#[test]
+fn a_replaced_result_gives_the_new_picture() {
+    with_run("sweep", |run, mesh| {
+        let root = Path::new(&mesh).parent().unwrap().parent().unwrap();
+        assert_eq!(shown_length(run), 3.0);
+        let record = record_file(root, run);
+        let text = fs::read_to_string(&record).unwrap();
+        overwrite_unnoticed(&record, &of_a_longer_body(&text));
+        for _ in 0..2 {
+            assert_eq!(shown_length(run), 5.0);
+        }
+        overwrite_unnoticed(&record, &text);
+        assert_eq!(shown_length(run), 3.0);
+    });
+}
+
+/// The same in a store that is read through snapshots and has no file times, as a browser project
+/// is.
+#[test]
+fn a_store_without_file_times_shows_what_its_files_hold() {
+    use runmat_filesystem::{FsProvider, MemoryFsProvider};
+    with_run("sweep", |run, mesh| {
+        let root = Path::new(&mesh).parent().unwrap().parent().unwrap();
+        let provider = MemoryFsProvider::new();
+        let stored = |file: &Path| Path::new("/results").join(file.strip_prefix(root).unwrap());
+        for file in tree(root).keys() {
+            let to = stored(&root.join(file));
+            futures::executor::block_on(async {
+                provider.create_dir_all(to.parent().unwrap()).await.unwrap();
+                let bytes = fs::read(root.join(file)).unwrap();
+                provider.write(&to, &bytes).await.unwrap();
+                assert_eq!(provider.metadata(&to).await.unwrap().modified(), None);
             });
         }
-    }
+        set_artifact_store_for_tests(Arc::new(FilesystemAnalysisArtifactStore {
+            root: "/results".into(),
+            provider: Arc::new(provider.clone()),
+            manifests: RwLock::new(FilesystemManifestCache::default()),
+        }));
+        assert_eq!(shown_length(run), 3.0);
+
+        let record = record_file(root, run);
+        let text = fs::read_to_string(&record).unwrap();
+        let file = stored(&record);
+        let write = |text: &str| {
+            futures::executor::block_on(provider.write(&file, text.as_bytes())).unwrap()
+        };
+        write(&with_one_change(&text));
+        assert!(try_view(run, DISPLACEMENT, "true").is_err());
+        write(&of_a_longer_body(&text));
+        assert_eq!(shown_length(run), 5.0);
+    });
 }

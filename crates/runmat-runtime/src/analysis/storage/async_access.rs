@@ -131,6 +131,49 @@ pub(super) fn capture_read_snapshot(
     })
 }
 
+thread_local! {
+    /// The checksums of the record files the open [`with_result_reads`] has read; `None` outside.
+    static FILES_SEEN: RefCell<Option<HashMap<PathBuf, Digest>>> = const { RefCell::new(None) };
+}
+
+/// The checksum of the record file at `path`, if the open read operation has read it.
+pub(super) fn file_seen(path: &Path) -> Option<Digest> {
+    FILES_SEEN.with(|seen| seen.borrow().as_ref()?.get(path).copied())
+}
+
+pub(super) fn note_file(path: &Path, checksum: Digest) {
+    FILES_SEEN.with(|seen| {
+        if let Some(seen) = seen.borrow_mut().as_mut() {
+            seen.insert(path.to_path_buf(), checksum);
+        }
+    });
+}
+
+/// One read operation, from the outermost [`with_result_reads`] to its end.
+struct ReadOperation {
+    outermost: bool,
+}
+
+impl ReadOperation {
+    fn begin() -> Self {
+        let outermost = FILES_SEEN.with(|seen| {
+            let mut seen = seen.borrow_mut();
+            let outermost = seen.is_none();
+            seen.get_or_insert_with(HashMap::new);
+            outermost
+        });
+        Self { outermost }
+    }
+}
+
+impl Drop for ReadOperation {
+    fn drop(&mut self) {
+        if self.outermost {
+            FILES_SEEN.with(|seen| *seen.borrow_mut() = None);
+        }
+    }
+}
+
 /// Run synchronous result reads against one consistent snapshot of the result store.
 ///
 /// Inside an open artifact scope, or when the store's provider grants direct
@@ -140,6 +183,7 @@ pub(super) fn capture_read_snapshot(
 /// run attempt, its records, field values and meshes all come from the same
 /// committed publication. Nothing is committed afterwards.
 pub fn with_result_reads<R>(operation: impl FnOnce() -> R) -> Result<R, AnalysisPublicationError> {
+    let _reads = ReadOperation::begin();
     if scoped_store().is_some() {
         return Ok(operation());
     }

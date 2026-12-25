@@ -151,11 +151,12 @@ enum StoredRecord {
     AcousticFrequency(Arc<PersistedAcousticFrequencyArtifact>),
 }
 
-/// A decoded record with the size and time of the file it came from. A file that changed since is
-/// read and checked again.
+/// A decoded record as a store keeps it. A frequency record comes with the checksum of the file
+/// it was decoded from.
+#[derive(Clone)]
 struct KeptRecord {
     record: StoredRecord,
-    file: (u64, Option<std::time::SystemTime>),
+    file: Option<Digest>,
 }
 
 impl From<PersistedAnalysisArtifact> for StoredRecord {

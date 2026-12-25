@@ -99,8 +99,11 @@ impl FilesystemAccess<'_> {
     }
 
     /// The decoded record of `run_id`, checked in full against its publication. A record a
-    /// publication binds is decoded and checked once and kept under that publication's digest,
-    /// so reading a field page by page does not repeat it for every page.
+    /// publication binds is kept decoded under that publication's digest.
+    ///
+    /// A kept frequency record is used again only while its file has the checksum it was decoded
+    /// from: file times are too coarse to tell a change, and some stores have none. Reads inside
+    /// one [`with_result_reads`] see one state of the store and share one checksum.
     pub(in crate::analysis::storage) fn read_record(
         &self,
         run_id: &str,
@@ -109,8 +112,23 @@ impl FilesystemAccess<'_> {
         let Some((path, expected)) = self.publication_record_path(run_id)? else {
             return Ok(None);
         };
-        let metadata = match self.fs_symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type() == FsFileType::File => metadata,
+        let kept = if let Some(expected) = expected {
+            let cache = self
+                .manifests
+                .read()
+                .map_err(|_| "analysis manifest cache lock poisoned")?;
+            let bound = cache.identities.get(run_id) == Some(&expected);
+            cache.entries.get(run_id).filter(|_| bound).cloned()
+        } else {
+            None
+        };
+        if let Some(kept) = &kept {
+            if kept.file.is_none() || kept.file == async_access::file_seen(&path) {
+                return Ok(Some(kept.record.clone()));
+            }
+        }
+        match self.fs_symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type() == FsFileType::File => {}
             Ok(metadata) => {
                 return Err(format!(
                     "analysis run artifact must be a regular file, found {:?}",
@@ -120,23 +138,25 @@ impl FilesystemAccess<'_> {
             }
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(format!("failed to inspect run artifact: {error}").into()),
-        };
-        let file = (metadata.len(), metadata.modified());
-        if let Some(expected) = expected {
-            let cache = self
-                .manifests
-                .read()
-                .map_err(|_| "analysis manifest cache lock poisoned")?;
-            if cache.identities.get(run_id) == Some(&expected) {
-                if let Some(kept) = cache.entries.get(run_id).filter(|kept| kept.file == file) {
-                    return Ok(Some(kept.record.clone()));
-                }
-            }
         }
         let bytes = self.fs_read(&path).map_err(|error| {
             AnalysisPublicationError::from_io(error).context("failed to read run artifact")
         })?;
+        if let Some(kept) = kept {
+            let file = Digest::sha256(&bytes);
+            if kept.file == Some(file) {
+                async_access::note_file(&path, file);
+                return Ok(Some(kept.record));
+            }
+        }
         let record = StoredRecord::from(self.decode_bound_record(&bytes, run_id)?);
+        let file = match &record {
+            StoredRecord::Standard(_) => None,
+            _ => Some(Digest::sha256(&bytes)),
+        };
+        if let Some(file) = file {
+            async_access::note_file(&path, file);
+        }
         let mut cache = self
             .manifests
             .write()
