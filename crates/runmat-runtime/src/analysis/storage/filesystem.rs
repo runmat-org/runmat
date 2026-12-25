@@ -198,15 +198,12 @@ impl access::FilesystemAccess<'_> {
         &self,
         run_id: &str,
     ) -> Result<Option<RenderTileIndex>, AnalysisPublicationError> {
-        if let Some(run) = self.read_standard(run_id)? {
-            return Ok(run.render_tiles.clone());
-        }
-        if let Some(artifact) = self.load_structural_frequency_artifact(run_id)? {
-            return Ok(artifact.render_tiles);
-        }
-        Ok(self
-            .load_acoustic_frequency_artifact(run_id)?
-            .and_then(|artifact| artifact.render_tiles))
+        Ok(match self.read_record(run_id)? {
+            None => None,
+            Some(StoredRecord::Standard(run)) => run.render_tiles.clone(),
+            Some(StoredRecord::StructuralFrequency(run)) => run.render_tiles.clone(),
+            Some(StoredRecord::AcousticFrequency(run)) => run.render_tiles.clone(),
+        })
     }
 
     pub(in crate::analysis::storage) fn plan_render_view(
@@ -289,53 +286,20 @@ impl access::FilesystemAccess<'_> {
         selection: &AnalysisFieldSelection,
         options: AnalysisFieldRequestOptions,
     ) -> Result<AnalysisFieldPageLookup, AnalysisPublicationError> {
-        if let Some(run) = self.read_standard(run_id)? {
-            return field_page_from_artifact(&run, selection, options, |digest| {
-                self.read_chunk(digest).map_err(|e| e.to_string())
-            })
-            .map_err(Into::into);
-        }
-        let Some((path, _)) = self.publication_record_path(run_id)? else {
-            return Ok(AnalysisFieldPageLookup::RunNotFound);
-        };
-        let bytes = match self.fs_symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type() == FsFileType::File => {
-                self.fs_read(&path).map_err(|error| {
-                    AnalysisPublicationError::from_io(error).context("failed to read run artifact")
-                })?
+        let read = |digest| self.read_chunk(digest).map_err(|e| e.to_string());
+        match self.read_record(run_id)? {
+            None => Ok(AnalysisFieldPageLookup::RunNotFound),
+            Some(StoredRecord::Standard(run)) => {
+                field_page_from_artifact(&run, selection, options, read)
             }
-            Ok(metadata) => {
-                return Err(format!(
-                    "analysis run artifact must be a regular file, found {:?}",
-                    metadata.file_type()
-                )
-                .into());
+            Some(StoredRecord::StructuralFrequency(run)) => {
+                frequency::field_page(&run, selection, options, read)
             }
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                return Ok(AnalysisFieldPageLookup::RunNotFound);
-            }
-            Err(error) => return Err(format!("failed to inspect run artifact: {error}").into()),
-        };
-        match self.decode_bound_record(&bytes, run_id)? {
-            PersistedAnalysisArtifact::Standard(persisted) => {
-                field_page_from_artifact(&persisted, selection, options, |digest| {
-                    self.read_chunk(digest).map_err(|e| e.to_string())
-                })
-                .map_err(Into::into)
-            }
-            PersistedAnalysisArtifact::StructuralFrequency(artifact) => {
-                frequency::field_page(&artifact, selection, options, |digest| {
-                    self.read_chunk(digest).map_err(|e| e.to_string())
-                })
-                .map_err(Into::into)
-            }
-            PersistedAnalysisArtifact::AcousticFrequency(artifact) => {
-                frequency_sample::field_page(&artifact, selection, options, |digest| {
-                    self.read_chunk(digest).map_err(|e| e.to_string())
-                })
-                .map_err(Into::into)
+            Some(StoredRecord::AcousticFrequency(run)) => {
+                frequency_sample::field_page(&run, selection, options, read)
             }
         }
+        .map_err(Into::into)
     }
 
     pub(in crate::analysis::storage) fn list_runs(
@@ -391,21 +355,18 @@ impl access::FilesystemAccess<'_> {
         &self,
         run_id: &str,
     ) -> Result<Option<ResultOrigin>, AnalysisPublicationError> {
-        if let Some(run) = self.read_standard(run_id)? {
-            return Ok(ResultOrigin::of(
-                &run.schema_version,
-                run.runmat_version.as_deref(),
-            ));
-        }
-        if let Some(run) = self.load_structural_frequency_artifact(run_id)? {
-            return Ok(ResultOrigin::of(
-                &run.schema_version,
-                run.runmat_version.as_deref(),
-            ));
-        }
-        Ok(self
-            .load_acoustic_frequency_artifact(run_id)?
-            .and_then(|run| ResultOrigin::of(&run.schema_version, run.runmat_version.as_deref())))
+        Ok(match self.read_record(run_id)? {
+            None => None,
+            Some(StoredRecord::Standard(run)) => {
+                ResultOrigin::of(&run.schema_version, run.runmat_version.as_deref())
+            }
+            Some(StoredRecord::StructuralFrequency(run)) => {
+                ResultOrigin::of(&run.schema_version, run.runmat_version.as_deref())
+            }
+            Some(StoredRecord::AcousticFrequency(run)) => {
+                ResultOrigin::of(&run.schema_version, run.runmat_version.as_deref())
+            }
+        })
     }
 
     pub(in crate::analysis::storage) fn record_digest(

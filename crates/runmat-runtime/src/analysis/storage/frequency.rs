@@ -193,13 +193,14 @@ pub(super) fn same_content(
         && left.render_tiles == right.render_tiles
 }
 
+/// One page of a field. `artifact` is checked once, where a store decodes or takes it in, and not
+/// again for every page.
 pub(super) fn field_page(
     artifact: &PersistedStructuralFrequencyArtifact,
     selection: &AnalysisFieldSelection,
     options: AnalysisFieldRequestOptions,
     read: impl FnMut(Digest) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<AnalysisFieldPageLookup, String> {
-    validate_artifact(artifact, &artifact.step.run_id)?;
     super::validate_field_id(&selection.field_id)?;
     let AnalysisStudyStepNumericalResultData::StructuralFrequency(result) =
         &artifact.step.numerical_result

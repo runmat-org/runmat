@@ -60,39 +60,10 @@ impl access::FilesystemAccess<'_> {
         &self,
         run_id: &str,
     ) -> Result<Option<AnalysisStudyStepRunData>, AnalysisPublicationError> {
-        Ok(self
-            .load_structural_frequency_artifact(run_id)?
-            .map(|artifact| artifact.step))
-    }
-    pub(in crate::analysis::storage) fn load_structural_frequency_artifact(
-        &self,
-        run_id: &str,
-    ) -> Result<Option<PersistedStructuralFrequencyArtifact>, AnalysisPublicationError> {
-        let Some((path, _)) = self.publication_record_path(run_id)? else {
-            return Ok(None);
-        };
-        let bytes = match self.fs_symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type() == FsFileType::File => {
-                self.fs_read(&path).map_err(|error| {
-                    format!("failed to read structural frequency artifact: {error}")
-                })?
-            }
-            Ok(metadata) => {
-                return Err(format!(
-                    "analysis run artifact must be a regular file, found {:?}",
-                    metadata.file_type()
-                )
-                .into());
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("failed to inspect run artifact: {error}").into()),
-        };
-        let PersistedAnalysisArtifact::StructuralFrequency(artifact) =
-            self.decode_bound_record(&bytes, run_id)?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(*artifact))
+        Ok(match self.read_record(run_id)? {
+            Some(StoredRecord::StructuralFrequency(run)) => Some(run.step.clone()),
+            _ => None,
+        })
     }
     pub(in crate::analysis::storage) fn persist_acoustic_frequency_record(
         &self,
@@ -152,39 +123,9 @@ impl access::FilesystemAccess<'_> {
         &self,
         run_id: &str,
     ) -> Result<Option<AnalysisStudyStepRunData>, AnalysisPublicationError> {
-        Ok(self
-            .load_acoustic_frequency_artifact(run_id)?
-            .map(|artifact| artifact.step))
-    }
-    pub(in crate::analysis::storage) fn load_acoustic_frequency_artifact(
-        &self,
-        run_id: &str,
-    ) -> Result<Option<PersistedAcousticFrequencyArtifact>, AnalysisPublicationError> {
-        let Some((path, _)) = self.publication_record_path(run_id)? else {
-            return Ok(None);
-        };
-        let bytes = match self.fs_symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type() == FsFileType::File => {
-                self.fs_read(&path).map_err(|error| {
-                    AnalysisPublicationError::from_io(error)
-                        .context("failed to read acoustic frequency artifact")
-                })?
-            }
-            Ok(metadata) => {
-                return Err(format!(
-                    "analysis run artifact must be a regular file, found {:?}",
-                    metadata.file_type()
-                )
-                .into());
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("failed to inspect run artifact: {error}").into()),
-        };
-        let PersistedAnalysisArtifact::AcousticFrequency(artifact) =
-            self.decode_bound_record(&bytes, run_id)?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(*artifact))
+        Ok(match self.read_record(run_id)? {
+            Some(StoredRecord::AcousticFrequency(run)) => Some(run.step.clone()),
+            _ => None,
+        })
     }
 }

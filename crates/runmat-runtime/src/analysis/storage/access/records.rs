@@ -92,58 +92,75 @@ impl FilesystemAccess<'_> {
         &self,
         run_id: &str,
     ) -> Result<Option<Arc<PersistedRunArtifact>>, AnalysisPublicationError> {
+        Ok(match self.read_record(run_id)? {
+            Some(StoredRecord::Standard(run)) => Some(run),
+            _ => None,
+        })
+    }
+
+    /// The decoded record of `run_id`, checked in full against its publication. A record a
+    /// publication binds is decoded and checked once and kept under that publication's digest,
+    /// so reading a field page by page does not repeat it for every page.
+    pub(in crate::analysis::storage) fn read_record(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<StoredRecord>, AnalysisPublicationError> {
         validate_run_id_token(run_id)?;
         let Some((path, expected)) = self.publication_record_path(run_id)? else {
             return Ok(None);
         };
+        let metadata = match self.fs_symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type() == FsFileType::File => metadata,
+            Ok(metadata) => {
+                return Err(format!(
+                    "analysis run artifact must be a regular file, found {:?}",
+                    metadata.file_type()
+                )
+                .into());
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("failed to inspect run artifact: {error}").into()),
+        };
+        let file = (metadata.len(), metadata.modified());
         if let Some(expected) = expected {
             let cache = self
                 .manifests
                 .read()
                 .map_err(|_| "analysis manifest cache lock poisoned")?;
             if cache.identities.get(run_id) == Some(&expected) {
-                if let Some(run) = cache.entries.get(run_id) {
-                    return Ok(Some(run.clone()));
+                if let Some(kept) = cache.entries.get(run_id).filter(|kept| kept.file == file) {
+                    return Ok(Some(kept.record.clone()));
                 }
             }
         }
-        let bytes = match self.fs_symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type() == FsFileType::File => {
-                self.fs_read(&path).map_err(|error| {
-                    AnalysisPublicationError::from_io(error).context("failed to read run artifact")
-                })?
+        let bytes = self.fs_read(&path).map_err(|error| {
+            AnalysisPublicationError::from_io(error).context("failed to read run artifact")
+        })?;
+        let record = StoredRecord::from(self.decode_bound_record(&bytes, run_id)?);
+        let mut cache = self
+            .manifests
+            .write()
+            .map_err(|_| "analysis manifest cache lock poisoned")?;
+        cache.entries.remove(run_id);
+        cache.order.retain(|id| id != run_id);
+        if cache.entries.len() == 8 {
+            if let Some(oldest) = cache.order.pop_front() {
+                cache.entries.remove(&oldest);
+                cache.identities.remove(&oldest);
             }
-            Ok(_) => return Err("analysis run artifact must be a regular file".into()),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("failed to inspect run artifact: {error}").into()),
+        }
+        cache.order.push_back(run_id.into());
+        let kept = KeptRecord {
+            record: record.clone(),
+            file,
         };
-        match self.decode_bound_record(&bytes, run_id)? {
-            PersistedAnalysisArtifact::Standard(run) => {
-                let run: Arc<PersistedRunArtifact> = Arc::from(run);
-                let mut cache = self
-                    .manifests
-                    .write()
-                    .map_err(|_| "analysis manifest cache lock poisoned")?;
-                cache.entries.remove(run_id);
-                cache.order.retain(|id| id != run_id);
-                if cache.entries.len() == 8 {
-                    if let Some(oldest) = cache.order.pop_front() {
-                        cache.entries.remove(&oldest);
-                        cache.identities.remove(&oldest);
-                    }
-                }
-                cache.order.push_back(run_id.into());
-                cache.entries.insert(run_id.into(), run.clone());
-                if let Some(digest) = expected {
-                    cache.identities.insert(run_id.into(), digest);
-                } else {
-                    cache.identities.remove(run_id);
-                }
-                Ok(Some(run))
-            }
-            PersistedAnalysisArtifact::StructuralFrequency(_)
-            | PersistedAnalysisArtifact::AcousticFrequency(_) => Ok(None),
+        cache.entries.insert(run_id.into(), kept);
+        if let Some(digest) = expected {
+            cache.identities.insert(run_id.into(), digest);
+        } else {
+            cache.identities.remove(run_id);
         }
+        Ok(Some(record))
     }
 
     /// Visits every record in the current format, for retention. Returns the study publications

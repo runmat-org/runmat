@@ -143,6 +143,35 @@ enum PersistedAnalysisArtifact {
     AcousticFrequency(Box<PersistedAcousticFrequencyArtifact>),
 }
 
+/// A decoded record as reads share it.
+#[derive(Clone)]
+enum StoredRecord {
+    Standard(Arc<PersistedRunArtifact>),
+    StructuralFrequency(Arc<PersistedStructuralFrequencyArtifact>),
+    AcousticFrequency(Arc<PersistedAcousticFrequencyArtifact>),
+}
+
+/// A decoded record with the size and time of the file it came from. A file that changed since is
+/// read and checked again.
+struct KeptRecord {
+    record: StoredRecord,
+    file: (u64, Option<std::time::SystemTime>),
+}
+
+impl From<PersistedAnalysisArtifact> for StoredRecord {
+    fn from(record: PersistedAnalysisArtifact) -> Self {
+        match record {
+            PersistedAnalysisArtifact::Standard(run) => Self::Standard(Arc::from(run)),
+            PersistedAnalysisArtifact::StructuralFrequency(run) => {
+                Self::StructuralFrequency(Arc::from(run))
+            }
+            PersistedAnalysisArtifact::AcousticFrequency(run) => {
+                Self::AcousticFrequency(Arc::from(run))
+            }
+        }
+    }
+}
+
 pub enum AnalysisFieldPageLookup {
     RunNotFound,
     FieldNotFound,
@@ -198,7 +227,7 @@ pub struct FilesystemAnalysisArtifactStore {
 
 #[derive(Default)]
 struct FilesystemManifestCache {
-    entries: HashMap<String, Arc<PersistedRunArtifact>>,
+    entries: HashMap<String, KeptRecord>,
     order: VecDeque<String>,
     identities: HashMap<String, Digest>,
 }
