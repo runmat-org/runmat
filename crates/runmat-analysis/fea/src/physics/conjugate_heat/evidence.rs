@@ -43,16 +43,22 @@ pub struct ConjugateEnergyBalance {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConjugateHeatEvidence {
-    /// ||A T − b|| / ||b|| of the constrained system.
+    /// Norm of the residual power of the free equations relative to the largest of their loads,
+    /// stored heat and net conduction. When that misses the limit, the power supplied at the
+    /// prescribed temperatures joins the scale. In a model without heat it is the largest
+    /// relative departure from the one prescribed temperature.
     pub algebraic_relative_residual: f64,
     pub interfaces: Vec<ConjugateInterfaceBalance>,
     pub energy: ConjugateEnergyBalance,
 }
 
+/// The accepted residual as a multiple of the study's linear tolerance.
+const ACCEPTED_RESIDUAL_MULTIPLE: f64 = 10.0;
+
 impl ConjugateHeatEvidence {
     pub(super) fn accepted(&self, linear_tolerance: f64) -> bool {
         self.algebraic_relative_residual.is_finite()
-            && self.algebraic_relative_residual <= 10.0 * linear_tolerance
+            && self.algebraic_relative_residual <= ACCEPTED_RESIDUAL_MULTIPLE * linear_tolerance
             && self.energy.relative_imbalance.is_finite()
             && self.interfaces.iter().all(|i| {
                 i.relative_imbalance.is_finite()
@@ -108,7 +114,23 @@ pub(super) fn evaluate(
             }
         }
     }
-    let algebraic_relative_residual = relative(numerator, denominator);
+    let mut algebraic_relative_residual = relative(numerator, denominator);
+    // At rest the powers above cancel to rounding noise when prescribed temperatures drive all or
+    // nearly all of the heat. The heat that passes through the model then gives the scale.
+    if algebraic_relative_residual
+        > ACCEPTED_RESIDUAL_MULTIPLE * input.policy.linear_relative_tolerance
+    {
+        algebraic_relative_residual = match departure_from_uniform(system, values, departure) {
+            Some(departure) => departure,
+            None => {
+                let supplied = (0..values.len())
+                    .filter(|&d| system.dirichlet[d].is_some())
+                    .map(|d| action[d] + storage.as_ref().map_or(0.0, |s| s[d]) - system.rhs[d])
+                    .fold(0.0, f64::hypot);
+                relative(numerator, denominator.max(supplied))
+            }
+        };
+    }
 
     // Local residuals of the unconstrained operator, without jump coupling: each element's
     // and each boundary face's own contribution to its nodal equations.
@@ -321,6 +343,30 @@ pub(super) fn evaluate(
             relative_imbalance: relative(imbalance.abs(), scale),
         },
     })
+}
+
+/// Without a load and with one prescribed temperature no heat flows, and every temperature equals
+/// that one. The largest relative departure from it, when the state holds it to rounding.
+fn departure_from_uniform(
+    system: &AssembledEnergy,
+    values: &[f64],
+    departure: Option<(&[f64], f64)>,
+) -> Option<f64> {
+    let mut prescribed = system.dirichlet.iter().copied().flatten();
+    let uniform = prescribed.next()?;
+    if uniform <= 0.0
+        || prescribed.any(|value| value != uniform)
+        || system.rhs.iter().any(|&load| load != 0.0)
+    {
+        return None;
+    }
+    let previous = departure.map_or(&[][..], |(previous, _)| previous);
+    let largest = values
+        .iter()
+        .chain(previous)
+        .map(|value| (value - uniform).abs() / uniform)
+        .fold(0.0, f64::max);
+    (largest <= 64.0 * f64::EPSILON).then_some(largest)
 }
 
 fn relative(numerator: f64, denominator: f64) -> f64 {

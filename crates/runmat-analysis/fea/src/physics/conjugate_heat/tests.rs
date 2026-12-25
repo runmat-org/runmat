@@ -12,6 +12,8 @@ use runmat_meshing_core::{
     fixtures::layered_box_mesh, PersistentEntityId, PersistentEntityKind, SolverMeshArtifact,
 };
 
+mod prescribed_temperatures;
+
 pub(crate) const PLATE: f64 = 0.2;
 pub(crate) const HEIGHT: f64 = 1.0;
 const K_SOLID: f64 = 40.0;
