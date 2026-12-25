@@ -53,6 +53,8 @@ pub(super) enum ProcessLaunchAuthority<'a> {
     },
     Driver {
         spawn_evidence: &'a ProcessSpawnEvidence,
+        /// The cluster time counts from here, also if this is not the first launch.
+        first_start: i64,
         clock: DriverClockScope,
         finished_file: PathBuf,
     },

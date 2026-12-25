@@ -17,6 +17,9 @@ use crate::{own_state, AgentError, AgentResult};
 /// The system computes the start of a process from its own start, which can move by a second.
 const START_TOLERANCE_SECONDS: u64 = 2;
 
+/// The extension of the file with the first start of a driver.
+const STARTED: &str = "started";
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
@@ -79,7 +82,7 @@ impl Records {
         own_state(&path, self.publish(&path, &record))
     }
 
-    fn publish(&self, path: &Path, record: &Record) -> AgentResult<()> {
+    fn publish(&self, path: &Path, record: &impl serde::Serialize) -> AgentResult<()> {
         std::fs::create_dir_all(&self.0)?;
         let staged = path.with_extension("pending");
         let mut file = std::fs::File::create(&staged)?;
@@ -97,6 +100,42 @@ impl Records {
             }
             _ => Ok(()),
         }
+    }
+
+    /// When a driver was first started for this allocation, which is now unless it is written
+    /// down. A later start on the same allocation, also by another node agent, does not get the
+    /// cluster time again.
+    pub(super) fn first_start(&self, allocation_id: &str, now_millis: i64) -> AgentResult<i64> {
+        let path = self.0.join(format!("{allocation_id}.{STARTED}"));
+        let written = match std::fs::read_to_string(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            written => own_state(&path, written.map_err(AgentError::from))?
+                .parse()
+                .ok(),
+        };
+        if let Some(earlier) = written.filter(|earlier| *earlier <= now_millis) {
+            return Ok(earlier);
+        }
+        own_state(&path, self.publish(&path, &now_millis))?;
+        Ok(now_millis)
+    }
+
+    pub(super) fn forget_starts(&self, kept: impl Fn(&str) -> bool) -> AgentResult<()> {
+        let entries = match std::fs::read_dir(&self.0) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            entries => own_state(&self.0, entries.map_err(AgentError::from))?,
+        };
+        for entry in entries {
+            let path = own_state(&self.0, entry.map_err(AgentError::from))?.path();
+            let id = path.file_stem().and_then(|id| id.to_str());
+            let started = path
+                .extension()
+                .is_some_and(|extension| extension == STARTED);
+            if started && id.is_some_and(|id| !kept(id)) {
+                own_state(&path, std::fs::remove_file(&path).map_err(AgentError::from))?;
+            }
+        }
+        Ok(())
     }
 
     fn read(&self) -> AgentResult<Vec<Record>> {

@@ -312,6 +312,7 @@ impl NodeAgentService {
             &clock_response.demands,
         )?;
         let allocations = self.control.allocations(&heartbeat).await?;
+        self.processes.forget_starts(&allocations)?;
         let listed = |id: &str| allocations.iter().any(|lease| lease.id == id);
         self.uncertain_starts.retain(|id| listed(id));
         self.faults

@@ -265,3 +265,50 @@ async fn a_finished_run_may_store_its_result_until_its_allocation_ends() {
         );
     }
 }
+
+/// One server gives the allocation an hour more for sending the files, another does not.
+#[tokio::test]
+async fn the_cluster_time_counts_from_the_first_start_of_the_driver() {
+    let wall = Duration::from_secs(3);
+    let now = || chrono::Utc::now().timestamp_millis();
+    for more in [62 * 60_000, 2 * 60_000] {
+        let state = tempfile::tempdir().unwrap();
+        let mut first = None;
+        let begin = now();
+        let expires = begin + 3_000 + more;
+        // The second start is that of another node agent, on the same allocation.
+        for _ in 0..2 {
+            let mut processes = AllocationProcesses::recorded_in(state.path());
+            let script = "echo $RUNMAT_EXECUTION_RUN_END_UNIX_MILLIS\nsleep 300";
+            let role = AllocationRole::Driver;
+            let (sandbox, _directory) =
+                add(&mut processes, "lease-1", role, wall, expires, script).await;
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+            let end = std::fs::read_to_string(&sandbox.stdout).unwrap();
+            let end = end.trim().parse::<i64>().unwrap();
+            assert!((begin + 3_000..begin + 4_000).contains(&end), "{more}");
+            assert_eq!(*first.get_or_insert(end), end, "{more}");
+            let ended = processes
+                .enforce_local_limits(end - 1, &mut nothing_to_prepare)
+                .await
+                .unwrap();
+            assert_eq!(ended.len(), 0, "{more}");
+            // The driver may use a quarter of so short a time to report the end itself.
+            let ended = processes
+                .enforce_local_limits(end + 751, &mut nothing_to_prepare)
+                .await
+                .unwrap();
+            assert_eq!(ended.len(), 1, "{more}");
+        }
+        // The server does not list the allocation any more.
+        let processes = AllocationProcesses::recorded_in(state.path());
+        processes.forget_starts(&[]).unwrap();
+        let left = std::fs::read_dir(state.path().join("run-processes")).unwrap();
+        let left = left.map(|entry| entry.unwrap().path());
+        assert_eq!(
+            left.filter(|path| path.ends_with("lease-1.started"))
+                .count(),
+            0
+        );
+    }
+}

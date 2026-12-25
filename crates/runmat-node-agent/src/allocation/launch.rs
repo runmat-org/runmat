@@ -258,6 +258,12 @@ impl AllocationProcesses {
             server_url,
             clock_domain_nonce,
         } = context;
+        // The server gives out the start data once all files of the run are there.
+        let now = chrono::Utc::now().timestamp_millis();
+        let first_start = match &self.records {
+            Some(records) => records.first_start(&allocation.id, now)?,
+            None => now,
+        };
         if self.children.contains_key(&allocation.id) {
             return Err(AgentError::AllocationRejected(
                 "allocation already has a driver".to_string(),
@@ -340,7 +346,7 @@ impl AllocationProcesses {
             (
                 "RUNMAT_EXECUTION_RUN_END_UNIX_MILLIS",
                 run_end_millis(
-                    chrono::Utc::now().timestamp_millis(),
+                    first_start,
                     allocation.resources.maximum_wall_millis,
                     allocation.expires_at_millis,
                 )
@@ -394,6 +400,7 @@ impl AllocationProcesses {
             sandbox.stderr.clone(),
             ProcessLaunchAuthority::Driver {
                 spawn_evidence,
+                first_start,
                 clock,
                 finished_file,
             },
@@ -437,6 +444,10 @@ impl AllocationProcesses {
             };
             records.write(&mut self.table, run, process_id, descendants.marker())?;
         }
+        let started_at_millis = match &authority {
+            ProcessLaunchAuthority::Driver { first_start, .. } => *first_start,
+            ProcessLaunchAuthority::Worker { .. } => chrono::Utc::now().timestamp_millis(),
+        };
         let (worker_retirement, driver_clock, finished_file) = match authority {
             ProcessLaunchAuthority::Worker {
                 bootstrap, journal, ..
@@ -472,7 +483,7 @@ impl AllocationProcesses {
                 expires_at_millis: allocation.expires_at_millis,
                 maximum_memory_bytes: allocation.resources.memory_bytes,
                 maximum_wall_millis: allocation.resources.maximum_wall_millis,
-                started_at_millis: chrono::Utc::now().timestamp_millis(),
+                started_at_millis,
                 stderr,
                 descendants,
                 stopped: false,
@@ -726,6 +737,15 @@ impl AllocationProcesses {
         Ok(())
     }
 
+    /// Forget the first start of each allocation that the server does not list any more.
+    pub fn forget_starts(&self, leases: &[NodeAllocation]) -> AgentResult<()> {
+        let kept = |id: &str| self.contains(id) || leases.iter().any(|lease| lease.id == id);
+        match &self.records {
+            Some(records) => records.forget_starts(kept),
+            None => Ok(()),
+        }
+    }
+
     pub fn active_count(&self) -> usize {
         self.children.len()
     }
@@ -796,13 +816,10 @@ impl ManagedProcess {
     }
 
     /// When a run that finished in time must have stored its result: at the end of its
-    /// allocation, which nothing on this node can move, and never later than the system would
-    /// end the driver. An allocation that ends with the chosen time leaves no more than the clock.
+    /// allocation, which nothing on this node can move. An allocation that ends with the chosen
+    /// time leaves no more than the clock.
     fn upload_end_millis(&self) -> i64 {
-        let guard = clock_guard_seconds(self.maximum_wall_millis).saturating_mul(1_000);
-        self.expires_at_millis
-            .min(self.started_at_millis.saturating_add_unsigned(guard))
-            .max(self.clock_end_millis())
+        self.expires_at_millis.max(self.clock_end_millis())
     }
 
     /// Say why the process ended, in its own log and in that of the node agent.
@@ -824,12 +841,13 @@ fn allocation_limits(allocation: &NodeAllocation) -> ResourceLimits {
             machine_processor_count(),
         )),
         // Ends the process if the node agent is gone. A new agent does not take over a process
-        // of an earlier one, and the process then goes on until its time is over. This reaches
+        // of an earlier one, and the process then goes on until its allocation is over. This reaches
         // only the driver or worker process itself. Programs it started, such as Python, stay
         // unless they stop when their parent is gone; a system service that runs the node agent
         // ends them with it by default.
-        elapsed_seconds: Some(clock_guard_seconds(
-            allocation.resources.maximum_wall_millis,
+        elapsed_seconds: Some(alarm_seconds(
+            allocation.expires_at_millis,
+            chrono::Utc::now().timestamp_millis(),
         )),
         // Windows counts the processes of the run, as the node agent does elsewhere. The limit
         // of a Unix system counts all threads of the user, also those of other runs and
@@ -860,6 +878,15 @@ fn clock_guard_seconds(maximum_wall_millis: u64) -> u64 {
         .saturating_add(CLOCK_ROOM_SECONDS)
 }
 
+/// The elapsed time after which the system ends a process: some time after its allocation, which
+/// also covers the storing of a result. The clock of the node agent is the exact limit.
+fn alarm_seconds(expires_at_millis: i64, now_millis: i64) -> u64 {
+    u64::try_from(expires_at_millis.saturating_sub(now_millis))
+        .unwrap_or(0)
+        .div_ceil(1_000)
+        .saturating_add(CLOCK_ROOM_SECONDS)
+}
+
 /// The processor time a process can use until shortly after its clock has ended it.
 ///
 /// Processor time adds up over cores, and nothing keeps a process on the cores its run asked
@@ -870,7 +897,18 @@ fn processor_seconds(maximum_wall_millis: u64, processors: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{processor_seconds, run_end_millis};
+    use super::{alarm_seconds, processor_seconds, run_end_millis};
+
+    #[test]
+    fn the_system_ends_a_process_only_after_its_whole_allocation() {
+        let start = 1_000_000;
+        // One server adds an hour for sending the files to the chosen time, another does not.
+        for allocated in [3_600 + 3_720, 3_600 + 120] {
+            let alarm = alarm_seconds(start + allocated * 1_000, start);
+            assert_eq!(alarm, allocated as u64 + 120);
+        }
+        assert_eq!(alarm_seconds(start - 1, start), 120);
+    }
 
     #[test]
     fn a_driver_ends_after_the_chosen_time_or_before_its_lease() {
