@@ -61,7 +61,9 @@ pub use study::{
     MAXWELL_NONELECTROMAGNETIC_CONSTRAINT, MODULUS_TEMPERATURE_CODE, OBSERVATION_CODE,
     PROCEDURE_GRAPH_CODE,
 };
-pub(crate) use study::{fluid_boundary_refusal, fluid_step_initial_selection_supported};
+pub(crate) use study::{
+    conjugate_radiation_on_fluid, fluid_boundary_refusal, fluid_step_initial_selection_supported,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

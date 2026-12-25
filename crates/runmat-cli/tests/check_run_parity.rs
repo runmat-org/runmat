@@ -458,24 +458,40 @@ fn a_temperature_dependent_modulus_is_refused_by_nonlinear_thermal_stress() {
     );
 }
 
-/// A flow solve applies outlet pressure and, when it also solves heat, heat flux and
-/// convection. Radiation is refused by check and run before meshing; the thermal study that
-/// does solve it still checks clean (`radiating-bar.fea`, in the published examples).
+/// Only a study that also solves heat applies radiation, and only on outside faces of solids.
+/// Check and run refuse it anywhere else before meshing.
 #[test]
 fn radiation_in_a_flow_study_is_refused_by_check_and_run_alike() {
-    let cht = example("cht-plate-channel.fea").replace(
-        "    interface wetted {",
-        "    load surroundings {\n        thermal.radiation { target = geometry.cell.region.heater; ambient_temperature = 293.15 K; emissivity = 0.9 }\n    }\n    interface wetted {",
-    );
-    assert!(cht.contains("thermal.radiation"));
-    let fsi = example("flexible-duct.fea").replace(
+    let radiating = |source: &str, before: &str, target: &str| {
+        let source = source.replacen(
+            before,
+            &format!(
+                "    load surroundings {{\n        thermal.radiation {{ target = {target}; ambient_temperature = 293.15 K; emissivity = 0.9 }}\n    }}\n{before}"
+            ),
+            1,
+        );
+        assert!(source.contains("thermal.radiation"));
+        source
+    };
+    let fsi = radiating(
+        &example("flexible-duct.fea"),
         "    interface coupled_wall {",
-        "    load surroundings {\n        thermal.radiation { target = geometry.duct.region.mount; ambient_temperature = 293.15 K; emissivity = 0.9 }\n    }\n    interface coupled_wall {",
+        "geometry.duct.region.mount",
     );
-    assert!(fsi.contains("thermal.radiation"));
-    for source in [&cht, &fsi] {
+    let flow = radiating(
+        &example("fluid-plane-poiseuille.fea"),
+        "    load outlet",
+        "geometry.channel.region.outlet",
+    );
+    for source in [&fsi, &flow] {
         assert_check_and_run_agree(source, "fea.admission.boundary", None);
     }
+    let coolant = radiating(
+        &example("cht-plate-channel.fea"),
+        "    interface wetted {",
+        "geometry.cell.region.channel_wall",
+    );
+    assert_check_and_run_agree(&coolant, "fea.admission.radiation_target", None);
 }
 
 /// The published yielding-solid study turned into a `thermomechanical nonlinear` one: a solid

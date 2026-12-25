@@ -152,6 +152,7 @@ pub const FLUID_STRUCTURE_INTERFACE: StaticRule = StaticRule {
 pub const MODULUS_TEMPERATURE_CODE: &str = "fea.admission.modulus_temperature_coefficient";
 pub const MATERIAL_MASS_DENSITY_CODE: &str = "fea.admission.material_mass_density";
 pub const BOUNDARY_CODE: &str = "fea.admission.boundary";
+pub const RADIATION_TARGET_CODE: &str = "fea.admission.radiation_target";
 pub const OBSERVATION_CODE: &str = "fea.admission.observation";
 pub const ACCELERATOR_REQUIRED_CODE: &str = "fea.admission.accelerator_required";
 
@@ -194,6 +195,7 @@ pub fn admit_study(
     if family == AdmittedFamily::Nonlinear {
         issues.extend(super::nonlinear_solid::authored_refusal(realized).map(StaticRule::issue));
     }
+    admit_conjugate_radiation(realized, &mut issues);
     admit_observations(realized, family, &mut issues);
     if issues.is_empty() {
         Ok(family)
@@ -476,7 +478,9 @@ pub(crate) fn fluid_boundary_refusal(
         family == PhysicsFamily::Coupled(CoupledPhysicsFamily::ConjugateHeatTransfer);
     let applied = match kind {
         BoundaryKind::FluidOutletPressure => true,
-        BoundaryKind::ThermalHeatFlux | BoundaryKind::ThermalConvection => conjugate_heat,
+        BoundaryKind::ThermalHeatFlux
+        | BoundaryKind::ThermalConvection
+        | BoundaryKind::ThermalRadiation => conjugate_heat,
         _ => false,
     };
     (!applied).then(|| AdmissionIssue {
@@ -487,7 +491,7 @@ pub(crate) fn fluid_boundary_refusal(
             kind.authored_name(),
             family_label(family),
             if conjugate_heat {
-                "fluid.outlet_pressure, thermal.heat_flux and thermal.convection"
+                "fluid.outlet_pressure, thermal.heat_flux, thermal.convection and thermal.radiation"
             } else {
                 "fluid.outlet_pressure only"
             }
@@ -515,6 +519,96 @@ fn admit_boundaries(
             ));
         }
     }
+}
+
+/// The solids of a conjugate study radiate to their surroundings. A face the model itself names
+/// as a boundary of the flow or as a side of an interface is no outside face of a solid; the
+/// run repeats the rule on the mesh, where every other fluid face shows.
+fn admit_conjugate_radiation(realized: &RealizedStudy, issues: &mut Vec<AdmissionIssue>) {
+    use runmat_analysis_core::{AuthoredBoundaryKind, AuthoredRegionSource};
+    if !realized.sequence.steps.iter().any(|step| {
+        step.family == PhysicsFamily::Coupled(CoupledPhysicsFamily::ConjugateHeatTransfer)
+    }) {
+        return;
+    }
+    let models = || std::iter::once(&realized.model).chain(&realized.included_models);
+    let flow_face = |target: &AuthoredRegionSource| {
+        let outlet = models()
+            .flat_map(|model| &model.boundaries)
+            .any(|boundary| {
+                matches!(
+                    boundary.kind,
+                    AuthoredBoundaryKind::FluidOutletPressure { .. }
+                ) && boundary.target == *target
+            });
+        if outlet {
+            return Some("an outlet");
+        }
+        models()
+            .flat_map(|model| &model.constraints)
+            .find_map(|constraint| {
+                let face = match constraint.kind {
+                    AuthoredConstraintKind::FluidVelocity { .. } => "an inlet",
+                    AuthoredConstraintKind::FluidMovingWall { .. }
+                    | AuthoredConstraintKind::FluidNoSlipWall { .. }
+                    | AuthoredConstraintKind::FluidSlipWall { .. } => "a wetted wall",
+                    AuthoredConstraintKind::FluidSymmetry { .. }
+                    | AuthoredConstraintKind::FluidPressureReference { .. } => {
+                        "a face of the fluid"
+                    }
+                    _ => return None,
+                };
+                let mut named = false;
+                constraint
+                    .kind
+                    .visit_targets(|held| named |= held.region == *target);
+                named.then_some(face)
+            })
+    };
+    // The solid side of a wetted wall has no flow condition of its own: its partner has.
+    let interface_face = |target: &AuthoredRegionSource| {
+        models()
+            .flat_map(|model| &model.interfaces)
+            .find(|interface| interface.primary == *target || interface.secondary == *target)
+            .map(|interface| {
+                let wetted = [&interface.primary, &interface.secondary]
+                    .into_iter()
+                    .any(|side| flow_face(side) == Some("a wetted wall"));
+                if wetted {
+                    "a wetted wall"
+                } else {
+                    "an interface between two bodies"
+                }
+            })
+    };
+    for boundary in models().flat_map(|model| &model.boundaries) {
+        if !matches!(boundary.kind, AuthoredBoundaryKind::ThermalRadiation { .. }) {
+            continue;
+        }
+        let Some(face) = flow_face(&boundary.target).or_else(|| interface_face(&boundary.target))
+        else {
+            continue;
+        };
+        let target = match &boundary.target {
+            AuthoredRegionSource::Geometry(region) => &region.region_id,
+            AuthoredRegionSource::ModelInput(input) => &input.input_id,
+        };
+        issues.push(AdmissionIssue {
+            code: RADIATION_TARGET_CODE,
+            pending: None,
+            message: format!(
+                "Radiation load `{}` acts on `{target}`, which is {face}. {RADIATION_ON_SOLIDS}",
+                boundary.boundary_id
+            ),
+        });
+    }
+}
+
+const RADIATION_ON_SOLIDS: &str = "In a study that solves flow and heat together, `thermal.radiation` acts only on outside faces of solids.";
+
+/// The same refusal for a fluid face that only the mesh identifies.
+pub(crate) fn conjugate_radiation_on_fluid(load: &str) -> String {
+    format!("Radiation load `{load}` acts on a face of the fluid. {RADIATION_ON_SOLIDS}")
 }
 
 /// A flow step starts fresh. A transient step may also select its authored initial state

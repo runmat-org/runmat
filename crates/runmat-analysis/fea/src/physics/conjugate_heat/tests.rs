@@ -13,6 +13,7 @@ use runmat_meshing_core::{
 };
 
 mod prescribed_temperatures;
+mod radiation;
 
 pub(crate) const PLATE: f64 = 0.2;
 pub(crate) const HEIGHT: f64 = 1.0;

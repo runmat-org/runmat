@@ -1656,6 +1656,45 @@ fn transient_conjugate_heat_check_requires_and_admits_its_initial_temperature() 
     );
 }
 
+/// Radiation in a conjugate heat transfer study leaves outside faces of the solids. `runmat check`
+/// admits it on the plate's outer face and refuses the faces the model names as fluid.
+#[test]
+fn conjugate_heat_check_admits_radiation_on_solids_only() {
+    let temp = TempDir::new().unwrap();
+    let examples = repository_fixture(&temp).join("docs/simulation/examples");
+    let source = fs::read_to_string(examples.join("cht-plate-channel.fea")).unwrap();
+    for (face, refused_as) in [
+        ("heater", None),
+        ("wetted_wall", Some("a wetted wall")),
+        ("channel_wall", Some("a wetted wall")),
+        ("lid", Some("a wetted wall")),
+        ("inlet", Some("an inlet")),
+        ("outlet", Some("an outlet")),
+    ] {
+        let radiating = source.replacen(
+            "    interface wetted {",
+            &format!(
+                "    load surroundings {{\n        thermal.radiation {{\n            target = geometry.cell.region.{face}\n            ambient_temperature = 293.15 K\n            emissivity = 0.9\n        }}\n    }}\n    interface wetted {{"
+            ),
+            1,
+        );
+        assert_ne!(radiating, source);
+        let report = check_variant(&temp, &format!("cht-radiation-{face}.fea"), &radiating);
+        let Some(kind) = refused_as else {
+            assert_eq!(report["status"], "valid", "{report}");
+            continue;
+        };
+        assert_eq!(report["status"], "invalid", "{report}");
+        let sentence = format!(
+            "Radiation load `surroundings` acts on `{face}`, which is {kind}. In a study that solves flow and heat together, `thermal.radiation` acts only on outside faces of solids."
+        );
+        assert!(
+            report["diagnostics"].to_string().contains(&sentence),
+            "{face}: {report}"
+        );
+    }
+}
+
 /// A linear structural study cannot open, close or slide a contact, so an authored contact
 /// interface is an error in both `check` and `run`, never a silently ignored member.
 #[test]

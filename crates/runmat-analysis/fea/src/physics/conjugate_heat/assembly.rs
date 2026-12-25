@@ -1,5 +1,6 @@
 //! Element, boundary and interface contributions of the conjugate energy equation.
 use super::{
+    radiation::RadiatingFace,
     velocity::{lift, CellVelocity},
     ConjugateHeatError as Error, ConjugateHeatInput,
 };
@@ -45,6 +46,8 @@ pub(super) struct AssembledEnergy {
     pub velocity: Vec<Option<CellVelocity>>,
     pub interfaces: Vec<InterfacePlan>,
     pub boundary: Vec<BoundaryTerm>,
+    /// Radiating outside faces of the solids; their loss is not part of `full` or `rhs`.
+    pub radiation: Vec<RadiatingFace>,
     /// Volumetric generation W/m^3 per element (zero where none applies).
     pub generation_w_per_m3: Vec<f64>,
     pub dirichlet: Vec<Option<f64>>,
@@ -52,6 +55,8 @@ pub(super) struct AssembledEnergy {
     /// Heat capacity of every dof (transient energy storage).
     pub capacity: RealSparseMatrix,
     pub rhs: Vec<f64>,
+    /// The generated and applied heat of `rhs`, without the ambient part of convection, W.
+    pub applied: Vec<f64>,
     pub constrained: RealSparseMatrix,
     pub constrained_rhs: Vec<f64>,
 }
@@ -273,6 +278,7 @@ pub(super) fn assemble(input: &ConjugateHeatInput<'_>) -> Result<AssembledEnergy
         .map_err(|e| Error::InvalidDetail(e.to_string()))?;
     let mut generation = vec![0.0; p.elements.len()];
     let mut boundary = Vec::new();
+    let mut radiation = Vec::new();
     for excitation in excitations.iter() {
         match &excitation.kind {
             RealizedExcitationKind::HeatGeneration(value) => {
@@ -359,6 +365,36 @@ pub(super) fn assemble(input: &ConjugateHeatInput<'_>) -> Result<AssembledEnergy
                     });
                 }
             }
+            BoundaryOperator::ThermalRadiation {
+                ambient_temperature,
+                emissivity,
+            } => {
+                let ambient = sample_prescribed_temperature(
+                    ambient_temperature,
+                    &input.model.signals,
+                    sample,
+                )
+                .map_err(|e| Error::InvalidDetail(e.to_string()))?;
+                if ambient.imaginary != 0.0 {
+                    return Err(Error::Unsupported("complex ambient temperature"));
+                }
+                for face in exterior_faces(p, &b.target)? {
+                    let f = &p.boundary_faces[face];
+                    let element = f.adjacent_element_indices[0];
+                    if velocity[element].is_some() {
+                        return Err(Error::InvalidDetail(
+                            crate::admission::conjugate_radiation_on_fluid(&b.boundary_id),
+                        ));
+                    }
+                    radiation.push(RadiatingFace {
+                        face,
+                        element,
+                        dofs: dofs.face_dofs(f, element),
+                        ambient_k: ambient.real,
+                        emissivity: *emissivity,
+                    });
+                }
+            }
             BoundaryOperator::FluidOutletPressure { .. } => {}
             _ => {
                 return Err(Error::Unsupported(
@@ -424,6 +460,7 @@ pub(super) fn assemble(input: &ConjugateHeatInput<'_>) -> Result<AssembledEnergy
     let mut full = new_assembler(&pattern)?;
     let mut capacity = new_assembler(&pattern)?;
     let mut rhs = vec![0.0; dofs.count()];
+    let mut applied = vec![0.0; dofs.count()];
     for index in 0..p.elements.len() {
         let parts = element_operator(
             p,
@@ -436,6 +473,7 @@ pub(super) fn assemble(input: &ConjugateHeatInput<'_>) -> Result<AssembledEnergy
         let n = d.len();
         for i in 0..n {
             rhs[d[i]] += parts.load[i];
+            applied[d[i]] += parts.load[i];
             for j in 0..n {
                 full.add(d[i], d[j], parts.total(i, j));
                 capacity.add(d[i], d[j], parts.capacity[i * n + j]);
@@ -450,6 +488,9 @@ pub(super) fn assemble(input: &ConjugateHeatInput<'_>) -> Result<AssembledEnergy
         let n = d.len();
         for i in 0..n {
             rhs[d[i]] += load[i];
+            if matches!(term, BoundaryTerm::HeatFlux { .. }) {
+                applied[d[i]] += load[i];
+            }
             for j in 0..n {
                 full.add(d[i], d[j], matrix[i * n + j]);
             }
@@ -485,17 +526,19 @@ pub(super) fn assemble(input: &ConjugateHeatInput<'_>) -> Result<AssembledEnergy
         velocity,
         interfaces,
         boundary,
+        radiation,
         generation_w_per_m3: generation,
         dirichlet,
         full,
         capacity,
         rhs,
+        applied,
         constrained,
         constrained_rhs,
     })
 }
 
-fn new_assembler(pattern: &SparsePattern) -> Result<RealSparseAssembler, Error> {
+pub(super) fn new_assembler(pattern: &SparsePattern) -> Result<RealSparseAssembler, Error> {
     let mut a = RealSparseAssembler::with_pattern(
         pattern
             .try_clone()

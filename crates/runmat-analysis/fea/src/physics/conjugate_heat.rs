@@ -11,18 +11,25 @@
 //! interface shares the conformal interface nodes. A finite conductance or contact resistance
 //! gives the interface nodes a second, side-owned degree of freedom joined by
 //! `q = h (T_a − T_b)`, which transfers exactly the heat it removes from the other side.
+//! Radiation from outside faces of the solids to their surroundings makes the system nonlinear;
+//! the steady solve and each transient interval then iterate as heat conduction does.
 //! The retained evidence reports the heat crossing each interface as seen from each side,
 //! the global energy balance and the algebraic residual; cold recovery re-evaluates them
 //! from the retained temperatures without solving again.
 
 mod assembly;
 mod evidence;
+mod radiation;
 mod velocity;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use crate::{
     algebra::{spmv, RealSparseMatrix},
+    contracts::{
+        ThermalNonlinearSampleEvidence, THERMAL_MAXIMUM_BACKTRACKING_TRIALS,
+        THERMAL_MAXIMUM_NEWTON_CORRECTIONS,
+    },
     excitation::ExcitationSamplePoint,
     properties::CompiledPropertyMap,
     solve::shared_sparse::{ambient_plan, control, with_plan, CsrArrays},
@@ -78,6 +85,13 @@ pub enum ConjugateHeatError {
         iterations: u32,
         relative_residual: Option<f64>,
     },
+    // The words heat conduction uses for the same iteration.
+    #[error("thermal radiation Newton exhausted {THERMAL_MAXIMUM_NEWTON_CORRECTIONS} corrections")]
+    RadiationCorrectionsExhausted,
+    #[error(
+        "thermal radiation line search exhausted {THERMAL_MAXIMUM_BACKTRACKING_TRIALS} trials"
+    )]
+    RadiationLineSearchExhausted,
 }
 
 /// Borrowed authored, geometric and flow authority. Nothing here is a solver default.
@@ -104,6 +118,9 @@ pub struct ConjugateHeatResult {
     /// Second-side interface temperatures, keyed by projection node index, in node order.
     pub interface_second_side_temperature_k: Vec<(usize, f64)>,
     pub linear_iterations: u64,
+    /// Newton acceptance of a study with a radiation load; absent when the system is linear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nonlinear: Option<ThermalNonlinearSampleEvidence>,
     pub evidence: ConjugateHeatEvidence,
 }
 
@@ -146,6 +163,10 @@ impl<'a> ConjugateHeatProblem<'a> {
         self.system.dofs.count()
     }
 
+    fn radiates(&self) -> bool {
+        !self.system.radiation.is_empty()
+    }
+
     /// Maximum-width retained result of this operator: exact node, jump-dof and interface
     /// cardinalities with placeholder values, for wire and residency profiles.
     pub fn result_shape(&self) -> ConjugateHeatResult {
@@ -160,6 +181,15 @@ impl<'a> ConjugateHeatProblem<'a> {
             temperature_k,
             interface_second_side_temperature_k: second,
             linear_iterations: 0,
+            nonlinear: self.radiates().then_some(ThermalNonlinearSampleEvidence {
+                time_s: runmat_types::physical::Time::new(0.0),
+                iteration_count: THERMAL_MAXIMUM_NEWTON_CORRECTIONS,
+                backtracking_count: THERMAL_MAXIMUM_NEWTON_CORRECTIONS
+                    * THERMAL_MAXIMUM_BACKTRACKING_TRIALS,
+                relative_equilibrium_residual: 0.0,
+                relative_increment: 0.0,
+                power_scale_w: runmat_types::physical::Power::new(0.0),
+            }),
             evidence: ConjugateHeatEvidence {
                 algebraic_relative_residual: 0.0,
                 interfaces: self
@@ -180,6 +210,7 @@ impl<'a> ConjugateHeatProblem<'a> {
                 energy: ConjugateEnergyBalance {
                     applied_heat_w: 0.0,
                     convective_loss_w: 0.0,
+                    radiative_loss_w: self.radiates().then_some(0.0),
                     enthalpy_outflow_w: 0.0,
                     prescribed_temperature_heat_w: 0.0,
                     stored_heat_rate_w: 0.0,
@@ -192,6 +223,10 @@ impl<'a> ConjugateHeatProblem<'a> {
     pub fn solve(&self) -> Result<ConjugateHeatResult, ConjugateHeatError> {
         if crate::is_fea_cancelled() {
             return Err(ConjugateHeatError::Cancelled);
+        }
+        if self.radiates() {
+            let solution = radiation::solve(&self.input, &self.system, None)?;
+            return self.radiating_result(solution, None);
         }
         let (values, iterations) = solve_linear(
             &self.system.constrained,
@@ -215,8 +250,46 @@ impl<'a> ConjugateHeatProblem<'a> {
             temperature_k,
             interface_second_side_temperature_k: second,
             linear_iterations: iterations,
+            nonlinear: None,
             evidence,
         })
+    }
+
+    fn radiating_result(
+        &self,
+        solution: radiation::RadiatingSolution,
+        departure: Option<(&[f64], f64)>,
+    ) -> Result<ConjugateHeatResult, ConjugateHeatError> {
+        let values = solution.temperature_k;
+        let evidence = evidence::evaluate(&self.input, &self.system, &values, departure)?;
+        if !evidence.accepted(self.input.policy.linear_relative_tolerance) {
+            return Err(ConjugateHeatError::InvalidDetail(format!(
+                "conjugate energy residual {:e} exceeds the linear target",
+                evidence.algebraic_relative_residual
+            )));
+        }
+        let (temperature_k, second) = self
+            .system
+            .dofs
+            .split(&values)
+            .map_err(ConjugateHeatError::InvalidDetail)?;
+        Ok(ConjugateHeatResult {
+            temperature_k,
+            interface_second_side_temperature_k: second,
+            linear_iterations: solution.linear_iterations,
+            nonlinear: Some(solution.evidence),
+            evidence,
+        })
+    }
+
+    /// A radiating study retains a converged Newton iteration; a linear one retains none.
+    fn nonlinear_accepted(&self, original: &ConjugateHeatResult) -> bool {
+        match &original.nonlinear {
+            Some(accepted) => {
+                self.radiates() && accepted.satisfies(self.input.policy.linear_relative_tolerance)
+            }
+            None => !self.radiates(),
+        }
     }
 
     /// One backward-Euler interval from `departure`, with this problem's sources and prescribed
@@ -237,6 +310,11 @@ impl<'a> ConjugateHeatProblem<'a> {
                 &departure.interface_second_side_temperature_k,
             )
             .map_err(ConjugateHeatError::InvalidDetail)?;
+        if self.radiates() {
+            let interval = Some((previous.as_slice(), duration_s));
+            let solution = radiation::solve(&self.input, &self.system, interval)?;
+            return self.radiating_result(solution, interval);
+        }
         let effective = RealSparseMatrix::scaled_sum(
             &[
                 (1.0, &self.system.full),
@@ -298,6 +376,7 @@ impl<'a> ConjugateHeatProblem<'a> {
             temperature_k,
             interface_second_side_temperature_k: second,
             linear_iterations: iterations,
+            nonlinear: None,
             evidence,
         })
     }
@@ -333,6 +412,7 @@ impl<'a> ConjugateHeatProblem<'a> {
         )?;
         if !evidence.accepted(self.input.policy.linear_relative_tolerance)
             || evidence != original.evidence
+            || !self.nonlinear_accepted(original)
         {
             return Err(ConjugateHeatError::Invalid(
                 "retained interval does not satisfy the conjugate energy equations",
@@ -344,6 +424,7 @@ impl<'a> ConjugateHeatProblem<'a> {
     /// A uniform state, such as an authored initial temperature, as a departure result.
     pub fn uniform_state(&self, temperature_k: f64) -> ConjugateHeatResult {
         let mut shape = self.result_shape();
+        shape.nonlinear = None;
         shape.temperature_k.fill(temperature_k);
         for (_, t) in &mut shape.interface_second_side_temperature_k {
             *t = temperature_k;
@@ -361,7 +442,12 @@ impl<'a> ConjugateHeatProblem<'a> {
                 &original.interface_second_side_temperature_k,
             )
             .map_err(ConjugateHeatError::InvalidDetail)?;
-        if original.linear_iterations > MAXIMUM_REFINEMENT_STEPS {
+        let solves = if self.radiates() {
+            THERMAL_MAXIMUM_NEWTON_CORRECTIONS as u64
+        } else {
+            1
+        };
+        if original.linear_iterations > solves * MAXIMUM_REFINEMENT_STEPS {
             return Err(ConjugateHeatError::Invalid(
                 "retained linear iteration count",
             ));
@@ -372,7 +458,7 @@ impl<'a> ConjugateHeatProblem<'a> {
                 "retained temperatures do not satisfy the conjugate energy equations",
             ));
         }
-        if evidence != original.evidence {
+        if evidence != original.evidence || !self.nonlinear_accepted(original) {
             return Err(ConjugateHeatError::Invalid(
                 "retained conjugate heat evidence substitution",
             ));

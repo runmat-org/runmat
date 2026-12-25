@@ -1,6 +1,7 @@
 //! Interface heat balances and global energy closure evaluated from retained temperatures.
 use super::{
     assembly::{boundary_operator, element_operator, AssembledEnergy, BoundaryTerm, InterfaceLaw},
+    radiation::radiation_error,
     ConjugateHeatError as Error, ConjugateHeatInput,
 };
 use crate::algebra::spmv;
@@ -31,6 +32,10 @@ pub struct ConjugateEnergyBalance {
     pub applied_heat_w: f64,
     /// Heat lost through convection boundaries, h ∫ (T − T_ambient), W.
     pub convective_loss_w: f64,
+    /// Heat radiated to the surroundings, ε σ ∫ (T⁴ − T_ambient⁴), W; absent when the model
+    /// has no radiation load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radiative_loss_w: Option<f64>,
     /// Net enthalpy carried out of the fluid, ρ c ∮ T u·n over its boundary faces, W.
     pub enthalpy_outflow_w: f64,
     /// Heat removed at prescribed-temperature nodes (their equation reactions), W.
@@ -80,7 +85,30 @@ pub(super) fn evaluate(
         return Err(Error::Invalid("temperature dof values"));
     }
     // Free equations: (A + C/Δt) T − b − C T_old/Δt; prescribed dofs must hold their values.
-    let action = spmv(&system.full, values).map_err(|e| Error::Operator(e.to_string()))?;
+    // Radiation is not linear in T; its nodal loss joins the action at these temperatures. The
+    // heat received from the surroundings scales the residual as h T_ambient does in `rhs`.
+    let mut action = spmv(&system.full, values).map_err(|e| Error::Operator(e.to_string()))?;
+    let radiation = system
+        .radiation
+        .iter()
+        .map(|face| face.form(p, |dof| values[dof]).map(|form| (face, form)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(radiation_error)?;
+    let mut received = vec![
+        0.0;
+        if radiation.is_empty() {
+            0
+        } else {
+            values.len()
+        }
+    ];
+    for (face, form) in &radiation {
+        let ambient = face.received(p).map_err(radiation_error)?;
+        for (i, &dof) in face.dofs.iter().enumerate() {
+            action[dof] += form.outward_nodal_power_w[i];
+            received[dof] += form.outward_nodal_power_w[i].abs() + ambient.outward_nodal_power_w[i];
+        }
+    }
     let storage = match departure {
         Some((previous, dt)) => {
             if previous.len() != values.len() || !(dt > 0.0) {
@@ -111,6 +139,9 @@ pub(super) fn evaluate(
                     .hypot(system.rhs[d])
                     .hypot(stored)
                     .hypot(action[d]);
+                if let Some(received) = received.get(d) {
+                    denominator = denominator.hypot(*received);
+                }
             }
         }
     }
@@ -120,7 +151,9 @@ pub(super) fn evaluate(
     if algebraic_relative_residual
         > ACCEPTED_RESIDUAL_MULTIPLE * input.policy.linear_relative_tolerance
     {
-        algebraic_relative_residual = match departure_from_uniform(system, values, departure) {
+        algebraic_relative_residual = match departure_from_uniform(system, values, departure)
+            .filter(|_| radiation.is_empty())
+        {
             Some(departure) => departure,
             None => {
                 let supplied = (0..values.len())
@@ -191,6 +224,19 @@ pub(super) fn evaluate(
             }
         }
         contributions.push((element, dofs, local));
+    }
+    let radiative_loss = (!radiation.is_empty()).then(|| {
+        radiation
+            .iter()
+            .map(|(_, form)| form.outward_power_w)
+            .sum::<f64>()
+    });
+    for (face, form) in &radiation {
+        contributions.push((
+            face.element,
+            face.dofs.clone(),
+            form.outward_nodal_power_w[..face.dofs.len()].to_vec(),
+        ));
     }
 
     let mut interfaces = Vec::with_capacity(system.interfaces.len());
@@ -325,18 +371,22 @@ pub(super) fn evaluate(
         .filter(|&d| system.dirichlet[d].is_some())
         .map(|d| action[d] + storage.as_ref().map_or(0.0, |s| s[d]) - system.rhs[d])
         .sum::<f64>();
-    let imbalance = applied - convective_loss - enthalpy_outflow - reaction - stored_rate;
+    let radiated = radiative_loss.unwrap_or(0.0);
+    let imbalance =
+        applied - convective_loss - enthalpy_outflow - reaction - stored_rate - radiated;
     let scale = applied.abs()
         + convective_loss.abs()
         + enthalpy_outflow.abs()
         + reaction.abs()
-        + stored_rate.abs();
+        + stored_rate.abs()
+        + radiated.abs();
     Ok(ConjugateHeatEvidence {
         algebraic_relative_residual,
         interfaces,
         energy: ConjugateEnergyBalance {
             applied_heat_w: applied,
             convective_loss_w: convective_loss,
+            radiative_loss_w: radiative_loss,
             enthalpy_outflow_w: enthalpy_outflow,
             prescribed_temperature_heat_w: reaction,
             stored_heat_rate_w: stored_rate,
