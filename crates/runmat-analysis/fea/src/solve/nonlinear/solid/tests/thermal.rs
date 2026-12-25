@@ -197,3 +197,36 @@ fn thermal_strain_binds_the_basis_identity() {
     // A thermal model without the assembly's thermal profile is refused.
     assert!(CanonicalNonlinearSolidBasis::prepare(&model, &cold_mesh, &cold_summary).is_err());
 }
+
+/// A compiled model reaches the solver without the authored study's admission. The solver
+/// refuses a modulus that changes with temperature itself, before it assembles anything.
+#[test]
+fn a_compiled_model_with_a_temperature_dependent_modulus_is_refused() {
+    let vary = |model: &mut runmat_analysis_core::AnalysisModel| {
+        for material in &mut model.materials {
+            let thermal = material.thermal.as_mut().unwrap();
+            thermal.modulus_temp_coeff_per_k =
+                runmat_types::physical::InverseTemperature::new(-0.005);
+        }
+    };
+    let admit = crate::solve::nonlinear::require_fixed_structural_nonlinear;
+    let (mut heated, _, _) = heated_restrained_tetrahedron(ElementOrder::Tet4);
+    admit(&heated).unwrap();
+    vary(&mut heated);
+    let error = admit(&heated)
+        .expect_err("the solver holds the elastic modulus constant")
+        .to_string();
+    assert!(
+        error.contains("`modulus_temperature_coefficient` to `0 K^-1`"),
+        "{error}"
+    );
+    // Without a temperature the coefficient has no effect, so a mechanical step keeps it.
+    let (mut mechanical, _, _) = fixture(ElementOrder::Tet4, true);
+    let refusal = |model: &runmat_analysis_core::AnalysisModel| {
+        crate::admission::nonlinear_solid_refusal(model, &model.sequence.steps[0])
+            .map(|rule| rule.code)
+    };
+    let constant = refusal(&mechanical);
+    vary(&mut mechanical);
+    assert_eq!(refusal(&mechanical), constant);
+}

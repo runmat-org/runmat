@@ -7,7 +7,7 @@ use runmat_analysis_core::{
     SignalDomainKind, SignalId, StructuralKinematics,
 };
 
-use super::study::StaticRule;
+use super::study::{StaticRule, MODULUS_TEMPERATURE_CODE};
 
 pub const NONLINEAR_SOLID_CODE: &str = "fea.admission.nonlinear_solid";
 
@@ -31,6 +31,14 @@ const THERMAL_CONTACT: StaticRule =
 const LOAD: StaticRule = rule("a nonlinear structural analysis takes force, traction, pressure and body-force loads, and a prescribed temperature field when it is thermomechanical");
 const FOLLOWER: StaticRule = rule("follower loads change direction with the deformed surface and require `kinematics = large_deformation`");
 const VARYING_LOAD: StaticRule = rule("a nonlinear structural analysis scales constant loads by its load factor; time-varying and generated signals are not supported");
+
+/// `admit_study` names the material and its coefficient; this is the same limit for a compiled
+/// model that never passed through it.
+const VARYING_MODULUS: StaticRule = StaticRule {
+    code: MODULUS_TEMPERATURE_CODE,
+    pending: None,
+    message: "a `thermomechanical nonlinear` analysis holds the elastic modulus constant: set every material's `modulus_temperature_coefficient` to `0 K^-1`, or run a `thermomechanical steady` analysis",
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LoadKind {
@@ -132,8 +140,18 @@ pub(super) fn authored_refusal(realized: &RealizedStudy) -> Option<StaticRule> {
     })
 }
 
-/// Apply the same rule to the compiled model of one nonlinear step.
+/// Apply the same rule to the compiled model of one nonlinear step, and refuse a modulus that
+/// changes with temperature: the solve would integrate the stress with the modulus at the
+/// reference temperature.
 pub(crate) fn compiled_refusal(model: &AnalysisModel, step: &ProcedureStep) -> Option<StaticRule> {
+    if step.family == PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical)
+        && model
+            .materials
+            .iter()
+            .any(|material| material.temperature_elasticity().is_some())
+    {
+        return Some(VARYING_MODULUS);
+    }
     refusal(&Input {
         step,
         thermomechanical_domain: model.thermo_mechanical.is_some(),
