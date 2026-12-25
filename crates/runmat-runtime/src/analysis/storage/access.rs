@@ -202,6 +202,24 @@ impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {
             .map_err(AnalysisPublicationError::from)?
             .export_original_field(run_id, field_id, maximum)
     }
+    fn initial_field_ids(
+        &self,
+        run_id: &str,
+        maximum: u64,
+    ) -> Result<Option<Vec<String>>, AnalysisPublicationError> {
+        self.access_with_budget(false, maximum)
+            .map_err(AnalysisPublicationError::from)?
+            .startable_fields(run_id, maximum)
+    }
+    fn newest_startable_runs(
+        &self,
+        maximum_runs: usize,
+        maximum_bytes: u64,
+    ) -> Result<StartableRuns, AnalysisPublicationError> {
+        self.access_with_budget(false, maximum_bytes)
+            .map_err(AnalysisPublicationError::from)?
+            .newest_startable_runs(maximum_runs)
+    }
 
     fn commit_publication(
         &self,

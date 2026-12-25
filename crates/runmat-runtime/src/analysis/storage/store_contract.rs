@@ -10,6 +10,18 @@ pub trait AnalysisArtifactStore: Send + Sync {
         field_id: &str,
         maximum_bytes: u64,
     ) -> Result<Option<runmat_analysis_fea::execution::InitialFieldBinding>, AnalysisPublicationError>;
+    /// Ids of a saved run's fields that can start a study; `None` when there is no such run.
+    fn initial_field_ids(
+        &self,
+        run_id: &str,
+        maximum_bytes: u64,
+    ) -> Result<Option<Vec<String>>, AnalysisPublicationError>;
+    /// The newest saved runs with a field that can start a study.
+    fn newest_startable_runs(
+        &self,
+        maximum_runs: usize,
+        maximum_bytes: u64,
+    ) -> Result<StartableRuns, AnalysisPublicationError>;
 
     /// Publish one privately prepared closed inventory; no child is made visible first.
     fn commit_publication(

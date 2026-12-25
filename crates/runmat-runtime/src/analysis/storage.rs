@@ -31,7 +31,7 @@ mod assessment;
 mod initial_fields;
 mod metadata_identity;
 pub use initial_fields::{
-    export_initial_field, resolve_initial_field_references, resolve_initial_fields,
+    export_initial_field, resolve_initial_field_references, resolve_initial_fields, StartableRuns,
 };
 use metadata_identity::persisted_run_digest;
 mod discovery;

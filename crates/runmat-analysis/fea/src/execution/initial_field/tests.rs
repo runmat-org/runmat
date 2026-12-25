@@ -2,9 +2,7 @@ use super::*;
 use crate::execution::{
     FieldRecoveryRequestIdentity, SequenceIdentity, SolverResultIdentity, StepIdentity,
 };
-use crate::results::field::{
-    RecoveredFieldDefinition, RecoveredFieldEntityCounts, RecoveredFieldSample,
-};
+use crate::results::field::{RecoveredFieldEntityCounts, RecoveredFieldSample};
 use runmat_analysis_core::{
     AnalysisField, AnalysisFieldValues, Displacement, InitialConditionTarget,
     InitialConditionValue, Temperature,
@@ -302,4 +300,15 @@ fn a_field_saved_for_part_of_the_mesh_is_not_a_start() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("covers only part of the mesh"), "{error}");
+    // Only the whole field is offered as a start.
+    assert!(can_start_a_study(whole.fields()[0].definition()));
+    assert!(!can_start_a_study(
+        input.artifact().fields()[0].definition()
+    ));
+    let sound = artifact(
+        ObservationQuantity::AcousticPressure,
+        ObservationValueShape::Scalar,
+        vec![300.; 4],
+    );
+    assert!(!can_start_a_study(sound.fields()[0].definition()));
 }

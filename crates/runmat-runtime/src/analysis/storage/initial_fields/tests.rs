@@ -146,6 +146,18 @@ fn original_selected_field_survives_closed_publication_and_cold_bounded_read() {
             .export_initial_field(&run.run_id, "missing", LIMIT)
             .unwrap()
             .is_none());
+        assert_eq!(
+            store.initial_field_ids(&run.run_id, LIMIT).unwrap(),
+            Some(vec![field_id.to_owned()])
+        );
+        assert_eq!(store.initial_field_ids("no_such_run", LIMIT).unwrap(), None);
+        assert_eq!(
+            store.newest_startable_runs(5, LIMIT).unwrap(),
+            StartableRuns {
+                run_ids: vec![run.run_id.clone()],
+                saved: 1
+            }
+        );
     }
     let cold = FilesystemAnalysisArtifactStore::new(root.clone());
     assert_eq!(
@@ -291,7 +303,121 @@ fn authored_selection_resolves_once_and_rejects_reference_substitution() {
     let InitialValue::FieldArtifact(reference) = &mut condition.value else {
         unreachable!()
     };
-    reference.content_digest = Digest::sha256(b"substituted-field").to_string();
+    // A missing field or run is named, with what to write instead.
+    let mut absent = reference.clone();
+    absent.field_id = "displacement".into();
+    let error = resolve_initial_field_references([&absent].into_iter(), LIMIT)
+        .unwrap_err()
+        .to_string();
+    let expected = format!(
+        "Run `{}` has no saved field `displacement`. Fields that can start a study: `{}`.",
+        run.run_id, reference.field_id
+    );
+    assert!(error.contains(&expected), "{error}");
+    absent.artifact_id = "no_such_run".into();
+    let error = resolve_initial_field_references([&absent].into_iter(), LIMIT)
+        .unwrap_err()
+        .to_string();
+    let expected = format!(
+        "There is no saved run `no_such_run` in this project. Its saved runs: `{}`.",
+        run.run_id
+    );
+    assert!(error.contains(&expected), "{error}");
+
+    // Either wrong checksum stops the start, and the message gives both right ones.
+    let right = reference.clone();
+    let wrong = Digest::sha256(b"substituted-field").to_string();
+    for (content, topology) in [
+        (&wrong, &right.topology_digest),
+        (&right.content_digest, &wrong),
+    ] {
+        let mut selected = right.clone();
+        selected.content_digest = content.clone();
+        selected.topology_digest = topology.clone();
+        let error = resolve_initial_field_references([&selected].into_iter(), LIMIT)
+            .unwrap_err()
+            .to_string();
+        let expected = format!(
+            "The saved field `{}` of run `{}` doesn't match the checksums in the study. The right ones are: content_digest = \"{}\", topology_digest = \"{}\". If this is the result you want to start from, copy them into `field_artifact`.",
+            right.field_id, run.run_id, right.content_digest, right.topology_digest
+        );
+        assert!(error.contains(&expected), "{error}");
+    }
+    reference.content_digest = wrong;
     assert!(resolve_initial_fields(&model, &step, LIMIT).is_err());
     reset_artifact_store_for_tests();
+}
+
+#[test]
+fn a_long_history_is_named_by_its_first_and_last_sample() {
+    let reference = runmat_analysis_core::InitialFieldArtifactRef {
+        artifact_id: "heated".into(),
+        content_digest: String::new(),
+        topology_digest: String::new(),
+        field_id: "temperature".into(),
+    };
+    let history = (0..12).map(|n| format!("thermal.temperature.{n}"));
+    let fields = history.chain(["structural.displacement".to_owned()]);
+    assert_eq!(
+        resolution::missing_field(&reference, fields.collect()),
+        "Run `heated` has no saved field `temperature`. Fields that can start a study: `thermal.temperature.0` to `thermal.temperature.11` (12 saved samples), `structural.displacement`."
+    );
+    assert_eq!(
+        resolution::missing_field(&reference, Vec::new()),
+        "Run `heated` has no saved field `temperature`. None of its fields can start a study."
+    );
+}
+
+#[test]
+fn a_missing_run_is_told_apart_from_a_project_without_runs() {
+    let saved = |run_ids: &[&str], saved| {
+        let run_ids = run_ids.iter().map(|id| id.to_string()).collect();
+        resolution::missing_run("absent", Some(StartableRuns { run_ids, saved }))
+    };
+    assert_eq!(
+        saved(&["later", "earlier"], 3),
+        "There is no saved run `absent` in this project. Its saved runs: `later`, `earlier`."
+    );
+    assert_eq!(
+        saved(&[], 1),
+        "There is no saved run `absent` in this project. None of its saved runs has a field that can start a study."
+    );
+    assert_eq!(
+        saved(&[], 0),
+        "This project has no saved runs yet. Run a study first."
+    );
+    let empty = InMemoryAnalysisArtifactStore::new();
+    assert_eq!(
+        empty.newest_startable_runs(5).unwrap(),
+        StartableRuns::default()
+    );
+}
+
+#[test]
+fn the_five_newest_runs_are_listed_newest_first() {
+    let _guard = tests::analysis_test_guard();
+    reset_artifact_store_for_tests();
+    let (run, artifact) = source();
+    let catalog = artifact.manifest().unwrap();
+    let mut newest = catalog::StartableRunsBuilder::new(5);
+    for hour in [3, 0, 6, 1, 5, 2, 4] {
+        let created = format!("2020-01-01T0{hour}:00:00Z");
+        let prepared = preparation::prepare_run_artifact(&run, created).unwrap();
+        let mut record = prepared.persisted;
+        record.metadata.run_id = format!("run_{hour}");
+        // A run without saved start fields is counted and not listed.
+        record.original_fields = (hour != 5).then(|| catalog.clone());
+        newest
+            .add(&PersistedAnalysisArtifact::Standard(Box::new(record)))
+            .unwrap();
+    }
+    assert_eq!(
+        newest.finish(),
+        StartableRuns {
+            run_ids: ["run_6", "run_4", "run_3", "run_2", "run_1"]
+                .map(String::from)
+                .to_vec(),
+            saved: 7
+        }
+    );
 }

@@ -45,6 +45,20 @@ impl AnalysisArtifactStore for InMemoryAnalysisArtifactStore {
     {
         self.export_original_field(run_id, field_id, maximum)
     }
+    fn initial_field_ids(
+        &self,
+        run_id: &str,
+        maximum: u64,
+    ) -> Result<Option<Vec<String>>, AnalysisPublicationError> {
+        self.startable_fields(run_id, maximum)
+    }
+    fn newest_startable_runs(
+        &self,
+        maximum_runs: usize,
+        _maximum_bytes: u64,
+    ) -> Result<StartableRuns, AnalysisPublicationError> {
+        self.newest_startable_runs(maximum_runs)
+    }
 
     fn commit_publication(
         &self,

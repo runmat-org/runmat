@@ -8,7 +8,7 @@ use runmat_execution::Digest;
 use serde::{Deserialize, Serialize};
 
 use crate::results::field::{
-    RecoveredField, RecoveredFieldArtifact, RecoveredFieldEntityDomain,
+    RecoveredField, RecoveredFieldArtifact, RecoveredFieldDefinition, RecoveredFieldEntityDomain,
     RecoveredFieldNumericRepresentation,
 };
 
@@ -134,12 +134,7 @@ impl InitialFieldBinding {
         }
         let field = self.selected_field()?;
         let definition = field.definition();
-        if definition.quantity() != quantity
-            || definition.location() != FieldLocation::Node
-            || definition.entity_domain() != RecoveredFieldEntityDomain::Nodes
-            || !definition.value_shape().is_storage_equivalent_to(&shape)
-            || definition.numeric_representation() != RecoveredFieldNumericRepresentation::Real
-        {
+        if definition.quantity() != quantity || !is_nodal(definition, &shape) {
             return Err(invalid(
                 "quantity, nodal location, shape or real representation differs",
             ));
@@ -184,6 +179,28 @@ impl<'a> AdmittedInitialField<'a> {
     pub const fn values(self) -> &'a [f64] {
         self.values
     }
+}
+
+/// A saved field that `admit` can take for one of the starts a solver reads from a field.
+pub fn can_start_a_study(definition: &RecoveredFieldDefinition) -> bool {
+    let shape = match definition.quantity() {
+        ObservationQuantity::Temperature | ObservationQuantity::FluidPressure => {
+            ObservationValueShape::Scalar
+        }
+        ObservationQuantity::Displacement
+        | ObservationQuantity::Velocity
+        | ObservationQuantity::FluidVelocity => ObservationValueShape::Vector3,
+        _ => return false,
+    };
+    is_nodal(definition, &shape) && definition.support().is_complete()
+}
+
+/// One real value of `shape` at mesh nodes.
+fn is_nodal(definition: &RecoveredFieldDefinition, shape: &ObservationValueShape) -> bool {
+    definition.location() == FieldLocation::Node
+        && definition.entity_domain() == RecoveredFieldEntityDomain::Nodes
+        && definition.value_shape().is_storage_equivalent_to(shape)
+        && definition.numeric_representation() == RecoveredFieldNumericRepresentation::Real
 }
 
 fn requirement(

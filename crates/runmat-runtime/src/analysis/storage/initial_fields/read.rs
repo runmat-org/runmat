@@ -74,6 +74,42 @@ fn reconstruct(
 }
 
 impl InMemoryAnalysisArtifactStore {
+    pub(in crate::analysis::storage) fn newest_startable_runs(
+        &self,
+        maximum_runs: usize,
+    ) -> Result<StartableRuns, AnalysisPublicationError> {
+        let runs = self
+            .runs
+            .read()
+            .map_err(|_| "field source store poisoned")?;
+        let mut newest = catalog::StartableRunsBuilder::new(maximum_runs);
+        for record in runs.values() {
+            newest.add(record)?;
+        }
+        Ok(newest.finish())
+    }
+
+    pub(in crate::analysis::storage) fn startable_fields(
+        &self,
+        run_id: &str,
+        maximum: u64,
+    ) -> Result<Option<Vec<String>>, AnalysisPublicationError> {
+        validate_run_id_token(run_id)?;
+        let runs = self
+            .runs
+            .read()
+            .map_err(|_| "field source store poisoned")?;
+        match runs.get(run_id) {
+            None => Ok(None),
+            Some(PersistedAnalysisArtifact::Standard(run)) => {
+                publication::resident(run.as_ref(), maximum)?;
+                validate_persisted_run(run, run_id)?;
+                Ok(Some(catalog::startable(run)))
+            }
+            Some(_) => Ok(Some(Vec::new())),
+        }
+    }
+
     pub(in crate::analysis::storage) fn export_original_field(
         &self,
         run_id: &str,
@@ -122,6 +158,27 @@ impl InMemoryAnalysisArtifactStore {
     }
 }
 impl access::FilesystemAccess<'_> {
+    pub(in crate::analysis::storage) fn newest_startable_runs(
+        &self,
+        maximum_runs: usize,
+    ) -> Result<StartableRuns, AnalysisPublicationError> {
+        let mut newest = catalog::StartableRunsBuilder::new(maximum_runs);
+        let unread = self.visit_persisted_runs(|record| newest.add(&record))?;
+        newest.add_unread(unread.len());
+        Ok(newest.finish())
+    }
+
+    pub(in crate::analysis::storage) fn startable_fields(
+        &self,
+        run_id: &str,
+        maximum: u64,
+    ) -> Result<Option<Vec<String>>, AnalysisPublicationError> {
+        self.with_source_record(run_id, maximum, |record| match record {
+            PersistedAnalysisArtifact::Standard(run) => Ok(catalog::startable(run)),
+            _ => Ok(Vec::new()),
+        })
+    }
+
     pub(in crate::analysis::storage) fn export_original_field(
         &self,
         run_id: &str,
@@ -129,6 +186,34 @@ impl access::FilesystemAccess<'_> {
         maximum: u64,
     ) -> Result<Option<InitialFieldBinding>, AnalysisPublicationError> {
         validate_field_id(field_id)?;
+        let field = self.with_source_record(run_id, maximum, |record| {
+            let PersistedAnalysisArtifact::Standard(run) = record else {
+                return Ok(None);
+            };
+            let Some(catalog::OriginalFieldSource {
+                catalog,
+                entry,
+                field,
+            }) = catalog::select(run, field_id)?
+            else {
+                return Ok(None);
+            };
+            let _construction = self.reserve_resident(workspace(field, self.remaining_bytes())?)?;
+            reconstruct(run_id, catalog, entry, field, |digest| {
+                self.read_chunk(digest).map_err(|e| e.to_string())
+            })
+            .map(Some)
+        })?;
+        Ok(field.flatten())
+    }
+
+    /// Reads one saved run, checked against its publication; `None` when there is no such run.
+    fn with_source_record<T>(
+        &self,
+        run_id: &str,
+        maximum: u64,
+        read: impl FnOnce(&PersistedAnalysisArtifact) -> Result<T, AnalysisPublicationError>,
+    ) -> Result<Option<T>, AnalysisPublicationError> {
         let Some((path, expected, remaining)) = self.assessment_record_path(run_id, maximum)?
         else {
             return Ok(None);
@@ -145,21 +230,6 @@ impl access::FilesystemAccess<'_> {
                 return Err("field source differs from committed publication".into());
             }
         }
-        let PersistedAnalysisArtifact::Standard(run) = record else {
-            return Ok(None);
-        };
-        let Some(catalog::OriginalFieldSource {
-            catalog,
-            entry,
-            field,
-        }) = catalog::select(&run, field_id)?
-        else {
-            return Ok(None);
-        };
-        let _construction = self.reserve_resident(workspace(field, self.remaining_bytes())?)?;
-        reconstruct(run_id, catalog, entry, field, |digest| {
-            self.read_chunk(digest).map_err(|e| e.to_string())
-        })
-        .map(Some)
+        read(&record).map(Some)
     }
 }

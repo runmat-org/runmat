@@ -62,3 +62,88 @@ pub(super) fn select<'a>(
         field,
     }))
 }
+
+/// Saved fields a start can read, by id: one id per saved sample, in sample order.
+pub(super) fn startable(run: &PersistedRunArtifact) -> Vec<String> {
+    let fields = run.original_fields.iter().flat_map(|c| &c.fields);
+    let mut ids = fields
+        .filter(|entry| can_start_a_study(&entry.definition))
+        .map(|entry| entry.definition.field_id().to_owned())
+        .collect::<Vec<_>>();
+    ids.sort_by_cached_key(|id| {
+        let (name, sample) = split_sample(id);
+        (name.to_owned(), sample)
+    });
+    // An id with several samples can't be named by a study.
+    let mut unique = Vec::<String>::new();
+    for samples in ids.chunk_by(|a, b| a == b) {
+        if let [id] = samples {
+            unique.push(id.clone());
+        }
+    }
+    unique
+}
+
+/// `thermal.temperature.12` is sample 12 of `thermal.temperature`.
+pub(super) fn split_sample(id: &str) -> (&str, Option<u64>) {
+    match id.rsplit_once('.') {
+        Some((name, sample)) if sample.parse::<u64>().is_ok() => (name, sample.parse().ok()),
+        _ => (id, None),
+    }
+}
+
+/// Saved runs a start can name, newest first.
+#[derive(Debug, Default, PartialEq)]
+pub struct StartableRuns {
+    pub run_ids: Vec<String>,
+    /// Every saved run, with or without a field that can start a study.
+    pub saved: usize,
+}
+
+pub(super) struct StartableRunsBuilder {
+    maximum: usize,
+    saved: usize,
+    newest: Vec<(DateTime<Utc>, String)>,
+}
+
+impl StartableRunsBuilder {
+    pub(super) fn new(maximum: usize) -> Self {
+        Self {
+            maximum,
+            saved: 0,
+            newest: Vec::new(),
+        }
+    }
+
+    pub(super) fn add(
+        &mut self,
+        record: &PersistedAnalysisArtifact,
+    ) -> Result<(), AnalysisPublicationError> {
+        self.saved += 1;
+        let PersistedAnalysisArtifact::Standard(run) = record else {
+            return Ok(());
+        };
+        if startable(run).is_empty() {
+            return Ok(());
+        }
+        let created = DateTime::parse_from_rfc3339(&run.created_at)
+            .map_err(|error| format!("saved run has an invalid creation time: {error}"))?;
+        self.newest
+            .push((created.to_utc(), run.metadata.run_id.clone()));
+        self.newest.sort_by(|a, b| b.cmp(a));
+        self.newest.truncate(self.maximum);
+        Ok(())
+    }
+
+    /// Studies saved by another version of RunMat: there, but not readable.
+    pub(super) fn add_unread(&mut self, studies: usize) {
+        self.saved += studies;
+    }
+
+    pub(super) fn finish(self) -> StartableRuns {
+        StartableRuns {
+            run_ids: self.newest.into_iter().map(|(_, id)| id).collect(),
+            saved: self.saved,
+        }
+    }
+}
