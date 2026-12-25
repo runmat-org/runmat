@@ -73,22 +73,22 @@ const DICT: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OVERWRITE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Overwrite",
-    ty: BuiltinParamType::PropertyValue,
-    arity: BuiltinParamArity::Optional,
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Overwrite=tf replaces an existing secret (default false).",
 };
 const WRITEMODE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "WriteMode",
-    ty: BuiltinParamType::PropertyValue,
-    arity: BuiltinParamArity::Optional,
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
     default: None,
     description: "\"add\" (default), \"merge\" or \"replace\".",
 };
 const KEYS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Keys",
-    ty: BuiltinParamType::PropertyValue,
-    arity: BuiltinParamArity::Optional,
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Metadata keys to remove.",
 };
@@ -101,7 +101,7 @@ const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name=Value",
-    ty: BuiltinParamType::PropertyValue,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Overwrite, FileType, Encoding or ExpandVariables.",
@@ -128,8 +128,58 @@ fn infer_any(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInferenc
         ValueFact::unknown(DynamicReason::RuntimeValue),
     )
 }
+pub struct SecretOptionForm {
+    pub prefix: usize,
+    pub names: &'static [&'static str],
+}
+
+impl SecretOptionForm {
+    pub fn resolve(&self, name: &str) -> Option<&'static str> {
+        self.names
+            .iter()
+            .copied()
+            .find(|candidate| candidate.eq_ignore_ascii_case(name))
+    }
+}
+
+pub fn secret_option_form(entry: &BuiltinCatalogEntry) -> Option<SecretOptionForm> {
+    let (prefix, names): (usize, &'static [&'static str]) = match entry.identity.name {
+        "setSecret" => (1, &["Overwrite"]),
+        "setSecretMetadata" => (2, &["WriteMode"]),
+        "removeSecretMetadata" => (1, &["Keys"]),
+        "importSecrets" => (1, &["Overwrite", "FileType", "Encoding", "ExpandVariables"]),
+        _ => return None,
+    };
+    Some(SecretOptionForm { prefix, names })
+}
+
 fn infer_none(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), Vec::new())
+    let mut result = infer_any(request, entry);
+    if let Some(form) = secret_option_form(entry) {
+        if let Some(indices) = entry
+            .descriptor
+            .option_names(form.prefix, request.arguments.len())
+        {
+            for index in indices {
+                if let Some(name) = request.literals.literal_string_at(index) {
+                    if form.resolve(&name).is_none() {
+                        result
+                            .diagnostics
+                            .push(crate::catalog::inference::argument_error(
+                                "RM-CATALOG-SECRET-OPTION",
+                                format!(
+                                    "{}: expected one of {}",
+                                    entry.identity.name,
+                                    form.names.join(", ")
+                                ),
+                                index,
+                            ));
+                    }
+                }
+            }
+        }
+    }
+    result
 }
 
 /// getSecret, isSecret, listSecrets and getSecretMetadata read the session's

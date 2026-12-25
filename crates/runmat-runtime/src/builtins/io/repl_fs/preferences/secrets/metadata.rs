@@ -245,7 +245,10 @@ pub(crate) async fn get_secret_metadata_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    too_many_outputs("getSecretMetadata", runtime.as_ref(), 1)?;
+    too_many_outputs(
+        &runmat_builtins::GETSECRETMETADATA_CATALOG_ENTRY,
+        runtime.as_ref(),
+    )?;
     let supplied = super::supplied_values(&args);
     let [name] = supplied.as_slice() else {
         return Err(error(
@@ -301,7 +304,10 @@ pub(crate) async fn set_secret_metadata_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     const BUILTIN: &str = "setSecretMetadata";
-    too_many_outputs(BUILTIN, runtime.as_ref(), 0)?;
+    too_many_outputs(
+        &runmat_builtins::SETSECRETMETADATA_CATALOG_ENTRY,
+        runtime.as_ref(),
+    )?;
     let supplied = super::supplied_values(&args);
     let [name, metadata, rest @ ..] = supplied.as_slice() else {
         return Err(error(
@@ -313,7 +319,7 @@ pub(crate) async fn set_secret_metadata_builtin(
     let name = secret_name(name, BUILTIN)?;
     let incoming = dictionary_metadata(metadata, BUILTIN)?;
     let mut mode = WriteMode::Add;
-    for (_, value) in options(rest, BUILTIN, &["WriteMode"])? {
+    for (_, value) in options(rest, &runmat_builtins::SETSECRETMETADATA_CATALOG_ENTRY)? {
         mode = match text_scalar(value)
             .map(|text| text.to_ascii_lowercase())
             .as_deref()
@@ -348,7 +354,10 @@ pub(crate) async fn remove_secret_metadata_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     const BUILTIN: &str = "removeSecretMetadata";
-    too_many_outputs(BUILTIN, runtime.as_ref(), 0)?;
+    too_many_outputs(
+        &runmat_builtins::REMOVESECRETMETADATA_CATALOG_ENTRY,
+        runtime.as_ref(),
+    )?;
     let supplied = super::supplied_values(&args);
     let [name, rest @ ..] = supplied.as_slice() else {
         return Err(error(
@@ -359,7 +368,7 @@ pub(crate) async fn remove_secret_metadata_builtin(
     };
     let name = secret_name(name, BUILTIN)?;
     let mut keys = None;
-    for (_, value) in options(rest, BUILTIN, &["Keys"])? {
+    for (_, value) in options(rest, &runmat_builtins::REMOVESECRETMETADATA_CATALOG_ENTRY)? {
         keys = Some(key_list(value).ok_or_else(|| {
             error(
                 BUILTIN,

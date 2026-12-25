@@ -114,6 +114,18 @@ fn set_secret_prompts_without_echo_and_honors_overwrite() {
     crate::interaction::push_queued_response(Ok(crate::interaction::InteractionResponse::Line(
         VALUE.into(),
     )));
+    for args in [
+        vec![text("Prompted"), text("Overwrite")],
+        vec![text("Prompted"), text(VALUE), Value::Bool(true)],
+    ] {
+        let error = call(set_secret_builtin(
+            Some(runtime.clone()),
+            builtin_arguments(args),
+        ))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:setSecret:InvalidOption"));
+        assert_no_value(&error);
+    }
     call(set_secret_builtin(
         Some(runtime.clone()),
         builtin_arguments(vec![text("Prompted")]),

@@ -125,7 +125,10 @@ pub(crate) async fn import_secrets_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    too_many_outputs(BUILTIN, runtime.as_ref(), 0)?;
+    too_many_outputs(
+        &runmat_builtins::IMPORTSECRETS_CATALOG_ENTRY,
+        runtime.as_ref(),
+    )?;
     let supplied = super::supplied_values(&args);
     let [file, rest @ ..] = supplied.as_slice() else {
         return Err(error(
@@ -144,11 +147,7 @@ pub(crate) async fn import_secrets_builtin(
     let mut overwrite = false;
     let mut expand = true;
     let mut file_type = String::from("auto");
-    for (option, value) in options(
-        rest,
-        BUILTIN,
-        &["Overwrite", "FileType", "Encoding", "ExpandVariables"],
-    )? {
+    for (option, value) in options(rest, &runmat_builtins::IMPORTSECRETS_CATALOG_ENTRY)? {
         match option {
             "Overwrite" => overwrite = logical_option(value, BUILTIN, option)?,
             "ExpandVariables" => expand = logical_option(value, BUILTIN, option)?,

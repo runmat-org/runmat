@@ -35,10 +35,13 @@ fn required(
 }
 
 fn too_many_outputs(
-    builtin: &'static str,
+    entry: &'static runmat_builtins::BuiltinCatalogEntry,
     runtime: Option<&RuntimeContext>,
-    limit: usize,
 ) -> BuiltinResult<()> {
+    let builtin = entry.identity.name;
+    let Some(limit) = entry.descriptor.output_limit(None) else {
+        return Ok(());
+    };
     match crate::output_count::current_output_count_in(runtime) {
         Some(count) if count > limit => Err(error(
             builtin,
@@ -74,34 +77,33 @@ pub(super) fn secret_name(value: &Value, builtin: &'static str) -> BuiltinResult
     SecretName::parse(&text).map_err(|cause| cause.into_runtime_error(builtin, None))
 }
 
-/// Name-value pairs after `positional` leading arguments.
 pub(super) fn options<'a>(
     args: &'a [Value],
-    builtin: &'static str,
-    allowed: &[&'static str],
+    entry: &'static runmat_builtins::BuiltinCatalogEntry,
 ) -> BuiltinResult<Vec<(&'static str, &'a Value)>> {
-    if !args.len().is_multiple_of(2) {
-        return Err(error(
-            builtin,
-            "InvalidOption",
-            format!("{builtin}: name-value arguments must come in pairs"),
-        ));
-    }
-    args.chunks(2)
-        .map(|pair| {
-            let name = text_scalar(&pair[0]).unwrap_or_default();
-            allowed
-                .iter()
-                .find(|candidate| candidate.eq_ignore_ascii_case(&name))
-                .map(|candidate| (*candidate, &pair[1]))
+    let builtin = entry.identity.name;
+    let form = runmat_builtins::secret_option_form(entry)
+        .ok_or_else(|| error(builtin, "InvalidOption", "No options declared"))?;
+    let offsets = entry
+        .descriptor
+        .option_offsets(form.prefix, args.len())
+        .ok_or_else(|| {
+            error(
+                builtin,
+                "InvalidOption",
+                format!("{builtin}: name-value arguments must come in pairs"),
+            )
+        })?;
+    offsets
+        .map(|index| {
+            let name = text_scalar(&args[index]).unwrap_or_default();
+            form.resolve(&name)
+                .map(|key| (key, &args[index + 1]))
                 .ok_or_else(|| {
                     error(
                         builtin,
                         "InvalidOption",
-                        format!(
-                            "{builtin}: unknown option '{name}'; expected one of {}",
-                            allowed.join(", ")
-                        ),
+                        format!("{builtin}: expected one of {}", form.names.join(", ")),
                     )
                 })
         })
@@ -195,7 +197,7 @@ pub(crate) async fn get_secret_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    too_many_outputs("getSecret", runtime.as_ref(), 1)?;
+    too_many_outputs(&runmat_builtins::GETSECRET_CATALOG_ENTRY, runtime.as_ref())?;
     let supplied = supplied_values(&args);
     let [name] = supplied.as_slice() else {
         return Err(error(
@@ -218,7 +220,7 @@ pub(crate) async fn is_secret_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    too_many_outputs("isSecret", runtime.as_ref(), 1)?;
+    too_many_outputs(&runmat_builtins::ISSECRET_CATALOG_ENTRY, runtime.as_ref())?;
     let supplied = supplied_values(&args);
     let [name] = supplied.as_slice() else {
         return Err(error(
@@ -294,7 +296,7 @@ pub(crate) async fn set_secret_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    too_many_outputs("setSecret", runtime.as_ref(), 0)?;
+    too_many_outputs(&runmat_builtins::SETSECRET_CATALOG_ENTRY, runtime.as_ref())?;
     let supplied = supplied_values(&args);
     let Some((name, rest)) = supplied.as_slice().split_first() else {
         return Err(error(
@@ -305,7 +307,7 @@ pub(crate) async fn set_secret_builtin(
     };
     let name = secret_name(name, "setSecret")?;
     let mut overwrite = false;
-    for (option, value) in options(rest, "setSecret", &["Overwrite"])? {
+    for (option, value) in options(rest, &runmat_builtins::SETSECRET_CATALOG_ENTRY)? {
         overwrite = logical_option(value, "setSecret", option)?;
     }
     let runtime = required(runtime, "setSecret")?;
@@ -347,7 +349,10 @@ pub(crate) async fn remove_secret_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    too_many_outputs("removeSecret", runtime.as_ref(), 0)?;
+    too_many_outputs(
+        &runmat_builtins::REMOVESECRET_CATALOG_ENTRY,
+        runtime.as_ref(),
+    )?;
     let supplied = supplied_values(&args);
     let [name] = supplied.as_slice() else {
         return Err(error(
@@ -378,7 +383,10 @@ pub(crate) async fn rename_secret_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    too_many_outputs("renameSecret", runtime.as_ref(), 0)?;
+    too_many_outputs(
+        &runmat_builtins::RENAMESECRET_CATALOG_ENTRY,
+        runtime.as_ref(),
+    )?;
     let supplied = supplied_values(&args);
     let [from, to] = supplied.as_slice() else {
         return Err(error(
@@ -426,7 +434,10 @@ pub(crate) async fn list_secrets_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    too_many_outputs("listSecrets", runtime.as_ref(), 1)?;
+    too_many_outputs(
+        &runmat_builtins::LISTSECRETS_CATALOG_ENTRY,
+        runtime.as_ref(),
+    )?;
     if !args.is_empty() {
         return Err(error(
             "listSecrets",

@@ -1080,6 +1080,12 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "setSecret",
+        "setSecretMetadata",
+        "removeSecretMetadata",
+        "renameSecret",
+        "removeSecret",
+        "importSecrets",
         "deal",
         "gather",
         "ctc",
@@ -1122,6 +1128,12 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "setSecret" | "removeSecretMetadata" | "importSecrets" => {
+                        !inputs.is_multiple_of(2) && outputs == 0
+                    }
+                    "setSecretMetadata" => inputs >= 2 && inputs.is_multiple_of(2) && outputs == 0,
+                    "renameSecret" => inputs == 2 && outputs == 0,
+                    "removeSecret" => inputs == 1 && outputs == 0,
                     "parquetread" | "memmapfile" => !inputs.is_multiple_of(2) && outputs <= 1,
                     "parquetwrite" => inputs >= 2 && inputs.is_multiple_of(2) && outputs == 0,
                     "which" => inputs >= 1 && outputs <= 1,
