@@ -43,6 +43,14 @@ fn input_parser_error_with_detail(
     } else {
         format!("{}: {detail}", error.message)
     };
+    parser_diagnostic(builtin, error, message)
+}
+
+fn parser_diagnostic(
+    builtin: &'static str,
+    error: &'static BuiltinErrorDescriptor,
+    message: String,
+) -> RuntimeError {
     let mut builder = build_runtime_error(message).with_builtin(builtin);
     if let Some(identifier) = error.identifier {
         builder = builder.with_identifier(identifier);
@@ -481,6 +489,17 @@ fn register(
     Ok(parser)
 }
 
+fn rejected_value(name: &str, callback: &Value) -> RuntimeError {
+    let Ok(function) = super::function_handle_text::function_handle_text(callback) else {
+        return input_parser_error_with_detail(PARSE_NAME, &INPUT_PARSER_ERROR_VALIDATION, name);
+    };
+    parser_diagnostic(
+        PARSE_NAME,
+        &INPUT_PARSER_ERROR_VALIDATION,
+        format!("The value of '{name}' is invalid. It must satisfy the function: {function}."),
+    )
+}
+
 async fn accepts(
     runtime: Option<&crate::context::RuntimeContext>,
     callback: &Value,
@@ -551,11 +570,7 @@ async fn parse_builtin(
     let validate = async |name: &str, value: &Value| -> BuiltinResult<()> {
         if let Some(callback) = validators.fields.get(name) {
             if !accepts(runtime.as_ref(), callback, value).await? {
-                return Err(input_parser_error_with_detail(
-                    PARSE_NAME,
-                    &INPUT_PARSER_ERROR_VALIDATION,
-                    name,
-                ));
+                return Err(rejected_value(name, callback));
             }
         }
         Ok(())
@@ -577,11 +592,7 @@ async fn parse_builtin(
                 if text {
                     break;
                 }
-                return Err(input_parser_error_with_detail(
-                    PARSE_NAME,
-                    &INPUT_PARSER_ERROR_VALIDATION,
-                    name.as_ref(),
-                ));
+                return Err(rejected_value(name.as_ref(), callback));
             }
         } else if text || (expand && matches!(value, Value::Struct(_))) {
             break;
@@ -869,6 +880,16 @@ mod tests {
 
     #[test]
     fn invalid_parser_name_arity_and_unknown_parameter_have_stable_identifiers() {
+        let rejected = rejected_value("label", &Value::function_handle("ischar".into()));
+        assert_eq!(
+            rejected.identifier(),
+            INPUT_PARSER_ERROR_VALIDATION.identifier
+        );
+        assert_eq!(
+            rejected.message(),
+            "The value of 'label' is invalid. It must satisfy the function: ischar."
+        );
+
         let err =
             run_add_parameter(Value::Num(1.0), Value::from("x"), Value::Num(0.0)).unwrap_err();
         assert_eq!(err.identifier(), Some("RunMat:inputParser:InvalidParser"));
