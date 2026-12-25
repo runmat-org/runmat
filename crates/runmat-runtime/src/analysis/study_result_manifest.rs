@@ -20,6 +20,22 @@ pub(super) struct StudyResultManifest<Workloads, NumericalEvidence> {
     public_run: AnalysisStudyRunData,
 }
 
+/// The runs of a saved study, read without its plans and numerical evidence.
+#[derive(serde::Deserialize)]
+struct SavedStudyRuns {
+    public_run: SavedStudySteps,
+}
+
+#[derive(serde::Deserialize)]
+struct SavedStudySteps {
+    steps: Vec<SavedStudyStep>,
+}
+
+#[derive(serde::Deserialize)]
+struct SavedStudyStep {
+    run_id: String,
+}
+
 pub(super) fn load_for_reassessment(
     definition: Digest,
     path: &std::path::Path,
@@ -28,8 +44,24 @@ pub(super) fn load_for_reassessment(
     (CompiledAnalysisStudy, AnalysisStudyRunData),
     super::structural_study::StudyEvidenceReadError,
 > {
-    let store = super::storage::capture_artifact_store()?;
-    let payload = store
+    let payload = load_payload(path, maximum_bytes)?;
+    // Before the study itself is read: this version may not know every entry of an earlier one,
+    // and a study without criteria is refused as well.
+    let saved = <SavedStudyRuns as serde::Deserialize>::deserialize(&payload)
+        .map_err(|error| error.to_string())?;
+    for step in &saved.public_run.steps {
+        if let Some(origin) = super::storage::record_origin(&step.run_id)? {
+            origin.admit(&step.run_id, super::storage::ResultUse::Assess)?;
+        }
+    }
+    decode(definition, payload)
+}
+
+fn load_payload(
+    path: &std::path::Path,
+    maximum_bytes: u64,
+) -> Result<serde_json::Value, super::structural_study::StudyEvidenceReadError> {
+    super::storage::capture_artifact_store()?
         .load_publication_manifest_path(path, maximum_bytes)
         .map_err(|e| match e {
             super::storage::AssessmentStoreError::ResourceLimit => {
@@ -38,7 +70,16 @@ pub(super) fn load_for_reassessment(
             super::storage::AssessmentStoreError::Invalid(message) => {
                 super::structural_study::StudyEvidenceReadError::Invalid(message)
             }
-        })?;
+        })
+}
+
+pub(super) fn decode(
+    definition: Digest,
+    payload: serde_json::Value,
+) -> Result<
+    (CompiledAnalysisStudy, AnalysisStudyRunData),
+    super::structural_study::StudyEvidenceReadError,
+> {
     // Opaque family-owned numerical values are not duplicated into an assessment input. The
     // evidence envelope authenticates them; scalar lookup uses the individual run's store.
     let manifest: StudyResultManifest<serde::de::IgnoredAny, serde::de::IgnoredAny> =
@@ -57,7 +98,28 @@ pub(super) fn load_for_reassessment(
     {
         return Err("saved study publication differs from its compiled revision".into());
     }
+    for step in &manifest.public_run.steps {
+        // Only a result that is recorded as another release's may hold unchecked plans.
+        if has_unchecked_usage(step)
+            && !super::storage::record_origin(&step.run_id)?.is_some_and(|origin| origin.view_only)
+        {
+            return Err(format!(
+                "the memory plans of result `{}` differ from the plans of this version",
+                step.run_id
+            )
+            .into());
+        }
+    }
     Ok((manifest.compiled, manifest.public_run))
+}
+
+fn has_unchecked_usage(step: &super::AnalysisStudyStepRunData) -> bool {
+    use super::{AnalysisStudyStepNumericalResultData as Data, PublishedResourceUsage::Unchecked};
+    match &step.numerical_result {
+        Data::StructuralResponseSpectrum(result) => matches!(result.resource_usage, Unchecked(_)),
+        Data::StructuralRandomResponse(result) => matches!(result.resource_usage, Unchecked(_)),
+        Data::Standard | Data::AcousticFrequency(_) | Data::StructuralFrequency(_) => false,
+    }
 }
 
 impl<Workloads, NumericalEvidence> StudyResultManifest<Workloads, NumericalEvidence> {
@@ -117,7 +179,8 @@ pub fn read_saved_study_publication(
     path: &std::path::Path,
     maximum_bytes: u64,
 ) -> Result<AnalysisStudyRunData, String> {
-    load_for_reassessment(definition, path, maximum_bytes)
+    load_payload(path, maximum_bytes)
+        .and_then(|payload| decode(definition, payload))
         .map(|(_, publication)| publication)
         .map_err(|error| format!("{error:?}"))
 }

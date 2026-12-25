@@ -362,7 +362,7 @@ pub(in crate::analysis) fn complete_response_spectrum_study(
         numerical_result: crate::analysis::StructuralResponseSpectrumResultsData {
             numerical_receipt: numerical.response_numerical_receipt,
             accuracy,
-            resource_usage: numerical.response_resource_usage,
+            resource_usage: numerical.response_resource_usage.into(),
             publication: numerical.response_publication,
         },
         persistence: persisted.run,

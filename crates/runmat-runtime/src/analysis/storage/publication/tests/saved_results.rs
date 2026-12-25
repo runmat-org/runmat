@@ -6,11 +6,13 @@
 //! folder.
 use super::*;
 use crate::analysis::assessment::{reassess_saved_study, AssessmentEvaluationLimits};
+use crate::analysis::study_result_manifest::{decode, read_saved_study_publication};
 use crate::analysis::{
     analysis_field_page_by_run_id_op, analysis_results_by_run_id_op, analysis_results_compare_op,
     analysis_results_extrema_by_run_id_op, analysis_trends_op, AnalysisFieldPageValues,
     AnalysisFieldRequestOptions, AnalysisFieldSelection, AnalysisResultsCompareQuery,
-    AnalysisResultsExtremaRequest, AnalysisResultsQuery, AnalysisTrendsQuery,
+    AnalysisResultsExtremaRequest, AnalysisResultsQuery, AnalysisStudyRunData,
+    AnalysisStudyStepNumericalResultData, AnalysisTrendsQuery, PublishedResourceUsage,
 };
 use serde_json::Value;
 use std::fs;
@@ -372,15 +374,9 @@ fn results_of_earlier_releases_are_refused_where_this_version_must_have_solved_t
                 }
             }
             // No criteria: the study is refused for what it is, not for what is asked of it.
-            for publication in folders(&root.join("publications")) {
-                let path = publication.join("manifest.json");
-                let manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            for (definition, path, _) in manifests(root) {
                 let refused = reassess_saved_study(
-                    manifest["study_definition_digest"]
-                        .as_str()
-                        .unwrap()
-                        .parse()
-                        .unwrap(),
+                    definition,
                     &path,
                     &[],
                     AssessmentEvaluationLimits::default(),
@@ -402,6 +398,70 @@ fn results_of_earlier_releases_are_refused_where_this_version_must_have_solved_t
             );
         });
     }
+}
+
+/// Every published study of `root`: its definition, manifest path and manifest.
+fn manifests(root: &Path) -> Vec<(Digest, PathBuf, Value)> {
+    folders(&root.join("publications"))
+        .into_iter()
+        .map(|publication| {
+            let path = publication.join("manifest.json");
+            let manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let definition = manifest["study_definition_digest"].as_str().unwrap();
+            (definition.parse().unwrap(), path, manifest)
+        })
+        .collect()
+}
+
+#[test]
+fn the_studies_of_earlier_releases_are_read_for_a_redraw() {
+    let _guard = tests::analysis_test_guard();
+    let mut studies_read = 0;
+    for study in studies() {
+        with_copy(&study, |root, store| {
+            store.persist_run(&run_with_id("current")).unwrap();
+            for (definition, path, manifest) in manifests(root) {
+                let label = format!("{}/{}", study.release, study.name);
+                let published = read_saved_study_publication(definition, &path, 1 << 30)
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+                // A snapshot file holds the published study; it reads back as the same study.
+                let text = serde_json::to_string(&published).unwrap();
+                let snapshot: AnalysisStudyRunData = serde_json::from_str(&text).unwrap();
+                assert_eq!(snapshot, published, "{label}");
+                studies_read += 1;
+
+                // Plans that this version estimates differently are an error in its own record.
+                let unchecked = published
+                    .steps
+                    .iter()
+                    .any(|step| match &step.numerical_result {
+                        AnalysisStudyStepNumericalResultData::StructuralResponseSpectrum(
+                            result,
+                        ) => {
+                            matches!(result.resource_usage, PublishedResourceUsage::Unchecked(_))
+                        }
+                        AnalysisStudyStepNumericalResultData::StructuralRandomResponse(result) => {
+                            matches!(result.resource_usage, PublishedResourceUsage::Unchecked(_))
+                        }
+                        _ => false,
+                    });
+                let mut renamed = manifest;
+                for step in renamed["public_run"]["steps"].as_array_mut().unwrap() {
+                    step["run_id"] = "current".into();
+                }
+                let own = decode(definition, renamed);
+                assert_eq!(own.is_err(), unchecked, "{label}");
+                if let Err(error) = own {
+                    println!("{label}: {error}");
+                    assert!(
+                        error.to_string().contains("memory plans"),
+                        "{label}: {error}"
+                    );
+                }
+            }
+        });
+    }
+    println!("{studies_read} studies read for a redraw");
 }
 
 #[test]

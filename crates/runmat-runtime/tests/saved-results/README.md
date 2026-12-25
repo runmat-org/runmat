@@ -19,6 +19,9 @@ which uses of an earlier result are refused.
 `heat-preload-modes` has a thermal, a static and a modal run on one mesh. 0.7.5 also stands for
 0.7.6 and 0.7.7, which write the same record formats.
 
+`shock-spectrum` has a modal and a response-spectrum run. The published study of the second holds
+its memory plans, which a later version can estimate differently.
+
 ## Adding a release
 
 Add a study only when a release changes a record format. Solve it with the released binary, on the

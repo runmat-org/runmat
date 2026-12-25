@@ -28,9 +28,11 @@ pub use line_parameters_run_options::AnalysisLineParametersRunOptions;
 mod impact_run_options;
 pub use impact_run_options::AnalysisImpactRunOptions;
 mod frequency_results;
+mod published_usage;
 pub use frequency_results::{
     AcousticFrequencyEntryEvidence, AcousticFrequencyResultsData, StructuralFrequencyResultsData,
 };
+pub use published_usage::PublishedResourceUsage;
 mod nonlinear_run_options;
 mod render_topology;
 pub use nonlinear_run_options::AnalysisNonlinearRunOptions;
@@ -1871,7 +1873,7 @@ pub struct StructuralResponseSpectrumResultsData {
     pub numerical_receipt:
         runmat_analysis_fea::execution::StructuralModalResponseSpectrumNumericalReceipt,
     pub accuracy: runmat_analysis_fea::results::accuracy::AccuracyArtifact,
-    pub resource_usage: runmat_analysis_fea::planning::resource::ResourceUsageEvidence,
+    pub resource_usage: PublishedResourceUsage,
     pub publication: runmat_analysis_fea::results::publication::PublishedAnalysisResult,
 }
 
@@ -1882,7 +1884,7 @@ pub struct StructuralResponseSpectrumResultsData {
 pub struct StructuralRandomResponseResultsData {
     pub numerical_receipt: runmat_analysis_fea::execution::StructuralRandomResponseNumericalReceipt,
     pub accuracy: runmat_analysis_fea::results::accuracy::AccuracyArtifact,
-    pub resource_usage: runmat_analysis_fea::planning::resource::ResourceUsageEvidence,
+    pub resource_usage: PublishedResourceUsage,
     pub publication: runmat_analysis_fea::results::publication::PublishedAnalysisResult,
 }
 
