@@ -2,7 +2,6 @@ use anyhow::{Context, Result};
 use runmat_analysis_core::AuthoredStudyInputBinding;
 use runmat_analysis_language::ResolvedAnalysisStudy;
 use runmat_config::runtime::RunMatRuntimeConfig;
-use runmat_execution_artifact::ArtifactAccess;
 
 use super::source::NativeCheckedFeaSource;
 
@@ -50,8 +49,4 @@ pub(super) struct FeaComputeAllocation {
     pub accelerators: Vec<runmat_execution::resource::AcceleratorRequest>,
     /// The admitted placement the published study records and settles.
     pub placement: runmat_analysis_fea::accelerator_admission::AcceleratorPlacement,
-}
-
-pub(super) fn artifact_access(authority: &str) -> ArtifactAccess {
-    runmat_execution_runner_native::checked_fea_artifact_access(authority)
 }

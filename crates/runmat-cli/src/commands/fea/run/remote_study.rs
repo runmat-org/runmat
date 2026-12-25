@@ -65,8 +65,7 @@ pub(super) async fn execute_study_remotely(
         revision.clone(),
         bundle_size,
         |run_id| {
-            let root = prepared_root
-                .rebind_artifact_access(super::super::preparation::artifact_access(run_id))?;
+            let root = prepared_root.rebind_artifact_access(checked_fea_artifact_access(run_id))?;
             let remote = super::super::remote::prepare_typed_remote_execution(
                 root,
                 revision_for_root,

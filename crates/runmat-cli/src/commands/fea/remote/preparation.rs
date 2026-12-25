@@ -1,7 +1,7 @@
 use anyhow::Result;
-use runmat_execution::{Digest, ProgramRevision};
+use runmat_execution::ProgramRevision;
 use runmat_execution_artifact::{
-    ArtifactAccess, ProgramExecutionDescriptor, ProgramExecutionInputs, ProgramExecutionObject,
+    ProgramExecutionDescriptor, ProgramExecutionInputs, ProgramExecutionObject,
     ProgramExecutionRequest, PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
 };
 use runmat_execution_runner_native::{PreparedStructuralStudyRoot, PreparedStructuralSweepRoot};
@@ -66,17 +66,4 @@ pub(super) fn authored_meshing_request(
         .meshing_request()
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("exact-CAD studies require an authored meshing request"))
-}
-
-pub(super) fn artifact_access(authority: &str) -> ArtifactAccess {
-    ArtifactAccess {
-        authorization_scope: authority.into(),
-        encryption_context: Digest::sha256(
-            [
-                b"runmat-analysis-access/v1\0".as_slice(),
-                authority.as_bytes(),
-            ]
-            .concat(),
-        ),
-    }
 }

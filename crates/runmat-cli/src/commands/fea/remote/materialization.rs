@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use base64::Engine as _;
+use runmat_analysis_execution::checked_fea_artifact_access;
 use runmat_execution::{Digest, ProgramRevision};
 use runmat_execution_artifact::cache::CacheImport;
 use runmat_execution_artifact::object::ObjectInventoryLimits;
@@ -29,7 +30,7 @@ use runmat_runtime::analysis::{
 };
 use runmat_runtime::operations::OperationEnvelope;
 
-use super::preparation::{artifact_access, authored_meshing_request};
+use super::preparation::authored_meshing_request;
 
 mod thermal;
 use thermal::study_result;
@@ -62,7 +63,7 @@ pub(crate) async fn materialize_fea_study(
     mut expectation: StructuralStudyResultExpectation,
     functions: &[runmat_analysis_execution::assessment_program::FrozenAssessmentCallable],
 ) -> Result<MaterializedFeaStudy> {
-    expectation.artifact_access = artifact_access(run_id);
+    expectation.artifact_access = checked_fea_artifact_access(run_id);
     expectation.validate()?;
     let cache = DownloadedResultCache::from_objects(objects);
     let result = import_study_result(&cache, response, &expectation)?;
@@ -113,7 +114,7 @@ pub(crate) async fn materialize_fea_sweep(
     mut expectation: StructuralSweepResultExpectation,
     functions: &[Vec<runmat_analysis_execution::assessment_program::FrozenAssessmentCallable>],
 ) -> Result<MaterializedFeaSweep> {
-    let access = artifact_access(run_id);
+    let access = checked_fea_artifact_access(run_id);
     expectation.artifact_access = access.clone();
     for study in &mut expectation.studies {
         study.artifact_access = access.clone();
@@ -267,7 +268,7 @@ pub(crate) fn materialize_remote_sweep_outputs(
         .map_err(super::super::report_operation_error)?;
     let expectation = ExactStructuralSweepResultExpectation {
         program_revision: revision.clone(),
-        artifact_access: artifact_access(run_id),
+        artifact_access: checked_fea_artifact_access(run_id),
         definition,
         studies: intents
             .iter()
@@ -356,7 +357,7 @@ fn result_expectation(
 ) -> Result<ExactStructuralStudyResultExpectation> {
     let expectation = ExactStructuralStudyResultExpectation {
         program_revision: revision.clone(),
-        artifact_access: artifact_access(authority),
+        artifact_access: checked_fea_artifact_access(authority),
         authored_study_digest: study.authored_study_digest(),
         frozen_project_digest: Some(*revision.graph_digest()),
         geometry_source_digest: study.geometry_source_digest(),

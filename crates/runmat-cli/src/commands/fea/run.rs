@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
 use runmat_analysis_core::AuthoredStudyInputBinding;
+use runmat_analysis_execution::checked_fea_artifact_access;
 use runmat_analysis_language::{ResolvedAnalysisStudy, ResolvedAnalysisSweep};
 use runmat_config::runtime::RunMatRuntimeConfig;
 use runmat_execution_artifact::archive::{write_bundle, ArchiveLimits};
@@ -304,7 +305,7 @@ async fn execute_sweep_remotely(
         |run_id| {
             let root = placeholder
                 .root
-                .rebind_artifact_access(super::preparation::artifact_access(run_id))?;
+                .rebind_artifact_access(checked_fea_artifact_access(run_id))?;
             let remote = super::remote::prepare_typed_remote_sweep_execution(
                 root,
                 revision_for_root,
@@ -410,7 +411,7 @@ async fn prepare_sweep_root(
     let root = runmat_execution_runner_native::prepare_structural_sweep_root(
         runmat_execution_runner_native::StructuralSweepRootPreparation {
             program_revision: revision.clone(),
-            artifact_access: super::preparation::artifact_access(authority),
+            artifact_access: checked_fea_artifact_access(authority),
             definition,
             studies,
         },
