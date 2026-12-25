@@ -7,7 +7,7 @@ use super::JsonEncodeOptionName;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if count == 0 || (count > 2 && count.is_multiple_of(2)) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CATALOG-JSONENCODE-ARITY",
             "jsonencode requires a value, optionally followed by a struct or complete name-value pairs",

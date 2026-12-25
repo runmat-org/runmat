@@ -171,7 +171,7 @@ const JSONENCODE_INPUTS_VALUE_NAME_VALUE_VARIADIC: [BuiltinParamDescriptor; 2] =
     },
     BuiltinParamDescriptor {
         name: "nameValuePairs...",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value option pairs.",

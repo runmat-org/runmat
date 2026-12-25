@@ -30,8 +30,8 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "str = formattedDisplayText(X, Name=Value, ...)",
             inputs: &[INPUT, BuiltinParamDescriptor {
                 name: "options",
-                ty: BuiltinParamType::Any,
-                arity: BuiltinParamArity::Variadic,
+                ty: BuiltinParamType::NameValuePairs,
+        arity: BuiltinParamArity::Variadic,
                 default: None,
                 description: "Choose NumericFormat, LineSpacing, SuppressMarkup, or UseTrueFalseForLogical.",
             }],
@@ -152,7 +152,10 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             "expected a display value",
             0,
         ));
-    } else if request.arguments.len().is_multiple_of(2) {
+    } else if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-FORMATTED-DISPLAY-OPTIONS",
             "expected name-value pairs after the display value",

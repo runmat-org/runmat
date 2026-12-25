@@ -10,7 +10,7 @@ use runmat_types::{
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if count != 1 && count != 3 {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CATALOG-ERASE-PUNCTUATION-ARITY",
             "erasePunctuation requires one input or a TokenTypes name-value pair",

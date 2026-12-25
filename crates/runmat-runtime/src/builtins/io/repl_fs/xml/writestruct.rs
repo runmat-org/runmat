@@ -137,8 +137,9 @@ async fn writestruct_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    if args.len() < 2
-        || !args.len().is_multiple_of(2)
+    if !runmat_builtins::WRITESTRUCT_CATALOG_ENTRY
+        .descriptor
+        .accepts_input_count(args.len())
         || crate::output_count::current_output_count_in(runtime.as_ref())
             .is_some_and(|count| count != 0)
     {

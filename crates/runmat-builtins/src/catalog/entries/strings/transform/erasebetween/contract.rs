@@ -110,7 +110,7 @@ const INPUTS_BASE: [BuiltinParamDescriptor; 3] = [
         description: "End boundary marker text or positive integer position(s).",
     },
 ];
-const INPUTS_NAME_VALUE: [BuiltinParamDescriptor; 5] = [
+const INPUTS_NAME_VALUE: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
         name: "str",
         ty: BuiltinParamType::Any,
@@ -133,18 +133,11 @@ const INPUTS_NAME_VALUE: [BuiltinParamDescriptor; 5] = [
         description: "End boundary marker text or positive integer position(s).",
     },
     BuiltinParamDescriptor {
-        name: "Name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Option name (`Boundaries`).",
-    },
-    BuiltinParamDescriptor {
-        name: "Value",
-        ty: BuiltinParamType::Any,
+        name: "options",
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Option value and additional Name/Value pairs.",
+        description: "Boundaries name-value pairs.",
     },
 ];
 const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [

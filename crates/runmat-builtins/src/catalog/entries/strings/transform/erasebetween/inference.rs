@@ -18,7 +18,7 @@ enum BoundaryDomain {
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if count < 3 || !(count - 3).is_multiple_of(2) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CATALOG-ERASE-BETWEEN-ARITY",
             "eraseBetween requires text, two boundaries, and complete name-value pairs",

@@ -237,16 +237,17 @@ fn presentation(
     rest: &BuiltinArguments,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<DisplayPresentation> {
-    if !rest.len().is_multiple_of(2) {
-        return Err(invalid("expected name-value pairs after the display value"));
-    }
+    let offsets = runmat_builtins::FORMATTED_DISPLAY_TEXT_CATALOG_ENTRY
+        .descriptor
+        .option_offsets(1, rest.len())
+        .ok_or_else(|| invalid("expected name-value pairs after the display value"))?;
     let mut style = DisplayPresentation {
         markup: true,
         logical_words: false,
         ..get_display_presentation()
     };
     let mut seen = [false; 4];
-    for index in (0..rest.len()).step_by(2) {
+    for index in offsets {
         let name = option_text(&rest[index], runtime)?
             .ok_or_else(|| invalid("option names must be nonmissing text"))?;
         let name = name.as_str();

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if count == 0 || !(count - 1).is_multiple_of(2) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CATALOG-READSTRUCT-ARITY",
             "readstruct requires a filename and complete name-value pairs",

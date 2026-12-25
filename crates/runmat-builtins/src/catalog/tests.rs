@@ -1080,6 +1080,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "eraseBetween",
+        "extractBetween",
+        "erasePunctuation",
+        "formattedDisplayText",
+        "readstruct",
+        "writestruct",
+        "jsonencode",
         "timetable2table",
         "pagefun",
         "squeezenet",
@@ -1135,7 +1142,17 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
-                    "timetable2table" => matches!(inputs, 1 | 3) && outputs <= 1,
+                    "eraseBetween" | "extractBetween" => {
+                        inputs >= 3 && !inputs.is_multiple_of(2) && outputs <= 1
+                    }
+                    "formattedDisplayText" | "readstruct" => {
+                        !inputs.is_multiple_of(2) && outputs <= 1
+                    }
+                    "writestruct" => inputs >= 2 && inputs.is_multiple_of(2) && outputs == 0,
+                    "jsonencode" => (inputs == 2 || !inputs.is_multiple_of(2)) && outputs <= 1,
+                    "erasePunctuation" | "timetable2table" => {
+                        matches!(inputs, 1 | 3) && outputs <= 1
+                    }
                     "pagefun" => inputs == 3 && outputs <= 1,
                     "squeezenet" => matches!(inputs, 0 | 2) && outputs <= 1,
                     "sym" => inputs == 1 && outputs <= 1,

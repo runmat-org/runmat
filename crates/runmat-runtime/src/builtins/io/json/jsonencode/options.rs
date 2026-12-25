@@ -84,7 +84,7 @@ pub(super) fn prepare_option_layout(
             _ => Err(jsonencode_error(&JSONENCODE_ERROR_OPTIONS_CONFIG)),
         };
     }
-    if !rest.len().is_multiple_of(2) {
+    if !runmat_builtins::JSONENCODE_DESCRIPTOR.accepts_input_count(1 + rest.len()) {
         return Err(jsonencode_error(&JSONENCODE_ERROR_NAME_VALUE_PAIRS));
     }
     let mut entries = Vec::with_capacity(rest.len() / 2);

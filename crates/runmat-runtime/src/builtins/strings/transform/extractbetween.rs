@@ -359,15 +359,11 @@ async fn parse_boundaries_option(
     if args.is_empty() {
         return Ok(None);
     }
-    if !args.len().is_multiple_of(2) {
-        return Err(extract_between_error(
-            &EXTRACT_BETWEEN_ERROR_NAME_VALUE_PAIR,
-        ));
-    }
-
+    let offsets = runmat_builtins::EXTRACT_BETWEEN_DESCRIPTOR
+        .option_offsets(3, args.len())
+        .ok_or_else(|| extract_between_error(&EXTRACT_BETWEEN_ERROR_NAME_VALUE_PAIR))?;
     let mut mode: Option<BoundariesMode> = None;
-    let mut idx = 0;
-    while idx < args.len() {
+    for idx in offsets {
         let name_value = gather_if_needed_async(&args[idx]).await.map_err(map_flow)?;
         let name = value_to_string(&name_value)?
             .ok_or_else(|| extract_between_error(&EXTRACT_BETWEEN_ERROR_OPTION_NAME))?;
@@ -387,7 +383,6 @@ async fn parse_boundaries_option(
             return Err(extract_between_error(&EXTRACT_BETWEEN_ERROR_OPTION_VALUE));
         };
         mode = Some(parsed_mode);
-        idx += 2;
     }
     Ok(mode)
 }

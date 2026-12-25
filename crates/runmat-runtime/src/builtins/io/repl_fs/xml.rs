@@ -179,7 +179,7 @@ async fn readstruct_builtin(
             "readstruct: filename is required",
         ));
     }
-    if args.len() > 1 && !(args.len() - 1).is_multiple_of(2) {
+    if !runmat_builtins::READSTRUCT_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(xml_error(
             operation,
             XmlDiagnosticKind::InvalidArgument,

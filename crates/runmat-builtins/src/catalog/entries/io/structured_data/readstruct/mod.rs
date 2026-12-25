@@ -13,27 +13,14 @@ const FILE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "XML file in the active filesystem provider.",
 }];
-const FILE_OPTIONS: [BuiltinParamDescriptor; 3] = [
+const FILE_OPTIONS: [BuiltinParamDescriptor; 2] = [
+    FILE[0],
     BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
+        name: "options",
+        ty: BuiltinParamType::NameValuePairs,
+        arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "XML file in the active filesystem provider.",
-    },
-    BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::PropertyName,
-        arity: BuiltinParamArity::Optional,
-        default: None,
-        description: "FileType, AttributeSuffix, or TextNodeName.",
-    },
-    BuiltinParamDescriptor {
-        name: "value",
-        ty: BuiltinParamType::PropertyValue,
-        arity: BuiltinParamArity::Optional,
-        default: None,
-        description: "The corresponding scalar text value.",
+        description: "FileType, AttributeSuffix or TextNodeName with scalar text values.",
     },
 ];
 const RESULT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

@@ -7,20 +7,21 @@ const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Input text.",
 }];
-const DOCUMENT_INPUTS_WITH_TYPES: [BuiltinParamDescriptor; 2] = [
+const DOCUMENT_INPUTS_WITH_TYPES: [BuiltinParamDescriptor; 3] = [
+    INPUTS[0],
     BuiltinParamDescriptor {
-        name: "text",
-        ty: BuiltinParamType::Any,
+        name: "TokenTypes",
+        ty: BuiltinParamType::PropertyName,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Input text.",
+        description: "TokenTypes option name.",
     },
     BuiltinParamDescriptor {
-        name: "arg",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
+        name: "types",
+        ty: BuiltinParamType::PropertyValue,
+        arity: BuiltinParamArity::Required,
         default: None,
-        description: "Additional arguments.",
+        description: "Token types to clean.",
     },
 ];
 const OUT_NEW_STR: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

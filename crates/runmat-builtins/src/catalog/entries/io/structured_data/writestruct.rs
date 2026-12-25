@@ -17,19 +17,12 @@ const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Destination in the active filesystem provider.",
 };
-const NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "name",
-    ty: BuiltinParamType::PropertyName,
-    arity: BuiltinParamArity::Required,
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "FileType, PrettyPrint, StructNodeName, AttributeSuffix, or PreserveInfAndNaN.",
-};
-const VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "value",
-    ty: BuiltinParamType::PropertyValue,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "A format, scalar text, or logical option value.",
+    description: "XML serialization options as name-value pairs.",
 };
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
@@ -40,7 +33,7 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
         BuiltinSignatureDescriptor {
             label: "writestruct(S, filename, Name, Value, ...)",
-            inputs: &[STRUCTURE, FILE, NAME, VALUE],
+            inputs: &[STRUCTURE, FILE, OPTIONS],
             outputs: &[],
         },
     ],
@@ -148,7 +141,7 @@ fn infer(
     use runmat_types::*;
     let count = request.arguments.len();
     let mut diagnostics = Vec::new();
-    if count < 2 || !count.is_multiple_of(2) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CATALOG-WRITESTRUCT-ARITY",
             "writestruct requires a structure, filename, and complete name-value pairs",
