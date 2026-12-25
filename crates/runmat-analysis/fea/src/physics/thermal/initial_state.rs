@@ -51,6 +51,10 @@ pub(crate) enum ThermalInitialStateError {
         initial_condition_id: String,
         detail: String,
     },
+    #[error(
+        "Initial condition `{initial_condition_id}` can't use this saved temperature yet: at the joint with a thermal resistance, the two parts have different temperatures, and the saved field holds only one of them. Start from a `uniform` temperature instead."
+    )]
+    FieldAcrossJoint { initial_condition_id: String },
     #[error("thermal initial field admission failed: {detail}")]
     FieldAdmission { detail: String },
 }
@@ -126,8 +130,8 @@ pub(crate) fn realize(
 
     let mut assigned = vec![None; projection.nodes.len()];
     let mut applied_condition_ids = Vec::new();
-    // Authored fields hold one value per mesh node. The second-side node of a conductance
-    // interface (appended after the mesh nodes, with its mesh node's id) takes its node's value.
+    // The second-side node of a conductance interface is appended after the mesh nodes, with its
+    // mesh node's id.
     let mesh_node = |node: usize| {
         projection
             .node_index(projection.nodes[node].node_id)
@@ -158,9 +162,16 @@ pub(crate) fn realize(
             });
         }
         let nodes = target_nodes(projection, condition)?;
+        // A field holds one value per mesh node: the first side's. The second side's temperature
+        // is unknown, and the first side's value would be wrong by the jump across the joint.
+        if field.is_some() && nodes.iter().any(|&node| mesh_node(node) != node) {
+            return Err(ThermalInitialStateError::FieldAcrossJoint {
+                initial_condition_id: condition.initial_condition_id.clone(),
+            });
+        }
         for node in nodes {
             let value = match (field, uniform) {
-                (Some(values), _) => values[mesh_node(node)],
+                (Some(values), _) => values[node],
                 (_, Some(value)) => value,
                 _ => unreachable!("admitted initial condition has a field or uniform value"),
             };

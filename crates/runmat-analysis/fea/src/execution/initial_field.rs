@@ -144,6 +144,10 @@ impl InitialFieldBinding {
                 "quantity, nodal location, shape or real representation differs",
             ));
         }
+        // The second side of a joint is saved for its own bodies only.
+        if !definition.support().is_complete() {
+            return Err(invalid("the saved field covers only part of the mesh"));
+        }
         let values = field.storage().as_host_f64().ok_or_else(|| {
             invalid("field must be explicitly materialized on the execution host")
         })?;

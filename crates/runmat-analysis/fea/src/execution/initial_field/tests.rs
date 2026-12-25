@@ -267,3 +267,39 @@ fn initial_input_does_not_silently_select_a_history_sample_or_invalid_temperatur
         .is_err());
     }
 }
+
+#[test]
+fn a_field_saved_for_part_of_the_mesh_is_not_a_start() {
+    let whole = artifact(
+        ObservationQuantity::Temperature,
+        ObservationValueShape::Scalar,
+        vec![300.; 4],
+    );
+    let definition = whole.fields()[0].definition().clone();
+    let body = runmat_meshing_core::PersistentEntityId::new(
+        runmat_meshing_core::PersistentEntityKind::Solid,
+        "second_body".into(),
+        vec!["root".into()],
+    );
+    let support = crate::results::field::RecoveredFieldSupport::regions(vec![body], 2).unwrap();
+    let part = RecoveredField::new(
+        definition.with_support(support).unwrap(),
+        RecoveredFieldSample::Final,
+        AnalysisField {
+            shape: vec![2],
+            values: AnalysisFieldValues::HostF64(vec![300.; 2]),
+            ..whole.fields()[0].storage().clone()
+        },
+    )
+    .unwrap();
+    let input = binding(source_artifact(
+        whole.recovery_request,
+        whole.source.solver_result().unwrap(),
+        vec![part],
+    ));
+    let error = input
+        .admit(&temperature(&input), Digest::sha256("topology"), 4)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("covers only part of the mesh"), "{error}");
+}

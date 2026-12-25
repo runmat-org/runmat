@@ -43,6 +43,8 @@ pub(crate) mod interface_side_tests;
 mod interface_tests;
 #[cfg(test)]
 mod conduction_tests;
+#[cfg(test)]
+mod joint_start_tests;
 use diagnostics::{diagnostics, ThermalDiagnosticsInput};
 use snapshots::snapshots;
 use transient::{solve_transient, TransientSolveInput};
