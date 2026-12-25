@@ -59,8 +59,8 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
     use PhysicsFamily::{Acoustic, Structural, Thermal};
     const NONE_IN_STEADY: &str =
         "gives no value at a point in this release; assess the maximum over a region";
-    const NONE_TO_NAME: &str =
-        "gives several values there, and a limit can't name one of them in this release";
+    const NONE_TO_NAME: &str = "gives several values there, and a limit can't name one of them yet";
+    const ONE_FREQUENCY: &str = "gives several values there, and a limit can't name one of them yet; a step with one frequency can be judged";
     let every = match (&step.independent_domain, step.family, step.procedure) {
         (IndependentDomain::Static, Thermal, _) => return Some(NONE_IN_STEADY.into()),
         (IndependentDomain::Static, ..) => return None,
@@ -71,6 +71,7 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
             TransientResponse | Impact,
         ) => "time",
         (IndependentDomain::FrequencyHertz(_), Acoustic, _) => "frequency",
+        (IndependentDomain::FrequencyHertz(_), Structural, _) => return Some(ONE_FREQUENCY.into()),
         (IndependentDomain::Eigenvalue { .. }, Structural, ModalExtraction) => "mode",
         _ => return Some(NONE_TO_NAME.into()),
     };
@@ -92,7 +93,7 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
             format!("put the limit on the smallest sample, {smallest}")
         }
         AssessmentRule::Range { .. } => format!(
-            "use two limits, the lower one on the smallest sample, {smallest}, and the upper one on the largest, {largest}"
+            "use two limits: the lower one on the smallest sample, {smallest}, and the upper one on the largest, {largest}"
         ),
         AssessmentRule::Function { .. } => format!(
             "give the function the sample its rule needs, the largest, {largest}, or the smallest, {smallest}"

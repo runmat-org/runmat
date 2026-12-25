@@ -1360,13 +1360,9 @@ fn a_point_sample_is_assessed_on_the_cantilever() {
     assert!(status.eq_ignore_ascii_case("failed"), "{ceiling}");
 }
 
-/// Copper on steel, joined with shared mesh nodes and pulled apart: at a point of the joint each
-/// part has its own stress. Without a limit the run gives a value; with one it stops, names both
-/// parts and leaves no verdict. Doing what the message says gives a verdict on either side.
-#[test]
-fn a_limit_on_a_point_between_two_parts_stops_and_names_them() {
-    let temp = TempDir::new().unwrap();
-    let examples = repository_fixture(&temp).join("docs/simulation/examples");
+/// Writes a study of a copper block on a steel block, joined with shared mesh nodes and pulled
+/// apart, and returns its path. `step` is the procedure of its analysis `solve`.
+fn write_pulled_blocks(examples: &std::path::Path, step: &str, outputs: &str) -> &'static str {
     let source = fs::read_to_string(examples.join("two-material-conduction.fea")).unwrap();
     let geometry_and_mesh = &source
         [source.find("geometry stack").unwrap()..source.find("model stacked_conduction").unwrap()];
@@ -1380,9 +1376,8 @@ fn a_limit_on_a_point_between_two_parts_stops_and_names_them() {
         ),
     )
     .unwrap();
-    let study = |field: &str, height: &str, limit: &str| {
-        format!(
-            r#"import {{ copper, steel }} from "./pulled.materials.module"
+    let study = format!(
+        r#"import {{ copper, steel }} from "./pulled.materials.module"
 {geometry_and_mesh}
 model pulled {{
     assign material.copper to geometry.stack.region.copper
@@ -1395,16 +1390,26 @@ study pulled {{
     geometry = geometry.stack
     mesh = mesh.stack
     model = model.pulled
-    analysis static {{ structural static {{}} }}
-    output joint_stress = interpolate(analysis.static.{field}.von_mises_stress, at = [10 mm, 10 mm, {height}])
-    {limit}
-}}
+    analysis solve {{ {step} }}
+{outputs}}}
 "#
-        )
-    };
-    let path = "docs/simulation/examples/pulled.fea";
+    );
+    fs::write(examples.join("pulled.fea"), study).unwrap();
+    "docs/simulation/examples/pulled.fea"
+}
+
+/// Copper on steel, joined with shared mesh nodes and pulled apart: at a point of the joint each
+/// part has its own stress. Without a limit the run gives a value; with one it stops, names both
+/// parts and leaves no verdict. Doing what the message says gives a verdict on either side.
+#[test]
+fn a_limit_on_a_point_between_two_parts_stops_and_names_them() {
+    let temp = TempDir::new().unwrap();
+    let examples = repository_fixture(&temp).join("docs/simulation/examples");
     let run = |field: &str, height: &str, limit: &str| {
-        fs::write(examples.join("pulled.fea"), study(field, height, limit)).unwrap();
+        let outputs = format!(
+            "    output joint_stress = interpolate(analysis.solve.{field}.von_mises_stress, at = [10 mm, 10 mm, {height}])\n    {limit}\n"
+        );
+        let path = write_pulled_blocks(&examples, "structural static {}", &outputs);
         runmat_from_repository(&temp, &["run", path, "--json"])
     };
     let without = run("field.element", "10 mm", "");
@@ -1432,10 +1437,129 @@ study pulled {{
             let judged = run(advised, height, limit);
             let stderr = String::from_utf8_lossy(&judged.stderr).into_owned();
             assert!(judged.status.success(), "{stderr}");
-            assert_fea_checks(&temp, path);
+            assert_fea_checks(&temp, "docs/simulation/examples/pulled.fea");
             passed_assessment(&serde_json::from_slice(&judged.stdout).unwrap(), "joint")
         });
         assert_ne!(below, above, "each part has its own stress");
+    }
+}
+
+/// A limit on the largest sample over time at a point of the joint gets its verdict. Temperature
+/// and the heat flux through the joint are the same in both parts there.
+#[test]
+fn a_limit_on_samples_over_time_at_a_joint_gives_a_verdict() {
+    let temp = TempDir::new().unwrap();
+    let example = "two-material-conduction";
+    let path = repository_fixture(&temp).join(format!("docs/simulation/examples/{example}.fea"));
+    let source = fs::read_to_string(&path).unwrap();
+    let transient = source.replace(
+        "thermal steady {}",
+        "thermal transient { start_time = 0 s; end_time = 100 s; time_step = 10 s }",
+    );
+    assert_ne!(source, transient);
+    fs::write(&path, transient).unwrap();
+    let cases = [
+        (
+            "joint_temperature",
+            "analysis.heat.field.node.temperature",
+            "400 K",
+            344.943_820_2,
+        ),
+        (
+            "joint_flux",
+            "component(analysis.heat.field.element.heat_flux, component = z)",
+            "1000000 W/m^2",
+            -202_247.191_3,
+        ),
+    ];
+    let extra = cases
+        .iter()
+        .map(|(name, field, limit, _)| {
+            format!(
+                "    output {name} = max(sample(interpolate({field}, at = [10 mm, 10 mm, 10 mm]), over = time, at = [50 s, 100 s]), over = time)\n    assessment {name}_limit {{ value = output.{name}; maximum = {limit}; evidence = authored_samples }}\n"
+            )
+        })
+        .collect::<String>();
+    let payload = run_example_witness(&temp, example, &extra);
+    for (name, _, _, expected) in cases {
+        let value = passed_assessment(&payload, &format!("{name}_limit"));
+        assert!(
+            (value / expected - 1.0).abs() < 1e-6,
+            "{name}: {value} against {expected}"
+        );
+    }
+}
+
+/// A structural step over several frequencies can't be judged at a point, and the refusal says that
+/// one frequency can: the same study with one frequency gets its verdict.
+#[test]
+fn a_limit_on_a_point_over_frequencies_needs_one_frequency() {
+    let temp = TempDir::new().unwrap();
+    let example = "cantilever-static";
+    let path = repository_fixture(&temp).join(format!("docs/simulation/examples/{example}.fea"));
+    let source = fs::read_to_string(&path).unwrap();
+    let (body, _) = source.split_once("    output ").unwrap();
+    let limit = "    output tip = interpolate(magnitude(analysis.static.field.node.displacement), at = [1 m, 0.05 m, 0.05 m])\n    assessment tip_limit { value = output.tip; maximum = 1 m; evidence = authored_samples }\n";
+    let with = |frequencies: &str| {
+        let step = format!("structural harmonic {{ frequencies = [{frequencies}] Hz }}");
+        let harmonic = body.replace("structural static {}", &step);
+        assert_ne!(harmonic, body);
+        harmonic
+    };
+    let several = check_variant(
+        &temp,
+        "several.fea",
+        &format!("{}{limit}}}\n", with("10, 20")),
+    );
+    assert_eq!(several["status"], "invalid", "{several}");
+    let diagnostics = several["diagnostics"].to_string();
+    assert!(
+        diagnostics.contains(
+            "a limit can't name one of them yet; a step with one frequency can be judged"
+        ),
+        "{diagnostics}"
+    );
+    fs::write(&path, format!("{}}}\n", with("10"))).unwrap();
+    let payload = run_example_witness(&temp, example, limit);
+    assert!(passed_assessment(&payload, "tip_limit") > 0.0);
+}
+
+/// The largest stress over time at a point of the joint is judged as well. The value is that of
+/// one element beside the point.
+#[test]
+fn a_limit_on_stress_over_time_at_a_joint_gives_a_verdict() {
+    let temp = TempDir::new().unwrap();
+    let examples = repository_fixture(&temp).join("docs/simulation/examples");
+    let stress = "analysis.solve.field.element.stress";
+    let cases = [
+        ("von_mises", format!("von_mises({stress})"), 255_467_422.687),
+        (
+            "principal",
+            format!("principal({stress}, which = maximum)"),
+            232_150_090.041,
+        ),
+    ];
+    let outputs = cases
+        .iter()
+        .map(|(name, field, _)| {
+            format!(
+                "    output {name} = max(sample(interpolate({field}, at = [10 mm, 10 mm, 10 mm]), over = time, at = [0.01 ms, 0.02 ms]), over = time)\n    assessment {name}_limit {{ value = output.{name}; maximum = 900 GPa; evidence = authored_samples }}\n"
+            )
+        })
+        .collect::<String>();
+    let step =
+        "structural transient { start_time = 0 s; end_time = 0.02 ms; time_step = 0.002 ms }";
+    let path = write_pulled_blocks(&examples, step, &outputs);
+    let output = runmat_from_repository(&temp, &["run", path, "--json"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let payload = serde_json::from_slice(&output.stdout).unwrap();
+    for (name, _, expected) in cases {
+        let value = passed_assessment(&payload, &format!("{name}_limit"));
+        assert!(
+            (value / expected - 1.0).abs() < 1e-6,
+            "{name}: {value} against {expected}"
+        );
     }
 }
 
@@ -1460,33 +1584,47 @@ fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
         "thermal transient { start_time = 0 s; end_time = 100 s; time_step = 10 s }",
     ));
     let times = "0.01 s, 0.05 s, 0.1 s";
-    for (example, change, value, samples, lower, upper) in [
-        ("structural-transient", None, tip, times, None, Some("1 m")),
-        ("structural-transient", None, tip, times, Some("0 m"), None),
-        (
-            "structural-transient",
-            None,
-            tip,
-            times,
-            Some("0 m"),
-            Some("1 m"),
+    let peak = "function = verify_peak; parameters = [1 m]";
+    let floor = "function = verify_floor; parameters = [0 m]";
+    let transient = |rule, on_smallest, on_largest| {
+        let example = "structural-transient";
+        (example, None, tip, times, rule, on_smallest, on_largest)
+    };
+    for (example, change, value, samples, rule, on_smallest, on_largest) in [
+        transient("maximum = 1 m", None, Some("maximum = 1 m")),
+        transient("minimum = 0 m", Some("minimum = 0 m"), None),
+        transient(
+            "minimum = 0 m; maximum = 1 m",
+            Some("minimum = 0 m"),
+            Some("maximum = 1 m"),
         ),
+        transient(peak, Some(floor), Some(peak)),
         (
             "two-material-conduction",
             warming,
             temperature,
             "50 s, 100 s",
-            Some("200 K"),
-            Some("400 K"),
+            "minimum = 200 K; maximum = 400 K",
+            Some("minimum = 200 K"),
+            Some("maximum = 400 K"),
         ),
-        ("cantilever-modal", None, mode, "1, 2", None, Some("1 m")),
+        (
+            "cantilever-modal",
+            None,
+            mode,
+            "1, 2",
+            "maximum = 1 m",
+            None,
+            Some("maximum = 1 m"),
+        ),
         (
             "acoustic-cavity-harmonic",
             None,
             pressure,
             "100 Hz, 200 Hz",
+            "maximum = 1 MPa",
             None,
-            Some("1 MPa"),
+            Some("maximum = 1 MPa"),
         ),
     ] {
         let temp = TempDir::new().unwrap();
@@ -1495,17 +1633,27 @@ fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
         if let Some((old, new)) = change {
             assert!(source.contains(old), "{example}");
             source = source.replace(old, new);
-            fs::write(examples.join(format!("{example}.fea")), &source).unwrap();
         }
+        // An imported function needs an enclosing project.
+        fs::write(
+            examples.join("../../../runmat.toml"),
+            "[package]\nname = \"point-limits\"\n\n[sources]\nroots = [\"docs/simulation/examples\"]\n",
+        )
+        .unwrap();
+        for (name, comparison) in [("verify_peak", "<="), ("verify_floor", ">=")] {
+            let function = include_str!("fixtures/verify_peak.m")
+                .replace("verify_peak", name)
+                .replace("<=", comparison);
+            fs::write(examples.join(format!("{name}.m")), function).unwrap();
+        }
+        if rule.starts_with("function") {
+            source = format!("import {{ verify_peak }} from \"./verify_peak.m\"\nimport {{ verify_floor }} from \"./verify_floor.m\"\n{source}");
+        }
+        fs::write(examples.join(format!("{example}.fea")), &source).unwrap();
         let body = source.trim_end().strip_suffix('}').unwrap();
         let plain = format!("    output tip = {value}\n");
-        let bounds = [("minimum", lower), ("maximum", upper)];
-        let limits = bounds
-            .iter()
-            .filter_map(|(kind, bound)| Some(format!("{kind} = {}; ", (*bound)?)))
-            .collect::<String>();
         let refused = format!(
-            "{body}{plain}    assessment tip_limit {{ value = output.tip; {limits}evidence = authored_samples }}\n}}\n"
+            "{body}{plain}    assessment tip_limit {{ value = output.tip; {rule}; evidence = authored_samples }}\n}}\n"
         );
         let report = check_variant(&temp, "refused.fea", &refused);
         assert_eq!(report["status"], "invalid", "{report}");
@@ -1529,22 +1677,21 @@ fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
                 .replace("[...]", &format!("[{samples}]"));
             assert!(!line.contains("..."), "{line}");
             extra += &format!("    {line}\n");
-            let kind = if before.contains("smallest") {
-                "minimum"
+            let rule = if before.contains("smallest") {
+                on_smallest
             } else if before.contains("largest") {
-                "maximum"
+                on_largest
             } else {
                 continue;
             };
             let name = line.split_whitespace().nth(1).unwrap();
-            let bound = bounds.iter().find(|(k, _)| *k == kind).unwrap().1;
-            let bound = bound.unwrap_or_else(|| panic!("no {kind} was asked for: {message}"));
+            let rule = rule.unwrap_or_else(|| panic!("no limit for {name}: {message}"));
             extra += &format!(
-                "    assessment {name}_limit {{ value = output.{name}; {kind} = {bound}; evidence = authored_samples }}\n"
+                "    assessment {name}_limit {{ value = output.{name}; {rule}; evidence = authored_samples }}\n"
             );
             limited.push(format!("{name}_limit"));
         }
-        let asked = bounds.iter().filter(|(_, bound)| bound.is_some()).count();
+        let asked = [on_smallest, on_largest].iter().flatten().count();
         assert_eq!(limited.len(), asked, "every limit has a place: {message}");
         let payload = run_example_witness(&temp, example, &extra);
         assert_fea_checks(

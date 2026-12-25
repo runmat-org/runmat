@@ -83,7 +83,7 @@ fn a_range_becomes_two_limits() {
     };
     assert_eq!(
         transient_advice(range),
-        "use two limits, the lower one on the smallest sample, `output smallest = min(output.history, over = time)`, and the upper one on the largest, `output largest = max(output.history, over = time)`"
+        "use two limits: the lower one on the smallest sample, `output smallest = min(output.history, over = time)`, and the upper one on the largest, `output largest = max(output.history, over = time)`"
     );
 }
 
@@ -109,12 +109,20 @@ fn a_function_gets_the_sample_its_rule_needs() {
 fn a_refusal_suggests_only_what_runs() {
     let mut harmonic = Step::structural_harmonic("s");
     harmonic.independent_domain = IndependentDomain::FrequencyHertz(vec![10.0, 20.0]);
-    for step in [
-        Step::thermal_steady("s"),
-        Step::structural_nonlinear("s"),
-        harmonic,
+    for (step, expected) in [
+        (
+            Step::thermal_steady("s"),
+            "gives no value at a point in this release; assess the maximum over a region",
+        ),
+        (
+            Step::structural_nonlinear("s"),
+            "gives several values there, and a limit can't name one of them yet",
+        ),
+        (
+            harmonic,
+            "gives several values there, and a limit can't name one of them yet; a step with one frequency can be judged",
+        ),
     ] {
-        let reason = reason(&step, maximum()).unwrap();
-        assert!(!reason.contains("sample("), "{reason}");
+        assert_eq!(reason(&step, maximum()).unwrap(), expected);
     }
 }

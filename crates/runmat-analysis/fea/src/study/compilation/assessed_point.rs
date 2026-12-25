@@ -1,9 +1,10 @@
 //! A limit on a value sampled at a point has to judge one part's value. Where two parts meet,
 //! each has its own stress, strain or flux, so the study stops there before the solve and names
-//! the parts. An output without a limit keeps its value.
+//! the parts. An output without a limit keeps its value, and a limit on the largest or smallest of
+//! several samples at the point is judged by the element that gave them.
 use runmat_analysis_core::{
     AnalysisModel, AuthoredAssessment, AuthoredOutput, FieldLocation, ObservationQuantity,
-    ObservationSpec, ObservationTarget, PropertyRegionScope,
+    ObservationSpec, ObservationTarget, PropertyRegionScope, SeriesReduction,
 };
 use runmat_meshing_core::SolverMeshArtifact;
 
@@ -28,6 +29,7 @@ pub(super) fn refuse_between_parts(
             .iter()
             .filter(|observation| observation.request.observation_id().0 == assessment.output_id)
             .filter_map(|observation| observation.request.spec())
+            .filter(|spec| !reduced_over_samples(spec))
             .find_map(|spec| match &spec.target {
                 ObservationTarget::Point { position } => Some((spec, position.canonical_value())),
                 _ => None,
@@ -62,6 +64,12 @@ pub(super) fn refuse_between_parts(
         });
     }
     Ok(())
+}
+
+fn reduced_over_samples(spec: &ObservationSpec) -> bool {
+    spec.reduction
+        .as_ref()
+        .is_some_and(|reduction| reduction.series != SeriesReduction::None)
 }
 
 /// Whether the parts share the mesh nodes at the point and the quantity has one value at a node.
