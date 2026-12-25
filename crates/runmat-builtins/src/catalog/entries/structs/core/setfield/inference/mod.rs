@@ -8,6 +8,20 @@ pub(in crate::catalog) fn infer(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
-    let (output, diagnostics) = path::infer(request);
+    let (output, diagnostics) = if entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        path::infer(request)
+    } else {
+        (
+            runmat_types::ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+            vec![crate::catalog::argument_error(
+                "RM-SETFIELD-ARITY",
+                "setfield requires a target, a field path and a value",
+                request.arguments.len(),
+            )],
+        )
+    };
     finish_fixed(entry, request, output, diagnostics)
 }

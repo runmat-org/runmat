@@ -59,11 +59,7 @@ pub(super) fn infer_geometry(
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
     let positional = signature.positional.len();
-    let arity_valid = match signature.variadic {
-        Some((_, minimum)) => count >= positional + minimum,
-        None => count == positional,
-    };
-    if !arity_valid {
+    if !entry.descriptor.accepts_input_count(count) {
         let expected = match signature.variadic {
             Some((_, minimum)) => format!("at least {} arguments", positional + minimum),
             None => format!("exactly {positional} arguments"),

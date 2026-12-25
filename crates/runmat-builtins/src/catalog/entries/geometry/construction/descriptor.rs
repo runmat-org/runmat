@@ -166,7 +166,8 @@ geometry_descriptor!(
     "source is not a geometry.Feature, no transform is given, or a transform is not a finite real 4-by-4 matrix whose final row is [0 0 0 1].",
     [
         ("source", Any, Required, "geometry.Feature to place."),
-        ("transform", NumericArray, Variadic, "One or more 4-by-4 homogeneous affine transforms; translation in T(1:3,4), in meters."),
+        ("transform", NumericArray, Required, "First 4-by-4 homogeneous affine transform, in meters."),
+        ("transforms", NumericArray, Variadic, "Additional 4-by-4 homogeneous affine transforms; translation in T(1:3,4), in meters."),
     ],
     []
 );
@@ -286,7 +287,9 @@ geometry_descriptor!(
     "RunMat:geometry:union:InvalidInput",
     "geometry.union: invalid input",
     "Fewer than two operands are given, an operand is not a geometry.Feature, or the operand graphs define one feature identity differently.",
-    [("feature", Any, Variadic, "Two or more geometry.Feature operands.")],
+    [("feature1", Any, Required, "First geometry.Feature operand."),
+        ("feature2", Any, Required, "Second geometry.Feature operand."),
+        ("features", Any, Variadic, "Additional geometry.Feature operands.")],
     []
 );
 geometry_descriptor!(
@@ -299,7 +302,9 @@ geometry_descriptor!(
     "RunMat:geometry:intersect:InvalidInput",
     "geometry.intersect: invalid input",
     "Fewer than two operands are given, an operand is not a geometry.Feature, or the operand graphs define one feature identity differently.",
-    [("feature", Any, Variadic, "Two or more geometry.Feature operands.")],
+    [("feature1", Any, Required, "First geometry.Feature operand."),
+        ("feature2", Any, Required, "Second geometry.Feature operand."),
+        ("features", Any, Variadic, "Additional geometry.Feature operands.")],
     []
 );
 geometry_descriptor!(
@@ -314,7 +319,8 @@ geometry_descriptor!(
     "No tool is given, an operand is not a geometry.Feature, or the operand graphs define one feature identity differently.",
     [
         ("base", Any, Required, "geometry.Feature to cut."),
-        ("tool", Any, Variadic, "One or more geometry.Feature tools."),
+        ("tool", Any, Required, "First geometry.Feature tool."),
+        ("tools", Any, Variadic, "Additional geometry.Feature tools."),
     ],
     []
 );

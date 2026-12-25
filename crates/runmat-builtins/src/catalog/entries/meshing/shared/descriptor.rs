@@ -26,7 +26,7 @@ const GENERATE_INPUTS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "Name, Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "TargetSize, MaximumDeviation, MaximumGradingRatio, ElementOrder, MaximumElements, or Seed.",
@@ -72,7 +72,7 @@ const SAVE_INPUTS: [BuiltinParamDescriptor; 4] = [
     },
     BuiltinParamDescriptor {
         name: "Name, Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Optional Force (logical, default false) to replace existing destinations.",
@@ -95,7 +95,7 @@ const DISPLAY_INPUTS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "Name, Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Display options: Edges, Regions, and Section.",

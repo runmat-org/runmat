@@ -19,7 +19,7 @@ pub(super) async fn setfield_builtin(
         "setfield",
     )?;
 
-    if rest.len() < 2 {
+    if !runmat_builtins::SETFIELD_DESCRIPTOR.accepts_input_count(rest.len() + 1) {
         return Err(super::errors::with_message(
             SETFIELD_ERROR_NOT_ENOUGH_INPUTS.message,
             &SETFIELD_ERROR_NOT_ENOUGH_INPUTS,

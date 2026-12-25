@@ -19,7 +19,7 @@ const INPUT: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "Name, Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description:

@@ -44,6 +44,13 @@ const PATH: &[BuiltinParamDescriptor] = &[
         description: "Structure or supported RunMat object-family target.",
     },
     BuiltinParamDescriptor {
+        name: "first",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "First field name or leading index selector.",
+    },
+    BuiltinParamDescriptor {
         name: "path",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,

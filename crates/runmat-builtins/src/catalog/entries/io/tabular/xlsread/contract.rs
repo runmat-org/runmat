@@ -59,7 +59,6 @@ const XLSREAD_OUTPUT_RAW: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Raw worksheet cells.",
 };
-const XLSREAD_OUTPUTS_NUM: [BuiltinParamDescriptor; 1] = [XLSREAD_OUTPUT_NUM];
 const XLSREAD_OUTPUTS_ALL: [BuiltinParamDescriptor; 3] =
     [XLSREAD_OUTPUT_NUM, XLSREAD_OUTPUT_TXT, XLSREAD_OUTPUT_RAW];
 
@@ -144,22 +143,22 @@ const XLSREAD_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "num = xlsread(filename)",
         inputs: &XLSREAD_INPUTS_FILENAME,
-        outputs: &XLSREAD_OUTPUTS_NUM,
+        outputs: &XLSREAD_OUTPUTS_ALL,
     },
     BuiltinSignatureDescriptor {
         label: "num = xlsread(filename, sheetOrRange)",
         inputs: &XLSREAD_INPUTS_FILENAME_SELECTOR,
-        outputs: &XLSREAD_OUTPUTS_NUM,
+        outputs: &XLSREAD_OUTPUTS_ALL,
     },
     BuiltinSignatureDescriptor {
         label: "num = xlsread(filename, sheet, range)",
         inputs: &XLSREAD_INPUTS_FILENAME_SHEET_RANGE,
-        outputs: &XLSREAD_OUTPUTS_NUM,
+        outputs: &XLSREAD_OUTPUTS_ALL,
     },
     BuiltinSignatureDescriptor {
         label: "num = xlsread(filename, sheet, range, '-basic')",
         inputs: &XLSREAD_INPUTS_FILENAME_SHEET_RANGE_BASIC,
-        outputs: &XLSREAD_OUTPUTS_NUM,
+        outputs: &XLSREAD_OUTPUTS_ALL,
     },
     BuiltinSignatureDescriptor {
         label: "[num, txt, raw] = xlsread(___)",

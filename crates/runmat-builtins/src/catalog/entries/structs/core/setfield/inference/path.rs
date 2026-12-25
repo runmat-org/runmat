@@ -7,12 +7,7 @@ use runmat_types::{
 };
 
 pub(super) fn infer(request: &CallRequest) -> (ValueFact, Vec<runmat_types::InferenceDiagnostic>) {
-    let Some(base) = request.arguments.first() else {
-        return (ValueFact::unknown(DynamicReason::RuntimeValue), Vec::new());
-    };
-    if request.arguments.len() < 3 {
-        return (base.clone(), Vec::new());
-    }
+    let base = &request.arguments[0];
     let rhs_index = request.arguments.len() - 1;
     let leading_selector = request.arguments.get(1).filter(|value| is_selector(value));
     let start = 1 + usize::from(leading_selector.is_some());

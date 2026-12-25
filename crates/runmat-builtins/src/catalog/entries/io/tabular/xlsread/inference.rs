@@ -28,7 +28,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
     let argc = request.arguments.len();
-    if !(1..=4).contains(&argc) {
+    if !entry.descriptor.accepts_input_count(argc) {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-XLSREAD-ARITY",
             "xlsread accepts filename and at most three selectors",

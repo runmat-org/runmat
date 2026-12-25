@@ -1080,6 +1080,14 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "geometry.union",
+        "geometry.intersect",
+        "geometry.subtract",
+        "geometry.instance",
+        "geometry.load",
+        "meshing.generate",
+        "xlsread",
+        "setfield",
         "eraseBetween",
         "extractBetween",
         "erasePunctuation",
@@ -1142,6 +1150,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "geometry.union" | "geometry.intersect" | "geometry.subtract"
+                    | "geometry.instance" => inputs >= 2 && outputs <= 1,
+                    "geometry.load" | "meshing.generate" => {
+                        !inputs.is_multiple_of(2) && outputs <= 1
+                    }
+                    "xlsread" => (1..=4).contains(&inputs) && outputs <= 3,
+                    "setfield" => inputs >= 3 && outputs <= 1,
                     "eraseBetween" | "extractBetween" => {
                         inputs >= 3 && !inputs.is_multiple_of(2) && outputs <= 1
                     }
