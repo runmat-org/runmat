@@ -327,6 +327,7 @@ pub fn fill_zones_cached(
                 };
                 let region = redo.iter().map(|t| near(*t)).reduce(|a, b| a.union(b));
                 let local = region.map(|r| layer_items(board, &pads, layer, Some(&r)));
+                let looked_at = !redo.is_empty();
                 for t in redo {
                     let piece = fill_tile(
                         board,
@@ -357,7 +358,9 @@ pub fn fill_zones_cached(
                     r.extend(done.iter().map(|t| tile_rect(*t)));
                     change.tiles.insert(ck, done.clone());
                 }
-                let remerge = cache.layers[&ck].remerge;
+                // Which islands stay and which spokes connect rest on the net's own copper there,
+                // which can come, go or be renumbered with the pieces unchanged.
+                let remerge = cache.layers[&ck].remerge || looked_at;
                 if stale || dropped || remerge || !done.is_empty() {
                     let li = per_layer
                         .entry(layer)

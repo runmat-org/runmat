@@ -4,7 +4,7 @@
 use runmat_circuit::index::{BoardIndex, CheckRow};
 use runmat_circuit::runtime::{self, CompileOptions, EditRequest, Files, Session};
 
-const LAYOUT: &str = "/p/ddr_lane.circuit.layout";
+const LAYOUT: &str = "/p/board.circuit.layout";
 
 fn board(session: &Session) -> &BoardIndex {
     let index = session.index().expect("compiled");
@@ -34,12 +34,20 @@ fn designator(board: &BoardIndex, part: &str) -> (f64, f64) {
 
 /// The memory lane, with `change` made to its layout, open in a session.
 fn open(change: impl Fn(String) -> String) -> (Session, Files) {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/ddr");
-    let read = |ext: &str| std::fs::read_to_string(dir.join(format!("ddr_lane.{ext}"))).unwrap();
+    open_project("ddr/ddr_lane", change)
+}
+
+/// A test project, with `change` made to its layout, open in a session.
+fn open_project(path: &str, change: impl Fn(String) -> String) -> (Session, Files) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects");
+    let name = path.rsplit('/').next().unwrap();
+    let read = |ext: &str| std::fs::read_to_string(dir.join(format!("{path}.{ext}"))).unwrap();
+    // A layout is named as its file is.
+    let layout = read("circuit.layout").replacen(&format!("layout {name} "), "layout board ", 1);
     let files = Files::from([
-        ("/p/ddr_lane.circuit".to_owned(), read("circuit")),
-        ("/p/ddr_lane.circuit.lock".to_owned(), read("circuit.lock")),
-        (LAYOUT.to_owned(), change(read("circuit.layout"))),
+        (format!("/p/{name}.circuit"), read("circuit")),
+        (format!("/p/{name}.circuit.lock"), read("circuit.lock")),
+        (LAYOUT.to_owned(), change(layout)),
     ]);
     let mut session = Session::new();
     recompile(&mut session, &files);
@@ -166,4 +174,61 @@ fn a_part_moved_beside_another_moves_its_designator() {
     // And back when R2 leaves.
     drag(&mut session, &mut files, "R2", 0.0, -up);
     assert_eq!(designator(board(&session), "R1"), before);
+}
+
+#[test]
+fn a_piece_of_a_pour_goes_with_the_via_that_held_it() {
+    // A ground pour on the back, around one ground via.
+    let outline = "[[-10, -7], [-7.5, -7], [-7.5, -4.5], [-10, -4.5]] mm";
+    let pour =
+        format!("    pour GND = {{ id = 900, layers = [B.Cu], outline = {outline} }}\n    pour ");
+    let (mut session, mut files) = open(|t| t.replacen("    pour ", &pour, 1));
+    let of = |board: &BoardIndex| {
+        let zone = board.zones.iter().find(|z| z.id == 900).expect("the pour");
+        serde_json::to_value(zone).unwrap()
+    };
+    let before = of(board(&session));
+    let via = "            { id = 29, at = [-8.75, -5.53] mm, size = 0.45 mm, drill = 0.2 mm },\n";
+    retype(&mut session, &mut files, via, "");
+    let whole = of(&fresh(&files));
+    assert_ne!(whole, before, "nothing of its net is left there");
+    assert_eq!(of(board(&session)), whole);
+}
+
+#[test]
+fn a_pad_deleted_beside_a_pour_leaves_the_others_counted() {
+    // The pours reach the header's two ground pads and stop short of its third pad.
+    let (mut session, mut files) = open_project("io/io", |t| {
+        t.replace("[106, 48], [1, 48]] mm", "[106, 8], [1, 8]] mm")
+    });
+    let text = &files[LAYOUT];
+    let header = text
+        .find("package \"PinHeader_2x05_P2.54mm_Vertical\" = {")
+        .expect("its package");
+    let at = header + text[header..].find("            { number = \"3\"").unwrap();
+    let pad = text[at..at + text[at..].find('\n').unwrap() + 1].to_owned();
+    assert_eq!(text.find(&pad), Some(at), "the header's own");
+    retype(&mut session, &mut files, &pad, "");
+    let whole = fresh(&files);
+    for code in ["min-spokes", "unrouted"] {
+        assert_eq!(rows(board(&session), code), rows(&whole, code), "{code}");
+    }
+}
+
+#[test]
+fn a_pad_added_before_another_leaves_its_missing_spokes_reported() {
+    // The header's ground pad is just past the pour's edge, so no spoke reaches it.
+    let ground = "at = [1.27, -5.08] mm, layers = through";
+    let past = "at = [1.27, -12.9] mm, layers = through";
+    let (mut session, mut files) = open(|t| t.replacen(ground, past, 1));
+    let before = rows(board(&session), "min-spokes").len();
+    assert!(before > 0, "no spoke reaches it");
+    // Another pad goes in before it, away from the pour.
+    let first = "            { number = \"1\", shape = rect, size = [1.7, 1.7] mm";
+    let added = "            { number = \"3\", shape = oval, size = [1.7, 1.7] mm, at = [9, 0] mm, layers = through, drill = 1 mm },\n";
+    retype(&mut session, &mut files, first, &format!("{added}{first}"));
+    let whole = fresh(&files);
+    let missing = rows(&whole, "min-spokes");
+    assert_eq!(missing.len(), before, "it is still there");
+    assert_eq!(rows(board(&session), "min-spokes"), missing);
 }
