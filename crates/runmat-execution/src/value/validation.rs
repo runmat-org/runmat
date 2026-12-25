@@ -23,6 +23,21 @@ pub(super) fn validate_all(
 ) -> Result<(), ContractError> {
     drain(ValuePayloadValidationCursor::new(values, limits))
 }
+pub(super) fn inline_bytes(values: &[ValuePayload]) -> Result<u64, ContractError> {
+    let limits = ValueLimits {
+        max_nodes: u64::MAX,
+        max_inline_bytes: u64::MAX,
+        max_elements: u64::MAX,
+        max_fields: u32::MAX,
+        max_text_bytes: u64::MAX,
+        ..ValueLimits::default()
+    };
+    let mut cursor = ValuePayloadValidationCursor::new(values, limits);
+    while let ValueValidationProgress::Pending { .. } = cursor.advance(NonZeroUsize::MAX)? {}
+    let remaining = cursor.remaining();
+    Ok((limits.max_inline_bytes - remaining.max_inline_bytes)
+        .saturating_add(limits.max_text_bytes - remaining.max_text_bytes))
+}
 pub(super) fn validate_graph_leaves<'a>(
     leaves: &[(&'a ValuePayload, u16)],
     limits: ValueLimits,

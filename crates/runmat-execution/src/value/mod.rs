@@ -18,6 +18,7 @@ pub use selected_json::{
     SelectedGraphJsonCursor, SelectedGraphJsonError, SelectedGraphJsonProgress,
 };
 mod storage;
+mod stored;
 mod validation;
 pub use exception::{DetachedDiagnosticFrame, ExceptionCallFrame, ExceptionFrameSource};
 pub use graph::{
@@ -32,6 +33,11 @@ pub use graph::{
     GRAPH_REQUEST_SCHEMA_V15,
 };
 pub use limits::ValueLimitBudget;
+pub use stored::{
+    is_stored_value, load_stored_arrays, read_stored_values, store_large_arrays,
+    stored_array_bytes, stored_references, write_stored_values, StoredValueStore,
+    STORED_VALUE_MEDIA_TYPE, STORED_VALUE_SCHEMA,
+};
 pub use validation::{ValuePayloadValidationCursor, ValueValidationProgress};
 #[cfg(test)]
 mod callable_tests;
@@ -93,6 +99,11 @@ impl ValuePayload {
     /// member independently would multiply every limit by the member count.
     pub fn validate_all(values: &[Self], limits: ValueLimits) -> Result<(), ContractError> {
         validation::validate_all(values, limits)
+    }
+
+    /// The bytes that these values hold inline, text included. The values must be well formed.
+    pub fn inline_bytes(values: &[Self]) -> Result<u64, ContractError> {
+        validation::inline_bytes(values)
     }
 
     /// Validate one aggregate under the supplied shared limits, then return

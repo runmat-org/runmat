@@ -196,6 +196,10 @@ impl<'a> ValuePayloadValidationCursor<'a> {
         }
     }
 
+    pub(super) fn remaining(&self) -> ValueLimits {
+        self.budget.usage.remaining()
+    }
+
     /// Perform at most `maximum` framed validation steps.
     pub fn advance(
         &mut self,
