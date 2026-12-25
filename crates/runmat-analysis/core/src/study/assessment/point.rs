@@ -6,8 +6,8 @@ use crate::{
 };
 
 /// Refuses a limit on a point value of a step that gives several values there, one per time,
-/// frequency or mode, or none. Judging one of them unnamed could pass a study whose largest value
-/// breaks the limit. A series reduction over named samples states which values it judges.
+/// frequency or mode. Judging one of them unnamed could pass a study whose largest value breaks
+/// the limit. A series reduction over named samples states which values it judges.
 pub(crate) fn validate_point_assessments(
     assessments: &[AuthoredAssessment],
     outputs: &[AuthoredOutput],
@@ -57,12 +57,9 @@ pub(crate) fn validate_point_assessments(
 fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Option<String> {
     use AnalysisProcedure::{Impact, ModalExtraction, TransientResponse};
     use PhysicsFamily::{Acoustic, Structural, Thermal};
-    const NONE_IN_STEADY: &str =
-        "gives no value at a point in this release; assess the maximum over a region";
     const NONE_TO_NAME: &str = "gives several values there, and a limit can't name one of them yet";
     const ONE_FREQUENCY: &str = "gives several values there, and a limit can't name one of them yet; a step with one frequency can be judged";
     let every = match (&step.independent_domain, step.family, step.procedure) {
-        (IndependentDomain::Static, Thermal, _) => return Some(NONE_IN_STEADY.into()),
         (IndependentDomain::Static, ..) => return None,
         (IndependentDomain::FrequencyHertz(values), ..) if values.len() == 1 => return None,
         (
@@ -76,7 +73,7 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
         _ => return Some(NONE_TO_NAME.into()),
     };
     let output = &assessment.output_id;
-    // A thermal transient publishes a point only as samples, so the plain output has to go.
+    // The samples take the place of a thermal transient's plain output, which gives the last value.
     let (source, place) = if step.family == Thermal {
         (
             "interpolate(...)".to_owned(),

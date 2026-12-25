@@ -73,7 +73,8 @@ fn reduced_over_samples(spec: &ObservationSpec) -> bool {
 }
 
 /// Whether the parts share the mesh nodes at the point and the quantity has one value at a node.
-/// Temperature isn't counted: it can jump across a joint.
+/// Where a joint's resistance makes the temperature jump, a point on it reads one body, and the run
+/// says which.
 fn one_value_for_all(spec: &ObservationSpec, parts: &[PartAtPoint<'_>]) -> bool {
     let at_nodes = spec.source_location == FieldLocation::Node
         && matches!(
@@ -82,6 +83,7 @@ fn one_value_for_all(spec: &ObservationSpec, parts: &[PartAtPoint<'_>]) -> bool 
                 | ObservationQuantity::Velocity
                 | ObservationQuantity::Acceleration
                 | ObservationQuantity::ElectricPotential
+                | ObservationQuantity::Temperature
                 | ObservationQuantity::AcousticPressure
         );
     at_nodes && parts.windows(2).all(|pair| pair[0].nodes == pair[1].nodes)

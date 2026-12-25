@@ -32,6 +32,7 @@ fn transient_advice(rule: AssessmentRule) -> String {
 #[test]
 fn a_step_with_several_values_at_a_point_asks_which_to_judge() {
     assert_eq!(reason(&Step::structural_static("s"), maximum()), None);
+    assert_eq!(reason(&Step::thermal_steady("s"), maximum()), None);
     let mut harmonic = Step::structural_harmonic("s");
     harmonic.independent_domain = IndependentDomain::FrequencyHertz(vec![100.0]);
     assert_eq!(reason(&harmonic, maximum()), None);
@@ -110,10 +111,6 @@ fn a_refusal_suggests_only_what_runs() {
     let mut harmonic = Step::structural_harmonic("s");
     harmonic.independent_domain = IndependentDomain::FrequencyHertz(vec![10.0, 20.0]);
     for (step, expected) in [
-        (
-            Step::thermal_steady("s"),
-            "gives no value at a point in this release; assess the maximum over a region",
-        ),
         (
             Step::structural_nonlinear("s"),
             "gives several values there, and a limit can't name one of them yet",

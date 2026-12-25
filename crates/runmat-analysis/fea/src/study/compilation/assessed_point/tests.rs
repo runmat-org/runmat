@@ -59,7 +59,11 @@ fn check(
     position: [f64; 3],
     limit: bool,
 ) -> Result<(), String> {
-    let (model, mesh) = two_parts();
+    let (mut model, mesh) = two_parts();
+    if quantity == ObservationQuantity::Temperature {
+        model.sequence =
+            AnalysisSequence::from_steps("sequence", vec![ProcedureStep::thermal_steady("static")]);
+    }
     let descriptor = quantity.quantity_descriptor().unwrap();
     let outputs = [AuthoredOutput {
         output_id: "sampled".into(),
@@ -115,16 +119,16 @@ fn a_limit_on_the_border_of_two_parts_names_them() {
     }
 }
 
-/// Parts that share their nodes move together, so a displacement has one value on the border.
+/// Parts that share their nodes move together, so a displacement has one value on the border. So
+/// has the temperature, which is one body's where a joint makes it jump.
 #[test]
-fn a_displacement_has_one_value_where_parts_share_nodes() {
+fn a_displacement_and_a_temperature_have_one_value_where_parts_share_nodes() {
     for border in [[0.5, 0.3, 0.4], [0.5, 0.5, 0.3], [0.5, 0.5, 0.5]] {
-        check(
-            FieldLocation::Node,
+        for quantity in [
             ObservationQuantity::Displacement,
-            border,
-            true,
-        )
-        .unwrap();
+            ObservationQuantity::Temperature,
+        ] {
+            check(FieldLocation::Node, quantity, border, true).unwrap();
+        }
     }
 }
