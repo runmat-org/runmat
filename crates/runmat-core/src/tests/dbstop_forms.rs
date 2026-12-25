@@ -22,6 +22,7 @@ fn request(
         host_policy: crate::abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(97)),
+        outside_effects: Default::default(),
     }))
     .result
     .unwrap_or_else(|error| panic!("request failed: {text}\n{error:?}"))
@@ -128,6 +129,7 @@ fn file_function_and_conditional_forms_pause_where_documented() {
         host_policy: crate::abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(97)),
+        outside_effects: Default::default(),
     }));
     let message = match invalid.result {
         Err(error) => format!("{error:?}"),

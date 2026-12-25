@@ -812,6 +812,7 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
                 host_policy: crate::abi::HostExecutionPolicy::default(),
                 requested_outputs: runmat_hir::RequestedOutputCount::Zero,
                 workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(96)),
+                outside_effects: Default::default(),
             }))
             .result
             .unwrap_or_else(|error| panic!("debugger request failed: {text}\n{error:?}"))
@@ -840,6 +841,7 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
             host_policy: crate::abi::HostExecutionPolicy::default(),
             requested_outputs: runmat_hir::RequestedOutputCount::Zero,
             workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(96)),
+            outside_effects: Default::default(),
         }))
         .result
         .unwrap();
@@ -1092,6 +1094,7 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
             host_policy: crate::abi::HostExecutionPolicy::default(),
             requested_outputs: runmat_hir::RequestedOutputCount::Zero,
             workspace: crate::abi::WorkspaceHandle(uuid::Uuid::from_u128(96)),
+            outside_effects: Default::default(),
         }))
         .result
         .unwrap();

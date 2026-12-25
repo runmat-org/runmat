@@ -2269,6 +2269,7 @@ fn execute_request_supports_command_syntax_rewrites_through_semantic_pipeline() 
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(17)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("command syntax should execute");
@@ -2347,6 +2348,7 @@ fn execute_request_rejects_command_syntax_in_strict_mode() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(18)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect_err("strict compatibility should reject command syntax");
@@ -2374,6 +2376,7 @@ fn execute_request_supports_warning_off_all_command_rewrite() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(19)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("warning command syntax should execute");
@@ -2398,6 +2401,7 @@ fn execute_request_supports_clearvars_name_command_rewrite() {
             host_policy: abi::HostExecutionPolicy::default(),
             requested_outputs: runmat_hir::RequestedOutputCount::Zero,
             workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(20)),
+            outside_effects: Default::default(),
         }),
     )
     .result
@@ -2426,6 +2430,7 @@ fn execute_request_supports_close_all_command_rewrite() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(21)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("close all command syntax should execute");
@@ -2467,6 +2472,7 @@ fn execute_request_supports_clearvars_except_command_rewrite() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(22)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("clearvars -except command syntax should execute");
@@ -2499,6 +2505,7 @@ fn execute_request_rejects_clearvars_except_without_names_command_rewrite() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(23)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("request should complete with runtime diagnostic");
@@ -2585,6 +2592,7 @@ fn execute_request_supports_format_command_rewrite_through_semantic_pipeline() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(24)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("format command syntax should execute");
@@ -2869,6 +2877,7 @@ fn execute_request_uses_request_workspace_handle() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace,
+        outside_effects: Default::default(),
     }))
     .result
     .expect("exec succeeds");
@@ -2894,6 +2903,7 @@ fn execute_request_honors_zero_requested_outputs() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(9)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("exec succeeds");
@@ -2917,6 +2927,7 @@ fn execute_request_path_error_returns_resolved_source_context() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(25)),
+        outside_effects: Default::default(),
     }));
 
     assert_eq!(response.source_context.source_name(), source_path);
@@ -2963,6 +2974,7 @@ fn execute_request_path_source_context_is_relative_to_cwd() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(125)),
+        outside_effects: Default::default(),
     }));
 
     assert_eq!(
@@ -3008,6 +3020,7 @@ fn execute_request_runtime_diagnostic_preserves_span_and_callstack() {
         host_policy: abi::HostExecutionPolicy::default(),
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(26)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("runtime failures are returned as outcome diagnostics");
@@ -3042,6 +3055,7 @@ fn execute_request_honors_top_level_await_host_policy() {
         },
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: abi::WorkspaceHandle(uuid::Uuid::from_u128(11)),
+        outside_effects: Default::default(),
     }))
     .result
     .expect_err("request should reject top-level await when host policy disables it");
@@ -11995,6 +12009,7 @@ fn dynamic_workspace_execute_request_can_disable_dynamic_eval_host_policy() {
         },
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: session.workspace_handle(),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("request should return an outcome with a policy diagnostic");
@@ -12021,6 +12036,7 @@ fn dynamic_workspace_execute_request_dynamic_eval_policy_does_not_block_assignin
         },
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: session.workspace_handle(),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("assignin should remain available");
@@ -13071,6 +13087,7 @@ fn run_respects_dynamic_eval_host_policy() {
         },
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         workspace: session.workspace_handle(),
+        outside_effects: Default::default(),
     }))
     .result
     .expect("request should return an outcome with a policy diagnostic");
