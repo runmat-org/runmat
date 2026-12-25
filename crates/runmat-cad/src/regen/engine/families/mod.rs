@@ -125,13 +125,15 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Emboss(e) => self.emboss(i, id, e)?,
             FeatureKind::Rib(r) => self.rib(i, id, r)?,
             FeatureKind::FluidVolume(f) => self.fluid_volume(i, id, f)?,
-            FeatureKind::Library(_) => return Err(self.error(
-                id,
-                None,
-                DiagCode::RegenInvalid,
-                crate::model::library::NOT_READ.into(),
-                Vec::new(),
-            )),
+            FeatureKind::Library(_) => {
+                return Err(self.error(
+                    id,
+                    None,
+                    DiagCode::RegenInvalid,
+                    crate::model::library::NOT_READ.into(),
+                    Vec::new(),
+                ))
+            }
             _ => return Ok(None),
         }))
     }
