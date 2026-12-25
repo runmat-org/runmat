@@ -494,6 +494,22 @@ fn formulation_region_id(target: &PropertyRegionTarget) -> String {
     )
 }
 
+/// The Saint-Venant torsion modulus of a rectangle with sides `long >= short`: torque divided by
+/// the largest shear stress, which acts at the middle of the long side. The corners carry none.
+fn rectangle_torsion_modulus(long: f64, short: f64) -> f64 {
+    use std::f64::consts::PI;
+    // The terms fall off as 1/n^5 and as exp(-n pi / 2) / n^2 or faster.
+    let (mut stiffness, mut slope) = (0.0, 0.0);
+    for n in (1..60).step_by(2).map(f64::from) {
+        let argument = n * PI * long / (2.0 * short);
+        stiffness += argument.tanh() / n.powi(5);
+        slope += 1.0 / (n * n * argument.cosh());
+    }
+    let stiffness = (1.0 - 192.0 / PI.powi(5) * short / long * stiffness) / 3.0;
+    let slope = 1.0 - 8.0 / PI.powi(2) * slope;
+    stiffness / slope * long * short * short
+}
+
 fn beam_section(
     id: &AuthoredPropertyDefinitionRef,
     value: &AuthoredSectionDefinition,
@@ -523,7 +539,7 @@ fn beam_section(
                 torsion,
                 w / 2.0,
                 h / 2.0,
-                w.hypot(h) / 2.0,
+                torsion / rectangle_torsion_modulus(a, b),
             )
         }
         AuthoredSectionDefinition::CircularBeam(value) => {
@@ -601,4 +617,72 @@ fn laminate_section(
 
 fn display_id(id: &AuthoredPropertyDefinitionRef) -> String {
     format!("{}::{}::{}", id.module_path, id.model_id, id.property_id)
+}
+
+#[cfg(test)]
+mod section_tests {
+    use super::*;
+    use runmat_analysis_core::{CircularBeamSection, RectangularBeamSection, TubularBeamSection};
+    use runmat_types::physical::Length;
+
+    fn torsion_stress_per_torque(section: AuthoredSectionDefinition) -> f64 {
+        let id = AuthoredPropertyDefinitionRef {
+            module_path: "frame.fea".into(),
+            model_id: "frame".into(),
+            property_id: section.id().into(),
+        };
+        let section = beam_section(&id, &section);
+        section.torsion_outer_radius_m.canonical_value() / section.torsion_j_m4.canonical_value()
+    }
+
+    /// Timoshenko and Goodier, Theory of Elasticity: k2 = torque / (stress * long * short^2).
+    #[test]
+    fn rectangle_torsion_stress_matches_the_tabulated_factors() {
+        for (ratio, k2) in [
+            (1.0, 0.208),
+            (1.5, 0.231),
+            (2.0, 0.246),
+            (4.0, 0.282),
+            (10.0, 0.312),
+        ] {
+            let (long, short) = (0.01 * ratio, 0.01);
+            for (width, height) in [(long, short), (short, long)] {
+                let stress = torsion_stress_per_torque(AuthoredSectionDefinition::RectangularBeam(
+                    RectangularBeamSection {
+                        section_id: "bar".into(),
+                        width_m: Length::new(width),
+                        height_m: Length::new(height),
+                    },
+                ));
+                let factor = 1.0 / (stress * long * short * short);
+                assert!(
+                    (factor - k2).abs() < 6.0e-4,
+                    "{ratio}: {factor} against {k2}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn round_sections_carry_the_torsion_stress_at_the_outer_radius() {
+        let (outer, inner) = (0.05_f64, 0.04_f64);
+        let round = torsion_stress_per_torque(AuthoredSectionDefinition::CircularBeam(
+            CircularBeamSection {
+                section_id: "bar".into(),
+                radius_m: Length::new(outer),
+            },
+        ));
+        let close = |value: f64, hand: f64| {
+            assert!((value / hand - 1.0).abs() < 1.0e-14, "{value} {hand}");
+        };
+        close(round, 2.0 / (std::f64::consts::PI * outer.powi(3)));
+        let tube =
+            torsion_stress_per_torque(AuthoredSectionDefinition::TubularBeam(TubularBeamSection {
+                section_id: "tube".into(),
+                outer_radius_m: Length::new(outer),
+                inner_radius_m: Length::new(inner),
+            }));
+        let j = std::f64::consts::PI * (outer.powi(4) - inner.powi(4)) / 2.0;
+        close(tube, outer / j);
+    }
 }
