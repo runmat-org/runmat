@@ -139,6 +139,7 @@ where
             capture: None,
             maximum_block_elements: usize::MAX,
             awaited_elements,
+            temperature: None,
         },
         |phase, count| before(MixedCapacityPhase::Solid(phase), count),
     )
@@ -490,7 +491,7 @@ where
     )
     .map_err(|error| LinearAssemblyError::SparseOperator(error.to_string()))?;
     let structural_solid_recovery =
-        super::solid_recovery::build(mesh, &solid_properties, None, None)
+        super::solid_recovery::build(mesh, &solid_properties, None, None, None)
             .map_err(LinearAssemblyError::SolidOperator)?;
     Ok(AssemblySummary {
         dof_count,
@@ -522,6 +523,7 @@ where
         structural_solid_element_count: mesh.topology.volume_elements.len(),
         structural_solid_total_mass_kg: solid.total_mass_kg,
         structural_solid_recovery,
+        structural_elastic_temperature: None,
         structural_dof_layout: layout,
         structural_reduced_basis: None,
         structural_beam_recovery: beam_recovery,

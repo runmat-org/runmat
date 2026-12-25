@@ -28,7 +28,7 @@ fn transition(
 #[test]
 fn solved_thermal_buckling_factor_is_inverse_to_heating_preload() {
     for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
-        let solve = |delta| {
+        let solve_with = |delta, coefficient| {
             let mut step = ProcedureStep::structural_buckling(
                 "thermal_buckling",
                 "qualification_expansion",
@@ -36,7 +36,9 @@ fn solved_thermal_buckling_factor_is_inverse_to_heating_preload() {
             );
             step.independent_domain = IndependentDomain::Eigenvalue { requested_count: 1 };
             let (model, mesh, state) =
-                modal::thermal_preload(order, delta, step.clone(), |_, _| {});
+                modal::thermal_preload(order, delta, step.clone(), |model, _| {
+                    modal::set_modulus(model, 1.0, coefficient)
+                });
             let retained = state.clone();
             let bound = transition(&model, &mesh, &state);
             let workload = StructuralBucklingTemplate {
@@ -54,7 +56,14 @@ fn solved_thermal_buckling_factor_is_inverse_to_heating_preload() {
             assert_eq!(state, retained);
             result
         };
+        let solve = |delta| solve_with(delta, 0.0);
         let base = solve(DELTA).unwrap();
+        // The modulus scales the stiffness and the thermal stress alike, so a uniform softening
+        // leaves the factor where it was; a step that kept the declared modulus would double it.
+        let softened = solve_with(DELTA, -0.5 / DELTA).unwrap();
+        assert!(
+            (softened.modes()[0].load_factor / base.modes()[0].load_factor - 1.0).abs() < 1.0e-6
+        );
         let doubled = solve(2.0 * DELTA).unwrap();
         assert_eq!(base.modes().len(), 1);
         assert_eq!(doubled.modes().len(), 1);
@@ -171,7 +180,12 @@ fn configure_probe(model: &mut AnalysisModel, mesh: &SolverMeshArtifact) {
 
 #[test]
 fn solved_thermal_harmonic_response_matches_dense_retained_tangent_system() {
-    for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
+    for (order, coefficient) in [
+        (ElementOrder::Tet4, 0.0),
+        (ElementOrder::Tet10, 0.0),
+        (ElementOrder::Tet4, -0.5 / DELTA),
+        (ElementOrder::Tet10, -0.5 / DELTA),
+    ] {
         let hz = 60.0;
         let mut step = ProcedureStep::structural_prestressed_harmonic(
             "thermal_harmonic",
@@ -180,7 +194,10 @@ fn solved_thermal_harmonic_response_matches_dense_retained_tangent_system() {
         );
         step.independent_domain = IndependentDomain::FrequencyHertz(vec![hz]);
         let (model, mesh, state) =
-            modal::thermal_preload(order, DELTA, step.clone(), configure_probe);
+            modal::thermal_preload(order, DELTA, step.clone(), |model, mesh| {
+                modal::set_modulus(model, 1.0, coefficient);
+                configure_probe(model, mesh);
+            });
         let retained = state.clone();
         let bound = transition(&model, &mesh, &state);
         let workload = StructuralPrestressedFrequencyTemplate {
@@ -219,6 +236,11 @@ fn solved_thermal_harmonic_response_matches_dense_retained_tangent_system() {
                 hz,
                 Some(mesh.clone()),
                 crate::assembly::StructuralFormulationRequirement::PhysicalDiscretization,
+                state
+                    .payload
+                    .structural_linearization()
+                    .unwrap()
+                    .elastic_temperature(),
             )
             .unwrap();
         let system = &assembly.real.operator;

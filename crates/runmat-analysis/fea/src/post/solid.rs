@@ -105,12 +105,21 @@ async fn recover_solid_fields_checked_with_capacity<A>(
         }
         let recovered = recover_element_strain_with_capacity(element, displacement, owner).await?;
         let mut point_stress = Vec::with_capacity(RECOVERY_POINT_COUNT);
+        // A varying modulus is read at the point: Tet10 shape values (116) and the law.
+        let point_material_work = match (&element.varying_elasticity, &element.geometry) {
+            (Some(_), SolidRecoveryGeometry::Tetrahedron10 { .. }) => {
+                116 + element.material_operations()
+            }
+            _ => element.material_operations(),
+        };
         for (point, &point_strain) in recovered.strain.iter().enumerate() {
             // One response completes 23 outer operations. Its Lamé and shear
             // material primitives reserve another 6 + 3 inside the response.
             if let Some(owner) = owner {
                 owner
-                    .ensure_capacity(OperationCount::from_operations(23 + 6 + 3))
+                    .ensure_capacity(OperationCount::from_operations(
+                        23 + 6 + 3 + point_material_work,
+                    ))
                     .await
                     .map_err(NumericalCapacityError::Admission)?;
             }
@@ -118,10 +127,11 @@ async fn recover_solid_fields_checked_with_capacity<A>(
                 crate::algebra::capacity::measured(
                     owner,
                     runmat_simulation_usage::UsageCategory::Solve,
-                    OperationCount::from_operations(23),
+                    OperationCount::from_operations(23 + element.material_operations()),
                     || {
                         recover_element_stress(
                             element,
+                            point,
                             point_strain,
                             thermal_eigenstrain_at(element, point),
                         )
@@ -130,67 +140,69 @@ async fn recover_solid_fields_checked_with_capacity<A>(
                 .await?,
             );
         }
-        let (element_strain, element_stress, energy) =
-            if let Some(thermal) = &element.solved_thermal_quadrature {
-                thermal_integrals::integrate_with_capacity(element, thermal, displacement, owner)
-                    .await?
-            } else {
-                crate::algebra::capacity::measured(
-                    owner,
-                    runmat_simulation_usage::UsageCategory::Solve,
-                    OperationCount::from_operations(179),
-                    || {
-                        let volume = recovered.integration_weight_m3.iter().sum::<f64>();
-                        if !volume.is_finite() || volume <= 0.0 {
-                            return Err(StructuralFieldRecoveryError::NonFiniteResult {
-                                element_id: element.element_id.clone(),
-                            });
-                        }
-                        let element_strain =
-                            std::array::from_fn::<_, COMPONENT_COUNT, _>(|component| {
-                                recovered
-                                    .strain
+        let (element_strain, element_stress, energy) = if element
+            .solved_thermal_quadrature
+            .is_some()
+            || element.varying_elasticity.is_some()
+        {
+            thermal_integrals::integrate_with_capacity(element, displacement, owner).await?
+        } else {
+            crate::algebra::capacity::measured(
+                owner,
+                runmat_simulation_usage::UsageCategory::Solve,
+                OperationCount::from_operations(179),
+                || {
+                    let volume = recovered.integration_weight_m3.iter().sum::<f64>();
+                    if !volume.is_finite() || volume <= 0.0 {
+                        return Err(StructuralFieldRecoveryError::NonFiniteResult {
+                            element_id: element.element_id.clone(),
+                        });
+                    }
+                    let element_strain =
+                        std::array::from_fn::<_, COMPONENT_COUNT, _>(|component| {
+                            recovered
+                                .strain
+                                .iter()
+                                .zip(recovered.integration_weight_m3)
+                                .map(|(value, weight)| value[component] * weight)
+                                .sum::<f64>()
+                                / volume
+                        });
+                    let element_stress =
+                        std::array::from_fn::<_, COMPONENT_COUNT, _>(|component| {
+                            point_stress
+                                .iter()
+                                .zip(recovered.integration_weight_m3)
+                                .map(|(value, weight)| value[component] * weight)
+                                .sum::<f64>()
+                                / volume
+                        });
+                    let energy = recovered
+                        .strain
+                        .iter()
+                        .zip(&point_stress)
+                        .zip(recovered.integration_weight_m3)
+                        .enumerate()
+                        .map(|(point, ((point_strain, point_stress), weight))| {
+                            let eigenstrain = thermal_eigenstrain_at(element, point);
+                            0.5 * weight
+                                * point_strain
                                     .iter()
-                                    .zip(recovered.integration_weight_m3)
-                                    .map(|(value, weight)| value[component] * weight)
+                                    .enumerate()
+                                    .zip(point_stress)
+                                    .map(|((component, strain), stress)| {
+                                        (strain - if component < 3 { eigenstrain } else { 0.0 })
+                                            * stress
+                                    })
                                     .sum::<f64>()
-                                    / volume
-                            });
-                        let element_stress =
-                            std::array::from_fn::<_, COMPONENT_COUNT, _>(|component| {
-                                point_stress
-                                    .iter()
-                                    .zip(recovered.integration_weight_m3)
-                                    .map(|(value, weight)| value[component] * weight)
-                                    .sum::<f64>()
-                                    / volume
-                            });
-                        let energy = recovered
-                            .strain
-                            .iter()
-                            .zip(&point_stress)
-                            .zip(recovered.integration_weight_m3)
-                            .enumerate()
-                            .map(|(point, ((point_strain, point_stress), weight))| {
-                                let eigenstrain = thermal_eigenstrain_at(element, point);
-                                0.5 * weight
-                                    * point_strain
-                                        .iter()
-                                        .enumerate()
-                                        .zip(point_stress)
-                                        .map(|((component, strain), stress)| {
-                                            (strain - if component < 3 { eigenstrain } else { 0.0 })
-                                                * stress
-                                        })
-                                        .sum::<f64>()
-                            })
-                            .sum::<f64>()
-                            / volume;
-                        Ok((element_strain, element_stress, energy))
-                    },
-                )
-                .await?
-            };
+                        })
+                        .sum::<f64>()
+                        / volume;
+                    Ok((element_strain, element_stress, energy))
+                },
+            )
+            .await?
+        };
         if !energy.is_finite()
             || element_strain.iter().any(|value| !value.is_finite())
             || element_stress.iter().any(|value| !value.is_finite())
@@ -446,6 +458,7 @@ mod tests {
                     [0.0, 0.0, 1.0],
                 ]),
             },
+            varying_elasticity: None,
         };
         let elements = [element.clone(), element];
         let cancellation = FeaCancellationToken::new();
@@ -494,6 +507,7 @@ mod tests {
                 prescribed_temperature_k: None,
                 solved_thermal_quadrature: None,
                 geometry: geometry.clone(),
+                varying_elasticity: None,
             },
             SolidRecoveryElementSummary {
                 element_id: "hard".into(),
@@ -503,6 +517,7 @@ mod tests {
                 prescribed_temperature_k: None,
                 solved_thermal_quadrature: None,
                 geometry,
+                varying_elasticity: None,
             },
         ];
         let displacement = [0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
@@ -591,6 +606,7 @@ mod tests {
                     _,
                 >::new(node_indices.map(|node| coordinates[node])),
             },
+            varying_elasticity: None,
         });
         let displacement = coordinates
             .into_iter()
@@ -707,6 +723,7 @@ mod tests {
                 prescribed_temperature_k: None,
                 solved_thermal_quadrature: None,
                 geometry: geometry.clone(),
+                varying_elasticity: None,
             },
             SolidRecoveryElementSummary {
                 element_id: "hard".into(),
@@ -716,6 +733,7 @@ mod tests {
                 prescribed_temperature_k: None,
                 solved_thermal_quadrature: None,
                 geometry,
+                varying_elasticity: None,
             },
         ];
         let displacement = coordinates_m

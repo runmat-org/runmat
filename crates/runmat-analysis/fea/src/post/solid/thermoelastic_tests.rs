@@ -30,6 +30,7 @@ fn quadratic_tet10_temperature_energy_matches_exact_simplex_moment() {
         Some(&crate::execution::SolvedTemperatureField::nodal(
             temperatures.clone(),
         )),
+        None,
     )
     .unwrap();
     let fixed =
@@ -94,6 +95,7 @@ fn curved_tet10_thermal_integrals_match_weighted_simplex_moments() {
         Some(&crate::execution::SolvedTemperatureField::nodal(
             temperatures.clone(),
         )),
+        None,
     )
     .unwrap();
     // Isoparametric map x = ξ + c ξη, y = η, z = ζ; det(J) = 1 + cη.
@@ -224,6 +226,7 @@ fn solved_linear_temperature_recovers_pointwise_stress_and_integrated_energy() {
             Some(&crate::execution::SolvedTemperatureField::nodal(
                 temperatures.clone(),
             )),
+            None,
         )
         .unwrap();
         assert_eq!(temperatures, retained);
@@ -283,7 +286,8 @@ fn solved_linear_temperature_recovers_pointwise_stress_and_integrated_energy() {
             None,
             Some(&crate::execution::SolvedTemperatureField::nodal(
                 temperatures[..1].to_vec()
-            ))
+            )),
+            None
         )
         .is_err());
         let mut invalid = temperatures.clone();
@@ -294,7 +298,8 @@ fn solved_linear_temperature_recovers_pointwise_stress_and_integrated_energy() {
             None,
             Some(&crate::execution::SolvedTemperatureField::nodal(
                 invalid.clone()
-            ))
+            )),
+            None
         )
         .is_err());
     }
@@ -350,6 +355,7 @@ fn thermal_eigenstrain_recovery_is_stress_free_for_free_expansion_and_compressiv
             >::new(303.15)),
             solved_thermal_quadrature: None,
             geometry,
+            varying_elasticity: None,
         };
         let free_displacement = coordinates
             .iter()

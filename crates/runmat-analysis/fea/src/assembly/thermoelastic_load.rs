@@ -12,6 +12,10 @@ use crate::{
     FeaThermoMechanicalContext,
 };
 
+use super::solid_temperature::{
+    element_elasticity, ElementElasticity, SolidTemperature, VaryingElasticity,
+};
+
 #[derive(Debug, Error)]
 pub(crate) enum ThermoelasticLoadError {
     #[error("thermoelastic numerical accounting failed: {0}")]
@@ -24,8 +28,8 @@ pub(crate) enum ThermoelasticLoadError {
     MissingOwner(u64),
     #[error("thermoelastic solid element {0} has invalid constitutive coefficients")]
     InvalidConstitutive(u64),
-    #[error("solid element {0}: {message}", message = crate::admission::CONSTANT_MODULUS)]
-    VaryingModulus(u64),
+    #[error("solid element {element}: {reason}")]
+    Elasticity { element: u64, reason: String },
     #[error("thermoelastic prescribed temperature is invalid for region {0}")]
     InvalidTemperature(String),
     #[error("thermoelastic temperature targets duplicate region {0}")]
@@ -150,14 +154,6 @@ pub(super) fn element_temperature_k(
     provenance: &[runmat_meshing_core::PersistentEntityId],
     context: &FeaThermoMechanicalContext,
 ) -> Result<f64, ThermoelasticLoadError> {
-    let delta = context
-        .region_temperature_deltas
-        .iter()
-        .find(|target| target.contains_element(region, provenance))
-        .map_or(
-            context.applied_temperature_delta_k.canonical_value(),
-            |target| target.temperature_delta_k,
-        );
     let usage = UsageContext::capture();
     let mut batch = usage
         .as_ref()
@@ -167,10 +163,29 @@ pub(super) fn element_temperature_k(
                 .reserve(UsageCategory::Assembly, OperationCount::from_operations(1))
         })
         .transpose()?;
-    let temperature = context.reference_temperature_k.canonical_value() + delta;
+    let temperature = prescribed_temperature_k(region, provenance, context);
     if let Some(batch) = &mut batch {
         batch.complete(OperationCount::from_operations(1))?;
     }
+    temperature
+}
+
+/// [`element_temperature_k`] without its reservation, for setup that runs before the elements
+/// acquire capacity.
+pub(super) fn prescribed_temperature_k(
+    region: &runmat_meshing_core::PersistentEntityId,
+    provenance: &[runmat_meshing_core::PersistentEntityId],
+    context: &FeaThermoMechanicalContext,
+) -> Result<f64, ThermoelasticLoadError> {
+    let delta = context
+        .region_temperature_deltas
+        .iter()
+        .find(|target| target.contains_element(region, provenance))
+        .map_or(
+            context.applied_temperature_delta_k.canonical_value(),
+            |target| target.temperature_delta_k,
+        );
+    let temperature = context.reference_temperature_k.canonical_value() + delta;
     if temperature.is_finite() && temperature > 0.0 {
         Ok(temperature)
     } else {
@@ -178,6 +193,43 @@ pub(super) fn element_temperature_k(
             region.source_topology_id.clone(),
         ))
     }
+}
+
+/// The coefficients an element's thermal load uses: the ones its stiffness is assembled with.
+fn load_elasticity(
+    mesh: &SolverMeshArtifact,
+    index: usize,
+    owner: &CompiledElementMaterial,
+    properties: &CompiledPropertyMap,
+    elastic_temperature: Option<&SolidTemperature>,
+) -> Result<ElementElasticity, ThermoelasticLoadError> {
+    let failed = |reason: String| ThermoelasticLoadError::Elasticity {
+        element: owner.element_id,
+        reason,
+    };
+    if elastic_temperature.is_none() && owner.material.temperature_elasticity().is_some() {
+        return Err(failed(
+            "its elastic modulus depends on a temperature the load was not given".into(),
+        ));
+    }
+    let element = mesh
+        .topology
+        .volume_elements
+        .get(index)
+        .filter(|element| element.element_id == owner.element_id)
+        .ok_or(ThermoelasticLoadError::MissingOwner(owner.element_id))?;
+    element_elasticity(index, element, properties, elastic_temperature)
+        .map(|(_, elasticity)| elasticity)
+        .map_err(|error| failed(error.to_string()))
+}
+
+/// `E factor / (1 - 2 nu)`: the hydrostatic stress of a thermal strain `factor`.
+fn hydrostatic_pa(
+    youngs_modulus: runmat_types::physical::YoungsModulus,
+    poisson_ratio: runmat_types::physical::PoissonRatio,
+    factor: f64,
+) -> f64 {
+    youngs_modulus.canonical_value() * factor / (1.0 - 2.0 * poisson_ratio.canonical_value())
 }
 
 pub(super) fn element_thermal_eigenstrain(
@@ -190,9 +242,6 @@ pub(super) fn element_thermal_eigenstrain(
         .material
         .require_thermal()
         .map_err(|_| ThermoelasticLoadError::InvalidConstitutive(owner.element_id))?;
-    if !crate::admission::holds_modulus_constant(thermal) {
-        return Err(ThermoelasticLoadError::VaryingModulus(owner.element_id));
-    }
     let temperature_k = element_temperature_k(region, provenance, context)?;
     let usage = UsageContext::capture();
     let mut batch = usage
@@ -228,8 +277,14 @@ pub(super) fn assemble_prescribed_temperature_load(
     context: &FeaThermoMechanicalContext,
 ) -> Result<Vec<f64>, ThermoelasticLoadError> {
     let mut owner = |_, _| std::future::ready(Ok::<(), std::convert::Infallible>(()));
+    let elastic = SolidTemperature::prescribed(mesh, properties, context)
+        .map_err(|error| ThermoelasticLoadError::Projection(error.to_string()))?;
     immediate(assemble_prescribed_temperature_load_with_owner(
-        mesh, properties, context, &mut owner,
+        mesh,
+        properties,
+        context,
+        elastic.as_ref(),
+        &mut owner,
     ))
 }
 
@@ -237,6 +292,7 @@ pub(super) async fn assemble_prescribed_temperature_load_with_owner<O, F, A>(
     mesh: &SolverMeshArtifact,
     properties: &CompiledPropertyMap,
     context: &FeaThermoMechanicalContext,
+    elastic_temperature: Option<&SolidTemperature>,
     before: &mut O,
 ) -> Result<Vec<f64>, ThermoelasticLoadCapacityError<A>>
 where
@@ -265,10 +321,11 @@ where
         let owner = properties
             .solid_material(element.stable_identity)
             .ok_or(ThermoelasticLoadError::MissingOwner(element.element_id))?;
-        let mechanical = owner
-            .material
-            .require_mechanical()
-            .map_err(|_| ThermoelasticLoadError::InvalidConstitutive(element.element_id))?;
+        let ElementElasticity::Constant(material) =
+            load_elasticity(mesh, element_index, owner, properties, elastic_temperature)?
+        else {
+            return Err(ThermoelasticLoadError::InvalidConstitutive(element.element_id).into());
+        };
         let eigenstrain =
             element_thermal_eigenstrain(owner, &element.region_id, &element.provenance, context)?;
         let usage = UsageContext::capture();
@@ -280,8 +337,11 @@ where
                     .reserve(UsageCategory::Assembly, OperationCount::from_operations(4))
             })
             .transpose()?;
-        let hydrostatic_stress_pa = mechanical.youngs_modulus_pa.canonical_value() * eigenstrain
-            / (1.0 - 2.0 * mechanical.poisson_ratio.canonical_value());
+        let hydrostatic_stress_pa = hydrostatic_pa(
+            material.youngs_modulus_pa,
+            material.poisson_ratio,
+            eigenstrain,
+        );
         if let Some(batch) = &mut batch {
             batch.complete(OperationCount::from_operations(4))?;
         }
@@ -315,10 +375,13 @@ pub(crate) fn assemble_solved_temperature_load(
     temperature: &crate::execution::SolvedTemperatureField,
 ) -> Result<Vec<f64>, ThermoelasticLoadError> {
     let mut owner = |_, _| std::future::ready(Ok::<(), std::convert::Infallible>(()));
+    let elastic = SolidTemperature::solved(mesh, properties, temperature)
+        .map_err(|_| ThermoelasticLoadError::InvalidNodalField)?;
     immediate(assemble_solved_temperature_load_with_owner(
         mesh,
         properties,
         temperature,
+        elastic.as_ref(),
         &mut owner,
     ))
 }
@@ -327,6 +390,7 @@ pub(super) async fn assemble_solved_temperature_load_with_owner<O, F, A>(
     mesh: &SolverMeshArtifact,
     properties: &CompiledPropertyMap,
     temperature: &crate::execution::SolvedTemperatureField,
+    elastic_temperature: Option<&SolidTemperature>,
     before: &mut O,
 ) -> Result<Vec<f64>, ThermoelasticLoadCapacityError<A>>
 where
@@ -354,34 +418,51 @@ where
     }
     let mut load = vec![0.0; projection.nodes.len() * 3];
     for (element_index, element) in projection.elements.iter().enumerate() {
+        let owner = properties
+            .solid_material(element.stable_identity)
+            .ok_or(ThermoelasticLoadError::MissingOwner(element.element_id))?;
+        let elasticity =
+            load_elasticity(mesh, element_index, owner, properties, elastic_temperature)?;
+        let law_work = OperationCount::from_operations(match &elasticity {
+            ElementElasticity::Constant(_) => 0,
+            ElementElasticity::Varying(varying) => {
+                crate::topology::quadrature::KEAST_FIFTEEN.len() as u64
+                    * VaryingElasticity::operations(varying.nodal_temperature_k.len() as u64)
+            }
+        });
         before(
             ThermoelasticCapacityPhase::Element {
                 element: element_index,
             },
-            quadrature_work(element.order, false),
+            quadrature_work(element.order, false)
+                .checked_add(law_work)
+                .map_err(LedgerError::from)?,
         )
         .await
         .map_err(ThermoelasticLoadCapacityError::Admission)?;
-        let owner = properties
-            .solid_material(element.stable_identity)
-            .ok_or(ThermoelasticLoadError::MissingOwner(element.element_id))?;
-        let mechanical = owner
-            .material
-            .require_mechanical()
-            .map_err(|_| ThermoelasticLoadError::InvalidConstitutive(element.element_id))?;
         let thermal = owner
             .material
             .require_thermal()
             .map_err(|_| ThermoelasticLoadError::InvalidConstitutive(element.element_id))?;
-        if !crate::admission::holds_modulus_constant(thermal) {
-            return Err(ThermoelasticLoadError::VaryingModulus(element.element_id).into());
-        }
-        let coefficient = mechanical.youngs_modulus_pa.canonical_value()
-            * thermal.expansion_coefficient_per_k.canonical_value()
-            / (1.0 - 2.0 * mechanical.poisson_ratio.canonical_value());
-        if !coefficient.is_finite() {
+        let expansion = thermal.expansion_coefficient_per_k.canonical_value();
+        let constant = match &elasticity {
+            ElementElasticity::Constant(material) => hydrostatic_pa(
+                material.youngs_modulus_pa,
+                material.poisson_ratio,
+                expansion,
+            ),
+            ElementElasticity::Varying(_) => 0.0,
+        };
+        if !constant.is_finite() {
             return Err(ThermoelasticLoadError::InvalidConstitutive(element.element_id).into());
         }
+        let usage = UsageContext::capture();
+        let mut batch = usage
+            .as_ref()
+            .filter(|_| law_work > OperationCount::ZERO)
+            .map(|usage| usage.ledger().reserve(UsageCategory::Assembly, law_work))
+            .transpose()?;
+        let mut failure = None;
         projection
             .visit_element_quadrature(element, |point| {
                 let temperature_k = element
@@ -390,6 +471,20 @@ where
                     .zip(point.shape_values())
                     .map(|(&node_index, &shape)| shape * temperature.at(element_index, node_index))
                     .sum::<f64>();
+                let coefficient = match &elasticity {
+                    ElementElasticity::Constant(_) => constant,
+                    ElementElasticity::Varying(varying) => {
+                        match varying.mechanical(point.shape_values()) {
+                            Ok(at) => {
+                                hydrostatic_pa(at.youngs_modulus_pa, at.poisson_ratio, expansion)
+                            }
+                            Err(error) => {
+                                failure = Some(error);
+                                return;
+                            }
+                        }
+                    }
+                };
                 let stress_pa = coefficient
                     * (temperature_k - thermal.reference_temperature_k.canonical_value());
                 for (&node_index, gradient) in element
@@ -404,6 +499,16 @@ where
                 }
             })
             .map_err(projection_error)?;
+        if let Some(error) = failure {
+            return Err(ThermoelasticLoadError::Elasticity {
+                element: element.element_id,
+                reason: error.to_string(),
+            }
+            .into());
+        }
+        if let Some(batch) = &mut batch {
+            batch.complete(law_work)?;
+        }
     }
     if load.iter().any(|value| !value.is_finite()) {
         return Err(ThermoelasticLoadError::InvalidNodalField.into());
@@ -461,6 +566,7 @@ mod tests {
                     &mesh,
                     &properties,
                     &context(),
+                    None,
                     &mut grant,
                 ))
                 .unwrap();
@@ -487,6 +593,7 @@ mod tests {
                     &mesh,
                     &properties,
                     &context(),
+                    None,
                     &mut deny,
                 ));
             assert!(matches!(
@@ -533,27 +640,71 @@ mod tests {
         }
     }
 
-    /// Neither thermal load applies a modulus that changes with temperature, so both refuse it.
-    #[test]
-    fn a_temperature_dependent_modulus_is_refused_by_both_thermal_loads() {
-        let mesh = canonical_tetrahedron_solver_mesh(ElementOrder::Tet4);
+    fn softening_model(expansion: f64) -> runmat_analysis_core::AnalysisModel {
         let mut model = fixture_model(FixtureId::CantileverLinearStatic);
         let thermal = model.materials[0].thermal.as_mut().unwrap();
+        thermal.reference_temperature_k = runmat_types::physical::Temperature::new(293.15);
         thermal.modulus_temp_coeff_per_k = runmat_types::physical::Quantity::new(-0.00625);
+        thermal.expansion_coefficient_per_k =
+            runmat_types::physical::ThermalExpansion::new(expansion);
+        model
+    }
+
+    /// At 40 K above the reference the modulus is 3/4 of its declared value, so both loads are
+    /// 3/4 of the constant-modulus load.
+    #[test]
+    fn both_thermal_loads_read_the_modulus_at_the_temperature() {
+        for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
+            let mesh = canonical_tetrahedron_solver_mesh(order);
+            let softening = softening_model(1.2e-5);
+            let mut constant = softening.clone();
+            constant.materials[0]
+                .thermal
+                .as_mut()
+                .unwrap()
+                .modulus_temp_coeff_per_k = runmat_types::physical::Quantity::new(0.0);
+            let mut heated = context();
+            heated.applied_temperature_delta_k =
+                runmat_types::physical::TemperatureDifference::new(40.0);
+            let nodal =
+                crate::execution::SolvedTemperatureField::nodal(vec![
+                    333.15;
+                    mesh.topology.nodes.len()
+                ]);
+            let loads = |model| {
+                let properties = compile_structural_property_map(model, Some(&mesh)).unwrap();
+                [
+                    assemble_prescribed_temperature_load(&mesh, &properties, &heated).unwrap(),
+                    assemble_solved_temperature_load(&mesh, &properties, &nodal).unwrap(),
+                ]
+            };
+            for (soft, stiff) in loads(&softening).iter().zip(&loads(&constant)) {
+                let scale = stiff.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+                assert!(scale > 0.0);
+                for (soft, stiff) in soft.iter().zip(stiff) {
+                    assert!((soft - 0.75 * stiff).abs() <= 1.0e-12 * scale);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_modulus_at_or_below_zero_stops_the_assembly_with_material_and_temperature() {
+        let mesh = canonical_tetrahedron_solver_mesh(ElementOrder::Tet4);
+        let model = softening_model(1.2e-5);
         let properties = compile_structural_property_map(&model, Some(&mesh)).unwrap();
-        assert!(matches!(
-            assemble_prescribed_temperature_load(&mesh, &properties, &context()),
-            Err(ThermoelasticLoadError::VaryingModulus(_))
-        ));
-        let nodal = vec![300.0; mesh.topology.nodes.len()];
-        assert!(matches!(
-            assemble_solved_temperature_load(
-                &mesh,
-                &properties,
-                &crate::execution::SolvedTemperatureField::nodal(nodal),
-            ),
-            Err(ThermoelasticLoadError::VaryingModulus(_))
-        ));
+        // The modulus reaches zero 160 K above the reference temperature.
+        let nodal =
+            crate::execution::SolvedTemperatureField::nodal(vec![500.0; mesh.topology.nodes.len()]);
+        let text = assemble_solved_temperature_load(&mesh, &properties, &nodal)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            text.contains(&model.materials[0].material_id)
+                && text.contains(" K; it must stay above zero")
+                && text.contains("Pa at "),
+            "{text}"
+        );
     }
 
     #[test]
@@ -733,9 +884,14 @@ mod tests {
                 temperature_delta_k: 30.0,
             });
         let load = assemble_prescribed_temperature_load(&mesh, &properties, &prescribed).unwrap();
-        let recovery =
-            crate::assembly::solid_recovery::build(&mesh, &properties, Some(&prescribed), None)
-                .unwrap();
+        let recovery = crate::assembly::solid_recovery::build(
+            &mesh,
+            &properties,
+            Some(&prescribed),
+            None,
+            None,
+        )
+        .unwrap();
         assert!(crate::assembly::solid_recovery::build(
             &mesh,
             &properties,
@@ -744,6 +900,7 @@ mod tests {
                 300.0;
                 mesh.topology.nodes.len()
             ])),
+            None
         )
         .is_err());
         for element in &recovery {

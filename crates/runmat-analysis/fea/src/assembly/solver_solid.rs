@@ -20,8 +20,11 @@ use super::elements::solid::{
     global_stiffness_matrix as tetrahedron4_stiffness, tetrahedron10_consistent_mass_matrix,
     tetrahedron10_consistent_mass_matrix_with_capacity, tetrahedron10_global_stiffness_matrix,
     tetrahedron10_global_stiffness_matrix_with_capacity, tetrahedron4_consistent_mass_matrix,
-    SolidMaterial, Tetrahedron10CapacityError, Tetrahedron10ElementError,
+    varying_stiffness, SolidMaterial, Tetrahedron10CapacityError, Tetrahedron10ElementError,
     Tetrahedron10ElementGeometry, Tetrahedron4ElementError, Tetrahedron4ElementGeometry,
+};
+use super::solid_temperature::{
+    element_elasticity, ElementElasticity, SolidTemperature, VaryingElasticity,
 };
 use crate::algebra::{
     element_assembly::{
@@ -50,6 +53,9 @@ pub enum SolverSolidAssemblyError {
     InvalidArtifact(String),
     #[error("invalid solid material coverage: {0}")]
     InvalidMaterialCoverage(String),
+    /// A material property that has no usable value at the element's temperature.
+    #[error("{0}")]
+    TemperatureProperty(String),
     #[error("element {element_id} has {actual} nodes; expected {expected}")]
     InvalidElementNodeCount {
         element_id: u64,
@@ -109,6 +115,8 @@ pub(in crate::assembly) struct SolidAssemblyExecution<'a> {
     pub capture: Option<&'a mut SolidEnergyPreparation>,
     pub maximum_block_elements: usize,
     pub awaited_elements: bool,
+    /// What the elastic coefficients are read at; `None` when none depends on temperature.
+    pub temperature: Option<&'a SolidTemperature>,
 }
 
 struct SolidElementGrant<'a, O, F, A> {
@@ -145,6 +153,7 @@ struct SolidAwaitedKernel<'a, O, F, A> {
     properties: &'a CompiledPropertyMap,
     nodes: &'a NodeIndex,
     damped: bool,
+    temperature: Option<&'a SolidTemperature>,
     before: Rc<RefCell<O>>,
     _type: PhantomData<fn() -> (F, A)>,
 }
@@ -172,33 +181,44 @@ where
                 order: element.order,
                 _type: PhantomData,
             };
+            let failed = |error| ElementAssemblyError::Element {
+                element: index,
+                error,
+            };
+            let (material, elasticity) =
+                element_elasticity(index, element, self.properties, self.temperature)
+                    .map_err(failed)?;
+            let inertia = solid_material(material);
             if element.order == ElementOrder::Tet4 {
-                let required = runmat_simulation_usage::OperationCount::from_operations(
-                    1_951 + if self.damped { 432 } else { 0 },
-                );
+                let required = match &elasticity {
+                    ElementElasticity::Constant(_) => {
+                        runmat_simulation_usage::OperationCount::from_operations(1_951)
+                    }
+                    // 24 volume, 14 mass and 26 row-sum operations besides the stiffness.
+                    ElementElasticity::Varying(varying) => {
+                        varying_stiffness_work(element, None, varying, 24 + 14 + 26)
+                            .map_err(failed)?
+                    }
+                }
+                .checked_add(runmat_simulation_usage::OperationCount::from_operations(
+                    if self.damped { 432 } else { 0 },
+                ))
+                .map_err(|error| failed(SolverSolidAssemblyError::Accounting(error.into())))?;
                 grant
                     .ensure_capacity(required)
                     .await
                     .map_err(ElementAssemblyError::Admission)?;
                 return element_contribution(
+                    index,
                     element,
                     self.properties,
                     self.nodes,
                     self.damped,
+                    self.temperature,
                     &mut out,
                 )
-                .map_err(|error| ElementAssemblyError::Element {
-                    element: index,
-                    error,
-                });
+                .map_err(failed);
             }
-            let material = resolve_element_material(element, self.properties).map_err(|error| {
-                ElementAssemblyError::Element {
-                    element: index,
-                    error,
-                }
-            })?;
-            let elasticity = solid_material(material);
             let (coordinates, _) =
                 element_geometry::<10>(element.element_id, &element.node_ids, self.nodes).map_err(
                     |error| ElementAssemblyError::Element {
@@ -209,22 +229,56 @@ where
             let geometry = Tetrahedron10ElementGeometry {
                 nodes_m: coordinates,
             };
-            let stiffness =
-                tetrahedron10_global_stiffness_matrix_with_capacity(elasticity, geometry, &grant)
+            let stiffness = match &elasticity {
+                ElementElasticity::Constant(elasticity) => {
+                    tetrahedron10_global_stiffness_matrix_with_capacity(
+                        *elasticity,
+                        geometry,
+                        &grant,
+                    )
                     .await
                     .map_err(|error| match error {
                         Tetrahedron10CapacityError::Numerical(error) => {
-                            ElementAssemblyError::Element {
-                                element: index,
-                                error: tetrahedron10_failure(element.element_id, error, false),
-                            }
+                            failed(tetrahedron10_failure(element.element_id, error, false))
                         }
                         Tetrahedron10CapacityError::Admission(error) => {
                             ElementAssemblyError::Admission(error)
                         }
+                    })?
+                }
+                ElementElasticity::Varying(varying) => {
+                    let rule = runmat_meshing_core::tetrahedron10_stiffness_moments_with_capacity(
+                        &coordinates,
+                        runmat_simulation_usage::UsageCategory::Assembly,
+                        Some(&grant),
+                    )
+                    .await
+                    .map(|moments| moments.rule)
+                    .map_err(|error| match error {
+                        runmat_meshing_core::Tet10CapacityError::Invalidity(error) => {
+                            failed(tetrahedron10_failure(
+                                element.element_id,
+                                super::elements::solid::tetrahedron10_moments_error(error),
+                                false,
+                            ))
+                        }
+                        runmat_meshing_core::Tet10CapacityError::Admission(error) => {
+                            ElementAssemblyError::Admission(error)
+                        }
                     })?;
+                    grant
+                        .ensure_capacity(
+                            varying_stiffness_work(element, Some(rule), varying, 0)
+                                .map_err(failed)?,
+                        )
+                        .await
+                        .map_err(ElementAssemblyError::Admission)?;
+                    varying_element_stiffness(element, &coordinates, Some(rule), varying, inertia)
+                        .map_err(failed)?
+                }
+            };
             let mass =
-                tetrahedron10_consistent_mass_matrix_with_capacity(elasticity, geometry, &grant)
+                tetrahedron10_consistent_mass_matrix_with_capacity(inertia, geometry, &grant)
                     .await
                     .map_err(|error| match error {
                         Tetrahedron10CapacityError::Numerical(error) => {
@@ -357,6 +411,7 @@ pub(in crate::assembly) fn assemble_solver_solid_operators_capturing(
                 capture,
                 maximum_block_elements: usize::MAX,
                 awaited_elements: false,
+                temperature: None,
             },
             |_, _| std::future::ready(Ok(())),
         );
@@ -437,6 +492,7 @@ where
         mut capture,
         maximum_block_elements,
         awaited_elements,
+        temperature,
     } = execution;
     let map =
         ElementDofMap::from_elements(dof_count, elements.len(), local_execution, |index, out| {
@@ -476,7 +532,15 @@ where
     };
     let before = Rc::new(RefCell::new(before_block));
     let kernel = |index: usize, _: &[u32], out: &mut ElementOutputs<'_, f64>| {
-        element_contribution(&elements[index], properties, nodes, damped, out)
+        element_contribution(
+            index,
+            &elements[index],
+            properties,
+            nodes,
+            damped,
+            temperature,
+            out,
+        )
     };
     let mut visit = |view: &ElementView<'_, f64>| match capture.as_deref_mut() {
         Some(capture) => capture.capture(view.dofs, view.matrix(STIFFNESS)),
@@ -493,6 +557,7 @@ where
             properties,
             nodes,
             damped,
+            temperature,
             before: Rc::clone(&before),
             _type: PhantomData,
         };
@@ -596,14 +661,17 @@ fn element_assembly_error<A: From<SolverSolidAssemblyError>>(
 }
 
 fn element_contribution(
+    index: usize,
     element: &SolverVolumeElement,
     properties: &CompiledPropertyMap,
     nodes: &NodeIndex,
     damped: bool,
+    temperature: Option<&SolidTemperature>,
     out: &mut ElementOutputs<'_, f64>,
 ) -> Result<(), SolverSolidAssemblyError> {
-    let material = resolve_element_material(element, properties)?;
-    let elasticity = solid_material(material);
+    let (material, elasticity) = element_elasticity(index, element, properties, temperature)?;
+    // Mass reads the density alone, which does not change with temperature.
+    let inertia = solid_material(material);
     match element.order {
         ElementOrder::Tet4 => {
             let (coordinates, _) =
@@ -611,9 +679,16 @@ fn element_contribution(
             let geometry = Tetrahedron4ElementGeometry {
                 nodes_m: coordinates,
             };
-            let stiffness = tetrahedron4_stiffness(elasticity, geometry)
-                .map_err(|error| tetrahedron4_failure(element.element_id, error, false))?;
-            let mass = tetrahedron4_consistent_mass_matrix(elasticity, geometry)
+            let stiffness = match &elasticity {
+                ElementElasticity::Constant(elasticity) => {
+                    tetrahedron4_stiffness(*elasticity, geometry)
+                        .map_err(|error| tetrahedron4_failure(element.element_id, error, false))?
+                }
+                ElementElasticity::Varying(varying) => {
+                    varying_element_stiffness(element, &coordinates, None, varying, inertia)?
+                }
+            };
+            let mass = tetrahedron4_consistent_mass_matrix(inertia, geometry)
                 .map_err(|error| tetrahedron4_failure(element.element_id, error, true))?;
             write_element(out, &stiffness, &mass, material.damping, damped)
         }
@@ -623,13 +698,80 @@ fn element_contribution(
             let geometry = Tetrahedron10ElementGeometry {
                 nodes_m: coordinates,
             };
-            let stiffness = tetrahedron10_global_stiffness_matrix(elasticity, geometry)
-                .map_err(|error| tetrahedron10_failure(element.element_id, error, false))?;
-            let mass = tetrahedron10_consistent_mass_matrix(elasticity, geometry)
+            let stiffness = match &elasticity {
+                ElementElasticity::Constant(elasticity) => {
+                    tetrahedron10_global_stiffness_matrix(*elasticity, geometry)
+                        .map_err(|error| tetrahedron10_failure(element.element_id, error, false))?
+                }
+                ElementElasticity::Varying(varying) => {
+                    let rule = tetrahedron10_rule(element.element_id, &coordinates)?;
+                    varying_element_stiffness(element, &coordinates, Some(rule), varying, inertia)?
+                }
+            };
+            let mass = tetrahedron10_consistent_mass_matrix(inertia, geometry)
                 .map_err(|error| tetrahedron10_failure(element.element_id, error, true))?;
             write_element(out, &stiffness, &mass, material.damping, damped)
         }
     }
+}
+
+/// The integration rule the shared Tet10 validity rule accepts this element with.
+fn tetrahedron10_rule(
+    element_id: u64,
+    coordinates: &[[f64; 3]; 10],
+) -> Result<runmat_meshing_core::Tet10StiffnessRule, SolverSolidAssemblyError> {
+    runmat_meshing_core::tetrahedron10_stiffness_moments_for_category(
+        coordinates,
+        runmat_simulation_usage::UsageCategory::Assembly,
+    )
+    .map(|moments| moments.rule)
+    .map_err(|invalidity| {
+        tetrahedron10_failure(
+            element_id,
+            super::elements::solid::tetrahedron10_moments_error(invalidity),
+            false,
+        )
+    })
+}
+
+fn varying_element_stiffness<const D: usize>(
+    element: &SolverVolumeElement,
+    coordinates: &[[f64; 3]],
+    rule: Option<runmat_meshing_core::Tet10StiffnessRule>,
+    varying: &VaryingElasticity,
+    inertia: SolidMaterial,
+) -> Result<[[f64; D]; D], SolverSolidAssemblyError> {
+    varying_stiffness::stiffness(
+        element.order,
+        coordinates,
+        rule,
+        VaryingElasticity::operations(element.node_ids.len() as u64),
+        |shapes| varying.material(shapes, inertia.density_kg_per_m3),
+    )
+    .map_err(|error| match error {
+        varying_stiffness::VaryingStiffnessError::Accounting(error) => {
+            SolverSolidAssemblyError::Accounting(error)
+        }
+        other => element_failure(element.element_id, other),
+    })
+}
+
+/// What the stiffness of one element with a varying modulus reserves, and `other` operations.
+fn varying_stiffness_work(
+    element: &SolverVolumeElement,
+    rule: Option<runmat_meshing_core::Tet10StiffnessRule>,
+    varying: &VaryingElasticity,
+    other: u64,
+) -> Result<runmat_simulation_usage::OperationCount, SolverSolidAssemblyError> {
+    let law = VaryingElasticity::operations(varying.nodal_temperature_k.len() as u64);
+    varying_stiffness::work(element.order, rule, law)
+        .and_then(|work| {
+            work.checked_add(runmat_simulation_usage::OperationCount::from_operations(
+                other,
+            ))
+            .map_err(runmat_simulation_usage::LedgerError::from)
+        })
+        .map_err(SolverSolidAssemblyError::Accounting)
 }
 
 fn write_element<const D: usize>(
@@ -772,7 +914,7 @@ pub(super) fn resolve_element_material(
         })
 }
 
-fn solid_material(material: StructuralElementMaterial) -> SolidMaterial {
+pub(super) fn solid_material(material: StructuralElementMaterial) -> SolidMaterial {
     SolidMaterial {
         youngs_modulus_pa: material.youngs_modulus_pa,
         poisson_ratio: runmat_types::physical::PoissonRatio::new(

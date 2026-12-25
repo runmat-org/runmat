@@ -10,9 +10,10 @@ use crate::topology::quadrature::{volume_shape, TETRAHEDRON_FOUR_POINT_RULE};
 use crate::{properties::CompiledPropertyMap, FeaThermoMechanicalContext};
 
 use super::{
-    elements::solid::SolidMaterial, solver_solid::resolve_element_material,
-    solver_solid::SolverSolidAssemblyError, thermoelastic_load, SolidRecoveryElementSummary,
-    SolidRecoveryGeometry, SolvedThermalRecoveryQuadrature,
+    solid_temperature::{element_elasticity, property_error, ElementElasticity, SolidTemperature},
+    solver_solid::{solid_material, SolverSolidAssemblyError},
+    thermoelastic_load, SolidRecoveryElementSummary, SolidRecoveryGeometry,
+    SolvedThermalRecoveryQuadrature,
 };
 
 pub(crate) fn build(
@@ -20,6 +21,7 @@ pub(crate) fn build(
     properties: &CompiledPropertyMap,
     thermal_context: Option<&FeaThermoMechanicalContext>,
     solved_nodal_temperature_k: Option<&crate::execution::SolvedTemperatureField>,
+    elastic_temperature: Option<&SolidTemperature>,
 ) -> Result<Vec<SolidRecoveryElementSummary>, SolverSolidAssemblyError> {
     validate_inputs(mesh, thermal_context, solved_nodal_temperature_k)?;
     let node_indices = node_indices(mesh);
@@ -32,6 +34,7 @@ pub(crate) fn build(
             properties,
             thermal_context,
             solved_nodal_temperature_k,
+            elastic_temperature,
             &node_indices,
         )
     })
@@ -44,6 +47,7 @@ pub(crate) async fn build_with_owner<O, F, A>(
     properties: &CompiledPropertyMap,
     thermal_context: Option<&FeaThermoMechanicalContext>,
     solved_nodal_temperature_k: Option<&crate::execution::SolvedTemperatureField>,
+    elastic_temperature: Option<&SolidTemperature>,
     before: &mut O,
 ) -> Result<Vec<SolidRecoveryElementSummary>, NumericalCapacityError<SolverSolidAssemblyError, A>>
 where
@@ -72,6 +76,7 @@ where
             properties,
             thermal_context,
             solved_nodal_temperature_k,
+            elastic_temperature,
             &node_indices,
         )?);
     }
@@ -127,10 +132,23 @@ fn build_element(
     properties: &CompiledPropertyMap,
     thermal_context: Option<&FeaThermoMechanicalContext>,
     solved_nodal_temperature_k: Option<&crate::execution::SolvedTemperatureField>,
+    elastic_temperature: Option<&SolidTemperature>,
     node_indices: &BTreeMap<u64, usize>,
 ) -> Result<SolidRecoveryElementSummary, SolverSolidAssemblyError> {
     let element = &mesh.topology.volume_elements[index];
-    let material = resolve_element_material(element, properties)?;
+    let (declared, elasticity) =
+        element_elasticity(index, element, properties, elastic_temperature)?;
+    let (material, varying_elasticity) = match elasticity {
+        ElementElasticity::Constant(material) => (material, None),
+        ElementElasticity::Varying(varying) => {
+            let count = varying.nodal_temperature_k.len();
+            let density = solid_material(declared).density_kg_per_m3;
+            let mean = varying
+                .material(&vec![1.0 / count as f64; count], density)
+                .map_err(property_error)?;
+            (mean, Some(varying))
+        }
+    };
     let prescribed_temperature_k = thermal_context
         .map(|context| {
             thermoelastic_load::element_temperature_k(
@@ -192,20 +210,13 @@ fn build_element(
     Ok(SolidRecoveryElementSummary {
         element_id: element.element_id.to_string(),
         region_id: element.region_id.source_topology_id.clone(),
-        material: SolidMaterial {
-            youngs_modulus_pa: material.youngs_modulus_pa,
-            poisson_ratio: runmat_types::physical::PoissonRatio::new(
-                material.poisson_ratio.canonical_value(),
-            ),
-            density_kg_per_m3: runmat_types::physical::MassDensity::new(
-                material.density_kg_per_m3.canonical_value(),
-            ),
-        },
+        material,
         thermal_eigenstrain,
         prescribed_temperature_k: prescribed_temperature_k
             .map(runmat_types::physical::Temperature::new),
         solved_thermal_quadrature,
         geometry,
+        varying_elasticity,
     })
 }
 
@@ -322,7 +333,7 @@ mod tests {
                 293.15;
                 mesh.topology.nodes.len()
             ]);
-        let native = build(&mesh, &properties, None, Some(&temperature)).unwrap();
+        let native = build(&mesh, &properties, None, Some(&temperature), None).unwrap();
         let quotes = std::cell::RefCell::new(Vec::new());
         let mut grant = |element, count| {
             quotes.borrow_mut().push((element, count));
@@ -333,6 +344,7 @@ mod tests {
             &properties,
             None,
             Some(&temperature),
+            None,
             &mut grant,
         ));
         assert!(matches!(awaited, Ok(ref summaries) if summaries == &native));
@@ -346,6 +358,7 @@ mod tests {
             &properties,
             None,
             Some(&temperature),
+            None,
             &mut deny,
         ));
         assert!(matches!(

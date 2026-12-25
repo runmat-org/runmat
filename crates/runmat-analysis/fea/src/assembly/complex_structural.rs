@@ -7,7 +7,7 @@ use crate::excitation::{
 
 use super::{
     assemble_structural_perturbation_system, assemble_structural_system, AssemblySummary,
-    LinearAssemblyError, StructuralFormulationRequirement,
+    LinearAssemblyError, SolidTemperature, StructuralFormulationRequirement,
 };
 
 /// One structural operator with losslessly projected real and imaginary load vectors.
@@ -53,6 +53,7 @@ pub(crate) fn assemble_complex_structural_perturbation_system(
     frequency_hz: f64,
     solver_mesh: Option<SolverMeshArtifact>,
     formulation: StructuralFormulationRequirement,
+    elastic_temperature: Option<&SolidTemperature>,
 ) -> Result<ComplexStructuralAssemblySummary, LinearAssemblyError> {
     let excitations =
         realize_step_excitations(model, step, ExcitationSamplePoint::frequency(frequency_hz))
@@ -62,23 +63,29 @@ pub(crate) fn assemble_complex_structural_perturbation_system(
         &excitations,
         solver_mesh,
         formulation,
-        assemble_structural_perturbation_system,
+        |model, excitations, mesh, formulation| {
+            assemble_structural_perturbation_system(
+                model,
+                excitations,
+                mesh,
+                formulation,
+                elastic_temperature,
+            )
+        },
     )
 }
-
-type RealStructuralAssembler = fn(
-    &AnalysisModel,
-    &RealizedExcitations,
-    Option<SolverMeshArtifact>,
-    StructuralFormulationRequirement,
-) -> Result<AssemblySummary, LinearAssemblyError>;
 
 fn assemble_realized_with(
     model: &AnalysisModel,
     excitations: &RealizedExcitations,
     solver_mesh: Option<SolverMeshArtifact>,
     formulation: StructuralFormulationRequirement,
-    assemble: RealStructuralAssembler,
+    assemble: impl Fn(
+        &AnalysisModel,
+        &RealizedExcitations,
+        Option<SolverMeshArtifact>,
+        StructuralFormulationRequirement,
+    ) -> Result<AssemblySummary, LinearAssemblyError>,
 ) -> Result<ComplexStructuralAssemblySummary, LinearAssemblyError> {
     let real = assemble(
         model,

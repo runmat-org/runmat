@@ -134,17 +134,18 @@ fn recover_completed_structural_modal_run_with_state(
         ExcitationSamplePoint::Static,
     )
     .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
-    let assemble = if linearization.is_some() {
-        assemble_structural_perturbation_system
-    } else {
-        assemble_structural_system
-    };
-    let summary = assemble(
-        workload.model(),
-        &excitations,
-        Some(solver_mesh.clone()),
-        StructuralFormulationRequirement::SyntheticOperator,
-    )
+    let formulation = StructuralFormulationRequirement::SyntheticOperator;
+    let mesh = Some(solver_mesh.clone());
+    let summary = match linearization {
+        Some(linearization) => assemble_structural_perturbation_system(
+            workload.model(),
+            &excitations,
+            mesh,
+            formulation,
+            linearization.elastic_temperature(),
+        ),
+        None => assemble_structural_system(workload.model(), &excitations, mesh, formulation),
+    }
     .map_err(FeaRunError::from)?;
     let summary = if let Some(linearization) = linearization {
         super::super::prestress::prestressed_structural_summary(&summary, linearization)

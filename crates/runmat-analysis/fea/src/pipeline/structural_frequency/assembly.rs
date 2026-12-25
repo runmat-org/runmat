@@ -38,18 +38,26 @@ pub(super) fn assemble_entry(
             ));
         }
     };
-    let assemble = if linearization.is_some() {
-        assemble_complex_structural_perturbation_system
-    } else {
-        assemble_complex_structural_system
-    };
-    let mut assembly = assemble(
-        workload.model(),
-        workload.procedure_step()?,
-        frequency_hz,
-        Some(solver_mesh.clone()),
-        StructuralFormulationRequirement::PhysicalDiscretization,
-    )
+    let formulation = StructuralFormulationRequirement::PhysicalDiscretization;
+    let step = workload.procedure_step()?;
+    let mesh = Some(solver_mesh.clone());
+    let mut assembly = match linearization {
+        Some(linearization) => assemble_complex_structural_perturbation_system(
+            workload.model(),
+            step,
+            frequency_hz,
+            mesh,
+            formulation,
+            linearization.elastic_temperature(),
+        ),
+        None => assemble_complex_structural_system(
+            workload.model(),
+            step,
+            frequency_hz,
+            mesh,
+            formulation,
+        ),
+    }
     .map_err(|error| AnalysisExecutionError::Invalid(error.to_string()))?;
     if let Some(linearization) = linearization {
         assembly.real =

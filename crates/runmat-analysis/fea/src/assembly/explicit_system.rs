@@ -260,6 +260,7 @@ where
         structural_solid_element_count: 0,
         structural_solid_total_mass_kg: 0.0,
         structural_solid_recovery: Vec::new(),
+        structural_elastic_temperature: None,
         structural_dof_layout,
         structural_reduced_basis: None,
         structural_beam_recovery,

@@ -31,7 +31,7 @@ pub fn global_stiffness_matrix(
     finish_stiffness(elasticity, &moments)
 }
 
-fn map_moments_error(
+pub(crate) fn map_moments_error(
     invalidity: runmat_meshing_core::Tet10ElementInvalidity,
 ) -> Tetrahedron10ElementError {
     match invalidity {

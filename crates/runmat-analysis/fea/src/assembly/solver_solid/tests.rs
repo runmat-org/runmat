@@ -105,6 +105,7 @@ fn awaited_tet4_and_tet10_fill_matches_native_and_refuses_before_element_work() 
                     capture: None,
                     maximum_block_elements: 1,
                     awaited_elements: true,
+                    temperature: None,
                 },
                 |phase, count| {
                     phases.borrow_mut().push((phase, count));
@@ -132,6 +133,7 @@ fn awaited_tet4_and_tet10_fill_matches_native_and_refuses_before_element_work() 
                     capture: None,
                     maximum_block_elements: 1,
                     awaited_elements: true,
+                    temperature: None,
                 },
                 |_, _| {
                     std::future::ready(Err::<(), _>(SolverSolidAssemblyError::LocalExecution(
@@ -143,6 +145,70 @@ fn awaited_tet4_and_tet10_fill_matches_native_and_refuses_before_element_work() 
             denied,
             Err(SolverSolidAssemblyError::LocalExecution(message)) if message == "admission denied"
         ));
+    }
+}
+
+/// Both fills of a modulus that follows a nodal temperature agree, and with one temperature
+/// everywhere they give the operator of the modulus at that temperature.
+#[test]
+fn awaited_and_native_fills_of_a_temperature_dependent_modulus_agree() {
+    use runmat_types::physical::{InverseTemperature, Temperature};
+    for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
+        let mesh = artifact(order);
+        let mut model =
+            crate::fixtures::fixture_model(crate::fixtures::FixtureId::CantileverLinearStatic);
+        model.materials.truncate(1);
+        apply_structural_material(&mut model.materials[0], material(70.0e9, 2_700.0));
+        model.geometry_revision = u32::try_from(mesh.geometry.geometry_revision).unwrap();
+        model.material_assignments[0].target =
+            runmat_analysis_core::PropertyRegionTarget::all_solids();
+        let thermal = model.materials[0].thermal.as_mut().unwrap();
+        thermal.reference_temperature_k = Temperature::new(300.0);
+        thermal.modulus_temp_coeff_per_k = InverseTemperature::new(-0.005);
+        let properties = crate::properties::compile_solid_property_map(&model, &mesh).unwrap();
+        let assemble = |values: Vec<f64>, awaited_elements| {
+            let temperature = SolidTemperature::solved(
+                &mesh,
+                &properties,
+                &crate::execution::SolvedTemperatureField::nodal(values),
+            )
+            .unwrap();
+            assert!(temperature.is_some());
+            futures::executor::block_on(assemble_solver_solid_operators_capturing_with_owner(
+                &mesh,
+                &properties,
+                SolidAssemblyExecution {
+                    local_execution: LocalExecutionPlan::serial(),
+                    capture: None,
+                    maximum_block_elements: 1,
+                    awaited_elements,
+                    temperature: temperature.as_ref(),
+                },
+                |_, _| std::future::ready(Ok::<(), SolverSolidAssemblyError>(())),
+            ))
+            .unwrap()
+        };
+        let count = mesh.topology.nodes.len();
+        let graded = (0..count)
+            .map(|node| 300.0 + 10.0 * node as f64)
+            .collect::<Vec<_>>();
+        assert_eq!(assemble(graded.clone(), true), assemble(graded, false));
+
+        let halved = assemble(vec![400.0; count], false);
+        let expected =
+            assemble_solver_solid_operators(&mesh, &inventory(&mesh, material(35.0e9, 2_700.0)))
+                .unwrap();
+        assert_eq!(halved.consistent_mass, expected.consistent_mass);
+        // Entries that cancel exactly are not stored, so the two sparse layouts may differ.
+        let (actual, expected) = (halved.stiffness.to_dense(), expected.stiffness.to_dense());
+        assert_eq!(actual.len(), expected.len());
+        let scale = expected.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+        for (actual, expected) in actual.iter().zip(&expected) {
+            assert!(
+                (actual - expected).abs() <= 1.0e-10 * scale,
+                "{order:?}: {actual:e} against {expected:e}, scale {scale:e}"
+            );
+        }
     }
 }
 
@@ -218,6 +284,7 @@ fn scoped_solid_assembly_preserves_shared_row_sum_across_batches() {
             capture: None,
             maximum_block_elements: usize::MAX,
             awaited_elements: false,
+            temperature: None,
         },
         |_, _| std::future::ready(Ok::<(), SolverSolidAssemblyError>(())),
     ))
@@ -236,6 +303,7 @@ fn scoped_solid_assembly_preserves_shared_row_sum_across_batches() {
             capture: None,
             maximum_block_elements: usize::MAX,
             awaited_elements: false,
+            temperature: None,
         },
         |_, _| std::future::ready(Ok::<(), SolverSolidAssemblyError>(())),
     ))

@@ -171,9 +171,18 @@ fn solve_temperature_profile(
     source
 }
 
+/// Free expansion under a linear temperature is compatible, so it stays stress free whatever the
+/// modulus does inside the element.
 #[test]
 fn solved_linear_temperature_drives_compatible_quadratic_tet10_deformation() {
+    for softening_per_k in [0.0, -0.02] {
+        linear_temperature_expands_freely(softening_per_k);
+    }
+}
+
+fn linear_temperature_expands_freely(softening_per_k: f64) {
     let (mut model, mesh) = model_and_mesh(ElementOrder::Tet10, false);
+    modal::set_modulus(&mut model, 1.0, softening_per_k);
     let gradient = 20.0;
     let projection = crate::topology::AnalysisProjection::derive(&mesh).unwrap();
     let inclined = projection

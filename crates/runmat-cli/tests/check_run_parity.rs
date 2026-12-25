@@ -351,34 +351,109 @@ fn mode_located_field_output_checks_on_a_modal_step_only() {
     assert!(!text.contains("pending:"), "{text}");
 }
 
-/// A thermal-stress solve holds the elastic modulus constant, so check and run refuse a
-/// material that declares a temperature coefficient for it: a solid heated by a prescribed
-/// field, and one that preloads a vibration step from a solved temperature.
-#[test]
-fn a_temperature_dependent_modulus_is_refused_by_thermal_stress_studies() {
-    // The preload can sit before any prestressed step: vibration modes, or buckling.
-    let modes = example("thermal-prestress.fea");
-    let buckling = modes.replace("structural prestressed_modal {", "structural buckling {");
-    assert_ne!(buckling, modes);
-    for (name, source) in [
-        (
-            "thermal-stress-static",
-            example("thermal-stress-static.fea"),
-        ),
-        ("thermal-prestress", modes),
-        ("thermal-prestress", buckling),
-    ] {
-        let module = example(&format!("{name}.materials.module"));
-        let softening = module.replace(
+/// Runs a shipped example with its steel's modulus and temperature coefficient replaced.
+fn run_with_modulus(name: &str, modulus: &str, coefficient: &str) -> Value {
+    let temp = TempDir::new().unwrap();
+    let project = project_with(&temp, "study.fea", &example(&format!("{name}.fea")));
+    let module = example(&format!("{name}.materials.module"));
+    let changed = module
+        .replace(
+            "youngs_modulus = 200 GPa",
+            &format!("youngs_modulus = {modulus}"),
+        )
+        .replace(
             "modulus_temperature_coefficient = 0 K^-1",
-            "modulus_temperature_coefficient = -0.00625 K^-1",
+            &format!("modulus_temperature_coefficient = {coefficient} K^-1"),
         );
-        assert_ne!(softening, module);
-        assert_check_and_run_agree_with(
-            &source,
-            &[(&format!("{name}.materials.module"), &softening)],
-            "fea.admission.modulus_temperature_coefficient",
-            Some("thermomechanical.modulus-temperature"),
+    fs::write(project.join(format!("{name}.materials.module")), changed).unwrap();
+    let run = runmat(&temp, &project, &["run", "study.fea", "--json"]);
+    assert!(run.status.success(), "{run:?}");
+    json(&run)
+}
+
+/// A coefficient that halves the modulus at the study's temperature gives the wall force of the
+/// clamped bar, and the vibration frequency after a heat preload, of steel declared with half
+/// the modulus: half the force and `1/sqrt(2)` of the frequency of the constant steel.
+#[test]
+fn a_modulus_that_halves_with_temperature_matches_steel_of_half_the_modulus() {
+    let force = |modulus: &str, coefficient: &str| {
+        let run = run_with_modulus("thermal-stress-static", modulus, coefficient);
+        run["load_balance"][0]["supports"][0]["reaction_force_n"][0]
+            .as_f64()
+            .unwrap()
+    };
+    let frequency = |modulus: &str, coefficient: &str| {
+        let run = run_with_modulus("thermal-prestress", modulus, coefficient);
+        run["modes"][0]["frequencies_hz"][0].as_f64().unwrap()
+    };
+    // 80 K above the reference temperature in the bar, 10 K in the preload.
+    for (value, softening, expected_ratio) in [
+        (&force as &dyn Fn(&str, &str) -> f64, "-0.00625", 0.5),
+        (&frequency, "-0.05", 0.5_f64.sqrt()),
+    ] {
+        let softened = value("200 GPa", softening);
+        let half = value("100 GPa", "0");
+        let constant = value("200 GPa", "0");
+        assert!(
+            (softened / half - 1.0).abs() < 1.0e-8,
+            "{softened} against {half}"
+        );
+        assert!(
+            (softened / constant - expected_ratio).abs() < 1.0e-6,
+            "{softened} against {constant}"
         );
     }
+}
+
+/// The run stops when the modulus reaches zero at the study's temperature, and says where.
+#[test]
+fn a_modulus_that_reaches_zero_stops_the_run_with_material_temperature_and_value() {
+    let temp = TempDir::new().unwrap();
+    let project = project_with(&temp, "study.fea", &example("thermal-stress-static.fea"));
+    let module = example("thermal-stress-static.materials.module").replace(
+        "modulus_temperature_coefficient = 0 K^-1",
+        "modulus_temperature_coefficient = -0.0125 K^-1",
+    );
+    fs::write(
+        project.join("thermal-stress-static.materials.module"),
+        module,
+    )
+    .unwrap();
+    let run = runmat(&temp, &project, &["run", "study.fea", "--json"]);
+    assert!(!run.status.success());
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(
+        text.contains(
+            "the elastic modulus of material `thermal-stress-static.materials.module::steel` is 0 Pa at 373.15 K; it must stay above zero over the temperatures of the study"
+        ) && !text.contains("material coverage"),
+        "{text}"
+    );
+}
+
+/// The nonlinear thermal-stress solve holds the elastic modulus constant, so check and run
+/// refuse a material that declares a temperature coefficient for it.
+#[test]
+fn a_temperature_dependent_modulus_is_refused_by_nonlinear_thermal_stress() {
+    let linear = example("thermal-stress-static.fea");
+    let source = linear.replace(
+        "thermomechanical steady {}",
+        "thermomechanical nonlinear { start_load_factor = 0; end_load_factor = 1 }",
+    );
+    assert_ne!(source, linear);
+    let module = example("thermal-stress-static.materials.module");
+    let softening = module.replace(
+        "modulus_temperature_coefficient = 0 K^-1",
+        "modulus_temperature_coefficient = -0.00625 K^-1",
+    );
+    assert_ne!(softening, module);
+    assert_check_and_run_agree_with(
+        &source,
+        &[("thermal-stress-static.materials.module", &softening)],
+        "fea.admission.modulus_temperature_coefficient",
+        None,
+    );
 }

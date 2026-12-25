@@ -103,7 +103,10 @@ pub(super) fn thermal_preload(
         run_linear_static_from_thermal_state(&model, ComputeBackend::Cpu, options(&mesh), &source)
             .unwrap();
     assert_eq!(source, retained_source);
-    let mechanical = model.materials[0].require_mechanical().unwrap();
+    let mechanical = match model.materials[0].temperature_elasticity() {
+        Some(law) => law.at(Temperature::new(REFERENCE + delta)).unwrap(),
+        None => model.materials[0].require_mechanical().unwrap().clone(),
+    };
     let axial_stress = -mechanical.youngs_modulus_pa.canonical_value() * ALPHA * delta;
     let stress_scale = mechanical.youngs_modulus_pa.canonical_value() * ALPHA * DELTA;
     let stress = field(&preload.run, crate::FEA_FIELD_STRUCTURAL_STRESS);
@@ -145,14 +148,32 @@ pub(super) fn thermal_preload(
     (model, mesh, portable)
 }
 
-fn thermal_prestressed_frequency(order: ElementOrder, delta: f64) -> f64 {
+/// Replaces the declared modulus by `scale` times itself and gives it a slope.
+pub(super) fn set_modulus(model: &mut AnalysisModel, scale: f64, coefficient_per_k: f64) {
+    let material = &mut model.materials[0];
+    material.thermal.as_mut().unwrap().modulus_temp_coeff_per_k =
+        runmat_types::physical::InverseTemperature::new(coefficient_per_k);
+    let Some(MaterialElasticityModel::IsotropicLinear(mechanical)) = &mut material.elasticity
+    else {
+        panic!("the qualification material is isotropic")
+    };
+    mechanical.youngs_modulus_pa = runmat_types::physical::YoungsModulus::new(
+        scale * mechanical.youngs_modulus_pa.canonical_value(),
+    );
+}
+
+fn thermal_prestressed_frequency(
+    order: ElementOrder,
+    delta: f64,
+    configure: impl FnOnce(&mut AnalysisModel, &SolverMeshArtifact),
+) -> f64 {
     let mut modal = ProcedureStep::structural_prestressed_modal(
         "thermal_prestressed_modes",
         "qualification_expansion",
         "geometric_stiffness",
     );
     modal.independent_domain = IndependentDomain::Eigenvalue { requested_count: 1 };
-    let (model, mesh, portable) = thermal_preload(order, delta, modal.clone(), |_, _| {});
+    let (model, mesh, portable) = thermal_preload(order, delta, modal.clone(), configure);
     let topology = Digest::from_bytes(*mesh.canonical_digest.bytes());
     let retained_geometric = portable.clone();
     let transition = CanonicalStateTransition::bind_upstream(
@@ -186,9 +207,9 @@ fn thermal_prestressed_frequency(order: ElementOrder, delta: f64) -> f64 {
 #[test]
 fn actual_thermal_preload_softens_heating_and_stiffens_cooling_modes() {
     for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
-        let unloaded = thermal_prestressed_frequency(order, 0.0);
-        let heated = thermal_prestressed_frequency(order, DELTA);
-        let cooled = thermal_prestressed_frequency(order, -DELTA);
+        let unloaded = thermal_prestressed_frequency(order, 0.0, |_, _| {});
+        let heated = thermal_prestressed_frequency(order, DELTA, |_, _| {});
+        let cooled = thermal_prestressed_frequency(order, -DELTA, |_, _| {});
         assert!(
             heated < unloaded,
             "{order:?}: heating {heated}, reference {unloaded}"
@@ -196,6 +217,30 @@ fn actual_thermal_preload_softens_heating_and_stiffens_cooling_modes() {
         assert!(
             cooled > unloaded,
             "{order:?}: cooling {cooled}, reference {unloaded}"
+        );
+    }
+}
+
+/// A preload that halves the modulus hands its temperature to the modes: they are the modes of
+/// the same solid declared with half the modulus, `1/sqrt(2)` of the constant-modulus ones.
+#[test]
+fn a_softening_preload_lowers_its_modes_by_the_square_root_of_the_modulus() {
+    for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
+        let frequency = |scale, coefficient| {
+            thermal_prestressed_frequency(order, DELTA, |model, _| {
+                set_modulus(model, scale, coefficient)
+            })
+        };
+        let softening = frequency(1.0, -0.5 / DELTA);
+        let half = frequency(0.5, 0.0);
+        let constant = frequency(1.0, 0.0);
+        assert!(
+            (softening / half - 1.0).abs() < 1.0e-9,
+            "{order:?}: {softening} against {half}"
+        );
+        assert!(
+            (softening * 2.0_f64.sqrt() / constant - 1.0).abs() < 1.0e-6,
+            "{order:?}: {softening} against {constant}"
         );
     }
 }

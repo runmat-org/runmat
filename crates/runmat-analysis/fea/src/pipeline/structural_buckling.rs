@@ -77,6 +77,7 @@ pub fn execute_structural_buckling_workload(
         &excitations,
         Some(solver_mesh.clone()),
         StructuralFormulationRequirement::SyntheticOperator,
+        linearization.elastic_temperature(),
     )
     .map_err(|error| FeaRunError::Assembly(error.to_string()))?;
     let run = super::admission::admit_structural(&summary, step)?;
@@ -178,6 +179,12 @@ pub fn recover_completed_structural_buckling_run(
                 .into(),
         ));
     }
+    let linearization = super::prestress::structural_linearization_from_state(
+        workload.prestress_transition(),
+        prestress_state,
+        topology_digest,
+    )
+    .map_err(FeaRunError::InvalidModel)?;
     let step = super::admission::require_structural(
         workload.model(),
         AnalysisProcedure::EigenvalueBuckling,
@@ -190,6 +197,7 @@ pub fn recover_completed_structural_buckling_run(
         &excitations,
         Some(solver_mesh.clone()),
         StructuralFormulationRequirement::SyntheticOperator,
+        linearization.elastic_temperature(),
     )
     .map_err(|error| FeaRunError::Assembly(error.to_string()))?;
     let expected_run = super::admission::admit_structural(&summary, step)?;

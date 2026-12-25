@@ -7,7 +7,7 @@ use crate::assembly::{
     elements::solid::material::SolidMaterialError,
     elements::solid::response::response_at_volume_point,
     elements::solid::response::SolidResponseError,
-    elements::solid::{tetrahedron10_is_affine, Tetrahedron10ElementGeometry},
+    elements::solid::{tetrahedron10_is_affine, SolidMaterial, Tetrahedron10ElementGeometry},
     SolidRecoveryElementSummary,
 };
 use crate::topology::{quadrature::*, VolumeQuadraturePoint};
@@ -152,15 +152,19 @@ fn integrate_rule<const D: usize>(
         stresses: Vec::new(),
         roundoff_scale: 0.0,
     };
-    let lambda = element
-        .material
-        .lame_lambda_pa()
-        .map_err(|error| material_error(&element.element_id, error))?;
-    let mu = element
-        .material
-        .shear_modulus_pa()
-        .map_err(|error| material_error(&element.element_id, error))?;
-    let constitutive_scale = 3.0 * (lambda.abs() + 2.0 * mu.abs());
+    let constitutive_scale = |material: SolidMaterial| {
+        let lambda = material
+            .lame_lambda_pa()
+            .map_err(|error| material_error(&element.element_id, error))?;
+        let mu = material
+            .shear_modulus_pa()
+            .map_err(|error| material_error(&element.element_id, error))?;
+        Ok(3.0 * (lambda.abs() + 2.0 * mu.abs()))
+    };
+    let uniform_scale = match element.varying_elasticity {
+        None => Some(constitutive_scale(element.material)?),
+        Some(_) => None,
+    };
     let mut failure = None;
     let mut visit = |point: VolumeQuadraturePoint| {
         if failure.is_some() {
@@ -175,6 +179,21 @@ fn integrate_rule<const D: usize>(
                     }
                     other => element_error(&element.element_id, other),
                 });
+                return;
+            }
+        };
+        let constitutive_scale = match uniform_scale.map_or_else(
+            || {
+                element
+                    .material_at(point.shape_values())
+                    .map_err(|error| element_error(&element.element_id, error))
+                    .and_then(&constitutive_scale)
+            },
+            Ok,
+        ) {
+            Ok(scale) => scale,
+            Err(error) => {
+                failure = Some(error);
                 return;
             }
         };

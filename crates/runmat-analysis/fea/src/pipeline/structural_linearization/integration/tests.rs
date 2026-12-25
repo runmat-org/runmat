@@ -39,6 +39,7 @@ pub(super) fn element(order: ElementOrder) -> (SolidRecoveryElementSummary, Vec<
             prescribed_temperature_k: None,
             solved_thermal_quadrature: None,
             geometry,
+            varying_elasticity: None,
         },
         coordinates,
     )

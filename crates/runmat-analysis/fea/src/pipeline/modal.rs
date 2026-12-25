@@ -247,7 +247,7 @@ fn execute_modal_core(
         model,
         &excitations,
         options.solver_mesh.as_ref(),
-        linearization.is_some(),
+        linearization.as_deref(),
         &mut solid_energy,
     )?;
     let summary = if let Some(linearization) = linearization {

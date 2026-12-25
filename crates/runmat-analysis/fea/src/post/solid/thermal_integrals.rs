@@ -1,4 +1,5 @@
-//! Volume integrals use retained nodal temperatures, never a fit to four recovery samples.
+//! Volume integrals use retained nodal temperatures, never a fit to four recovery samples. An
+//! element needs them when its strain or its modulus follows a nodal temperature.
 
 use super::{stress::response_error, StructuralFieldRecoveryError};
 use crate::algebra::coercivity::NumericalCapacityError;
@@ -6,7 +7,7 @@ use crate::{
     assembly::{
         elements::solid::response::response_at_volume_point,
         elements::solid::{tetrahedron10_is_affine, Tetrahedron10ElementGeometry},
-        SolidRecoveryElementSummary, SolidRecoveryGeometry, SolvedThermalRecoveryQuadrature,
+        SolidRecoveryElementSummary, SolidRecoveryGeometry,
     },
     topology::quadrature::{
         tensor_tetrahedron_rule, visit_volume_rule, GAUSS_LEGENDRE_EIGHT_UNIT,
@@ -20,7 +21,6 @@ type Averages = ([f64; 6], [f64; 6], f64);
 
 pub(super) async fn integrate_with_capacity<A>(
     element: &SolidRecoveryElementSummary,
-    thermal: &SolvedThermalRecoveryQuadrature,
     displacement: &[f64],
     owner: Option<&dyn AsyncCapacityOwner<A>>,
 ) -> Result<Averages, NumericalCapacityError<StructuralFieldRecoveryError, A>> {
@@ -33,42 +33,15 @@ pub(super) async fn integrate_with_capacity<A>(
         }
     };
     if affine {
-        return integrate_rule(
-            element,
-            thermal,
-            displacement,
-            &GAUSS_LEGENDRE_FIVE_UNIT,
-            owner,
-        )
-        .await;
+        return integrate_rule(element, displacement, &GAUSS_LEGENDRE_FIVE_UNIT, owner).await;
     }
-    let eight = integrate_rule(
-        element,
-        thermal,
-        displacement,
-        &GAUSS_LEGENDRE_EIGHT_UNIT,
-        owner,
-    )
-    .await?;
-    let twelve = integrate_rule(
-        element,
-        thermal,
-        displacement,
-        &GAUSS_LEGENDRE_TWELVE_UNIT,
-        owner,
-    )
-    .await?;
+    let eight = integrate_rule(element, displacement, &GAUSS_LEGENDRE_EIGHT_UNIT, owner).await?;
+    let twelve = integrate_rule(element, displacement, &GAUSS_LEGENDRE_TWELVE_UNIT, owner).await?;
     if converged_with_capacity(&eight, &twelve, owner).await? {
         return Ok(twelve);
     }
-    let sixteen = integrate_rule(
-        element,
-        thermal,
-        displacement,
-        &GAUSS_LEGENDRE_SIXTEEN_UNIT,
-        owner,
-    )
-    .await?;
+    let sixteen =
+        integrate_rule(element, displacement, &GAUSS_LEGENDRE_SIXTEEN_UNIT, owner).await?;
     if converged_with_capacity(&twelve, &sixteen, owner).await? {
         return Ok(sixteen);
     }
@@ -119,7 +92,6 @@ async fn converged_with_capacity<A>(
 
 async fn integrate_rule<A>(
     element: &SolidRecoveryElementSummary,
-    thermal: &SolvedThermalRecoveryQuadrature,
     displacement: &[f64],
     rule: &[(f64, f64)],
     owner: Option<&dyn AsyncCapacityOwner<A>>,
@@ -136,12 +108,17 @@ async fn integrate_rule<A>(
         }
     };
     let indices = element.geometry.node_indices();
-    if thermal.nodal_temperature_k.canonical_values().len() != indices.len()
-        || thermal
-            .nodal_temperature_k
-            .canonical_values()
-            .iter()
-            .any(|x| !x.is_finite() || *x <= 0.0)
+    let invalid_field = |field: &[f64]| {
+        field.len() != indices.len() || field.iter().any(|x| !(x.is_finite() && *x > 0.0))
+    };
+    if element
+        .solved_thermal_quadrature
+        .as_ref()
+        .is_some_and(|thermal| invalid_field(thermal.nodal_temperature_k.canonical_values()))
+        || element
+            .varying_elasticity
+            .as_ref()
+            .is_some_and(|varying| invalid_field(&varying.nodal_temperature_k))
     {
         return Err(invalid().into());
     }
@@ -164,7 +141,8 @@ async fn integrate_rule<A>(
     // engineering shear (3), thermal interpolation/eigenstrain (2n+1),
     // constitutive response excluding its separately reserved material scalars (20),
     // volume accumulation (1), and six weighted strain/stress/energy updates (48).
-    let outer = OperationCount::from_operations(20 * nodes + 86);
+    // A varying modulus adds its own interpolation and law.
+    let outer = OperationCount::from_operations(20 * nodes + 86 + element.material_operations());
     let nested = OperationCount::from_operations(match order {
         ElementOrder::Tet4 => 261 + 9,
         ElementOrder::Tet10 => 116 + 495 + 9,

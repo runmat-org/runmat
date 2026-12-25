@@ -138,7 +138,10 @@ pub(crate) fn response_at_volume_point(
     } else {
         element.thermal_eigenstrain.unwrap_or(0.0)
     };
-    response_from_strain(element.material, total_strain, eigenstrain)
+    let material = element
+        .material_at(shapes)
+        .map_err(|_| SolidResponseError::InvalidMaterial)?;
+    response_from_strain(material, total_strain, eigenstrain)
 }
 
 #[cfg(test)]
@@ -192,6 +195,7 @@ mod tests {
             Some(&crate::execution::SolvedTemperatureField::nodal(
                 temperature.clone(),
             )),
+            None,
         )
         .unwrap();
         let element = &mut elements[0];

@@ -192,6 +192,7 @@ mod tests {
                         [0.0, 0.0, 1.0],
                     ]),
                 },
+                varying_elasticity: None,
             },
             SolidRecoveryElementSummary {
                 element_id: "large".into(),
@@ -212,6 +213,7 @@ mod tests {
                         [0.0, 0.0, 2.0],
                     ]),
                 },
+                varying_elasticity: None,
             },
         ];
 
@@ -301,6 +303,7 @@ mod tests {
                 node_indices: indices[element],
                 coordinates_m: runmat_types::physical::Quantity::new(coordinates[element]),
             },
+            varying_elasticity: None,
         };
         // Samples at the canonical four points of each element, from the linear field.
         let samples_for = |element: usize, scale: f64| -> Vec<f64> {

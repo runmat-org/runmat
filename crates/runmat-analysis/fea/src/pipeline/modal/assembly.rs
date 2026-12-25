@@ -9,16 +9,17 @@ pub(super) fn assemble(
     model: &AnalysisModel,
     excitations: &crate::excitation::RealizedExcitations,
     mesh: Option<&SolverMeshArtifact>,
-    prestressed: bool,
+    preload: Option<&crate::pipeline::structural_linearization::StructuralLinearizationArtifact>,
     capture: &mut SolidEnergyPreparation,
 ) -> Result<crate::assembly::AssemblySummary, FeaRunError> {
-    if prestressed {
+    if let Some(preload) = preload {
         // A geometric tangent is not certified by the elastic local source.
         assemble_structural_perturbation_system(
             model,
             excitations,
             mesh.cloned(),
             StructuralFormulationRequirement::SyntheticOperator,
+            preload.elastic_temperature(),
         )
     } else if SolidEnergyPreparation::supports_model(model) {
         assemble_structural_modal_system(model, excitations, mesh, capture)

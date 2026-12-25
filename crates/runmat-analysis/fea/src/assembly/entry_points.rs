@@ -9,17 +9,21 @@ enum StructuralCouplingInput<'a> {
         solved_nodal_temperature_k: Option<&'a crate::execution::SolvedTemperatureField>,
         solid_energy: Option<&'a mut solver_solid::SolidEnergyPreparation>,
     },
-    ElasticPerturbation,
+    ElasticPerturbation {
+        elastic_temperature: Option<&'a SolidTemperature>,
+    },
 }
 
 /// Assemble the elastic operator about an already retained preload state.
 /// The physical preload stress enters through its retained geometric operator;
-/// its thermal profile is not reapplied as a new perturbation load.
+/// its thermal profile is not reapplied as a new perturbation load. `elastic_temperature` is
+/// what the preload read its elastic coefficients at, so the operator is the preload's own.
 pub(crate) fn assemble_structural_perturbation_system(
     model: &AnalysisModel,
     excitations: &RealizedExcitations,
     solver_mesh: Option<SolverMeshArtifact>,
     requirement: StructuralFormulationRequirement,
+    elastic_temperature: Option<&SolidTemperature>,
 ) -> Result<AssemblySummary, LinearAssemblyError> {
     assemble_with_mesh(
         model,
@@ -28,7 +32,9 @@ pub(crate) fn assemble_structural_perturbation_system(
         Some(requirement),
         None,
         crate::planning::resource::LocalExecutionPlan::serial(),
-        StructuralCouplingInput::ElasticPerturbation,
+        StructuralCouplingInput::ElasticPerturbation {
+            elastic_temperature,
+        },
     )
 }
 
@@ -160,6 +166,7 @@ fn assemble_with_mesh(
         electro_thermal_context,
         solved_nodal_temperature_k,
         solid_energy,
+        elastic_temperature,
     ) = match coupling {
         StructuralCouplingInput::Authored {
             solved_nodal_temperature_k,
@@ -173,9 +180,12 @@ fn assemble_with_mesh(
                 electrical,
                 solved_nodal_temperature_k,
                 solid_energy,
+                None,
             )
         }
-        StructuralCouplingInput::ElasticPerturbation => {
+        StructuralCouplingInput::ElasticPerturbation {
+            elastic_temperature,
+        } => {
             use crate::excitation::RealizedExcitationKind;
             if excitations.iter().any(|excitation| {
                 matches!(
@@ -194,7 +204,7 @@ fn assemble_with_mesh(
                         "elastic perturbation cannot reapply active temperature or electrical coupling excitations".into(),
                     ));
             }
-            (None, None, None, None)
+            (None, None, None, None, elastic_temperature)
         }
     };
     if solved_nodal_temperature_k.is_some()
@@ -221,6 +231,7 @@ fn assemble_with_mesh(
             local_execution,
             solved_nodal_temperature_k,
             solid_energy,
+            elastic_temperature,
         },
     )
 }
@@ -251,6 +262,8 @@ pub(crate) struct AssemblyExecution<'a> {
     pub(super) local_execution: crate::planning::resource::LocalExecutionPlan,
     pub(super) solved_nodal_temperature_k: Option<&'a crate::execution::SolvedTemperatureField>,
     pub(super) solid_energy: Option<&'a mut solver_solid::SolidEnergyPreparation>,
+    /// Retained by a preload. An assembly that applies a temperature forms its own.
+    pub(super) elastic_temperature: Option<&'a SolidTemperature>,
 }
 
 impl<'a> AssemblyExecution<'a> {
@@ -266,6 +279,7 @@ impl<'a> AssemblyExecution<'a> {
             local_execution,
             solved_nodal_temperature_k,
             solid_energy,
+            elastic_temperature: None,
         }
     }
 }
@@ -279,6 +293,7 @@ impl AssemblyExecution<'_> {
             local_execution: crate::planning::resource::LocalExecutionPlan::serial(),
             solved_nodal_temperature_k: None,
             solid_energy: None,
+            elastic_temperature: None,
         }
     }
 }
@@ -302,6 +317,7 @@ mod physical_admission_tests {
                 local_execution: crate::planning::resource::LocalExecutionPlan::serial(),
                 solved_nodal_temperature_k: None,
                 solid_energy: None,
+                elastic_temperature: None,
             },
         )
         .expect_err("missing physical formulation must reject before assembly");

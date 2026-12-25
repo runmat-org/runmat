@@ -20,6 +20,7 @@ mod solid_matrix;
 mod solid_properties;
 pub(crate) mod solid_recovery;
 mod solid_recovery_types;
+mod solid_temperature;
 pub mod solver_solid;
 mod solver_solid_boundary;
 mod structural_inputs;
@@ -178,6 +179,10 @@ pub struct AssemblySummary {
     pub structural_solid_total_mass_kg: f64,
     #[serde(default)]
     pub structural_solid_recovery: Vec<SolidRecoveryElementSummary>,
+    /// The temperature the solid elastic coefficients were read at; absent when none depends
+    /// on temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural_elastic_temperature: Option<SolidTemperature>,
     #[serde(default)]
     pub structural_dof_layout: StructuralDofLayout,
     /// Actual basis when the current operator has already been reduced.
@@ -728,12 +733,15 @@ pub struct ShellRecoveryElementSummary {
     pub constitutive: ShellConstitutive,
 }
 
+pub(crate) use solid_recovery_types::RecoveryMaterialError;
 pub use solid_recovery_types::{
     SolidRecoveryElementSummary, SolidRecoveryGeometry, SolidRecoveryGeometryError,
     SolvedThermalRecoveryQuadrature,
 };
 
 pub use moment_projection::MomentProjectionSummary;
+
+pub use solid_temperature::{ElementTemperature, SolidTemperature, VaryingElasticity};
 
 pub use coupling_summary::{ElectroThermalAssemblySummary, ThermoMechanicalAssemblySummary};
 
@@ -804,6 +812,7 @@ where
         local_execution,
         solved_nodal_temperature_k,
         solid_energy,
+        elastic_temperature: retained_elastic_temperature,
     } = execution;
     if structural_requirement.is_none() {
         return Err(LinearAssemblyError::CouplingRealization(
@@ -1108,6 +1117,26 @@ where
         };
     }
 
+    let applied_elastic_temperature = match solver_mesh
+        .filter(|_| {
+            structural_requirement == Some(StructuralFormulationRequirement::PhysicalDiscretization)
+        })
+        .zip(solid_properties.as_ref())
+    {
+        Some((mesh, properties)) => {
+            match (
+                solved_nodal_temperature_k,
+                thermo_mechanical_context.as_ref(),
+            ) {
+                (Some(field), _) => SolidTemperature::solved(mesh, properties, field)?,
+                (None, Some(context)) => SolidTemperature::prescribed(mesh, properties, context)?,
+                (None, None) => None,
+            }
+        }
+        None => None,
+    };
+    let elastic_temperature = retained_elastic_temperature.or(applied_elastic_temperature.as_ref());
+
     if let Some(temperatures) = solved_nodal_temperature_k {
         let (mesh, properties) = solver_mesh.zip(solid_properties.as_ref()).ok_or_else(|| {
             LinearAssemblyError::CouplingRealization(
@@ -1118,6 +1147,7 @@ where
             mesh,
             properties,
             temperatures,
+            elastic_temperature,
             &mut |phase, count| {
                 let phase = match phase {
                     thermoelastic_load::ThermoelasticCapacityPhase::Projection => {
@@ -1153,6 +1183,7 @@ where
                     mesh,
                     properties,
                     context,
+                    elastic_temperature,
                     &mut |phase, count| {
                         let phase = match phase {
                             thermoelastic_load::ThermoelasticCapacityPhase::Projection => {
@@ -1310,6 +1341,7 @@ where
                     properties,
                     thermal_context,
                     solved_nodal_temperature_k,
+                    elastic_temperature,
                     &mut |element, required| {
                         before_block(
                             StructuralCapacityPhase::SolidRecoveryElement { element },
@@ -1330,6 +1362,7 @@ where
                     properties,
                     thermal_context,
                     solved_nodal_temperature_k,
+                    elastic_temperature,
                 )?
             }
         }
@@ -1348,6 +1381,7 @@ where
                     capture: solid_energy,
                     maximum_block_elements,
                     awaited_elements,
+                    temperature: elastic_temperature,
                 },
                 (&constrained, affine_constraint_reduction.as_ref()),
                 |phase, required| before_block(StructuralCapacityPhase::Solid(phase), required),
@@ -1552,6 +1586,7 @@ where
             .unwrap_or(0),
         structural_solid_total_mass_kg,
         structural_solid_recovery,
+        structural_elastic_temperature: elastic_temperature.cloned(),
         structural_dof_layout: structural_dof_layout.clone(),
         structural_reduced_basis: None,
         structural_beam_recovery: Vec::new(),

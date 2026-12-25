@@ -1,6 +1,9 @@
 //! Geometry and thermal integration-point data retained for physical solid recovery.
 
 use super::elements::solid::SolidMaterial;
+use super::solid_temperature::VaryingElasticity;
+use crate::topology::quadrature::{volume_shape, TETRAHEDRON_FOUR_POINT_RULE};
+use runmat_meshing_core::ElementOrder;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -13,6 +16,54 @@ pub struct SolidRecoveryElementSummary {
     pub prescribed_temperature_k: Option<runmat_types::physical::Temperature>,
     pub solved_thermal_quadrature: Option<SolvedThermalRecoveryQuadrature>,
     pub geometry: SolidRecoveryGeometry,
+    /// Present when the modulus follows a nodal temperature inside the element; `material` then
+    /// holds the coefficients at the element's mean nodal temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub varying_elasticity: Option<VaryingElasticity>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum RecoveryMaterialError {
+    #[error("element numerical accounting failed: {0}")]
+    Accounting(#[from] runmat_simulation_usage::LedgerError),
+    #[error(transparent)]
+    Property(#[from] runmat_analysis_core::TemperaturePropertyError),
+}
+
+impl SolidRecoveryElementSummary {
+    /// The elastic coefficients at a point of the element, given its shape values.
+    pub(crate) fn material_at(
+        &self,
+        shapes: &[f64],
+    ) -> Result<SolidMaterial, runmat_analysis_core::TemperaturePropertyError> {
+        match &self.varying_elasticity {
+            Some(varying) => varying.material(shapes, self.material.density_kg_per_m3),
+            None => Ok(self.material),
+        }
+    }
+
+    /// The elastic coefficients at one of the four recovery points.
+    pub(crate) fn material_at_recovery_point(
+        &self,
+        point: usize,
+    ) -> Result<SolidMaterial, RecoveryMaterialError> {
+        if self.varying_elasticity.is_none() {
+            return Ok(self.material);
+        }
+        let order = match self.geometry {
+            SolidRecoveryGeometry::Tetrahedron4 { .. } => ElementOrder::Tet4,
+            SolidRecoveryGeometry::Tetrahedron10 { .. } => ElementOrder::Tet10,
+        };
+        let (shapes, _) = volume_shape(order, TETRAHEDRON_FOUR_POINT_RULE[point])?;
+        Ok(self.material_at(&shapes[..self.geometry.node_indices().len()])?)
+    }
+
+    /// Operations one [`Self::material_at`] adds to a constant-coefficient response.
+    pub(crate) fn material_operations(&self) -> u64 {
+        self.varying_elasticity.as_ref().map_or(0, |varying| {
+            VaryingElasticity::operations(varying.nodal_temperature_k.len() as u64)
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

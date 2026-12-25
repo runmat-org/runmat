@@ -1,16 +1,27 @@
 use crate::assembly::{
     elements::solid::response::{response_from_strain, SolidResponseError},
-    SolidRecoveryElementSummary,
+    RecoveryMaterialError, SolidRecoveryElementSummary,
 };
 
 use super::{StructuralFieldRecoveryError, COMPONENT_COUNT};
 
 pub(super) fn recover_element_stress(
     element: &SolidRecoveryElementSummary,
+    point: usize,
     strain: [f64; COMPONENT_COUNT],
     eigenstrain: f64,
 ) -> Result<[f64; COMPONENT_COUNT], StructuralFieldRecoveryError> {
-    response_from_strain(element.material, strain, eigenstrain)
+    let material = element
+        .material_at_recovery_point(point)
+        .map_err(|error| match error {
+            RecoveryMaterialError::Accounting(error) => {
+                StructuralFieldRecoveryError::Accounting(error)
+            }
+            RecoveryMaterialError::Property(_) => {
+                response_error(element, SolidResponseError::InvalidMaterial)
+            }
+        })?;
+    response_from_strain(material, strain, eigenstrain)
         .map(|response| response.stress)
         .map_err(|error| response_error(element, error))
 }

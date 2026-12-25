@@ -10,6 +10,7 @@ pub(super) fn measure(
     heat: &FeaThermalRunResult,
     source: &CanonicalSemanticState,
     result: &ThermoelasticStaticResult,
+    softening_per_k: f64,
 ) -> Errors {
     let projection = AnalysisProjection::derive(mesh).unwrap();
     let temperatures = source
@@ -60,6 +61,7 @@ pub(super) fn measure(
     let mut total_volume = 0.0;
     for (index, element) in projection.elements.iter().enumerate() {
         let volume = element.signed_volume_m3;
+        let mut squared_excess = 0.0;
         total_volume += volume;
         // These shared shape functions only evaluate the computed field for an error norm.
         // The reference remains the PDE polynomial, not an assembled FE matrix or solution.
@@ -75,6 +77,8 @@ pub(super) fn measure(
             &coordinates,
             tensor_tetrahedron_rule(&GAUSS_LEGENDRE_FIVE_UNIT),
             |point| {
+                squared_excess +=
+                    point.volume_weight_m3 * excess_temperature(point.position_m[0]).powi(2);
                 let temperature = element
                     .node_indices
                     .iter()
@@ -109,14 +113,10 @@ pub(super) fn measure(
             flux_error += volume
                 * (fluxes[3 * index + axis] - if axis == 0 { expected_flux } else { 0.0 }).powi(2);
         }
-        let expected_stress = [
-            0.0,
-            -YOUNGS * ALPHA * mean_excess,
-            -YOUNGS * ALPHA * mean_excess,
-            0.0,
-            0.0,
-            0.0,
-        ];
+        // sigma = -E (1 + c theta) alpha theta; the rule above integrates the quartic exactly.
+        let transverse =
+            -YOUNGS * ALPHA * (mean_excess + softening_per_k * squared_excess / volume);
+        let expected_stress = [0.0, transverse, transverse, 0.0, 0.0, 0.0];
         for (actual, expected) in stresses[6 * index..6 * index + 6]
             .iter()
             .zip(expected_stress)
@@ -130,7 +130,10 @@ pub(super) fn measure(
         .all(|u| u[1].abs() < 1.0e-12 && u[2].abs() < 1.0e-12));
     let reactions = field(&result.run, crate::FEA_FIELD_STRUCTURAL_REACTION_FORCE);
     assert_eq!(reactions.len(), projection.nodes.len() * 3);
-    let expected_transverse_moment = -YOUNGS * ALPHA * GENERATION / (12.0 * CONDUCTIVITY);
+    // With g=q/(2k): integral theta=g/6, theta^2=g^2/30, theta^3=g^3/140.
+    let g = GENERATION / (2.0 * CONDUCTIVITY);
+    let expected_transverse_moment =
+        -YOUNGS * ALPHA * (g / 6.0 + softening_per_k * g.powi(2) / 30.0);
     let mut reaction_moment_error: f64 = 0.0;
     for axis in 0..3 {
         let resultant = reactions
@@ -155,7 +158,7 @@ pub(super) fn measure(
     let energy = field(&result.run, crate::FEA_FIELD_STRUCTURAL_TOTAL_STRAIN_ENERGY)[0];
     // sigma_y,z each contribute 1/2 E alpha² (T-Tref)²; integral x²(1-x)² dx=1/30.
     let expected_energy =
-        YOUNGS * ALPHA.powi(2) * GENERATION.powi(2) / (120.0 * CONDUCTIVITY.powi(2));
+        YOUNGS * ALPHA.powi(2) * (g.powi(2) / 30.0 + softening_per_k * g.powi(3) / 140.0);
     assert!(energy.is_finite() && energy >= 0.0);
     Errors {
         temperature: temperature_error.sqrt() / (GENERATION / (8.0 * CONDUCTIVITY)),

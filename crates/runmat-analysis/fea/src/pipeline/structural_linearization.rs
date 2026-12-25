@@ -9,7 +9,8 @@ use crate::{
         ContributionDomain, ContributionId, ContributionProvenance, MatrixProperties, OperatorRole,
         RealSparseAssembler, RealSparseMatrix,
     },
-    assembly::{dofs::StructuralDofKind, AssemblySummary, SolidRecoveryGeometry},
+    assembly::{dofs::StructuralDofKind, AssemblySummary, SolidRecoveryGeometry, SolidTemperature},
+    contracts::canonical_digest::canonical_contract_digest,
     AnalysisRunIdentity,
 };
 
@@ -65,6 +66,10 @@ pub struct StructuralLinearizationArtifact {
     initial_stress: Vec<StructuralInitialStressState>,
     geometric_stiffness: RealSparseMatrix,
     evidence: StructuralLinearizationEvidence,
+    /// The temperature the elastic coefficients were read at, for the operators of later steps.
+    /// Absent when none depends on temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    elastic_temperature: Option<SolidTemperature>,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +86,10 @@ struct StructuralLinearizationArtifactData {
     initial_stress: Vec<StructuralInitialStressState>,
     geometric_stiffness: RealSparseMatrix,
     evidence: StructuralLinearizationEvidence,
+    /// The temperature the elastic coefficients were read at, for the operators of later steps.
+    /// Absent when none depends on temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    elastic_temperature: Option<SolidTemperature>,
 }
 
 #[derive(Debug, Error)]
@@ -117,6 +126,7 @@ impl TryFrom<StructuralLinearizationArtifactData> for StructuralLinearizationArt
             initial_stress: data.initial_stress,
             geometric_stiffness: data.geometric_stiffness,
             evidence: data.evidence,
+            elastic_temperature: data.elastic_temperature,
         };
         artifact.validate()?;
         Ok(artifact)
@@ -235,6 +245,7 @@ impl StructuralLinearizationArtifact {
             initial_stress,
             geometric_stiffness,
             evidence,
+            elastic_temperature: summary.structural_elastic_temperature.clone(),
         };
         artifact.identity = artifact.derive_identity()?;
         artifact.validate()?;
@@ -267,6 +278,9 @@ impl StructuralLinearizationArtifact {
     }
     pub fn geometric_stiffness(&self) -> &RealSparseMatrix {
         &self.geometric_stiffness
+    }
+    pub fn elastic_temperature(&self) -> Option<&SolidTemperature> {
+        self.elastic_temperature.as_ref()
     }
     pub const fn evidence(&self) -> StructuralLinearizationEvidence {
         self.evidence
@@ -319,6 +333,17 @@ impl StructuralLinearizationArtifact {
                 "initial stress inventory is invalid",
             ));
         }
+        if self
+            .elastic_temperature
+            .as_ref()
+            .is_some_and(|temperature| {
+                !temperature.is_valid() || temperature.elements().len() != self.initial_stress.len()
+            })
+        {
+            return Err(StructuralLinearizationError::InvalidArtifact(
+                "elastic temperature does not cover every element",
+            ));
+        }
         let expected_evidence = StructuralLinearizationEvidence {
             reference_load_factor: 1.0,
             solid_element_count: self.initial_stress.len(),
@@ -344,22 +369,34 @@ impl StructuralLinearizationArtifact {
     fn derive_identity(
         &self,
     ) -> Result<StructuralLinearizationIdentity, StructuralLinearizationError> {
-        crate::contracts::canonical_digest::canonical_contract_digest(
-            LINEARIZATION_PREFIX,
-            "analysis.fea.structural-linearization",
-            &(
-                &self.source_run,
-                &self.thermal_source,
-                self.topology_digest,
-                self.elastic_stiffness_digest,
-                &self.base_displacement,
-                &self.reference_load,
-                &self.initial_stress,
-                &self.geometric_stiffness,
-                self.evidence,
+        let content = (
+            &self.source_run,
+            &self.thermal_source,
+            self.topology_digest,
+            self.elastic_stiffness_digest,
+            &self.base_displacement,
+            &self.reference_load,
+            &self.initial_stress,
+            &self.geometric_stiffness,
+            self.evidence,
+        );
+        const SCHEMA: &str = "analysis.fea.structural-linearization";
+        // A preload whose modulus does not depend on temperature keeps the identity it had
+        // before the temperature was recorded.
+        match &self.elastic_temperature {
+            None => canonical_contract_digest(
+                LINEARIZATION_PREFIX,
+                SCHEMA,
+                &content,
+                LINEARIZATION_LIMITS,
             ),
-            LINEARIZATION_LIMITS,
-        )
+            Some(temperature) => canonical_contract_digest(
+                LINEARIZATION_PREFIX,
+                SCHEMA,
+                &(content, temperature),
+                LINEARIZATION_LIMITS,
+            ),
+        }
         .map(StructuralLinearizationIdentity)
         .map_err(|error| StructuralLinearizationError::Identity(error.to_string()))
     }
