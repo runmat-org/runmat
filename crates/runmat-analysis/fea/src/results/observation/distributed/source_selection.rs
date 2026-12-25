@@ -163,7 +163,7 @@ pub(in super::super) fn prepare_observation_field_partition(
         .ok_or_else(|| {
             ObservationError::Invalid("partitioned observation is absent from its plan".into())
         })?;
-    if field.definition().identity() != observation.source_field_definition_identity
+    if field.definition().identity() != observation.partition_source_definition(&partition.target)
         || topology.digest() != plan.topology_digest
     {
         return Err(ObservationError::Identity(

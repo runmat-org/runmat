@@ -27,7 +27,8 @@ pub(crate) fn combine_observation_partitions(
             || contribution.partition != partition.identity
             || contribution.partition_ordinal != partition.ordinal
             || contribution.observation_id != partition_plan.observation_id
-            || contribution.source_field_definition != observation.source_field_definition_identity
+            || contribution.source_field_definition
+                != observation.partition_source_definition(&partition.target)
         {
             return Err(ObservationError::Identity(
                 "observation contribution differs from its partition plan",
@@ -35,14 +36,33 @@ pub(crate) fn combine_observation_partitions(
         }
         validate_contribution_payload(partition, contribution, observation)?;
     }
-    let first_source = contributions[0].source_field;
-    let source_field_id = contributions[0].source_field_id.clone();
+    // The result names the observation's source field, whichever side its first point reads.
+    let read = observation
+        .source_field_definitions()
+        .map(|definition| {
+            contributions
+                .iter()
+                .find(|contribution| contribution.source_field_definition == definition)
+                .map(|contribution| {
+                    (
+                        definition,
+                        contribution.source_field,
+                        contribution.source_field_id.clone(),
+                    )
+                })
+                .ok_or(ObservationError::Identity(
+                    "observation contributions omit a source field",
+                ))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let first_sample = contributions[0].sample;
     let first_event_attribution = contributions[0].event_attribution;
     if contributions.iter().any(|contribution| {
-        contribution.source_field != first_source
-            || contribution.source_field_id != source_field_id
-            || contribution.sample != first_sample
+        !read.iter().any(|(definition, field, field_id)| {
+            contribution.source_field_definition == *definition
+                && contribution.source_field == *field
+                && &contribution.source_field_id == field_id
+        }) || contribution.sample != first_sample
             || contribution.event_attribution != first_event_attribution
     }) {
         return Err(ObservationError::Identity(
@@ -262,7 +282,8 @@ pub(crate) fn combine_observation_partitions(
     let partition_evidence =
         ObservationPartitionEvidence::new(ObservationPartitionEvidenceInput {
             partition_plan: partition_plan.identity,
-            source_field: first_source,
+            source_field: read[0].1,
+            second_source_field: read.get(1).map(|(_, field, _)| *field),
             sample: first_sample,
             event_attribution: first_event_attribution,
             source_partitions,
@@ -295,7 +316,7 @@ pub(crate) fn combine_observation_partitions(
         ),
         partial_access: observation.spec.storage.partial_access,
         partition_evidence,
-        source_field_id: Some(source_field_id),
+        source_field_id: Some(read[0].2.clone()),
     };
     result.logical_identity = result.derive_identity()?;
     result.validate()?;

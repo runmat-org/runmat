@@ -194,24 +194,31 @@ impl ObservationSamplePublication {
             .zip(&self.partition_evidence)
         {
             evidence.validate().map_err(invalid)?;
-            let source = self
-                .request
-                .selection
-                .fields()
-                .iter()
-                .find(|field| field.field == evidence.source_field)
-                .ok_or_else(|| {
-                    invalid("sample execution evidence source field is outside selection")
-                })?;
+            let sources = evidence
+                .source_fields()
+                .map(|identity| {
+                    self.request
+                        .selection
+                        .fields()
+                        .iter()
+                        .find(|field| field.field == identity)
+                        .ok_or_else(|| {
+                            invalid("sample execution evidence source field is outside selection")
+                        })
+                })
+                .collect::<AnalysisExecutionResult<Vec<_>>>()?;
             if evidence.identity != entry.partition_evidence
                 || evidence.sample != entry.sample
                 || evidence.event_attribution.is_some()
-                || source.sample != entry.sample
-                || source.definition.identity() != observation.source_field_definition_identity
+                || sources.iter().any(|source| source.sample != entry.sample)
+                || !sources
+                    .iter()
+                    .map(|source| source.definition.identity())
+                    .eq(observation.source_field_definitions())
                 || evidence.source_partitions.iter().any(|partition| {
-                    !source
-                        .partitions
+                    !sources
                         .iter()
+                        .flat_map(|source| &source.partitions)
                         .any(|descriptor| descriptor.partition == *partition)
                 })
             {

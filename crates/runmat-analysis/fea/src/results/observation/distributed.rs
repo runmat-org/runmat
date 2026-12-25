@@ -104,6 +104,10 @@ pub struct ObservationPartitionEvidence {
     pub identity: ObservationPartitionEvidenceIdentity,
     pub partition_plan: ObservationPartitionPlanIdentity,
     pub source_field: RecoveredFieldIdentity,
+    /// The field the points on the second side of a thermal joint read, when a path crosses it.
+    /// Left out of the encoding and the identity of a result that reads one field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_source_field: Option<RecoveredFieldIdentity>,
     pub sample: RecoveredFieldSample,
     pub event_attribution: Option<ObservationEventAttribution>,
     pub source_partitions: Vec<RecoveredFieldPartitionIdentity>,
@@ -119,6 +123,8 @@ struct ObservationPartitionEvidenceWire {
     identity: ObservationPartitionEvidenceIdentity,
     partition_plan: ObservationPartitionPlanIdentity,
     source_field: RecoveredFieldIdentity,
+    #[serde(default)]
+    second_source_field: Option<RecoveredFieldIdentity>,
     sample: RecoveredFieldSample,
     event_attribution: Option<ObservationEventAttribution>,
     source_partitions: Vec<RecoveredFieldPartitionIdentity>,
@@ -130,6 +136,7 @@ struct ObservationPartitionEvidenceWire {
 struct ObservationPartitionEvidenceInput {
     partition_plan: ObservationPartitionPlanIdentity,
     source_field: RecoveredFieldIdentity,
+    second_source_field: Option<RecoveredFieldIdentity>,
     sample: RecoveredFieldSample,
     event_attribution: Option<ObservationEventAttribution>,
     source_partitions: Vec<RecoveredFieldPartitionIdentity>,
@@ -147,6 +154,7 @@ impl TryFrom<ObservationPartitionEvidenceWire> for ObservationPartitionEvidence 
             identity: wire.identity,
             partition_plan: wire.partition_plan,
             source_field: wire.source_field,
+            second_source_field: wire.second_source_field,
             sample: wire.sample,
             event_attribution: wire.event_attribution,
             source_partitions: wire.source_partitions,
@@ -166,6 +174,7 @@ impl ObservationPartitionEvidence {
             identity: ObservationPartitionEvidenceIdentity(Digest::sha256([])),
             partition_plan: input.partition_plan,
             source_field: input.source_field,
+            second_source_field: input.second_source_field,
             sample: input.sample,
             event_attribution: input.event_attribution,
             source_partitions: input.source_partitions,
@@ -189,6 +198,7 @@ impl ObservationPartitionEvidence {
         Self::new(ObservationPartitionEvidenceInput {
             partition_plan,
             source_field,
+            second_source_field: None,
             sample,
             event_attribution: None,
             source_partitions: vec![RecoveredFieldPartitionIdentity::derived(
@@ -200,6 +210,11 @@ impl ObservationPartitionEvidence {
                 collective_count: 0,
             },
         })
+    }
+
+    /// Every field the result was read from, the one it names first.
+    pub fn source_fields(&self) -> impl Iterator<Item = RecoveredFieldIdentity> {
+        std::iter::once(self.source_field).chain(self.second_source_field)
     }
 
     pub fn validate(&self) -> Result<(), ObservationError> {
@@ -243,6 +258,7 @@ impl ObservationPartitionEvidence {
             }
         }
         if self.schema_version != 1
+            || self.second_source_field == Some(self.source_field)
             || self.source_partitions.is_empty()
             || !source_partitions_are_unique
             || !contributions_are_unique
@@ -258,22 +274,27 @@ impl ObservationPartitionEvidence {
     }
 
     fn derive_identity(&self) -> Result<ObservationPartitionEvidenceIdentity, ObservationError> {
-        let bytes = encode_contract(
-            OBSERVATION_PREFIX,
-            "observation-partition-evidence-identity",
-            &(
-                self.schema_version,
-                self.partition_plan,
-                self.source_field,
-                self.sample,
-                self.event_attribution,
-                &self.source_partitions,
-                &self.contributions,
-                &self.accelerations,
-                self.combination,
+        let one_field = (
+            self.schema_version,
+            self.partition_plan,
+            self.source_field,
+            self.sample,
+            self.event_attribution,
+            &self.source_partitions,
+            &self.contributions,
+            &self.accelerations,
+            self.combination,
+        );
+        let kind = "observation-partition-evidence-identity";
+        let bytes = match self.second_source_field {
+            None => encode_contract(OBSERVATION_PREFIX, kind, &one_field, OBSERVATION_LIMITS),
+            Some(second) => encode_contract(
+                OBSERVATION_PREFIX,
+                kind,
+                &(one_field, second),
+                OBSERVATION_LIMITS,
             ),
-            OBSERVATION_LIMITS,
-        )?;
+        }?;
         Ok(ObservationPartitionEvidenceIdentity(Digest::sha256(bytes)))
     }
 }
@@ -511,7 +532,7 @@ impl ObservationPartitionContribution {
 pub(crate) fn evaluate_partitioned_observation(
     plan: &ResolvedObservationPlan,
     observation: &ResolvedObservation,
-    field: &RecoveredField,
+    fields: &[&RecoveredField],
     topology: &ObservationTopology,
     execution_policy: ObservationExecutionPolicy,
     event_attribution: Option<ObservationEventAttribution>,
@@ -522,6 +543,13 @@ pub(crate) fn evaluate_partitioned_observation(
         .partitions
         .iter()
         .map(|partition| {
+            let definition = observation.partition_source_definition(&partition.target);
+            let field = fields
+                .iter()
+                .find(|field| field.definition().identity() == definition)
+                .ok_or(ObservationError::Identity(
+                    "observation partition source field was not supplied",
+                ))?;
             let source = prepare_observation_field_partition(
                 plan,
                 &partition_plan,
@@ -640,7 +668,7 @@ pub(super) fn validate_observation_partition_input<'a>(
         observation_id: observation.spec.observation_id.0.clone(),
         reason: error.to_string(),
     })?;
-    if field.definition.identity() != observation.source_field_definition_identity {
+    if field.definition.identity() != observation.partition_source_definition(&partition.target) {
         return Err(ObservationError::Identity(
             "observation partition received a substituted source field",
         ));

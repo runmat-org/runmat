@@ -13,7 +13,10 @@ use crate::{
     results::{
         field::{RecoveredFieldCatalog, RecoveredFieldSample},
         observation::{
-            evaluate_observations, resolve_observation_plan, ObservationError, ObservationResult,
+            evaluate_observations, evaluate_partitioned_observation, resolve_observation_plan,
+            verify_observation_plan, ObservationError, ObservationExecutionPolicy,
+            ObservationPartitionPlan, ObservationPartitionTarget, ObservationResult,
+            ObservationTopology, ResolvedObservationPlan,
         },
     },
 };
@@ -33,6 +36,10 @@ struct Solved {
 
 fn solve(mut case: Case) -> Solved {
     prescribe(&mut case, "channel_y_max", TOP);
+    solve_prescribed(case)
+}
+
+fn solve_prescribed(case: Case) -> Solved {
     let prepared = prepare(&case);
     let flux = vec![0.0; prepared.topology.faces.len()];
     let energy = ConjugateHeatProblem::prepare(input(&case, &prepared, &flux))
@@ -90,6 +97,41 @@ impl Solved {
             resolve_observation_plan(&step, projection, &self.definitions, Default::default())?;
         let catalog = RecoveredFieldCatalog::new(projection, self.fields.clone()).unwrap();
         Ok(evaluate_observations(&plan, projection, &catalog).unwrap())
+    }
+
+    fn step(&self, requests: Vec<ObservationRequest>) -> ProcedureStep {
+        let mut step = self.case.model.sequence.steps[0].clone();
+        step.observations = requests;
+        step
+    }
+
+    fn plan(&self, step: &ProcedureStep) -> ResolvedObservationPlan {
+        let projection = &self.prepared.projection;
+        resolve_observation_plan(step, projection, &self.definitions, Default::default()).unwrap()
+    }
+
+    /// Reads `heights` as one path and requires, bit for bit, what each point reads alone.
+    fn assert_path_reads_its_points(&self, heights: &[f64]) -> ObservationResult {
+        let values = |result: &ObservationResult| {
+            let values = result.field.as_host_f64().unwrap();
+            values
+                .iter()
+                .map(|value| value.to_bits())
+                .collect::<Vec<_>>()
+        };
+        let mut requests = vec![path("path", heights)];
+        requests.extend(heights.iter().enumerate().map(|(index, &y)| {
+            let position = Position::new([0.31, y, 0.107]);
+            temperature(
+                &format!("alone_{index}"),
+                ObservationTarget::Point { position },
+                None,
+            )
+        }));
+        let mut results = self.outputs(requests).unwrap();
+        let alone = results[1..].iter().flat_map(values).collect::<Vec<_>>();
+        assert_eq!(values(&results[0]), alone, "{heights:?}");
+        results.swap_remove(0)
     }
 
     fn assert_outputs(&self, expected: &[(&str, ObservationTarget, SpatialReduction, f64)]) {
@@ -249,6 +291,264 @@ fn a_point_beside_a_resistive_wall_reads_the_body_it_lies_in() {
         ("at_wall", PLATE, exact(PLATE - 1e-15, RESISTANCE)),
         ("in_plate", PLATE - 1e-6, exact(PLATE - 1e-6, RESISTANCE)),
     ]);
+}
+
+/// The temperature at heights above one point of the floor, as one output.
+fn path(id: &str, heights: &[f64]) -> ObservationRequest {
+    let at = |&y: &f64| Position::new([0.31, y, 0.107]);
+    let first = ObservationTarget::Point {
+        position: at(&heights[0]),
+    };
+    let ObservationRequest::Field(mut spec) = temperature(id, first, None) else {
+        unreachable!()
+    };
+    spec.target = ObservationTarget::Path {
+        positions: heights.iter().map(at).collect(),
+    };
+    ObservationRequest::Field(spec)
+}
+
+/// In the plate, on the wall, in the coolant's cell at the wall and in one away from it.
+const ACROSS: [f64; 4] = [PLATE - 0.01, PLATE, PLATE + 0.01, PLATE + 0.15];
+
+#[test]
+fn a_path_across_a_resistive_wall_reads_each_point_as_it_reads_alone() {
+    let solved = solve(case([3, 10, 2], resistive()));
+    let [plate, wall, coolant, away] = ACROSS;
+    let [first, second] = [&solved.fields[0], &solved.fields[1]];
+    for heights in [
+        &[plate, wall, coolant][..],
+        &[plate, coolant, wall],
+        &[wall, plate, coolant],
+        &[wall, coolant, plate],
+        &[coolant, plate, wall],
+        &[coolant, wall, plate],
+        &[wall, coolant],
+        &[coolant, wall],
+        &[plate, coolant],
+        &[coolant, plate],
+        &[away, coolant, wall, plate],
+        &[coolant, plate, coolant, wall, coolant, coolant],
+    ] {
+        let result = solved.assert_path_reads_its_points(heights);
+        // The result names the first side, wherever the path starts.
+        assert_eq!(
+            result.source_field_id.as_deref(),
+            Some(first.definition().field_id())
+        );
+        let evidence = &result.partition_evidence;
+        assert_eq!(evidence.source_field, first.identity());
+        assert_eq!(evidence.second_source_field, Some(second.identity()));
+    }
+    // The coolant's point is a jump away from what the plate's values would give there.
+    let result = solved.assert_path_reads_its_points(&[plate, wall, coolant]);
+    let values = result.field.as_host_f64().unwrap();
+    for (value, exact) in values.iter().zip([
+        exact(plate, RESISTANCE),
+        exact(PLATE - 1e-15, RESISTANCE),
+        exact(coolant, 0.0),
+    ]) {
+        assert!((value - exact).abs() < 1e-7 * exact, "{value} vs {exact}");
+    }
+}
+
+#[test]
+fn a_path_with_one_side_is_planned_and_stored_without_a_second_field() {
+    let solved = solve(case([3, 10, 2], resistive()));
+    let perfect = solve(case([3, 10, 2], ThermalInterfaceTransfer::Perfect));
+    let [plate, wall, coolant, away] = ACROSS;
+    for (solved, heights) in [
+        (&solved, &[plate, PLATE / 4.0][..]),
+        (&solved, &[plate, wall]),
+        (&solved, &[wall]),
+        (&solved, &[wall, away]),
+        (&solved, &[coolant, 0.75]),
+        (&perfect, &[plate, wall, coolant]),
+    ] {
+        let step = solved.step(vec![path("path", heights)]);
+        let plan = serde_json::to_string(&solved.plan(&step)).unwrap();
+        assert!(plan.contains("\"source_field_definition_identity\""));
+        assert!(!plan.contains("second_source"), "{heights:?}");
+        let result = solved.assert_path_reads_its_points(heights);
+        assert!(result.partition_evidence.second_source_field.is_none());
+        assert!(!serde_json::to_string(&result)
+            .unwrap()
+            .contains("second_source"));
+    }
+}
+
+#[test]
+fn a_path_across_a_wall_is_split_where_the_side_changes_and_joined_in_order() {
+    let solved = solve(case([3, 10, 2], resistive()));
+    let projection = &solved.prepared.projection;
+    let [plate, wall, coolant, _] = ACROSS;
+    let heights = [
+        coolant, coolant, plate, wall, plate, plate, plate, coolant, plate,
+    ];
+    let step = solved.step(vec![path("path", &heights)]);
+    let plan = solved.plan(&step);
+    let observation = &plan.observations[0];
+    let topology = ObservationTopology::from_projection(projection).unwrap();
+    let topology = topology.with_projection_faces().unwrap();
+    let fields = solved.fields.iter().collect::<Vec<_>>();
+    let mut serial = None;
+    for (parts, sizes) in [
+        (1, &[2, 5, 1, 1][..]),
+        (4, &[2, 5, 1, 1]),
+        (5, &[2, 2, 3, 1, 1]),
+        (7, &[1, 1, 2, 1, 2, 1, 1]),
+        (64, &[1; 9]),
+    ] {
+        let policy =
+            ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(parts).unwrap());
+        let id = &observation.spec.observation_id;
+        let partitions = ObservationPartitionPlan::derive(&plan, id, policy).unwrap();
+        partitions.validate_for(&plan).unwrap();
+        let mut next = 0;
+        for (partition, &size) in partitions.partitions.iter().zip(sizes) {
+            let ObservationPartitionTarget::Points {
+                sample_ordinals, ..
+            } = &partition.target
+            else {
+                panic!("a path is split by point")
+            };
+            assert!(sample_ordinals.iter().copied().eq(next..next + size));
+            next += size;
+            let second = heights[sample_ordinals[0]] == coolant;
+            assert_eq!(
+                observation.partition_source_definition(&partition.target),
+                solved.fields[usize::from(second)].definition().identity()
+            );
+            assert!(sample_ordinals
+                .iter()
+                .all(|&point| (heights[point] == coolant) == second));
+        }
+        assert_eq!(partitions.partitions.len(), sizes.len());
+        assert_eq!(next, heights.len());
+        let result =
+            evaluate_partitioned_observation(&plan, observation, &fields, &topology, policy, None)
+                .unwrap();
+        let bytes = serde_json::to_vec(&result.partition_evidence).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<crate::results::observation::ObservationPartitionEvidence>(
+                &bytes
+            )
+            .unwrap(),
+            result.partition_evidence
+        );
+        let values = result.field.as_host_f64().unwrap().to_vec();
+        assert_eq!(serial.get_or_insert_with(|| values.clone()), &values);
+    }
+    assert!(evaluate_partitioned_observation(
+        &plan,
+        observation,
+        &fields[..1],
+        &topology,
+        ObservationExecutionPolicy::serial(),
+        None
+    )
+    .is_err());
+}
+
+#[test]
+fn a_saved_plan_that_read_a_path_from_one_side_stays_valid_and_no_other_does() {
+    let solved = solve(case([3, 10, 2], resistive()));
+    let step = solved.step(vec![path("path", &ACROSS)]);
+    let plan = solved.plan(&step);
+    let verify = |plan: &ResolvedObservationPlan| {
+        verify_observation_plan(
+            &step,
+            &solved.prepared.projection,
+            &solved.definitions,
+            plan,
+        )
+    };
+    let changed = |change: &dyn Fn(&mut crate::results::observation::ResolvedObservation)| {
+        let mut contents = plan.clone().into_contents();
+        change(&mut contents.observations[0]);
+        contents.identity = contents.derive_identity().unwrap();
+        ResolvedObservationPlan::try_from(contents)
+    };
+    verify(&plan).unwrap();
+    let one_side = changed(&|observation| observation.second_source = None).unwrap();
+    assert_ne!(one_side.identity, plan.identity);
+    verify(&one_side).unwrap();
+    let second = plan.observations[0].second_source.clone().unwrap();
+    // The one side a saved plan may name is the first.
+    let other_side = changed(&|observation| {
+        observation.source_field_definition_identity = second.field_definition_identity;
+        observation.second_source = None;
+    });
+    assert!(verify(&other_side.unwrap()).is_err());
+    let entities = |entities: &[usize]| {
+        let entities = entities.to_vec();
+        changed(&move |observation| {
+            observation.second_source.as_mut().unwrap().entities = entities.clone()
+        })
+    };
+    assert_eq!(second.entities, [2, 3]);
+    assert!(verify(&entities(&[1, 2]).unwrap()).is_err());
+    for malformed in [&[][..], &[3, 2], &[2, 2], &[2, 4], &[0, 1, 2, 3]] {
+        assert!(entities(malformed).is_err(), "{malformed:?}");
+    }
+}
+
+#[test]
+fn a_path_across_two_resistive_walls_reads_the_solid_or_the_fluid_of_each() {
+    // A second plate closes the channel from above.
+    let ceiling = 0.8;
+    let mut c = case([3, 10, 2], resistive());
+    c.mesh = layered_box_mesh(
+        [3, 10, 2],
+        [2.0, HEIGHT, 0.5],
+        &[
+            (PLATE, "plate"),
+            (ceiling, "channel"),
+            (HEIGHT + 1.0, "cover"),
+        ],
+    );
+    let mut cover = c.model.material_assignments[0].clone();
+    cover.target = PropertyRegionTarget::solid(fixture_solid("cover"));
+    c.model.material_assignments.push(cover);
+    c.model.boundaries[0].target = boundary(&c.mesh, "plate_y_min");
+    let joint = |name: &str| AnalysisInterface {
+        interface_id: name.into(),
+        primary: boundary(&c.mesh, name),
+        secondary: boundary(&c.mesh, name),
+        kind: AnalysisInterfaceKind::ConjugateHeatTransfer(ConjugateHeatTransferInterfaceModel {
+            transfer: resistive(),
+        }),
+    };
+    c.model.interfaces = vec![
+        joint("interface_channel_plate"),
+        joint("interface_channel_cover"),
+    ];
+    prescribe(&mut c, "cover_y_max", TOP);
+    let solved = solve_prescribed(c);
+    let up = [
+        PLATE - 0.01,
+        PLATE,
+        PLATE + 0.01,
+        0.5,
+        ceiling - 0.01,
+        ceiling,
+        ceiling + 0.01,
+    ];
+    let mut down = up;
+    down.reverse();
+    let result = solved.assert_path_reads_its_points(&up);
+    solved.assert_path_reads_its_points(&down);
+    let values = result.field.as_host_f64().unwrap();
+    // Each wall drops by the flux times its resistance, beside slopes far smaller in the solids.
+    let drop = FLUX * RESISTANCE;
+    let slope = |a: usize, b: usize| (values[a] - values[b]) / (up[b] - up[a]);
+    let in_channel = slope(2, 3);
+    assert!((slope(3, 4) - in_channel).abs() < 1e-5 * in_channel);
+    let at_plate = values[1] - (values[2] + 0.01 * in_channel);
+    let at_cover = (values[4] - 0.01 * in_channel) - values[5];
+    for jump in [at_plate, at_cover] {
+        assert!((jump - drop).abs() < 1e-4, "{jump} K, exact {drop} K");
+    }
 }
 
 #[test]

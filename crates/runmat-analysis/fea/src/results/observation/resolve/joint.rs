@@ -2,10 +2,11 @@
 //!
 //! The temperature jumps across such a joint, so each of its nodes carries two values: the
 //! complete temperature field holds the first side's, the interface-side field the second
-//! body's. A target reads the side of the bodies it belongs to. A target whose side cannot be
-//! determined is refused and both sides are named. A point exactly on the joint reads the first
-//! side, and the run states which body that is. In a conjugate study every output over the joint
-//! does so; the first side is the solid at a wetted wall.
+//! body's. A target reads the side of the bodies it belongs to, and each point of a path the
+//! side of the body it lies in. A target whose side cannot be determined is refused and both
+//! sides are named. A point exactly on the joint reads the first side, and the run states which
+//! body that is. In a conjugate study every output over the joint does so; the first side is the
+//! solid at a wetted wall.
 use super::*;
 use crate::results::field::RecoveredFieldSupport;
 use runmat_analysis_core::ObservationId;
@@ -16,10 +17,12 @@ use runmat_meshing_core::{BoundaryFaceRole, PersistentEntityId};
 /// quadratic element up to a quarter to the whole of that.
 const NEGLIGIBLE_WEIGHT: f64 = 1.0e-9;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Side {
     First,
     Second,
+    /// Points on both sides, with the ascending positions of those on the second.
+    Split(Vec<usize>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,17 +81,33 @@ impl std::fmt::Display for JointRefusal {
     }
 }
 
-/// The declared field holding the values `target` sees: `bound` itself unless a
+/// The declared fields holding the values a target sees.
+pub(super) struct TargetFields<'a> {
+    pub(super) source: &'a RecoveredFieldDefinition,
+    /// Set when some points of the target read the second side of a joint and others the first.
+    pub(super) second: Option<ResolvedSecondSource>,
+}
+
+impl<'a> TargetFields<'a> {
+    fn one(source: &'a RecoveredFieldDefinition) -> Self {
+        Self {
+            source,
+            second: None,
+        }
+    }
+}
+
+/// The declared fields holding the values `target` sees: `bound` alone unless a
 /// finite-conductance joint gives the target's bodies a side of their own.
-pub(super) fn field_for_target<'a>(
+pub(super) fn fields_for_target<'a>(
     spec: &ObservationSpec,
     bound: &'a RecoveredFieldDefinition,
     mut fields: impl Iterator<Item = &'a RecoveredFieldDefinition>,
     target: &ResolvedObservationTarget,
     topology: &ObservationTopology,
-) -> Result<&'a RecoveredFieldDefinition, ObservationError> {
+) -> Result<TargetFields<'a>, ObservationError> {
     let Some(side) = fields.find(|field| field.support().is_interface_side()) else {
-        return Ok(bound);
+        return Ok(TargetFields::one(bound));
     };
     let RecoveredFieldSupport::InterfaceSide {
         regions,
@@ -96,7 +115,7 @@ pub(super) fn field_for_target<'a>(
         joint_reads_first_side,
     } = side.support()
     else {
-        return Ok(bound);
+        return Ok(TargetFields::one(bound));
     };
     let projection = topology
         .solid_projection
@@ -118,17 +137,22 @@ pub(super) fn field_for_target<'a>(
         if !joint_reads_first_side {
             joint.refuse_joint_faces()?;
         }
-        return Ok(bound);
+        return Ok(TargetFields::one(bound));
     }
     match joint.side(target) {
-        Ok(Side::First) => Ok(bound),
-        Ok(Side::Second) => Ok(side),
+        Ok(Side::First) => Ok(TargetFields::one(bound)),
+        Ok(Side::Second) => Ok(TargetFields::one(side)),
+        Ok(Side::Split(entities)) => Ok(TargetFields {
+            source: bound,
+            second: Some(ResolvedSecondSource {
+                field_definition_identity: side.identity(),
+                entities,
+            }),
+        }),
         Err(ObservationError::JointSide(refusal))
-            if *joint_reads_first_side
-                && !matches!(target, ResolvedObservationTarget::Points { .. })
-                && refusal.has_first_side_value(spec) =>
+            if *joint_reads_first_side && refusal.has_first_side_value(spec) =>
         {
-            Ok(bound)
+            Ok(TargetFields::one(bound))
         }
         Err(error) => Err(error),
     }
@@ -241,20 +265,38 @@ struct Reach {
     outside_second: bool,
 }
 
+impl Reach {
+    /// The one side everything touched reads; `None` when it reads both.
+    fn side(&self) -> Option<Side> {
+        if !self.second_at_joint {
+            // Away from the joint both fields hold the same value; the complete one has it.
+            Some(Side::First)
+        } else if self.first_at_joint || self.outside_second {
+            None
+        } else {
+            Some(Side::Second)
+        }
+    }
+}
+
 impl Joint<'_> {
     fn side(&self, target: &ResolvedObservationTarget) -> Result<Side, ObservationError> {
         let mut reach = Reach::default();
         if let ResolvedObservationTarget::Points { samples } = target {
-            for sample in samples {
+            let mut on_second_side = Vec::new();
+            for (position, sample) in samples.iter().enumerate() {
                 let weighted = weighted_nodes(&sample.source_node_indices, &sample.shape_values);
                 if lies_on_joint(&self.nodes, weighted.clone()) {
                     // Both bodies touch it, so the element it was found in says nothing.
                     reach.first_at_joint = true;
                 } else {
                     self.touch(&mut reach, sample.source_element_index, weighted);
+                    if self.is_second(sample.source_element_index) {
+                        on_second_side.push(position);
+                    }
                 }
             }
-            return self.decide(&reach);
+            return Ok(reach.side().unwrap_or(Side::Split(on_second_side)));
         }
         match &self.spec.target {
             ObservationTarget::WholeModel
@@ -384,14 +426,9 @@ impl Joint<'_> {
     }
 
     fn decide(&self, reach: &Reach) -> Result<Side, ObservationError> {
-        if !reach.second_at_joint {
-            // Away from the joint both fields hold the same value; the complete one has it.
-            Ok(Side::First)
-        } else if reach.first_at_joint || reach.outside_second {
-            Err(self.refuse(Ambiguity::BothSides))
-        } else {
-            Ok(Side::Second)
-        }
+        reach
+            .side()
+            .ok_or_else(|| self.refuse(Ambiguity::BothSides))
     }
 
     fn refuse(&self, ambiguity: Ambiguity) -> ObservationError {

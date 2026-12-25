@@ -24,7 +24,7 @@ use super::contract::{
     validate_output_numeric_contract, ObservationError, ObservationLimits, ObservationSampleBounds,
     ResolvedComponentProjection, ResolvedObservation, ResolvedObservationPlan,
     ResolvedObservationPlanContents, ResolvedObservationPlanIdentity, ResolvedObservationPoint,
-    ResolvedObservationTarget,
+    ResolvedObservationTarget, ResolvedSecondSource,
 };
 use super::{history::resolve_history_sample_bounds, topology::ObservationTopology};
 
@@ -241,7 +241,10 @@ fn resolve_request<'a>(
         connector_plan,
         selection_limits(limits, source_field, topology),
     )?;
-    let source_field = joint::field_for_target(spec, source_field, fields, &target, topology)?;
+    let joint::TargetFields {
+        source: source_field,
+        second: second_source,
+    } = joint::fields_for_target(spec, source_field, fields, &target, topology)?;
     let target = restrict_to_support(target, source_field, topology)?;
     validate_resolved_spatial_reduction(spec, source_field, &target)?;
     let component = resolve_component(spec, source_field)?;
@@ -380,6 +383,7 @@ fn resolve_request<'a>(
         spec: spec.clone(),
         source_field_definition_identity: source_field.identity(),
         source_entity_domain: source_field.entity_domain(),
+        second_source,
         target,
         component,
         result_value_shape,

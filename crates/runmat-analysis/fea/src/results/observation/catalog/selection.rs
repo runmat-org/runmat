@@ -158,7 +158,7 @@ impl ObservationFieldCatalog {
         let required = plan
             .observations
             .iter()
-            .map(|observation| observation.source_field_definition_identity)
+            .flat_map(|observation| observation.source_field_definitions())
             .collect::<BTreeSet<_>>();
         Ok(entries
             .iter()

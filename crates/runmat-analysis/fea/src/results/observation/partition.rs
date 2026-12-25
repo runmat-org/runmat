@@ -229,16 +229,25 @@ impl ObservationPartitionPlan {
                     "observation partition plan names an absent observation".into(),
                 )
             })?;
-        let entity_count = observation.target.selected_entity_count();
-        let partition_count = usize::min(
-            entity_count,
+        let requested = usize::min(
+            observation.target.selected_entity_count(),
             policy.maximum_partitions_per_observation().get() as usize,
         );
+        let slices = canonical_slices(observation, requested);
+        let partition_count = slices.len();
+        let policy = if observation.second_source.is_some() {
+            // The sides, not the policy, set the least number of partitions.
+            u32::try_from(partition_count)
+                .ok()
+                .and_then(NonZeroU32::new)
+                .map(ObservationExecutionPolicy::canonical)
+                .ok_or(ObservationError::Limit("observation partition count"))?
+        } else {
+            policy
+        };
         let mut partitions = Vec::with_capacity(partition_count);
-        for ordinal in 0..partition_count {
-            let start = ordinal * entity_count / partition_count;
-            let end = (ordinal + 1) * entity_count / partition_count;
-            let target = partition_target(&observation.target, start, end);
+        for (ordinal, slice) in slices.into_iter().enumerate() {
+            let target = partition_target(&observation.target, slice.start, slice.end);
             let ordinal = u32::try_from(ordinal)
                 .map_err(|_| ObservationError::Limit("observation partition ordinal"))?;
             let identity = derive_partition_identity(
@@ -297,20 +306,19 @@ impl ObservationPartitionPlan {
             })?;
         let entity_count = observation.target.selected_entity_count();
         let partition_count = self.partitions.len();
-        let canonical = partition_count <= entity_count
-            && self
-                .partitions
-                .iter()
-                .enumerate()
-                .all(|(ordinal, partition)| {
+        let slices = canonical_slices(observation, partition_count.min(entity_count));
+        let canonical = slices.len() == partition_count
+            && self.partitions.iter().zip(slices).enumerate().all(
+                |(ordinal, (partition, slice))| {
                     partition.ordinal as usize == ordinal
                         && partition_target_matches(
                             &observation.target,
-                            ordinal * entity_count / partition_count,
-                            (ordinal + 1) * entity_count / partition_count,
+                            slice.start,
+                            slice.end,
                             &partition.target,
                         )
-                })
+                },
+            )
             && self.resource_cost == partitioned_resource_cost(observation, partition_count)?;
         if !canonical {
             return Err(ObservationError::Identity(
@@ -408,6 +416,47 @@ impl ObservationPartitionPlanContents {
         )?;
         Ok(ObservationPartitionPlanIdentity(Digest::sha256(bytes)))
     }
+}
+
+/// The canonical contiguous slices of an observation's target. One source field gives `count`
+/// equal ones. When a path crosses a joint, a slice ends wherever the next point reads the other
+/// field, so each slice reads one; the longest slices are then halved up to `count`.
+fn canonical_slices(
+    observation: &super::ResolvedObservation,
+    count: usize,
+) -> Vec<std::ops::Range<usize>> {
+    let entities = observation.target.selected_entity_count();
+    let Some(second) = &observation.second_source else {
+        return (0..count)
+            .map(|ordinal| ordinal * entities / count..(ordinal + 1) * entities / count)
+            .collect();
+    };
+    let mut slices = Vec::new();
+    let mut start = 0;
+    for run in second.entities.chunk_by(|a, b| a + 1 == *b) {
+        let (first, end) = (run[0], run[0] + run.len());
+        if start < first {
+            slices.push(start..first);
+        }
+        slices.push(first..end);
+        start = end;
+    }
+    if start < entities {
+        slices.push(start..entities);
+    }
+    while slices.len() < count {
+        let Some(longest) = (0..slices.len())
+            .rev()
+            .max_by_key(|&index| slices[index].len())
+            .filter(|&index| slices[index].len() > 1)
+        else {
+            break;
+        };
+        let slice = slices[longest].clone();
+        let middle = slice.start + slice.len() / 2;
+        slices.splice(longest..=longest, [slice.start..middle, middle..slice.end]);
+    }
+    slices
 }
 
 /// The cost of the partitions actually made. A target with fewer entities than the execution

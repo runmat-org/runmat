@@ -329,15 +329,23 @@ impl ObservationHistoryFinalizationRequest {
         }
         for (entry, sample) in expected.iter().zip(checkpoint.samples()) {
             let evidence = &sample.result.partition_evidence;
+            let second = match &observation.second_source {
+                None => None,
+                Some(second) => Some(
+                    entry_with_definition(catalog, second.field_definition_identity, entry.sample)?
+                        .ok_or_else(|| invalid("history sample omits its second source field"))?,
+                ),
+            };
             if sample.coordinate != entry.sample
                 || sample.result.sample != entry.sample
                 || evidence.source_field != entry.field
+                || evidence.second_source_field != second.map(|entry| entry.field)
                 || evidence.sample != entry.sample
                 || evidence.source_partitions.is_empty()
                 || evidence.source_partitions.iter().any(|identity| {
-                    !entry
-                        .partitions
-                        .iter()
+                    !std::iter::once(*entry)
+                        .chain(second)
+                        .flat_map(|entry| &entry.partitions)
                         .any(|descriptor| descriptor.partition == *identity)
                 })
             {
@@ -466,6 +474,35 @@ impl ObservationHistoryFinalizationRequest {
             LIMITS,
         )?)
     }
+}
+
+/// The stored field of one definition at one saved sample of a history's catalog.
+fn entry_with_definition(
+    catalog: &ObservationFieldCatalog,
+    definition: crate::results::field::RecoveredFieldDefinitionIdentity,
+    sample: crate::results::field::RecoveredFieldSample,
+) -> AnalysisExecutionResult<Option<&crate::results::field::RecoveredFieldArtifactEntry>> {
+    let matches = |entry: &&crate::results::field::RecoveredFieldArtifactEntry| {
+        entry.definition.identity() == definition && entry.sample == sample
+    };
+    Ok(match catalog.source() {
+        ObservationFieldCatalogSource::Structural { manifest, .. }
+        | ObservationFieldCatalogSource::VolumeMeshRecovery { manifest, .. } => {
+            manifest.fields.iter().find(matches)
+        }
+        ObservationFieldCatalogSource::Thermal { manifest } => {
+            manifest.fields.iter().flatten().find(matches)
+        }
+        ObservationFieldCatalogSource::EntryHistory { samples } => {
+            for entry in samples {
+                if let Some(found) = entry.entry_recovery()?.1.fields.iter().find(matches) {
+                    return Ok(Some(found));
+                }
+            }
+            None
+        }
+        ObservationFieldCatalogSource::SampledRecovery { .. } => None,
+    })
 }
 
 fn authored_series(

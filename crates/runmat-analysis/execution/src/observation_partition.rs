@@ -220,26 +220,20 @@ pub(crate) fn prepare_admitted_observation_fanout(
             admitted.workload.observation_execution(),
         )
         .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
-        let field_entry = admitted
-            .selection
-            .fields()
-            .iter()
-            .find(|entry| {
-                entry.definition.identity() == observation.source_field_definition_identity
-                    && entry.sample == sample
-                    && admitted
-                        .selection
-                        .fields()
-                        .iter()
-                        .any(|field| field.field == entry.field)
-            })
-            .ok_or_else(|| {
-                AnalysisBridgeError::Invalid(
-                    "observation fan-out source sample is absent from recovered fields".into(),
-                )
-            })?;
         let plan = std::sync::Arc::new(plan);
-        for ordinal in 0..plan.partitions.len() {
+        for (ordinal, partition) in plan.partitions.iter().enumerate() {
+            // A path across a thermal joint reads one field on each side of it.
+            let definition = observation.partition_source_definition(&partition.target);
+            let field_entry = admitted
+                .selection
+                .fields()
+                .iter()
+                .find(|entry| entry.definition.identity() == definition && entry.sample == sample)
+                .ok_or_else(|| {
+                    AnalysisBridgeError::Invalid(
+                        "observation fan-out source sample is absent from recovered fields".into(),
+                    )
+                })?;
             items.push((plan.clone(), ordinal, field_entry));
         }
     }

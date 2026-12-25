@@ -182,7 +182,7 @@ fn canonical_partition_plan_covers_a_selected_field_once() {
     let single = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::serial(),
         None,
@@ -191,7 +191,7 @@ fn canonical_partition_plan_covers_a_selected_field_once() {
     let split = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
         None,
@@ -333,7 +333,7 @@ fn integration_point_partitions_reconstruct_exact_entities_and_values() {
     let serial = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::serial(),
         None,
@@ -342,7 +342,7 @@ fn integration_point_partitions_reconstruct_exact_entities_and_values() {
     let partitioned = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
         None,
@@ -378,7 +378,7 @@ fn path_interpolation_is_equivalent_across_partition_layouts() {
     let serial = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::serial(),
         None,
@@ -387,7 +387,7 @@ fn path_interpolation_is_equivalent_across_partition_layouts() {
     let partitioned = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
         None,
@@ -452,7 +452,7 @@ fn materialized_volume_weighted_recovery_is_partition_equivalent() {
     let serial = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::serial(),
         None,
@@ -461,7 +461,7 @@ fn materialized_volume_weighted_recovery_is_partition_equivalent() {
     let partitioned = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
         None,
@@ -494,7 +494,7 @@ fn spatial_extrema_retain_canonical_locations_and_tie_policy_across_partitions()
         let serial = evaluate_partitioned_observation(
             &plan,
             &plan.observations[0],
-            &field,
+            &[&field],
             &topology,
             ObservationExecutionPolicy::serial(),
             None,
@@ -503,7 +503,7 @@ fn spatial_extrema_retain_canonical_locations_and_tie_policy_across_partitions()
         let partitioned = evaluate_partitioned_observation(
             &plan,
             &plan.observations[0],
-            &field,
+            &[&field],
             &topology,
             ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
             None,
@@ -553,7 +553,7 @@ fn path_extrema_return_physical_sample_locations() {
     let result = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
         None,
@@ -612,7 +612,7 @@ fn partitioned_boundary_reduction_matches_single_partition_evaluation() {
     let single = evaluate_partitioned_observation(
         &plan,
         resolved,
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::serial(),
         None,
@@ -621,7 +621,7 @@ fn partitioned_boundary_reduction_matches_single_partition_evaluation() {
     let split = evaluate_partitioned_observation(
         &plan,
         resolved,
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
         None,
@@ -699,7 +699,7 @@ fn partitioned_history_restart_preserves_placement_neutral_result_identity() {
             evaluate_partitioned_observation(
                 &plan,
                 &plan.observations[0],
-                &field,
+                &[&field],
                 &topology,
                 policy,
                 None,
@@ -853,7 +853,7 @@ pub(super) fn checkpoint_test_evidence(time: f64) -> super::ObservationPartition
     evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &ObservationTopology::from_projection(&projection).unwrap(),
         ObservationExecutionPolicy::serial(),
         None,
@@ -932,7 +932,7 @@ fn pressure_resultant_and_offset_moment_match_the_divergence_theorem() {
     let resultant = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         policy,
         None,
@@ -941,7 +941,7 @@ fn pressure_resultant_and_offset_moment_match_the_divergence_theorem() {
     let moment = evaluate_partitioned_observation(
         &plan,
         &plan.observations[1],
-        &field,
+        &[&field],
         &topology,
         policy,
         None,
@@ -1095,7 +1095,7 @@ fn complex_volume_resultant_and_moment_preserve_the_complete_phasor() {
         let serial = evaluate_partitioned_observation(
             &plan,
             observation,
-            &field,
+            &[&field],
             &topology,
             ObservationExecutionPolicy::serial(),
             None,
@@ -1104,7 +1104,7 @@ fn complex_volume_resultant_and_moment_preserve_the_complete_phasor() {
         let split = evaluate_partitioned_observation(
             &plan,
             observation,
-            &field,
+            &[&field],
             &topology,
             ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
             None,
@@ -1180,7 +1180,7 @@ fn boundary_stress_resultant_uses_cauchy_traction_and_rejects_ambiguous_pressure
     let result = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &ObservationTopology::from_projection(&projection).unwrap(),
         ObservationExecutionPolicy::serial(),
         None,
@@ -1283,7 +1283,7 @@ fn complex_boundary_pressure_resultant_is_partition_equivalent() {
     let serial = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::serial(),
         None,
@@ -1292,7 +1292,7 @@ fn complex_boundary_pressure_resultant_is_partition_equivalent() {
     let split = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
         None,
@@ -1369,7 +1369,7 @@ fn vector_l2_norm_is_scalar_and_partition_equivalent() {
     let serial = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::serial(),
         None,
@@ -1378,7 +1378,7 @@ fn vector_l2_norm_is_scalar_and_partition_equivalent() {
     let split = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(3).unwrap()),
         None,
@@ -1479,7 +1479,7 @@ fn nodal_reaction_resultant_and_moment_are_discrete_partition_equivalent_sums() 
         let serial = evaluate_partitioned_observation(
             &plan,
             observation,
-            &field,
+            &[&field],
             &topology,
             serial_policy,
             None,
@@ -1488,7 +1488,7 @@ fn nodal_reaction_resultant_and_moment_are_discrete_partition_equivalent_sums() 
         let split = evaluate_partitioned_observation(
             &plan,
             observation,
-            &field,
+            &[&field],
             &topology,
             split_policy,
             None,
@@ -1668,7 +1668,7 @@ fn partitioned_event_evaluation_binds_exact_attribution_across_workers() {
     let single = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         ObservationExecutionPolicy::serial(),
         Some(attribution),
@@ -1678,7 +1678,7 @@ fn partitioned_event_evaluation_binds_exact_attribution_across_workers() {
     let split = evaluate_partitioned_observation(
         &plan,
         &plan.observations[0],
-        &field,
+        &[&field],
         &topology,
         split_policy,
         Some(attribution),

@@ -131,7 +131,7 @@ fn verify_for_topology<'a>(
             maximum_peak_resident_bytes: maximum_resident_bytes,
             ..verification_limits(expected)?
         };
-        let actual = resolve_request(
+        let mut actual = resolve_request(
             step,
             request,
             topology,
@@ -140,6 +140,11 @@ fn verify_for_topology<'a>(
             fields.clone(),
             limits,
         )?;
+        if expected.second_source.is_none() {
+            // Runs saved before a path could read both sides of a joint took every point from
+            // the source field. Their plan stays valid; it states what their values are.
+            actual.second_source = None;
+        }
         if &actual != expected {
             return Err(ObservationError::Identity(
                 "resolved observation differs from authoritative mesh and fields",

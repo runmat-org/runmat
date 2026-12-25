@@ -107,9 +107,10 @@ impl ObservationEvaluationRequest {
             {
                 continue;
             }
-            if !self.selection.fields().iter().any(|field| {
-                field.definition.identity() == observation.source_field_definition_identity
-                    && field.sample == sample
+            if !observation.source_field_definitions().all(|definition| {
+                self.selection.fields().iter().any(|field| {
+                    field.definition.identity() == definition && field.sample == sample
+                })
             }) {
                 return Err(AnalysisExecutionError::Identity(
                     "scheduled observation coordinate or definition absent from selected source",
@@ -145,8 +146,11 @@ impl ObservationEvaluationRequest {
             ));
         }
         if self.plan.observations.iter().any(|observation| {
-            !self.selection.fields().iter().any(|entry| {
-                entry.definition.identity() == observation.source_field_definition_identity
+            !observation.source_field_definitions().all(|definition| {
+                self.selection
+                    .fields()
+                    .iter()
+                    .any(|entry| entry.definition.identity() == definition)
             })
         }) {
             return Err(AnalysisExecutionError::Identity(

@@ -15,7 +15,7 @@ impl ObservationPublicationCatalog {
                 return Err(invalid("execution workspace source order differs"));
             }
             let plan = self.execution_plan(source, observation, evidence)?;
-            let field = source_field(source, &plan, evidence)?;
+            let fields = source_fields(source, &plan, evidence)?;
             // These shared profiles cover retained owned request/plan metadata and their
             // canonical value trees, plus source-set and contribution-request encoding.
             // They are structural estimates; no numerical field payload is reconstructed.
@@ -27,9 +27,14 @@ impl ObservationPublicationCatalog {
             let mut bytes = add(plan_bytes, plan_bytes)?;
             for profile in [
                 profile_serialized(source, PROFILE_LIMITS),
-                profile_serialized(field, PROFILE_LIMITS),
                 profile_serialized(evidence, PROFILE_LIMITS),
-            ] {
+            ]
+            .into_iter()
+            .chain(
+                fields
+                    .iter()
+                    .map(|field| profile_serialized(field, PROFILE_LIMITS)),
+            ) {
                 bytes = add(
                     bytes,
                     profile
@@ -56,7 +61,7 @@ impl ObservationPublicationCatalog {
                     group_ids,
                     largest_group,
                     record.source_partitions.len(),
-                    field.partitions.len(),
+                    fields.iter().map(|field| field.partitions.len()).sum(),
                     evidence.contributions.len(),
                 )?,
             )?;

@@ -65,8 +65,10 @@ pub use contract::{
     ObservationLimits, ObservationResult, ObservationResultIdentity, ObservationSampleBounds,
     ResolvedComponentProjection, ResolvedObservation, ResolvedObservationPlan,
     ResolvedObservationPlanContents, ResolvedObservationPlanIdentity, ResolvedObservationPoint,
-    ResolvedObservationTarget,
+    ResolvedObservationTarget, ResolvedSecondSource,
 };
+#[cfg(test)]
+pub(crate) use distributed::evaluate_partitioned_observation;
 pub use distributed::{
     evaluate_solid_observation_partition, evaluate_structural_observation_partition,
     prepare_solid_observation_field_partition, prepare_structural_observation_field_partition,

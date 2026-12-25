@@ -78,6 +78,26 @@ pub(super) fn validate_resolved_observation(
             "resolved result value shape is inconsistent".into(),
         ));
     }
+    if let Some(second) = &observation.second_source {
+        let ResolvedObservationTarget::Points { samples } = &observation.target else {
+            return Err(ObservationError::Invalid(
+                "only a point target reads two source fields".into(),
+            ));
+        };
+        if second.field_definition_identity == observation.source_field_definition_identity
+            || second.entities.is_empty()
+            || second.entities.len() >= samples.len()
+            || !strictly_increasing(&second.entities)
+            || second
+                .entities
+                .last()
+                .is_some_and(|last| *last >= samples.len())
+        {
+            return Err(ObservationError::Invalid(
+                "the points of a second source field are not an ordered part of the target".into(),
+            ));
+        }
+    }
     match &observation.target {
         ResolvedObservationTarget::Nodes {
             indices,

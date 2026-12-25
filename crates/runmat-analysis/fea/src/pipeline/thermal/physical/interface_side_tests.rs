@@ -181,18 +181,6 @@ fn assert_stored_blocks_cover(
 ) {
     let selection = SolidObservationSourceSelection::new(plan, projection).unwrap();
     for observation in &plan.observations {
-        let field = fields
-            .iter()
-            .find(|field| {
-                field.definition().identity() == observation.source_field_definition_identity
-            })
-            .unwrap();
-        let entry = RecoveredFieldArtifactEntry {
-            field: field.identity(),
-            definition: field.definition().clone(),
-            sample: field.sample(),
-            partitions: canonical_field_partition_descriptors(field).unwrap(),
-        };
         let partitions = ObservationPartitionPlan::derive(
             plan,
             &observation.spec.observation_id,
@@ -200,6 +188,17 @@ fn assert_stored_blocks_cover(
         )
         .unwrap();
         for partition in &partitions.partitions {
+            let definition = observation.partition_source_definition(&partition.target);
+            let field = fields
+                .iter()
+                .find(|field| field.definition().identity() == definition)
+                .unwrap();
+            let entry = RecoveredFieldArtifactEntry {
+                field: field.identity(),
+                definition: field.definition().clone(),
+                sample: field.sample(),
+                partitions: canonical_field_partition_descriptors(field).unwrap(),
+            };
             let nodes = selection
                 .partition_source_indices(&partitions, partition, field.definition())
                 .unwrap();
@@ -302,6 +301,35 @@ fn a_mesh_node_on_the_joint_reads_the_first_side() {
 }
 
 #[test]
+fn a_path_through_the_joint_reads_each_body_on_its_own_side() {
+    let transfer = ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H));
+    for order in [["lower", "upper"], ["upper", "lower"]] {
+        let (mesh, input) = stack(order, transfer);
+        let position = |y: f64| Position::new([0.2, y, 0.2]);
+        let alone = [SPLIT + 0.03, SPLIT - 0.03, SPLIT, 0.9];
+        let mut requests = alone
+            .map(|y| {
+                let position = position(y);
+                temperature(&format!("{y}"), ObservationTarget::Point { position }, None)
+            })
+            .to_vec();
+        let ObservationRequest::Field(mut spec) = requests[0].clone() else {
+            unreachable!()
+        };
+        spec.observation_id.0 = "path".into();
+        spec.target = ObservationTarget::Path {
+            positions: [0, 1, 2, 0, 3, 1].map(|at| position(alone[at])).to_vec(),
+        };
+        requests.push(ObservationRequest::Field(spec));
+        let results = observe(&mesh, &input, requests);
+        let value = |index: usize| results[index].field.as_host_f64().unwrap();
+        let [above, below, on, far] = [0, 1, 2, 3].map(|index| value(index)[0]);
+        assert!(below - above > 2.5);
+        assert_eq!(value(4), [above, below, on, above, far, below]);
+    }
+}
+
+#[test]
 fn transient_outputs_follow_a_block_charging_through_the_joint() {
     // The bottom block is held at HOT and the top one is insulated, both nearly isothermal, so
     // the top block follows rho c L dT/dt = h (HOT - T). Backward Euler multiplies the remaining
@@ -339,6 +367,180 @@ fn transient_outputs_follow_a_block_charging_through_the_joint() {
                 close(result, expected, 0.05);
             }
         }
+    }
+}
+
+#[test]
+fn a_path_history_through_the_joint_is_published_from_both_fields() {
+    use crate::{
+        execution::{
+            ObservationHistoryFinalizationRequest, ObservationHistorySourceContext,
+            ThermalSolverResultManifest,
+        },
+        results::observation::{
+            evaluate_observation_sample, BoundedObservationHistory, ObservationFieldCatalog,
+            ObservationHistoryPublication, ObservationPublicationCatalog,
+            ObservationPublicationEntry,
+        },
+    };
+    let transfer = ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H));
+    for order in [["lower", "upper"], ["upper", "lower"]] {
+        let (mesh, mut input) = stack(order, transfer);
+        let mut step = ProcedureStep::thermal_transient("heat");
+        step.independent_domain = IndependentDomain::TimeSeconds {
+            origin: 0.0,
+            start: 0.0,
+            end: 200.0,
+            interval_count: 2,
+        };
+        let position = |y: f64| Position::new([0.2, y, 0.2]);
+        let heights = [SPLIT + 0.03, SPLIT, SPLIT - 0.03, 0.9];
+        let history = |id: &str, target: ObservationTarget| {
+            let ObservationRequest::Field(mut spec) = temperature(
+                id,
+                ObservationTarget::Point {
+                    position: position(heights[0]),
+                },
+                None,
+            ) else {
+                unreachable!()
+            };
+            spec.target = target;
+            spec.sampling = SamplingPolicy::EveryAcceptedIncrement;
+            ObservationRequest::History(spec)
+        };
+        step.observations = vec![history(
+            "path",
+            ObservationTarget::Path {
+                positions: heights.map(position).to_vec(),
+            },
+        )];
+        step.observations
+            .extend(heights.iter().enumerate().map(|(index, &y)| {
+                history(
+                    &format!("point_{index}"),
+                    ObservationTarget::Point {
+                        position: position(y),
+                    },
+                )
+            }));
+        input.model.sequence = AnalysisSequence::from_steps("contact", vec![step]);
+        input.procedure = ThermalProcedureControl::BackwardEuler { snapshot_count: 3 };
+        let step = &input.model.sequence.steps[0];
+        let result = input.execute(&mesh).unwrap();
+        let manifest = ThermalSolverResultManifest::from_result(&result).unwrap();
+        let producer = manifest.producer;
+        let projection = AnalysisProjection::derive(&mesh).unwrap();
+        let definitions = manifest.fields[0]
+            .iter()
+            .map(|entry| entry.definition.clone())
+            .collect::<Vec<_>>();
+        let plan =
+            resolve_observation_plan(step, &projection, &definitions, Default::default()).unwrap();
+        let samples = manifest
+            .fields
+            .iter()
+            .enumerate()
+            .map(|(ordinal, entries)| {
+                let fields = entries
+                    .iter()
+                    .filter(|entry| entry.definition.quantity() == ObservationQuantity::Temperature)
+                    .map(|entry| {
+                        let snapshots = if entry.definition.support().is_interface_side() {
+                            &result.interface_temperature_snapshots
+                        } else {
+                            &result.temperature_snapshots
+                        };
+                        RecoveredField::new(
+                            entry.definition.clone(),
+                            entry.sample,
+                            snapshots[ordinal].clone(),
+                        )
+                        .unwrap()
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(fields.len(), 2);
+                (
+                    entries[0].sample,
+                    RecoveredFieldCatalog::new(&projection, fields).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(samples.len(), 3);
+        let source = ObservationFieldCatalog::thermal(manifest).unwrap();
+        let context = ObservationHistorySourceContext::Thermal {
+            workload: &input,
+            mesh: &mesh,
+        };
+        let mut values = Vec::new();
+        let mut entries = Vec::new();
+        for observation in &plan.observations {
+            let id = &observation.spec.observation_id;
+            let mut history = BoundedObservationHistory::new(&plan, id).unwrap();
+            for (sample, fields) in &samples {
+                let result =
+                    evaluate_observation_sample(&plan, id, &projection, fields, *sample).unwrap();
+                assert_eq!(
+                    result.partition_evidence.second_source_field.is_some(),
+                    id.0 == "path"
+                );
+                history.push(*sample, result).unwrap();
+            }
+            let checkpoint = history.checkpoint(None).unwrap();
+            values.push(
+                checkpoint
+                    .samples()
+                    .iter()
+                    .map(|sample| sample.result.field.as_host_f64().unwrap().to_vec())
+                    .collect::<Vec<_>>(),
+            );
+            let request = ObservationHistoryFinalizationRequest::new(
+                plan.clone(),
+                producer,
+                id.clone(),
+                &checkpoint,
+                &source,
+                context,
+            )
+            .unwrap();
+            let finalized = request
+                .finalize(checkpoint.clone(), &source, context)
+                .unwrap();
+            entries.push(ObservationPublicationEntry::History(Box::new(
+                ObservationHistoryPublication::new(
+                    request,
+                    &checkpoint,
+                    &source,
+                    context,
+                    &finalized.history,
+                    finalized.series_reduction.as_ref(),
+                )
+                .unwrap(),
+            )));
+        }
+        let [path, points @ ..] = &values[..] else {
+            unreachable!()
+        };
+        for (sample, path) in path.iter().enumerate() {
+            let alone = points
+                .iter()
+                .map(|point| point[sample][0])
+                .collect::<Vec<_>>();
+            assert_eq!(path, &alone);
+        }
+        // Heated from below: the body beside the joint's hot side leads the other one.
+        assert!(path[2][2] - path[2][0] > 1.0);
+        // What was read for each point is checked again from the mesh when the study is opened.
+        let catalog =
+            ObservationPublicationCatalog::new(producer, plan, source, step, entries, context)
+                .unwrap();
+        let opened = ObservationPublicationCatalog::from_canonical_bytes(
+            &catalog.canonical_bytes().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(opened, catalog);
+        opened.validate_for(step, context).unwrap();
+        assert!(opened.execution_workspace_bytes_estimate().unwrap() > 0);
     }
 }
 

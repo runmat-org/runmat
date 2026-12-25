@@ -68,7 +68,7 @@ pub(super) fn required_source_indices(
     field: &RecoveredFieldDefinition,
     topology: &ObservationTopology,
 ) -> Result<Vec<usize>, ObservationError> {
-    if field.identity() != observation.source_field_definition_identity {
+    if field.identity() != observation.partition_source_definition(&partition.target) {
         return Err(ObservationError::Identity(
             "observation field partition source differs from its plan",
         ));

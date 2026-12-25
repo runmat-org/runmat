@@ -41,7 +41,7 @@ impl ObservationPublicationCatalog {
             if record.source_partitions.len() != plan.partitions.len() {
                 return Err(invalid("execution omits canonical partition groups"));
             }
-            let field = source_field(source, &plan, evidence)?;
+            let fields = source_fields(source, &plan, evidence)?;
             let group_ids = record
                 .source_partitions
                 .iter()
@@ -55,7 +55,8 @@ impl ObservationPublicationCatalog {
             let mut sets = Vec::new();
             sets.try_reserve_exact(record.source_partitions.len())
                 .map_err(invalid)?;
-            for group in &record.source_partitions {
+            for (group, partition) in record.source_partitions.iter().zip(&plan.partitions) {
+                let field = fields.of(partition);
                 // Resolve first indices through the authoritative descriptor inventory. The
                 // shared selector proves canonical order/uniqueness and owns set identity.
                 let mut indices = Vec::new();
@@ -150,7 +151,7 @@ impl ObservationPublicationCatalog {
             2] = Default::default();
         self.visit_results(|source, observation_id, result, evidence| {
             let plan = self.execution_plan(source, observation_id, evidence)?;
-            let field = source_field(source, &plan, evidence)?;
+            let fields = source_fields(source, &plan, evidence)?;
             let mut groups = Vec::new();
             groups
                 .try_reserve_exact(plan.partitions.len())
@@ -183,6 +184,7 @@ impl ObservationPublicationCatalog {
                 _ => None,
             };
             for partition in &plan.partitions {
+                let field = fields.of(partition);
                 let indices = match context {
                     ObservationHistorySourceContext::Magnetostatic { mesh, .. }
                     | ObservationHistorySourceContext::MaxwellHarmonic { mesh, .. } => {
@@ -368,27 +370,63 @@ impl ObservationPublicationCatalog {
     }
 }
 
-fn source_field<'a>(
+/// The stored fields one result was read from.
+struct SourceFields<'a> {
+    observation: &'a ResolvedObservation,
+    first: &'a RecoveredFieldArtifactEntry,
+    second: Option<&'a RecoveredFieldArtifactEntry>,
+}
+
+impl<'a> SourceFields<'a> {
+    /// The field a partition of the result reads.
+    fn of(&self, partition: &ObservationPartition) -> &'a RecoveredFieldArtifactEntry {
+        let definition = self
+            .observation
+            .partition_source_definition(&partition.target);
+        self.second
+            .filter(|field| field.definition.identity() == definition)
+            .unwrap_or(self.first)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &'a RecoveredFieldArtifactEntry> {
+        std::iter::once(self.first).chain(self.second)
+    }
+}
+
+fn source_fields<'a>(
     source: &'a ObservationEvaluationRequest,
     plan: &ObservationPartitionPlan,
     evidence: &ObservationPartitionEvidence,
-) -> AnalysisExecutionResult<&'a RecoveredFieldArtifactEntry> {
+) -> AnalysisExecutionResult<SourceFields<'a>> {
     let observation = source
         .plan
         .observations
         .iter()
         .find(|item| item.spec.observation_id == plan.observation_id)
         .ok_or_else(|| invalid("execution observation is absent"))?;
-    let field = source
-        .selection
-        .fields()
-        .iter()
-        .find(|field| field.field == evidence.source_field)
-        .ok_or_else(|| invalid("execution field is outside canonical selection"))?;
-    if field.definition.identity() != observation.source_field_definition_identity
-        || field.sample != evidence.sample
-    {
-        return Err(invalid("execution source definition or sample differs"));
-    }
-    Ok(field)
+    let field = |identity, definition| {
+        let field = source
+            .selection
+            .fields()
+            .iter()
+            .find(|field| field.field == identity)
+            .ok_or_else(|| invalid("execution field is outside canonical selection"))?;
+        if field.definition.identity() != definition || field.sample != evidence.sample {
+            return Err(invalid("execution source definition or sample differs"));
+        }
+        Ok(field)
+    };
+    let second = match (&observation.second_source, evidence.second_source_field) {
+        (None, None) => None,
+        (Some(second), Some(identity)) => Some(field(identity, second.field_definition_identity)?),
+        _ => return Err(invalid("execution evidence names other source fields")),
+    };
+    Ok(SourceFields {
+        observation,
+        first: field(
+            evidence.source_field,
+            observation.source_field_definition_identity,
+        )?,
+        second,
+    })
 }

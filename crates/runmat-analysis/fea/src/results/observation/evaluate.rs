@@ -84,17 +84,16 @@ pub(super) fn evaluate_observations_for_topology(
         .iter()
         .map(|observation| {
             let physical = terminal_physical_sample(&plan.independent_domain).filter(|sample| {
-                fields
-                    .get(observation.source_field_definition_identity, *sample)
-                    .is_some()
+                observation
+                    .source_field_definitions()
+                    .all(|definition| fields.get(definition, *sample).is_some())
             });
             if physical.is_some()
-                && fields
-                    .get(
-                        observation.source_field_definition_identity,
-                        RecoveredFieldSample::Final,
-                    )
-                    .is_some()
+                && observation.source_field_definitions().any(|definition| {
+                    fields
+                        .get(definition, RecoveredFieldSample::Final)
+                        .is_some()
+                })
             {
                 return Err(ObservationError::Identity(
                     "final observation has ambiguous terminal field coordinates",
@@ -331,28 +330,32 @@ fn evaluate_sample(
     sample: RecoveredFieldSample,
     event_attribution: Option<ObservationEventAttribution>,
 ) -> Result<ObservationResult, ObservationError> {
-    let source = fields
-        .get(observation.source_field_definition_identity, sample)
-        .ok_or_else(|| ObservationError::Field {
-            observation_id: observation.spec.observation_id.0.clone(),
-            reason: "resolved source field sample was not supplied".into(),
-        })?;
-    if source.definition().quantity() != observation.spec.quantity
-        || source.definition().location() != materialized_field_location(&observation.spec)
-        || source.definition().entity_domain() != observation.source_entity_domain
-        || source.definition().value_shape() != &observation.spec.value_shape
-    {
-        return Err(ObservationError::Field {
-            observation_id: observation.spec.observation_id.0.clone(),
-            reason: "supplied field declaration differs from the resolved plan".into(),
-        });
+    let mut sources = Vec::with_capacity(1);
+    for definition in observation.source_field_definitions() {
+        let source = fields
+            .get(definition, sample)
+            .ok_or_else(|| ObservationError::Field {
+                observation_id: observation.spec.observation_id.0.clone(),
+                reason: "resolved source field sample was not supplied".into(),
+            })?;
+        if source.definition().quantity() != observation.spec.quantity
+            || source.definition().location() != materialized_field_location(&observation.spec)
+            || source.definition().entity_domain() != observation.source_entity_domain
+            || source.definition().value_shape() != &observation.spec.value_shape
+        {
+            return Err(ObservationError::Field {
+                observation_id: observation.spec.observation_id.0.clone(),
+                reason: "supplied field declaration differs from the resolved plan".into(),
+            });
+        }
+        if source.sample() != sample {
+            return Err(ObservationError::Identity(
+                "recovered-field sample differs from the requested coordinate",
+            ));
+        }
+        sources.push(source);
     }
-    if source.sample() != sample {
-        return Err(ObservationError::Identity(
-            "recovered-field sample differs from the requested coordinate",
-        ));
-    }
-    evaluate_one(plan, observation, source, topology, event_attribution)
+    evaluate_one(plan, observation, &sources, topology, event_attribution)
         .map_err(|error| error.of_output(&observation.spec.observation_id))
 }
 
@@ -512,14 +515,14 @@ fn validate_plan_targets(
 fn evaluate_one(
     plan: &ResolvedObservationPlan,
     observation: &ResolvedObservation,
-    field: &crate::results::field::RecoveredField,
+    fields: &[&crate::results::field::RecoveredField],
     topology: &ObservationTopology,
     event_attribution: Option<ObservationEventAttribution>,
 ) -> Result<ObservationResult, ObservationError> {
     super::distributed::evaluate_partitioned_observation(
         plan,
         observation,
-        field,
+        fields,
         topology,
         super::ObservationExecutionPolicy::serial(),
         event_attribution,
