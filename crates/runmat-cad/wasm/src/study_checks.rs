@@ -81,6 +81,14 @@ pub fn study_checks(
             items: part.item.iter().cloned().collect(),
         });
     }
+    for part in &mass.unweighed {
+        checks.push(StudyCheck {
+            check: "mass",
+            severity: "error",
+            message: format!("{}: {}", part.path, part.reason),
+            items: part.item.iter().cloned().collect(),
+        });
+    }
     if mass.parts.iter().any(|p| p.mass.is_some())
         && mass.total.as_ref().is_some_and(|t| t.mass <= 0.0)
     {
@@ -108,7 +116,13 @@ pub fn study_checks(
             });
         }
         checks.extend(found.near.iter().map(near_finding));
-        for e in &found.errors {
+        // A part whose table can't be read is an error above.
+        let unread: Vec<String> = found
+            .unread
+            .iter()
+            .map(|(path, why)| format!("{path}: {why}"))
+            .collect();
+        for e in found.errors.iter().filter(|e| !unread.contains(e)) {
             checks.push(StudyCheck {
                 check: "fit",
                 severity: "warning",

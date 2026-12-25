@@ -238,7 +238,9 @@ async fn add_geometry(
         record.insert("region_areas", Value::Struct(areas));
     }
     if let Some(mass) = report.mass {
-        record.insert("volume", Value::Num(mass.volume));
+        if let Some(volume) = mass.volume {
+            record.insert("volume", Value::Num(volume));
+        }
         if let Some(total) = mass.total {
             record.insert("mass", Value::Num(total.mass));
             record.insert("cg", matrix([total.center]));

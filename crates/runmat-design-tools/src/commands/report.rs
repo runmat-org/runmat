@@ -133,7 +133,7 @@ pub fn run(path: &str, text: &str, files: &Files, request: &RunRequest) -> Value
 }
 
 /// The mass of one of a BOM line's units in `units`: the parts at or under its first
-/// occurrence path; "—" when any of them has no mass.
+/// occurrence path; "—" when any of them has no mass, "unknown" when one's size is unknown.
 fn line_mass(
     paths: &[String],
     units: runmat_cad::assembly::settings::UnitSystem,
@@ -143,6 +143,9 @@ fn line_mass(
         return "—".into();
     };
     let under = format!("{first}/");
+    if (report.unweighed.iter()).any(|p| &p.path == first || p.path.starts_with(&under)) {
+        return "unknown".into();
+    }
     let mut total = 0.0;
     let mut found = false;
     for p in report

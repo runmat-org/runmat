@@ -54,6 +54,9 @@ pub(super) struct Loader<'a> {
     loaded: BTreeMap<String, Option<Rc<kept::Body>>>,
     /// Bodies left out as compressible fill.
     pub fill: usize,
+    /// Occurrences left out because a gauge or bend table can't be read, each with the reason:
+    /// their sizes are unknown.
+    pub unread: Vec<(String, String)>,
 }
 
 impl<'a> Loader<'a> {
@@ -63,7 +66,27 @@ impl<'a> Loader<'a> {
             files,
             loaded: BTreeMap::new(),
             fill: 0,
+            unread: Vec::new(),
         }
+    }
+
+    /// Why the size of the occurrence at `id` is unknown: a table that can't be read, of its part
+    /// or (for an `envelope`, the box around everything in it) of a part under it.
+    fn unread_table(&self, resolved: &ResolvedAssembly, id: u32, envelope: bool) -> Option<String> {
+        let mut queue = vec![id];
+        while let Some(id) = queue.pop() {
+            let node = &resolved.nodes[id as usize];
+            if envelope {
+                queue.extend(&node.children);
+            }
+            let file = node.source_key();
+            let document = self.resolution.documents.get(&file);
+            let faults = document.map(|d| crate::runtime::table_faults(&file, d, self.files));
+            if let Some(first) = faults.and_then(|f| f.into_iter().next()) {
+                return Some(first);
+            }
+        }
+        None
     }
 
     pub fn load(&mut self, p: &Placement, errors: &mut Vec<String>) -> Option<Rc<kept::Body>> {
@@ -199,6 +222,12 @@ impl<'a> Loader<'a> {
                 || !envelope
                     && (node.parent.is_none() || node.failed || node.represented_by_ancestor)
             {
+                continue;
+            }
+            if let Some(why) = self.unread_table(resolved, id as u32, envelope) {
+                let path = resolved.path(id as u32);
+                errors.push(format!("{path}: {why}"));
+                self.unread.push((path, why));
                 continue;
             }
             let file = node.source_key();

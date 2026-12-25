@@ -76,10 +76,26 @@ pub struct PartMass {
     pub center: Option<[f64; 3]>,
 }
 
+/// A part occurrence whose gauge or bend table can't be read: its size, so its volume and mass,
+/// are unknown.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Unweighed {
+    /// As in [`PartMass`].
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    pub file: String,
+    pub configuration: String,
+    pub material: Option<String>,
+    /// Names the part and the table.
+    pub reason: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct MassReport {
-    /// Every part's volume (m³), known with or without densities.
-    pub volume: f64,
+    /// Every part's volume (m³), known with or without densities; none when a part's size is
+    /// unknown (`unweighed`).
+    pub volume: Option<f64>,
     /// The mass, centre of mass and inertia of the whole; none when any part's mass is unknown
     /// (`unknown` says why), so a partial sum never reads as the total.
     pub total: Option<Mass>,
@@ -87,6 +103,9 @@ pub struct MassReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unknown: Option<String>,
     pub parts: Vec<PartMass>,
+    /// Parts of unknown size, which `parts` leaves out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unweighed: Vec<Unweighed>,
     /// Parts without a density, or whose bodies the kernel could not integrate, each naming
     /// the part (and the material it looked for).
     pub problems: Vec<String>,
@@ -101,7 +120,8 @@ impl MassReport {
     /// Sets the total from the placed masses, or leaves it unknown with the reason when a part
     /// has no mass.
     fn finish(&mut self, masses: &[Mass]) {
-        self.volume = self.parts.iter().map(|p| p.volume).sum();
+        self.volume =
+            (self.unweighed.is_empty()).then(|| self.parts.iter().map(|p| p.volume).sum());
         match self.problems.as_slice() {
             [] => self.total = Some(combine(masses)),
             [only] => self.unknown = Some(only.clone()),
@@ -190,6 +210,16 @@ fn declared(file: &str, files: &Files) -> Declared {
     let parsed: runmat_cad::syntax::Parsed<PartDocument> =
         runmat_cad::syntax::grammar_parse_in(&runmat_cad::syntax::PART, file, text, &scope);
     runmat_cad::modules::shared::densities(&parsed.materials)
+}
+
+/// `Ok` for a part whose gauge and bend tables can be read. Without them its bodies have the
+/// sizes written in its features, so what it weighs is unknown, and the reason names both files.
+fn weighable(file: &str, document: &PartDocument, files: &Files) -> Result<(), String> {
+    let faults = crate::runtime::table_faults(file, document, files);
+    if faults.is_empty() {
+        return Ok(());
+    }
+    Err(faults.join(". "))
 }
 
 fn integrate(
@@ -345,6 +375,7 @@ fn part_report(
     configuration: Option<&str>,
     part: &crate::runtime::RegeneratedPart,
 ) -> Result<(MassReport, script::Surface), String> {
+    weighable(path, &part.document, files)?;
     let mut with_self = files.clone();
     with_self.insert(path.to_owned(), text.to_owned());
     let integrated = integrate(
@@ -450,6 +481,12 @@ pub fn fill_part_masses(
             node.revision.clone(),
             digest.clone(),
         )) {
+            continue;
+        }
+        if documents
+            .get(&file)
+            .is_some_and(|d| weighable(&file, d, files).is_err())
+        {
             continue;
         }
         let content = crate::evaluate::content_key(&file, &digest, files);
@@ -568,6 +605,30 @@ fn assembly_report(
         }
         let file = node.source_key();
         let occurrence = resolved.path(id as u32);
+        let configuration = || {
+            if node.configuration == ConfigKey::default() {
+                "default".into()
+            } else {
+                node.configuration.label()
+            }
+        };
+        let item = Some(format!("occurrence:{}", node.uuid));
+        let document = resolution.documents.get(&file);
+        if let Some(Err(reason)) = document.map(|d| weighable(&file, d, files)) {
+            report.problems.push(format!("{occurrence}: {reason}"));
+            let output = document.and_then(|d| d.parts.first());
+            report.unweighed.push(Unweighed {
+                path: occurrence,
+                item,
+                configuration: configuration(),
+                material: output
+                    .and_then(|o| o.material.as_ref())
+                    .map(|m| m.as_str().to_owned()),
+                file,
+                reason,
+            });
+            continue;
+        }
         let key = (file.clone(), node.configuration.digest());
         let content = crate::evaluate::content_key(&file, &key.1, files);
         let entry = integrated.entry(key).or_insert_with(|| {
@@ -604,13 +665,9 @@ fn assembly_report(
                 on_part(id, part.surface);
                 report.parts.push(share(
                     occurrence.clone(),
-                    Some(format!("occurrence:{}", node.uuid)),
+                    item,
                     file.clone(),
-                    if node.configuration == ConfigKey::default() {
-                        "default".into()
-                    } else {
-                        node.configuration.label()
-                    },
+                    configuration(),
                     part,
                     node.world.apply(part.unit.center),
                 ));
@@ -904,7 +961,8 @@ mod tests {
         assert_eq!(report.total, None, "no density is assumed");
         assert_eq!(report.unknown.as_deref(), Some(report.problems[0].as_str()));
         // The volume is still measured; the mass and centre of mass are not.
-        assert!((report.volume - 1e-5).abs() < 1e-9, "{}", report.volume);
+        let volume = report.volume.unwrap();
+        assert!((volume - 1e-5).abs() < 1e-9, "{volume}");
         let row = &report.parts[0];
         assert_eq!((row.mass, row.density, row.center), (None, None, None));
     }
@@ -972,7 +1030,7 @@ mod tests {
             "{reason}"
         );
         assert!(report.parts[0].mass.is_some() && report.parts[1].mass.is_none());
-        assert!((report.volume - 2e-5).abs() < 1e-9);
+        assert!((report.volume.unwrap() - 2e-5).abs() < 1e-9);
     }
 
     #[test]

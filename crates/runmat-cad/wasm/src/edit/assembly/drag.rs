@@ -91,13 +91,16 @@ pub(super) fn drag(
     let mut stopped = None;
     if request.values.get("collisions").and_then(Value::as_bool) == Some(true) {
         let moved: Vec<String> = dragged.placements.iter().map(|(n, _)| n.clone()).collect();
+        let found = crate::evaluate::clearance_in(&resolution, base, files, 0.0, Some(&moved))
+            .map_err(model)?;
+        // Contact with a part of unknown size can't be judged, wherever it is in the assembly.
+        if let Some((part, why)) = found.unread.first() {
+            return Err(model(format!(
+                "can't stop at contact: {part}: {why}. Put the file back, or turn off stopping at contact."
+            )));
+        }
         let before: Vec<(String, String)> =
-            crate::evaluate::clearance_in(&resolution, base, files, 0.0, Some(&moved))
-                .map_err(model)?
-                .overlaps
-                .into_iter()
-                .map(|o| (o.a, o.b))
-                .collect();
+            found.overlaps.into_iter().map(|o| (o.a, o.b)).collect();
         let hit = new_contacts(&resolution, files, &dragged, &before)?;
         if let Some(first) = hit.first().cloned() {
             // The largest clear fraction of the pull.

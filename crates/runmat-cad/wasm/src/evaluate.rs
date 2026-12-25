@@ -71,6 +71,10 @@ pub struct Interference {
     pub clearance: f64,
     /// Pairs the kernel could not answer, with its message.
     pub errors: Vec<String>,
+    /// Part occurrences whose gauge or bend table can't be read, each with the reason. Their
+    /// sizes are unknown, so none of their pairs is checked; `errors` names them too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<(String, String)>,
     /// Bodies left out because their material is compressible fill (batt or loose-fill
     /// insulation), which a run through the cavity displaces.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -168,9 +172,9 @@ pub fn clearance_in(
     }
     if let Some(names) = changed {
         if let Some(missing) = names.iter().find(|n| {
-            !placements
-                .iter()
-                .any(|p| p.path == **n || p.path.starts_with(&format!("{n}/")))
+            let unread = loader.unread.iter().map(|(path, _)| path);
+            !(placements.iter().map(|p| &p.path).chain(unread))
+                .any(|p| p == *n || p.starts_with(&format!("{n}/")))
         }) {
             return Err(format!(
                 "no part occurrence of the assembly is at `{missing}`"
@@ -257,6 +261,7 @@ pub fn clearance_in(
         }
     }
     out.fill_bodies = loader.fill;
+    out.unread = loader.unread;
     Ok(out)
 }
 

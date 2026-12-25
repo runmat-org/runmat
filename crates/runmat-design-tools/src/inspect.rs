@@ -612,7 +612,7 @@ fn override_mass_value(
     let mut value = json!({
         "density": density,
         "density_source": "input",
-        "volume_mm3": round(report.volume * 1e9, 3),
+        "volume_mm3": report.volume.map(|v| round(v * 1e9, 3)),
         "mass_kg": total.map(|t| round(t.mass, 6)),
         "centroid_mm": total.map(|t| mm3(t.center)),
         "inertia_kg_mm2": total.map(|t| t.inertia.map(|row| row.map(|v| round(v * 1e6, 6)))),

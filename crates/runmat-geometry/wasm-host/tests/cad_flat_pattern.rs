@@ -295,6 +295,7 @@ fn a_flat_pattern_adds_no_volume_and_no_solid_to_its_part() {
         runmat_cad_wasm::mass::part_mass("/p/plate_sm.part", text, &Default::default(), None)
             .expect("it weighs")
             .volume
+            .expect("its sizes are known")
     };
     let (with_flat, without) = (volume(FLANGED_PLATE), volume(&folded));
     assert!(
@@ -379,7 +380,8 @@ fn a_flat_pattern_draws_only_in_its_own_view_and_stays_out_of_an_assembly() {
         let volume =
             runmat_cad_wasm::mass::assembly_mass("/p/pair.assembly", PAIR_ASSEMBLY, files, None)
                 .expect("it weighs")
-                .volume;
+                .volume
+                .expect("its sizes are known");
         let meshes = runmat_cad_wasm::exchange::meshes::assembly_meshes(
             "/p/pair.assembly",
             PAIR_ASSEMBLY,
@@ -416,6 +418,7 @@ fn a_part_whose_output_names_no_body_leaves_its_flat_pattern_out() {
         runmat_cad_wasm::mass::part_mass("/p/plate_sm.part", text, &Default::default(), None)
             .expect("it weighs")
             .volume
+            .expect("its sizes are known")
     };
     let (with_flat, without) = (volume(&part), volume(&folded));
     assert!(

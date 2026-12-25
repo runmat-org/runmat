@@ -46,14 +46,17 @@ pub(super) fn cost(
     let part = report.parts.first();
     let density = part.and_then(|p| p.density);
     let mass = part.and_then(|p| p.mass);
-    let volume = report.volume;
+    let volume = report.volume.ok_or_else(|| {
+        let why = report.unknown.clone();
+        why.unwrap_or_else(|| "the part's volume is unknown".into())
+    })?;
     // Machining's stock: the part's box (from its display) with the allowance on each side.
     let allowance = number(values, "allowance").unwrap_or(0.0).max(0.0) / 1000.0;
     let mut facts = std::collections::BTreeMap::new();
     let mut stock_text = None;
     if process == "machining" {
         let regenerated =
-            crate::runtime::regenerate_part_in(path, text, configuration, &Default::default())
+            crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
                 .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
         let b = regenerated
             .display

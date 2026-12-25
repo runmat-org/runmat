@@ -360,7 +360,7 @@ fn mass_analysis(
             format!(
                 "{} · {:.1} cm³ · CG ({}, {}, {}) mm · Ixx {} Iyy {} Izz {} kg·mm² about the CG",
                 g(t.mass),
-                report.volume * 1e6,
+                t.volume * 1e6,
                 mm(c[0]),
                 mm(c[1]),
                 mm(c[2]),
@@ -372,7 +372,9 @@ fn mass_analysis(
         // No density is assumed: mass, CG and inertia stay unknown, and the summary says why.
         (None, _) => format!(
             "Mass, CG and inertia unknown · {} · {}",
-            volume(report.volume),
+            report
+                .volume
+                .map_or_else(|| "volume unknown".into(), volume),
             report.unknown.as_deref().unwrap_or("a part has no density")
         ),
     };
@@ -409,6 +411,23 @@ fn mass_analysis(
             legend: None,
             reference: None,
         })
+        .chain(report.unweighed.iter().map(|p| Row {
+            cells: vec![
+                p.path.clone(),
+                p.configuration.clone(),
+                p.material
+                    .as_deref()
+                    .map(runmat_cad::drawing::bom_table::material_name)
+                    .unwrap_or_else(|| "—".into()),
+                UNKNOWN.into(),
+                UNKNOWN.into(),
+                UNKNOWN.into(),
+            ],
+            items: p.item.iter().cloned().collect(),
+            severity: Some("warning"),
+            legend: None,
+            reference: None,
+        }))
         .collect();
     Analysis {
         title: "Mass properties".into(),
@@ -520,14 +539,17 @@ pub fn analyze(
                 reference: None,
             }));
             let plural = |n: usize| if n == 1 { "" } else { "s" };
-            let mut summary = format!(
-                "{} part{} checked · {} overlapping pair{}",
-                found.parts,
-                plural(found.parts),
-                found.overlaps.len(),
-                plural(found.overlaps.len())
-            );
-            if clearance > 0.0 {
+            let mut summary = format!("{} part{} checked", found.parts, plural(found.parts));
+            if !found.unread.is_empty() {
+                let n = found.unread.len();
+                summary += &format!(" · unknown for {n} part{}", plural(n));
+            }
+            // Without every part, only pairs that were found are counted: none may be wrong.
+            if found.unread.is_empty() || !found.overlaps.is_empty() {
+                let n = found.overlaps.len();
+                summary += &format!(" · {n} overlapping pair{}", plural(n));
+            }
+            if clearance > 0.0 && (found.unread.is_empty() || !found.near.is_empty()) {
                 summary += &format!(
                     " · {} pair{} closer than {} mm",
                     found.near.len(),
@@ -818,6 +840,7 @@ pub fn analyze(
                 .filter(|c| c.severity == "warning")
                 .count();
             let plural = |n: usize| if n == 1 { "" } else { "s" };
+            let parts = found.mass.parts.len() + found.mass.unweighed.len();
             let mut summary = format!(
                 "{} · {} part{}",
                 found
@@ -825,8 +848,8 @@ pub fn analyze(
                     .total
                     .as_ref()
                     .map_or_else(|| "mass unknown".to_owned(), |t| g(t.mass)),
-                found.mass.parts.len(),
-                plural(found.mass.parts.len())
+                parts,
+                plural(parts)
             );
             summary += &if found.ready() {
                 format!(" · ready to mesh · {warnings} warning{}", plural(warnings))

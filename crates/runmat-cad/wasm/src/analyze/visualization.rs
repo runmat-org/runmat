@@ -213,7 +213,10 @@ pub(super) fn visualization(
         problems: if by == "mass" {
             report.problems.clone()
         } else {
-            Vec::new()
+            let unread = report.unweighed.iter();
+            unread
+                .map(|p| format!("{}: {}", p.path, p.reason))
+                .collect()
         },
         data: Value::Null,
         colors: Some(FaceColors { legend, faces }),

@@ -110,6 +110,7 @@ pub fn collision(
     let mut stopped: Option<(f64, String, String)> = None;
     let mut checked = 0usize;
     let mut problems = Vec::new();
+    let mut unread = 0usize;
     for (k, (t, frame)) in run.times.iter().zip(&run.frames).enumerate() {
         for (node, world) in frame_tree.nodes.iter_mut().zip(frame) {
             node.world = *world;
@@ -117,6 +118,7 @@ pub fn collision(
         let found =
             crate::evaluate::clearance_in(&resolution, &frame_tree, files, 0.0, Some(&changed))?;
         checked += 1;
+        unread = found.unread.len();
         for e in found.errors {
             if !problems.contains(&e) {
                 problems.push(e);
@@ -172,6 +174,11 @@ pub fn collision(
         .collect();
     let summary = match &stopped {
         Some((t, a, b)) => format!("The motion stops at {}: {a} meets {b}", s(*t)),
+        None if contacts.is_empty() && unread > 0 => format!(
+            "Collisions unknown for {unread} part{} over {} s",
+            if unread == 1 { "" } else { "s" },
+            run.duration
+        ),
         None if contacts.is_empty() => format!(
             "No collisions over {} solved frame{} ({} s)",
             checked,

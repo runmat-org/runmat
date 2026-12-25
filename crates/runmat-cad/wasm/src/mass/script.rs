@@ -1,5 +1,5 @@
 //! Plain geometry for a whole-file script import. Keep kernel handles inside regeneration.
-use super::{assembly_report, part_report, MassReport};
+use super::{assembly_report, part_report, weighable, MassReport};
 use crate::runtime::{
     regen_diagnostics, regenerate_part_configured_in_files, resolve_assembly_in, Diagnostic, Files,
 };
@@ -73,6 +73,8 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
         }
     };
     let mut out = Geometry::status(&regen_diagnostics(path, &part));
+    // Without its gauge or bend table the part has the sizes in its features, which may be wrong.
+    out.ok &= weighable(path, &part.document, files).is_ok();
     if !out.ok {
         return out;
     }
@@ -116,7 +118,12 @@ fn assembly(path: &str, text: &str, files: &Files) -> Geometry {
     let mut out = Geometry::status(&resolution.problems);
     let resolved = &resolution.resolved;
     let nodes = &resolved.nodes;
-    if !out.ok || nodes.iter().any(|n| n.failed) || !resolution.unbuilt.is_empty() {
+    let unread = nodes.iter().any(|n| {
+        let file = n.source_key();
+        let document = resolution.documents.get(&file);
+        document.is_some_and(|d| weighable(&file, d, files).is_err())
+    });
+    if !out.ok || unread || nodes.iter().any(|n| n.failed) || !resolution.unbuilt.is_empty() {
         out.ok = false;
         return out;
     }
