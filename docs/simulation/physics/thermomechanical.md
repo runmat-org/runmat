@@ -35,6 +35,21 @@ $$
 \boldsymbol\varepsilon_{th}\,d\Omega.
 $$
 
+A material with a nonzero `modulus_temperature_coefficient` $c$
+([not yet in the current release](pending:thermomechanical.modulus-temperature)) has
+
+$$
+E(T)=E\,[1+c\,(T-T_{ref})],
+$$
+
+with a constant Poisson ratio. The stiffness, the thermal load, the recovered stress and strain
+energy, and the initial stress all read $E$ at the same temperature: the element's temperature for
+a prescribed field, and the interpolated temperature at each integration point for a solved field.
+A modal, buckling or harmonic step that takes the preload assembles its elastic stiffness at the
+preload's temperature. A modulus at or below zero stops the solve with the material, the
+temperature and the value. At $T_{ref}$, or with $c=0$, $E$ is the declared
+`youngs_modulus`.
+
 The physical static Tet4/Tet10 branch integrates the thermal load and subtracts material-owned
 thermal eigenstrain during stress/energy recovery. A prescribed field records
 `OnePassPrescribedThermomechanicalProfile`; a retained solved nodal field records
