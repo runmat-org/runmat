@@ -102,13 +102,17 @@ pub(crate) fn materialize_runtime_signal(
         admission,
         executable: program.executable,
     };
-    runmat_execution_runner_native::refuse_audited_signal(&request.signal)
-        .map_err(anyhow::Error::msg)?;
     let materialized = execute_compiled_materializations(
         std::slice::from_ref(&request.signal),
         std::slice::from_ref(&compiled),
         request.maximum_wall_millis,
-    )?;
+    )
+    .map_err(|error| {
+        anyhow::Error::msg(runmat_execution_runner_native::explain_refused_signal(
+            &request.signal,
+            format!("{error:#}"),
+        ))
+    })?;
     materialized
         .into_iter()
         .next()

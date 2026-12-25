@@ -276,7 +276,7 @@ pub use meshing_host::{
 };
 pub use meshing_platform::native_meshing_capability_cohort;
 pub use outside_code::{
-    refuse_audited_signal, AllowedProject, OutsideCodeAccess, OutsideCodeNotAllowed,
+    explain_refused_signal, AllowedProject, OutsideCodeAccess, OutsideCodeNotAllowed,
     OutsideCodeRefusal, SignalOutsideCode, StudyOutsideCode,
 };
 pub use process_provider::NATIVE_OBJECT_STORE_ROOT_ENV;

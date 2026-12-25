@@ -12,6 +12,9 @@ pub enum NativeExecutionError {
     /// The run got no worker; the text is for the person.
     #[error("{text}")]
     NoWorker { reason: &'static str, text: String },
+    /// A load signal called outside code that isn't allowed for the project.
+    #[error("{0}")]
+    OutsideCode(Box<crate::OutsideCodeNotAllowed>),
     #[error("native execution was cancelled")]
     Cancelled,
     #[error("{}", task_cancelled(*task_id, *cancellation, *quiescence, *wall_limit_millis))]

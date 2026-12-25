@@ -5,18 +5,25 @@
 //! that starts a study states the decision with the run, [`admit_study`] checks it before any
 //! geometry or meshing work, and each signal's worker gets the project and the function's folder
 //! together with its program ([`OutsideCodeGrant`]).
+//!
+//! The check reads the function's file and the project's files it calls. A call it can't read
+//! there, such as one through a name put together while the function runs, is refused by the
+//! worker's own session, which runs no outside code without the grant.
 
 use runmat_analysis_core::{GeneratorCallable, GeneratorEffectPolicy, PhysicalSignal};
 use runmat_analysis_execution::PreparedInputMaterialization;
 use runmat_execution_artifact::{OutsideCodeGrant, ProgramArtifactId};
-use runmat_language::m_calls::{interop_candidates, strip_comment_and_strings, MEX_EXTENSIONS};
+use runmat_language::m_calls::{strip_comment_and_strings, MEX_EXTENSIONS};
 use runmat_runtime::analysis::ResolvedFeaRoot;
 use runmat_runtime::context::computation_only::OutsideCodeKind;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The setting's name in the app.
 const SETTING: &str = "Allow running Python and external programs";
+
+/// What a session that only calculates says about a call to outside code.
+const SESSION_REFUSAL: &str = "which design values can't do here";
 
 /// What the host of a study run decided about its load signals.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -65,15 +72,17 @@ impl AllowedProject {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SignalOutsideCode {
     pub signal: String,
-    /// The `.m` function that computes the signal, and its file.
+    /// The `.m` function that computes the signal.
     pub function: String,
+    /// The file that uses it: the function's own, or that of a function it calls.
     pub file: PathBuf,
     pub kind: OutsideCodeKind,
-    /// The first line of the file that uses it. `None` when another function does.
+    /// The first line of the file that uses it. `None` when only the run showed the use.
     pub line: Option<usize>,
 }
 
-/// A study didn't start: one of its load signals runs outside code that isn't allowed.
+/// A study didn't start, or stopped: one of its load signals runs outside code that isn't
+/// allowed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OutsideCodeNotAllowed {
     pub used: SignalOutsideCode,
@@ -136,7 +145,7 @@ impl std::error::Error for OutsideCodeNotAllowed {}
 /// this process only.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct OutsideCodeAccess {
-    allowed: Option<(AllowedProject, StudyFolder)>,
+    study: Option<(StudyOutsideCode, StudyFolder)>,
     /// One entry per signal program that this process starts.
     programs: BTreeMap<ProgramArtifactId, OutsideCodeGrant>,
 }
@@ -146,25 +155,23 @@ type StudyFolder = PathBuf;
 
 impl OutsideCodeAccess {
     pub(crate) fn for_study(decision: &StudyOutsideCode, source_root: &Path) -> Self {
-        let allowed = match decision {
-            StudyOutsideCode::Allowed(project) => {
-                Some((project.clone(), source_root.to_path_buf()))
-            }
-            StudyOutsideCode::Never | StudyOutsideCode::Ask => None,
-        };
         Self {
-            allowed,
+            study: Some((decision.clone(), source_root.to_path_buf())),
             programs: BTreeMap::new(),
         }
     }
 
-    /// Lets the programs of the audited signals in `prepared` run outside code. An audited
-    /// signal without an allowed project is refused.
+    /// Lets the programs of the audited signals in `prepared` run outside code when their
+    /// function is in the allowed project. Every other program runs in a session that only
+    /// calculates.
     pub(crate) fn admit_signals(
         &mut self,
         prepared: &[PreparedInputMaterialization],
     ) -> Result<(), String> {
         self.programs.clear();
+        let Some((StudyOutsideCode::Allowed(project), source_root)) = self.study.as_ref() else {
+            return Ok(());
+        };
         for prepared in prepared {
             let PreparedInputMaterialization::Signal(signal) = prepared else {
                 continue;
@@ -172,23 +179,10 @@ impl OutsideCodeAccess {
             if !audited(&signal.authored) {
                 continue;
             }
-            let Some((project, source_root)) = self.allowed.as_ref() else {
-                return refuse_audited_signal(&signal.authored);
+            let (_, file) = function_of(&signal.authored, source_root)?;
+            let Some(folder) = project.folder_of(&file) else {
+                continue;
             };
-            let (function, file) = function_of(&signal.authored, source_root)?;
-            let folder = project.folder_of(&file).ok_or_else(|| {
-                OutsideCodeNotAllowed {
-                    used: SignalOutsideCode {
-                        signal: signal.authored.signal_id().0.clone(),
-                        function,
-                        file,
-                        kind: OutsideCodeKind::Program,
-                        line: None,
-                    },
-                    reason: OutsideCodeRefusal::OtherFolder,
-                }
-                .to_string()
-            })?;
             let text = |path: &Path| {
                 path.to_str()
                     .map(str::to_owned)
@@ -202,6 +196,36 @@ impl OutsideCodeAccess {
                 .insert(signal.program.descriptor.artifact.id, folder);
         }
         Ok(())
+    }
+
+    /// The refusal to report when the session of `signal` refused outside code, so that the
+    /// person is asked as they are before a run.
+    pub(crate) async fn refused_while_running(
+        &self,
+        signal: &PhysicalSignal,
+        error: &str,
+    ) -> Option<OutsideCodeNotAllowed> {
+        let (decision, source_root) = self.study.as_ref()?;
+        let (function, file) = function_of(signal, source_root).ok()?;
+        let kind = match refused_kind(signal, error) {
+            Some(kind) => kind,
+            None if audited(signal) && names_mex_beside(&file, error).await => OutsideCodeKind::Mex,
+            None => return None,
+        };
+        Some(OutsideCodeNotAllowed {
+            used: SignalOutsideCode {
+                signal: signal.signal_id().0.clone(),
+                function,
+                file,
+                kind,
+                line: None,
+            },
+            reason: match decision {
+                StudyOutsideCode::Allowed(_) => OutsideCodeRefusal::OtherFolder,
+                StudyOutsideCode::Ask => OutsideCodeRefusal::Ask,
+                StudyOutsideCode::Never => OutsideCodeRefusal::Never,
+            },
+        })
     }
 
     pub(crate) fn of_program(&self, program: ProgramArtifactId) -> Option<&OutsideCodeGrant> {
@@ -231,21 +255,27 @@ pub(crate) async fn admit_signals<'a>(
     for signal in signals.into_iter().filter(|signal| audited(signal)) {
         let (function, file) = function_of(signal, &source.source_root)
             .unwrap_or_else(|_| (String::new(), source.physical_path().to_path_buf()));
+        let Some(FirstUse {
+            file: used_in,
+            kind,
+            line,
+        }) = first_use(source, &file).await
+        else {
+            continue;
+        };
         let reason = match decision {
             StudyOutsideCode::Allowed(project) if project.folder_of(&file).is_some() => continue,
             StudyOutsideCode::Allowed(_) => OutsideCodeRefusal::OtherFolder,
             StudyOutsideCode::Ask => OutsideCodeRefusal::Ask,
             StudyOutsideCode::Never => OutsideCodeRefusal::Never,
         };
-        let text = source.read_source(&file).await.unwrap_or_default();
-        let (kind, line) = first_use(&String::from_utf8_lossy(&text), &file).await;
         return Err(OutsideCodeNotAllowed {
             used: SignalOutsideCode {
                 signal: signal.signal_id().0.clone(),
                 function,
-                file,
+                file: used_in,
                 kind,
-                line,
+                line: Some(line),
             },
             reason,
         });
@@ -253,24 +283,42 @@ pub(crate) async fn admit_signals<'a>(
     Ok(())
 }
 
-/// Whether the function of `signal` runs outside code. Its samples are then computed twice and
-/// compared, which is what "audited" means here.
+/// Whether the function of `signal` calls code the analysis can't see through: outside code, or
+/// a function it only knows when it runs, as in `arrayfun`. Its samples are then computed twice
+/// and compared, which is what "audited" means here.
 fn audited(signal: &PhysicalSignal) -> bool {
     signal.generator().is_some_and(|generator| {
         generator.invocation.effects == GeneratorEffectPolicy::OpaqueAudited
     })
 }
 
-/// Refuses a signal whose function runs outside code, on a path that has no decision about it.
-pub fn refuse_audited_signal(signal: &PhysicalSignal) -> Result<(), String> {
+/// The outside code the session of `signal` refused, when that is why its function failed.
+fn refused_kind(signal: &PhysicalSignal, error: &str) -> Option<OutsideCodeKind> {
     if !audited(signal) {
-        return Ok(());
+        return None;
     }
-    Err(format!(
+    [
+        ("runs Python", OutsideCodeKind::Python),
+        ("runs Java", OutsideCodeKind::Java),
+        ("runs a compiled MEX file", OutsideCodeKind::Mex),
+        ("runs a native library", OutsideCodeKind::NativeLibrary),
+        ("runs another program", OutsideCodeKind::Program),
+    ]
+    .into_iter()
+    .find(|(runs, _)| error.contains(&format!("{runs}, {SESSION_REFUSAL}")))
+    .map(|(_, kind)| kind)
+}
+
+/// The message for a signal whose session refused outside code while its function ran.
+pub fn explain_refused_signal(signal: &PhysicalSignal, error: String) -> String {
+    if refused_kind(signal, &error).is_none() {
+        return error;
+    }
+    format!(
         "the load signal '{}' uses Python or an external program. Run the study on your own \
 computer, in a project with \u{201c}{SETTING}\u{201d} turned on.",
         signal.signal_id().0
-    ))
+    )
 }
 
 /// The function that computes the audited `signal`, and its file.
@@ -291,16 +339,100 @@ fn function_of(signal: &PhysicalSignal, source_root: &Path) -> Result<(String, P
     Ok((identity.symbol.clone(), file))
 }
 
+/// Where a function first uses outside code.
+struct FirstUse {
+    file: PathBuf,
+    kind: OutsideCodeKind,
+    line: usize,
+}
+
+/// The first use of outside code in `function` or in the project's `.m` files it calls.
+async fn first_use(
+    source: &runmat_core::CheckedFeaSessionSource,
+    function: &Path,
+) -> Option<FirstUse> {
+    let mut files = vec![function.to_path_buf()];
+    let mut next = 0;
+    while let Some(file) = files.get(next).cloned() {
+        next += 1;
+        let Ok(text) = source.read_source(&file).await else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&text);
+        if let Some((kind, line)) = first_use_in(&text, &file).await {
+            return Some(FirstUse { file, kind, line });
+        }
+        for name in text.lines().flat_map(words_of).collect::<BTreeSet<_>>() {
+            for called in files_of(source, &file, &name) {
+                if !files.contains(&called) {
+                    files.push(called);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The files that can define `name` for the code in `caller`: beside it, in its `private`
+/// folder, and in the project. A name is only a candidate, so a file here may not exist.
+fn files_of(
+    source: &runmat_core::CheckedFeaSessionSource,
+    caller: &Path,
+    name: &str,
+) -> Vec<PathBuf> {
+    let folder = caller.parent().unwrap_or(caller);
+    let mut files = Vec::new();
+    if !name.contains('.') {
+        files.push(folder.join("private").join(format!("{name}.m")));
+        files.push(folder.join(format!("{name}.m")));
+    }
+    let leaf = name.rsplit('.').next().unwrap_or(name);
+    if let Some(project) = source.frozen_project() {
+        files.extend(
+            project
+                .all_sources()
+                .filter(|(_, path)| {
+                    path.extension().is_some_and(|extension| extension == "m")
+                        && path.file_stem().is_some_and(|stem| stem == leaf)
+                })
+                .map(|(_, path)| path.clone()),
+        );
+    }
+    files
+}
+
+/// Functions that call the function a text names.
+const CALLS_BY_NAME: &[&str] = &["feval", "str2func", "arrayfun", "cellfun", "structfun"];
+
+/// The names in a line's code, `pkg.fn` as one, with the names it gives to [`CALLS_BY_NAME`].
+fn words_of(line: &str) -> Vec<String> {
+    let part_of_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    let mut words = strip_comment_and_strings(line)
+        .split(|c: char| !part_of_name(c))
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if words
+        .iter()
+        .any(|word| CALLS_BY_NAME.contains(&word.as_str()))
+    {
+        words.extend(
+            line.split(['\'', '"'])
+                .filter(|text| {
+                    text.starts_with(|c: char| c.is_alphabetic()) && text.chars().all(part_of_name)
+                })
+                .map(str::to_owned),
+        );
+    }
+    words
+}
+
 /// What a function file uses, as far as its own text shows, and the first line that does.
-async fn first_use(text: &str, file: &Path) -> (OutsideCodeKind, Option<usize>) {
+async fn first_use_in(text: &str, file: &Path) -> Option<(OutsideCodeKind, usize)> {
     let folder = file.parent().unwrap_or(file);
     for (index, line) in text.lines().enumerate() {
-        let code = strip_comment_and_strings(line);
-        let words = code
-            .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
-            .filter(|word| !word.is_empty())
-            .collect::<Vec<_>>();
-        let calls = |names: &[&str]| words.iter().any(|word| names.contains(word));
+        let words = words_of(line);
+        let calls = |names: &[&str]| words.iter().any(|word| names.contains(&word.as_str()));
         let begins = |prefix: &str| words.iter().any(|word| word.starts_with(prefix));
         let kind = if begins("py.") || calls(&["pyrun", "pyrunfile"]) {
             OutsideCodeKind::Python
@@ -308,31 +440,39 @@ async fn first_use(text: &str, file: &Path) -> (OutsideCodeKind, Option<usize>) 
             OutsideCodeKind::NativeLibrary
         } else if begins("java.") || calls(&["javaObject", "javaMethod"]) {
             OutsideCodeKind::Java
-        } else if calls_mex(line, folder).await {
+        } else if calls_mex(&words, folder).await {
             OutsideCodeKind::Mex
         } else {
             continue;
         };
-        return (kind, Some(index + 1));
+        return Some((kind, index + 1));
     }
-    (OutsideCodeKind::Program, None)
+    None
 }
 
-/// Whether a name on `line` is that of a compiled MEX file in `folder`.
-async fn calls_mex(line: &str, folder: &Path) -> bool {
-    for name in interop_candidates(line) {
-        let compiled = name
-            .rsplit_once('.')
-            .is_some_and(|(_, extension)| MEX_EXTENSIONS.contains(&extension));
-        if compiled
-            && runmat_filesystem::metadata_async(folder.join(name))
-                .await
-                .is_ok()
-        {
-            return true;
+/// Whether one of `words` is the name of a compiled MEX file in `folder`.
+async fn calls_mex(words: &[String], folder: &Path) -> bool {
+    for name in words.iter().filter(|word| !word.contains('.')) {
+        for extension in MEX_EXTENSIONS {
+            let file = folder.join(format!("{name}.{extension}"));
+            if runmat_filesystem::metadata_async(file).await.is_ok() {
+                return true;
+            }
         }
     }
     false
+}
+
+/// Whether `error` says that a function is missing which is a compiled MEX file beside `function`.
+/// A signal's session has no files, so it can only name the function.
+async fn names_mex_beside(function: &Path, error: &str) -> bool {
+    if !error.contains("Undefined function") {
+        return false;
+    }
+    let names = words_of(error);
+    let texts = error.split(['\'', '"', '`']).map(str::to_owned);
+    let names = names.into_iter().chain(texts).collect::<Vec<_>>();
+    calls_mex(&names, function.parent().unwrap_or(function)).await
 }
 
 #[cfg(test)]

@@ -96,7 +96,12 @@ pub(super) async fn execute_prepared_with_source(
         },
     )
     .await
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| match error {
+        crate::NativeExecutionError::OutsideCode(refused) => {
+            FeaExecutionError::OutsideCode(refused)
+        }
+        error => error.to_string().into(),
+    })?;
     let result = match completed {
         crate::LocalStudyCompletion::Structural(result) => {
             CompletedFeaStudyResult::Structural(result)

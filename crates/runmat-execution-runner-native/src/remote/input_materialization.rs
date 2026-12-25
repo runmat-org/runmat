@@ -77,12 +77,6 @@ pub(super) async fn execute(
     if materializations.is_empty() {
         return Ok(BTreeMap::new());
     }
-    // Nobody can allow outside code on this machine.
-    for prepared in &materializations {
-        if let PreparedInputMaterialization::Signal(signal) = prepared {
-            crate::refuse_audited_signal(&signal.authored).map_err(protocol)?;
-        }
-    }
     let mut planned_materializations = BTreeMap::new();
     for prepared in &materializations {
         let digest = prepared.materialization_digest();
@@ -242,6 +236,12 @@ pub(super) async fn execute(
                     value,
                 }),
                 Err(message) => {
+                    let message = match &prepared {
+                        PreparedInputMaterialization::Signal(signal) => {
+                            crate::explain_refused_signal(&signal.authored, message)
+                        }
+                        PreparedInputMaterialization::Numerical(_) => message,
+                    };
                     terminal = Some(task_terminal(pool.as_ref(), task_id, message));
                     break;
                 }

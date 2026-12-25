@@ -371,6 +371,7 @@ async fn execute_checked_fea_in_study_span(
             return Err(failure.to_string().into());
         }
     };
+    let result = result.and_then(refused_as_a_whole);
     let outcome = run_admission::outcome(&result);
     let settlement = scope.settle(outcome);
     match result {
@@ -378,6 +379,22 @@ async fn execute_checked_fea_in_study_span(
         Ok(value) => settlement
             .map(|()| value)
             .map_err(|error| format!("{}: {error}", error.error_code()).into()),
+    }
+}
+
+/// A sweep whose every case waits for the same permission is refused as one study is.
+fn refused_as_a_whole(value: LocalFeaExecution) -> Result<LocalFeaExecution, FeaExecutionError> {
+    let refused = |case: &LocalSweepCase| matches!(&case.outcome, Err(error) if error.outside_code().is_some());
+    match value {
+        LocalFeaExecution::Sweep { cases, .. }
+            if !cases.is_empty() && cases.iter().all(refused) =>
+        {
+            cases
+                .into_iter()
+                .find_map(|case| case.outcome.err())
+                .map_or_else(|| Err("typed FEA sweep contains no cases".into()), Err)
+        }
+        value => Ok(value),
     }
 }
 

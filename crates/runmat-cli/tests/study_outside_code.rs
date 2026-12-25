@@ -205,6 +205,115 @@ fn a_study_without_such_signals_raises_no_question() {
     );
 }
 
+/// The same start temperature through other `.m` code of the project, one way at a time.
+#[test]
+fn a_signal_that_calls_other_m_code_raises_no_question() {
+    let gives = |name: &str| format!("function y = {name}()\ny = 412.5;\nend\n");
+    let class = "classdef Heater\nproperties\nlevel = 412.5;\nend\nmethods\n\
+                 function y = warmth(self)\ny = self.level;\nend\nend\n\
+                 methods (Static)\nfunction y = usual()\ny = 412.5;\nend\nend\nend\n";
+    for (level, file, code) in [
+        ("held()", "private/held.m", gives("held")),
+        ("beside()", "beside.m", gives("beside")),
+        ("ovens.level()", "+ovens/level.m", gives("level")),
+        ("warmth(Heater())", "Heater.m", class.to_owned()),
+        ("Heater.usual()", "Heater.m", class.to_owned()),
+        ("sum(arrayfun(@(x) x * 137.5, [1 2]))", "", String::new()),
+        ("feval('beside')", "beside.m", gives("beside")),
+        (
+            "0; names = {'beside'}; y = y + feval(names{1})",
+            "beside.m",
+            gives("beside"),
+        ),
+        ("feval(@beside)", "beside.m", gives("beside")),
+        ("feval('max', [400 412.5])", "", String::new()),
+        ("feval(@max, [400 412.5])", "", String::new()),
+        // A function in the signal's own file.
+        ("own()", "startTemperature.m", String::new()),
+    ] {
+        let project = Project::new(level);
+        let path = project.loads().join(file);
+        if level == "own()" {
+            let signal = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, signal + &gives("own")).unwrap();
+        } else if !file.is_empty() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, code).unwrap();
+        }
+        let output = project.run(&[]);
+        let shown = text(&output);
+        assert!(output.status.success(), "{level}: {shown}");
+        assert!(
+            !shown.contains(SETTING) && !shown.contains(OPTION),
+            "{level}: {shown}"
+        );
+        for kelvin in temperatures(&project, &output) {
+            assert!((kelvin - 412.5).abs() < 1e-6, "{level}: {kelvin}");
+        }
+    }
+}
+
+#[test]
+fn a_signal_whose_helper_uses_python_needs_permission() {
+    let project = Project::new("held()");
+    project.write("loads/oven.py", "def level():\n    return 412.5\n");
+    std::fs::create_dir_all(project.loads().join("private")).unwrap();
+    project.write(
+        "loads/private/held.m",
+        "function y = held()\ny = double(py.oven.level());\nend\n",
+    );
+    let refused = project.run(&[]);
+    let shown = text(&refused);
+    assert!(!refused.status.success(), "{shown}");
+    for part in ["held.m:2: the load signal 'start' uses Python.", SETTING] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    starts_no_work(&project);
+}
+
+/// `feval` calls the function a text names. The check reads a name that is in the code.
+/// A name from a list is known when the signal runs: its session refuses the call then,
+/// and the person reads what to do as before a run.
+#[test]
+fn a_mex_file_called_by_name_needs_permission() {
+    for (code, line) in [
+        ("y = t * 0 + feval('times_two', 206.25);", ":5"),
+        (
+            "names = {'times_two'};\ny = t * 0 + feval(names{1}, 206.25);",
+            "",
+        ),
+    ] {
+        let project = Project::mex();
+        project.write(
+            "loads/startTemperature.m",
+            &format!(
+                "function y = startTemperature(t)\narguments\n    t (:,1) double\nend\n{code}\nend\n"
+            ),
+        );
+        let refused = project.run(&[]);
+        let shown = text(&refused);
+        assert!(!refused.status.success(), "{code}: {shown}");
+        for part in [
+            &format!("startTemperature.m{line}: the load signal 'start' uses a compiled MEX file."),
+            SETTING,
+            CONTINUE,
+            &format!("{OPTION} {}", project.folder().display()),
+        ] {
+            assert!(shown.contains(part), "{code}: {part}: {shown}");
+        }
+        if !line.is_empty() {
+            starts_no_work(&project);
+        }
+        // The stopped run left nothing among the project's results.
+        let results = FilesystemAnalysisArtifactStore::new(project.folder().join(".artifacts"));
+        assert!(results.list_runs().unwrap().is_empty(), "{code}");
+        // The run that follows the message works.
+        for kelvin in temperatures(&project, &project.allowed()) {
+            assert!((kelvin - 412.5).abs() < 1e-6, "{code}: {kelvin}");
+        }
+    }
+}
+
 #[test]
 fn stopping_a_study_ends_the_program_its_signal_runs() {
     let project = Project::python(

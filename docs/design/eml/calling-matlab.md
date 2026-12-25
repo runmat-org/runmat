@@ -271,7 +271,8 @@ quoted string. Generated spectra and geometry admit pure functions only.
 
 A signal like this runs only in a project where you allow
 [Python and external programs](#python-and-external-programs). RunMat checks this before it
-prepares the geometry or the mesh. In the desktop app, the run stops with the name of the
+prepares the geometry or the mesh. A function that the signal picks while it runs, such as one
+from a list of names, is checked when the signal calls it. In the desktop app, the run stops with the name of the
 signal, and the app asks; after you allow the project, run the study again. On the command
 line, name the project folder:
 

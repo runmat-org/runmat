@@ -226,9 +226,7 @@ pub(crate) fn open_session(
             runmat_core::RunMatSession::with_frozen_environment(enable_jit, false, environment)
         }
         InvocationSession::Computation if environment.is_empty() => {
-            runmat_core::RunMatSession::for_computation(
-                runmat_runtime::context::ComputationFiles::none(),
-            )
+            runmat_core::RunMatSession::for_computation(no_files()?)
         }
         InvocationSession::Computation => {
             return Err("a program that only calculates takes no environment".into())
@@ -236,6 +234,25 @@ pub(crate) fn open_session(
         InvocationSession::Unstated => unreachable!("`stated` refuses it"),
     };
     session.map_err(|error| format!("failed to initialize portable execution session: {error}"))
+}
+
+/// An empty project folder. A name is looked up among a session's files too, so a session that has
+/// no file service at all couldn't tell that a method or a function it holds isn't a file.
+fn no_files() -> Result<runmat_runtime::context::ComputationFiles, String> {
+    use futures::FutureExt;
+    use runmat_runtime::context::{ComputationFiles, ProjectAccess};
+    let empty = Arc::new(runmat_filesystem::MemoryFsProvider::new());
+    let access = ProjectAccess {
+        root: std::path::Path::new("/"),
+        functions: None,
+        outside_code: false,
+        on_disk: None,
+        reads: None,
+    };
+    ComputationFiles::open(empty, access)
+        .now_or_never()
+        .ok_or("an empty folder opens at once")?
+        .map_err(|error| format!("cannot open an empty folder: {error}"))
 }
 
 async fn open_allowed_session(

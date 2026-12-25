@@ -17,7 +17,7 @@ pub enum FeaExecutionError {
     TimeLimit(Box<super::RunTimeLimitReached>),
     /// The host cancelled the run.
     Cancelled,
-    /// Nothing ran: a load signal uses outside code that isn't allowed for the project.
+    /// A load signal uses outside code that isn't allowed for the project.
     OutsideCode(Box<crate::OutsideCodeNotAllowed>),
     Message(String),
 }
@@ -39,7 +39,7 @@ impl FeaExecutionError {
         }
     }
 
-    /// The load signal that needs the person's permission, when that is why nothing ran.
+    /// The load signal that needs the person's permission, when that is why the study didn't run.
     pub fn outside_code(&self) -> Option<&crate::OutsideCodeNotAllowed> {
         match self {
             Self::OutsideCode(error) => Some(error),

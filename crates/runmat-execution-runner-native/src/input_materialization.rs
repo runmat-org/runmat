@@ -63,6 +63,7 @@ pub(crate) async fn execute_locally(
     config
         .worker_capabilities
         .insert(Capability::ProcessIsolation);
+    let outside_code = config.outside_code.clone();
     let session = crate::NativeProgramSession::new(config)?;
     for reference in materializations
         .iter()
@@ -187,7 +188,18 @@ pub(crate) async fn execute_locally(
                             crate::limit_text::input_functions(limit),
                         ));
                     }
-                    return Err(protocol(error));
+                    let refused = match &materializations[*materialization_index] {
+                        PreparedInputMaterialization::Signal(signal) => {
+                            outside_code
+                                .refused_while_running(&signal.authored, &error.to_string())
+                                .await
+                        }
+                        PreparedInputMaterialization::Numerical(_) => None,
+                    };
+                    return Err(match refused {
+                        Some(refused) => NativeExecutionError::OutsideCode(Box::new(refused)),
+                        None => protocol(error),
+                    });
                 }
             };
             let output = runmat_analysis_execution::generator_chunk_output_from_success(
