@@ -115,7 +115,11 @@ impl BoundThermalStateTransfer {
         let thermal_reference_k = source_payload.reference_temperature_k.canonical_value();
         if thermal_reference_k != reference_temperature_k {
             return Err(AnalysisExecutionError::Invalid(
-                crate::admission::different_blocks(thermal_reference_k, reference_temperature_k),
+                crate::admission::different_blocks(
+                    thermal_reference_k,
+                    reference_temperature_k,
+                    None,
+                ),
             ));
         }
         let target_topology_digest = Digest::from_bytes(*target_mesh.canonical_digest.bytes());

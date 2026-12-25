@@ -9,15 +9,18 @@
 use std::collections::BTreeMap;
 
 use runmat_analysis_core::{
-    AnalysisConstraint, AnalysisModel, AnalysisProcedure, AuthoredBoundaryKind,
-    AuthoredConstraintKind, AuthoredExcitationCase, AuthoredExcitationKind, AuthoredMaterialRef,
-    BoundaryOperator, CoupledPhysicsFamily, ExcitationCaseSelection, HeatFlux, MaterialModel,
-    PhysicsFamily, PrescribedValue, ProcedureStep, RealizedStudy, StateKind, StepObjectRef,
-    Temperature, ThermalConstraintKind,
+    AnalysisConstraint, AnalysisModel, AuthoredBoundaryKind, AuthoredConstraintKind,
+    AuthoredExcitationCase, AuthoredExcitationKind, AuthoredMaterialRef, BoundaryOperator,
+    CoupledPhysicsFamily, ExcitationCaseSelection, HeatFlux, MaterialModel, PhysicsFamily,
+    PrescribedValue, ProcedureStep, RealizedStudy, StateKind, StepObjectRef, Temperature,
+    ThermalConstraintKind,
 };
 use runmat_meshing_core::SolverMeshArtifact;
 
-use super::study::{assigned_materials, AdmissionIssue};
+use super::{
+    study::{assigned_materials, AdmissionIssue},
+    thermal_advice::{advice, solved_temperature, SteadyHeat},
+};
 use crate::{
     diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity},
     excitation::{RealizedExcitationKind, RealizedExcitationTarget, RealizedExcitations},
@@ -47,22 +50,6 @@ fn reads_only_temperature_fields(step: &ProcedureStep) -> bool {
     is_thermomechanical(step) && !reads_thermal_state(step)
 }
 
-fn unread(step: &ProcedureStep, items: &[String]) -> Option<String> {
-    let procedure = match step.procedure {
-        AnalysisProcedure::Nonlinear => "nonlinear",
-        AnalysisProcedure::TransientResponse => "transient",
-        _ => "steady",
-    };
-    (!items.is_empty()).then(|| {
-        format!(
-            "analysis `{}` (thermomechanical {procedure}) does not read {}, so no thermal stress would come from {}",
-            step.step_id.as_str(),
-            items.join(", "),
-            if items.len() == 1 { "it" } else { "them" }
-        )
-    })
-}
-
 /// A temperature causes no stress in a material that doesn't expand.
 fn expands(material: &MaterialModel) -> bool {
     material
@@ -90,7 +77,7 @@ fn stress_free_at<'a>(
 
 /// A thermal constraint or boundary, as far as it decides whether leaving it out changes a
 /// temperature.
-enum ThermalInput<'a> {
+pub(super) enum ThermalInput<'a> {
     HeatFlux(&'a PrescribedValue<HeatFlux>),
     /// A face held at a temperature, or exchanging heat with surroundings at one.
     Towards(&'a PrescribedValue<Temperature>),
@@ -101,7 +88,18 @@ enum ThermalInput<'a> {
 
 impl ThermalInput<'_> {
     /// Whether bodies that all have `temperature_k` stay there with this input: no heat flows.
-    fn changes_nothing(&self, temperature_k: Option<f64>) -> bool {
+    /// Whether the input is known to change a temperature of `temperature_k`.
+    fn changes(&self, temperature_k: Option<f64>) -> bool {
+        temperature_k.is_some()
+            && matches!(
+                self,
+                Self::HeatFlux(PrescribedValue::Constant(_))
+                    | Self::Towards(PrescribedValue::Constant(_))
+            )
+            && !self.changes_nothing(temperature_k)
+    }
+
+    pub(super) fn changes_nothing(&self, temperature_k: Option<f64>) -> bool {
         match self {
             Self::HeatFlux(PrescribedValue::Constant(value)) => value.canonical_value() == 0.0,
             Self::Towards(PrescribedValue::Constant(value)) => temperature_k
@@ -335,7 +333,7 @@ fn material_name<'a>(material: &'a MaterialModel, materials: &[MaterialModel]) -
 }
 
 /// `a`, `a and b`, `a, b and c`.
-fn listed(items: &[String]) -> String {
+pub(super) fn listed(items: &[String]) -> String {
     match items {
         [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
         _ => items.concat(),
@@ -347,7 +345,7 @@ fn same_temperature(left_k: f64, right_k: f64) -> bool {
     (left_k - right_k).abs() <= 1.0e-12 * left_k.abs().max(right_k.abs())
 }
 
-fn kelvin(value: f64) -> String {
+pub(super) fn kelvin(value: f64) -> String {
     format!("{} K", (value * 1.0e9).round() / 1.0e9)
 }
 
@@ -356,134 +354,6 @@ pub(super) fn selects(step: &ProcedureStep, case: &AuthoredExcitationCase) -> bo
         ExcitationCaseSelection::All => true,
         ExcitationCaseSelection::Only(selected) => selected.iter().any(|id| id.0 == case.case_id),
     }
-}
-
-/// The load cases `step` applies, sorted by the step of the solved route that takes them.
-#[derive(Default)]
-struct RouteCases {
-    heat: Vec<String>,
-    mechanical: Vec<String>,
-    mixed: Vec<String>,
-}
-
-impl RouteCases {
-    fn of(realized: &RealizedStudy, step: &ProcedureStep) -> Self {
-        let models = || std::iter::once(&realized.model).chain(&realized.included_models);
-        let mut sorted = Self::default();
-        for case in models().flat_map(|model| &model.excitation_cases) {
-            if !selects(step, case) {
-                continue;
-            }
-            let (mut heat, mut mechanical) = (false, false);
-            for excitation in models()
-                .flat_map(|model| &model.excitations)
-                .filter(|excitation| case.excitation_ids.contains(&excitation.excitation_id))
-            {
-                match excitation.kind {
-                    AuthoredExcitationKind::HeatGeneration
-                    | AuthoredExcitationKind::HeatFlux
-                    | AuthoredExcitationKind::AmbientTemperature => heat = true,
-                    _ => mechanical = true,
-                }
-            }
-            let id = case.case_id.clone();
-            match (heat, mechanical) {
-                (true, true) => sorted.mixed.push(format!("`{id}`")),
-                (true, false) => sorted.heat.push(id),
-                (false, _) => sorted.mechanical.push(id),
-            }
-        }
-        sorted
-    }
-}
-
-/// The option that selects `ids`, for a model that has load cases.
-fn selection(realized: &RealizedStudy, ids: &[String]) -> Option<String> {
-    std::iter::once(&realized.model)
-        .chain(&realized.included_models)
-        .any(|model| !model.excitation_cases.is_empty())
-        .then(|| format!("load_cases = [{}]", ids.join(", ")))
-}
-
-/// The step and the state of the first temperature the study solves.
-fn solved_temperature(realized: &RealizedStudy) -> Option<(String, String)> {
-    realized.sequence.steps.iter().find_map(|heat| {
-        let state = heat
-            .state_outputs
-            .iter()
-            .find(|state| state.kind == StateKind::Thermal)?;
-        (heat.family == PhysicsFamily::Thermal).then(|| {
-            (
-                heat.step_id.as_str().to_string(),
-                state.state_id.0.to_string(),
-            )
-        })
-    })
-}
-
-/// The procedure for the mechanical loads of `step` alone. A structural step takes no heat load,
-/// needs a load of its own and does not run beside a heat step, so it is named only where the
-/// study needs no other change.
-fn without_heat(realized: &RealizedStudy, step: &ProcedureStep, cases: &RouteCases) -> String {
-    if matches!(
-        step.procedure,
-        AnalysisProcedure::Nonlinear | AnalysisProcedure::TransientResponse
-    ) || cases.mechanical.is_empty()
-        || !cases.mixed.is_empty()
-        || solved_temperature(realized).is_some()
-    {
-        return String::new();
-    }
-    selection(realized, &cases.mechanical)
-        .map(|selection| {
-            format!(". To leave the heat out, use `structural static {{ {selection} }}`")
-        })
-        .unwrap_or_default()
-}
-
-/// The lines that solve the temperature and give it to `step`.
-fn solved_route(realized: &RealizedStudy, step: &ProcedureStep, cases: &RouteCases) -> String {
-    let models = || std::iter::once(&realized.model).chain(&realized.included_models);
-    // A study that already solves the temperature only lacks the link to it.
-    let solved = solved_temperature(realized);
-    let mut route = String::new();
-    if solved.is_none() {
-        route.push_str(&format!(
-            "add `analysis heat {{ thermal steady {{{}}} retain warmed }}`, and ",
-            selection(realized, &cases.heat)
-                .map(|selection| format!(" {selection} "))
-                .unwrap_or_default()
-        ));
-    }
-    let (heat, state) = solved.unwrap_or_else(|| ("heat".into(), "warmed".into()));
-    route.push_str(&format!(
-        "write `analysis {} after analysis.{heat} {{ thermomechanical preload {{ temperature = analysis.{heat}.state.{state}{} }} }}`",
-        step.step_id.as_str(),
-        selection(realized, &cases.mechanical)
-            .map(|selection| format!("; {selection}"))
-            .unwrap_or_default()
-    ));
-    if !cases.mixed.is_empty() {
-        route.push_str(&format!(
-            ". Split {} first: the heat step takes heat loads, the preload takes mechanical loads, and neither takes a `temperature_field`",
-            cases.mixed.join(", ")
-        ));
-    }
-    let missing = [
-        ("thermal", models().all(|model| model.thermal.is_none())),
-        (
-            "thermomechanical",
-            models().all(|model| model.thermo_mechanical.is_none()),
-        ),
-    ]
-    .iter()
-    .filter(|(_, missing)| *missing)
-    .map(|(block, _)| format!("`{block} {{ reference_temperature = <temperature> }}`"))
-    .collect::<Vec<_>>();
-    if !missing.is_empty() {
-        route.push_str(&format!(". The model also needs {}", missing.join(" and ")));
-    }
-    route
 }
 
 /// Whether a load case of `step` applies a `temperature_field`.
@@ -503,6 +373,7 @@ fn has_temperature_field(realized: &RealizedStudy, step: &ProcedureStep) -> bool
 fn admit_thermal_inputs(
     realized: &RealizedStudy,
     step: &ProcedureStep,
+    stress_free_k: Option<f64>,
     issues: &mut Vec<AdmissionIssue>,
 ) {
     let models = || std::iter::once(&realized.model).chain(&realized.included_models);
@@ -523,9 +394,8 @@ fn admit_thermal_inputs(
                 _ => return None,
             };
             let id = &constraint.constraint_id;
-            (!input.changes_nothing(temperature_k)
-                && step.object_is_active(&StepObjectRef::Constraint(id.clone())))
-            .then(|| format!("thermal constraint `{id}`"))
+            step.object_is_active(&StepObjectRef::Constraint(id.clone()))
+                .then(|| (input, false, format!("thermal constraint `{id}`")))
         });
     let boundaries = models()
         .flat_map(|model| &model.boundaries)
@@ -542,18 +412,43 @@ fn admit_thermal_inputs(
                 } => ThermalInput::Towards(ambient_temperature),
                 _ => return None,
             };
+            let radiation = matches!(boundary.kind, AuthoredBoundaryKind::ThermalRadiation { .. });
             let id = &boundary.boundary_id;
-            (!input.changes_nothing(temperature_k)
-                && step.object_is_active(&StepObjectRef::Boundary(id.clone())))
-            .then(|| format!("thermal boundary `{id}`"))
+            step.object_is_active(&StepObjectRef::Boundary(id.clone()))
+                .then(|| (input, radiation, format!("thermal boundary `{id}`")))
         });
-    let items = constraints.chain(boundaries).collect::<Vec<_>>();
-    let Some(unread) = unread(step, &items) else {
+    let mut inputs = Vec::new();
+    let mut ignored = Vec::new();
+    let mut wrong = false;
+    for (input, radiation, name) in constraints.chain(boundaries) {
+        if !input.changes_nothing(temperature_k) {
+            ignored.push(name);
+            wrong |= input.changes(temperature_k);
+        }
+        inputs.push((input, radiation));
+    }
+    if ignored.is_empty() {
         return;
+    }
+    let cause = match solved_temperature(realized) {
+        Some((heat, _)) => format!(
+            "doesn't read the temperature that analysis `{}` solves",
+            heat.step_id.as_str()
+        ),
+        None => format!("calculates no temperature and ignores {}", listed(&ignored)),
     };
-    let cases = RouteCases::of(realized, step);
-    let route = solved_route(realized, step, &cases);
-    let message = format!("{unread}. Solve the temperature first: {route}. For a known uniform temperature, use a `temperature_field` load instead{}", without_heat(realized, step, &cases));
+    // A signal may leave the bodies as they are, so its effect is not claimed.
+    let claim = if wrong {
+        "would give wrong stresses: it "
+    } else {
+        ""
+    };
+    let held = temperature_k.map_or("the reference temperature".into(), kelvin);
+    let message = format!(
+        "analysis `{}` {claim}{cause}, so every body would stay at {held} and have no thermal stress.\n{}",
+        step.step_id.as_str(),
+        advice(realized, step, SteadyHeat::of(&inputs), stress_free_k)
+    );
     issues.push(AdmissionIssue {
         code: UNREAD_THERMAL_INPUT_CODE,
         pending: None,
@@ -580,6 +475,13 @@ pub(super) fn admit_thermal_stress(
         .is_none_or(|domain| {
             stress_free_at(domain.reference_temperature.canonical_value(), materials())
         });
+    // The one stress-free temperature of the materials, if they agree.
+    let stress_free_k = materials()
+        .filter(|material| expands(material))
+        .filter_map(|material| material.thermal.as_ref())
+        .map(|thermal| thermal.reference_temperature_k.canonical_value())
+        .next()
+        .filter(|reference_k| stress_free_at(*reference_k, materials()));
     let has_temperature = steps
         .iter()
         .any(|step| is_thermomechanical(step) && has_temperature_field(realized, step));
@@ -588,7 +490,7 @@ pub(super) fn admit_thermal_stress(
             .iter()
             .filter(|step| reads_only_temperature_fields(step))
         {
-            admit_thermal_inputs(realized, step, issues);
+            admit_thermal_inputs(realized, step, stress_free_k, issues);
         }
     }
     let blocks = models()
@@ -609,16 +511,28 @@ pub(super) fn admit_thermal_stress(
         issues.push(AdmissionIssue {
             code: REFERENCE_TEMPERATURE_CODE,
             pending: None,
-            message: different_blocks(thermal_k, thermomechanical_k),
+            message: different_blocks(thermal_k, thermomechanical_k, stress_free_k),
         });
     }
 }
 
 /// A preload takes the solved temperature only from a heat step with its own reference.
-pub(crate) fn different_blocks(thermal_k: f64, thermomechanical_k: f64) -> String {
+/// `stress_free_k` is the stress-free temperature the materials agree on.
+pub(crate) fn different_blocks(
+    thermal_k: f64,
+    thermomechanical_k: f64,
+    stress_free_k: Option<f64>,
+) -> String {
+    let value = stress_free_k.map_or("<temperature>".into(), kelvin);
+    let source = if stress_free_k.is_some() {
+        ", the temperature at which the materials have no thermal stress"
+    } else {
+        ", with the temperature at which the parts have no thermal stress"
+    };
     format!(
-        "the model has `thermal {{ reference_temperature = {} K }}` and `thermomechanical {{ reference_temperature = {} K }}`; a stress step that reads a solved temperature needs the same value in both",
-        thermal_k, thermomechanical_k
+        "the model has two reference temperatures, `thermal {{ reference_temperature = {} }}` and `thermomechanical {{ reference_temperature = {} }}`, so the temperature change that causes the stress isn't defined. Write `reference_temperature = {value}` in both{source}",
+        kelvin(thermal_k),
+        kelvin(thermomechanical_k)
     )
 }
 
@@ -640,6 +554,11 @@ mod tests {
             .changes_nothing(Some(293.15)));
         assert!(!ThermalInput::HeatFlux(&PrescribedValue::Signal(signal()))
             .changes_nothing(Some(293.15)));
+        // Only a constant at another temperature is sure to change it.
+        assert!(ThermalInput::Towards(&warm).changes(Some(313.15)));
+        assert!(!ThermalInput::Towards(&warm).changes(Some(293.15)));
+        assert!(!ThermalInput::Towards(&warm).changes(None));
+        assert!(!ThermalInput::Towards(&PrescribedValue::Signal(signal())).changes(Some(293.15)));
     }
 
     #[test]

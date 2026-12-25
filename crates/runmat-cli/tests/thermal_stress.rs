@@ -15,7 +15,9 @@ const NEWTONS_PER_KELVIN: f64 = 24_000.0;
 const UNREAD: &str = "fea.admission.unread_thermal_input";
 const REFERENCE: &str = "fea.admission.reference_temperature";
 
-const WITHOUT_HEAT: &str = "To leave the heat out, use `";
+const INCLUDE_HEAT: &str = "\nTo include the heat: ";
+const KNOWN_TEMPERATURE: &str = "\nIf you know the temperature: ";
+const WITHOUT_HEAT: &str = "\nTo leave the heat out: ";
 
 const HOT_WALLS: &str = "
     constraint hot_a { thermal.temperature { target = geometry.bar.region.end_a; value = 373.15 K } }
@@ -178,7 +180,7 @@ study stack {{
         }
     }
 
-    fn command(&self, verb: &str) -> (bool, Value) {
+    fn output(&self, verb: &str, options: &[&str]) -> Output {
         let temp = TempDir::new().unwrap();
         let project = temp.path().join("project");
         fs::create_dir_all(project.join("geometry")).unwrap();
@@ -191,7 +193,11 @@ study stack {{
         }
         fs::write(project.join("materials.module"), &self.materials).unwrap();
         fs::write(project.join("study.fea"), &self.source).unwrap();
-        let output = runmat(&temp, &project, &[verb, "study.fea", "--json"]);
+        runmat(&temp, &project, &[&[verb, "study.fea"], options].concat())
+    }
+
+    fn command(&self, verb: &str) -> (bool, Value) {
+        let output = self.output(verb, &["--json"]);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let payload = serde_json::from_str(stdout.trim()).unwrap_or_else(|error| {
             panic!(
@@ -288,24 +294,233 @@ study stack {{
     }
 }
 
-/// The `analysis` lines a message tells the reader to write.
-fn analyses_in(message: &str) -> String {
-    message
-        .split('`')
-        .skip(1)
-        .step_by(2)
-        .filter(|quoted| quoted.starts_with("analysis ") && quoted.ends_with('}'))
-        .collect::<Vec<_>>()
-        .join("\n    ")
+/// The line of a message that starts with `intent`.
+#[track_caller]
+fn advice<'a>(message: &'a str, intent: &str) -> &'a str {
+    let (_, advice) = message
+        .split_once(intent)
+        .unwrap_or_else(|| panic!("no {intent:?} in {message}"));
+    advice.lines().next().unwrap()
 }
 
-/// The `analysis` line with the procedure a message names for the mechanical loads alone.
-#[track_caller]
-fn step_without_heat(message: &str) -> String {
-    let (_, procedure) = message.split_once(WITHOUT_HEAT).expect(message);
-    let (procedure, end) = procedure.split_once('`').unwrap();
-    assert_eq!(end, "", "{message}");
-    format!("analysis stress {{ {procedure} }}")
+impl Study {
+    /// This study with the code that the advice for `intent` quotes, word for word. Only the
+    /// placeholders `<region>` and `<temperature>` are filled in.
+    #[track_caller]
+    fn following(&self, message: &str, intent: &str, temperature: &str) -> Self {
+        let mut source = self.source.clone();
+        let add_to_model = |source: &mut String, line: &str| {
+            *source = source.replacen("\n}\nstudy bar", &format!("\n    {line}\n}}\nstudy bar"), 1);
+        };
+        let split = message
+            .split_once("First split the loads")
+            .map_or("", |(_, split)| split.split_once(INCLUDE_HEAT).unwrap().0);
+        let quoted = |text: &str| {
+            text.split('`')
+                .skip(1)
+                .step_by(2)
+                .map(|line| {
+                    line.replace("<region>", "geometry.bar.region.body")
+                        .replace("<temperature>", temperature)
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut include = None;
+        for line in quoted(split).iter().chain(&quoted(advice(message, intent))) {
+            if let Some(case) = include.take() {
+                // "`include load.warm` to `load_case.weighed`"
+                let case: String = case;
+                let open = format!("{} {{", line.replacen("load_case.", "load_case ", 1));
+                assert_eq!(source.matches(&open).count(), 1, "{message}");
+                source = source.replace(&open, &format!("{open}\n        {case}\n       "));
+            } else if line.starts_with("analysis heat {") {
+                source = source.replacen(
+                    "    analysis stress",
+                    &format!("    {line}\n    analysis stress"),
+                    1,
+                );
+            } else if line.starts_with("analysis stress ") {
+                let old = source
+                    .lines()
+                    .find(|line| line.trim_start().starts_with("analysis stress "))
+                    .unwrap()
+                    .to_string();
+                source = source.replace(&old, &format!("    {line}"));
+            } else if line.starts_with("include ") {
+                include = Some(line.clone());
+            } else if line.starts_with("load_case.") {
+                // The case that the split replaces.
+                let start = source
+                    .find(&line.replacen("load_case.", "load_case ", 1))
+                    .unwrap();
+                let end = start + source[start..].find('}').unwrap() + 1;
+                source.replace_range(start..end, "");
+            } else if line.starts_with("load_cases = ") {
+                assert_eq!(source.matches("thermal steady {}").count(), 1, "{message}");
+                source =
+                    source.replace("thermal steady {}", &format!("thermal steady {{ {line} }}"));
+            } else if line.ends_with('}') {
+                add_to_model(&mut source, line);
+            }
+        }
+        Self {
+            source,
+            materials: self.materials.clone(),
+        }
+    }
+}
+
+/// A study that is refused although `check` accepted it before says why its stresses would be
+/// wrong, and each piece of advice runs as written, with the stress calculated by hand.
+#[test]
+fn every_refusal_says_why_and_its_advice_gives_the_stress_by_hand() {
+    let bar = |model: &str, analyses: &str| Study::bar("293.15 K", "293.15 K", model, analyses);
+    let weight = WEIGHT.split("\n    load_case").next().unwrap();
+    let heating = "
+    load heating { heat_generation on geometry.bar.region.body = 10000 W/m^3 }";
+    let walls = "calculates no temperature and ignores thermal constraint `hot_a` and thermal constraint `hot_b`, so every body would stay at 293.15 K and have no thermal stress.";
+    let nonlinear =
+        "analysis stress { thermomechanical nonlinear { start_load_factor = 0; end_load_factor = 1 } }";
+    let heat_and_stress =
+        format!("analysis heat {{ thermal steady {{}} retain warmed }}\n    {STRESS}");
+    let unlinked = "doesn't read the temperature that analysis `heat` solves, so every body would stay at 293.15 K and have no thermal stress.";
+    for (model, analyses, why, warmer_k) in [
+        (HOT_WALLS.to_string(), STRESS, walls, 80.0),
+        (format!("{HOT_WALLS}{WEIGHT}"), STRESS, walls, 80.0),
+        // In the load case `default`.
+        (format!("{HOT_WALLS}{weight}"), STRESS, walls, 80.0),
+        (HOT_AIR.to_string(), STRESS, "ignores thermal boundary `film`, so", 80.0),
+        (format!("{HOT_AIR}{WEIGHT}"), STRESS, "ignores thermal boundary `film`, so", 80.0),
+        // All heat leaves through the film: 1000 W/m^2 over 1000 W/m^2/K is 1 K.
+        (format!("{HOT_AIR}{FLUX}{WEIGHT}"), STRESS, "`film` and thermal boundary `flux`, so", 81.0),
+        // The heat raises the mean by q L^2 / 12 k = 18.52 K above the walls' 80 K.
+        (
+            format!("{HOT_WALLS}{WEIGHT}{heating}\n    load_case heated {{ include load.heating }}"),
+            STRESS,
+            walls,
+            98.52,
+        ),
+        // One load case for both steps, declared and not.
+        (
+            format!("{HOT_WALLS}{weight}{heating}\n    load_case both {{\n include load.weight\n include load.heating\n }}"),
+            STRESS,
+            walls,
+            98.52,
+        ),
+        (format!("{HOT_WALLS}{weight}{heating}"), STRESS, walls, 98.52),
+        (HOT_WALLS.to_string(), nonlinear, walls, 80.0),
+        (HOT_WALLS.to_string(), &heat_and_stress, unlinked, 80.0),
+        // The heat step has the weight in its load cases.
+        (format!("{HOT_WALLS}{WEIGHT}"), &heat_and_stress, unlinked, 80.0),
+    ] {
+        let study = bar(&model, analyses);
+        let message = study.refused(UNREAD);
+        assert!(message.contains("analysis `stress` would give wrong stresses: it "), "{message}");
+        assert!(message.contains(why), "{message}");
+        study.following(&message, INCLUDE_HEAT, "").pushes_like(warmer_k);
+        if warmer_k == 80.0 && analyses == STRESS {
+            study
+                .following(&message, KNOWN_TEMPERATURE, "373.15 K")
+                .pushes_like(80.0);
+        } else if model.contains("heating") || analyses != STRESS {
+            // A prescribed temperature doesn't run beside heat loads or a heat step.
+            assert!(!message.contains(KNOWN_TEMPERATURE), "{message}");
+        }
+        if model.contains("weight") && analyses == STRESS {
+            study.following(&message, WITHOUT_HEAT, "").carries_its_weight();
+        } else {
+            // A structural step needs a load and doesn't run beside a heat step.
+            assert!(!message.contains(WITHOUT_HEAT), "{message}");
+        }
+    }
+}
+
+/// Radiation to surroundings at one temperature: no heat flows in the end, so there is nothing
+/// for a heat solve to calculate and the message gives the temperature.
+#[test]
+fn radiation_at_one_temperature_is_answered_with_that_temperature() {
+    for model in [SKY.to_string(), format!("{SKY}{WEIGHT}")] {
+        let study = Study::bar("293.15 K", "293.15 K", &model, STRESS);
+        let message = study.refused(UNREAD);
+        assert!(
+            message.contains("temperature_field on <region> = 400 K"),
+            "{message}"
+        );
+        study
+            .following(&message, INCLUDE_HEAT, "")
+            .pushes_like(106.85);
+        assert_eq!(message.contains(WITHOUT_HEAT), model.contains("weight"));
+    }
+}
+
+#[test]
+fn check_and_run_print_the_reason_and_one_line_for_each_way_out() {
+    let study = Study::bar(
+        "293.15 K",
+        "293.15 K",
+        &format!("{HOT_WALLS}{WEIGHT}"),
+        STRESS,
+    );
+    let expected = "analysis `stress` would give wrong stresses: it calculates no temperature and ignores thermal constraint `hot_a` and thermal constraint `hot_b`, so every body would stay at 293.15 K and have no thermal stress.
+To include the heat: add `analysis heat { thermal steady { load_cases = [] } retain warmed }`, and replace `analysis stress` with `analysis stress after analysis.heat { thermomechanical preload { temperature = analysis.heat.state.warmed; load_cases = [load_case.weighed] } }`.
+If you know the temperature: keep the analysis, and add `load warm { temperature_field on <region> = <temperature> }` for each body to the model, and `include load.warm` to `load_case.weighed`.
+To leave the heat out: replace `analysis stress` with `analysis stress { structural static { load_cases = [load_case.weighed] } }`.";
+    let message = study.refused(UNREAD);
+    assert!(message.ends_with(expected), "{message}");
+    for verb in ["check", "run"] {
+        let output = study.output(verb, &[]);
+        let printed = [output.stdout, output.stderr]
+            .map(|bytes| String::from_utf8(bytes).unwrap())
+            .concat();
+        assert!(printed.contains(expected), "{verb}: {printed}");
+    }
+}
+
+/// What the lines alone can't mend is said.
+#[test]
+fn the_refusal_names_what_else_the_study_needs() {
+    // Heat that can't leave has no steady temperature.
+    let model = format!("{FLUX}{WEIGHT}");
+    let study = Study::bar("293.15 K", "293.15 K", &model, STRESS);
+    let message = study.refused(UNREAD);
+    assert!(
+        message.contains("The model also needs a held temperature, convection or radiation"),
+        "{message}"
+    );
+    let mut cooled = study.following(&message, INCLUDE_HEAT, "");
+    cooled.source = cooled
+        .source
+        .replace("\n}\nstudy bar", &format!("{HOT_AIR}\n}}\nstudy bar"));
+    cooled.pushes_like(81.0);
+
+    // One stress step runs after a heat step.
+    let two = format!("{STRESS}\n    analysis again {{ thermomechanical steady {{}} }}");
+    let (_, payload) = Study::bar("293.15 K", "293.15 K", HOT_WALLS, &two).command("check");
+    let messages = payload["diagnostics"].as_array().unwrap();
+    assert_eq!(messages.len(), 2, "{payload:#}");
+    for message in messages {
+        let message = message["message"].as_str().unwrap();
+        assert!(
+            message.contains("so give each stress step a study of its own"),
+            "{message}"
+        );
+    }
+
+    // A block the heat step reads, with the value it has to have.
+    for block in ["thermal", "thermomechanical"] {
+        let mut study = Study::bar("293.15 K", "293.15 K", HOT_WALLS, STRESS);
+        let line = format!("    {block} {{ reference_temperature = 293.15 K }}\n");
+        assert_eq!(study.source.matches(&line).count(), 1);
+        study.source = study.source.replace(&line, "");
+        let message = study.refused(UNREAD);
+        assert!(
+            message.contains(&format!("The model also needs `{}`", line.trim())),
+            "{message}"
+        );
+        study
+            .following(&message, INCLUDE_HEAT, "")
+            .pushes_like(80.0);
+    }
 }
 
 #[test]
@@ -323,81 +538,6 @@ fn a_stress_step_refuses_thermal_inputs_it_does_not_read() {
             assert!(message.contains(&format!("{name}`")), "{message}");
         }
     }
-}
-
-#[test]
-fn the_lines_of_the_refusal_give_the_thermal_stress() {
-    for model in [
-        HOT_WALLS.to_string(),
-        format!("{HOT_WALLS}{WEIGHT}"),
-        format!("{HOT_AIR}{WEIGHT}"),
-    ] {
-        let message = Study::bar("293.15 K", "293.15 K", &model, STRESS).refused(UNREAD);
-        let analyses = analyses_in(&message);
-        assert_eq!(analyses.matches("analysis stress").count(), 1, "{message}");
-        Study::bar("293.15 K", "293.15 K", &model, &analyses).pushes_like(80.0);
-    }
-}
-
-/// The last sentence is for a study that wants its mechanical loads only.
-#[test]
-fn the_refusal_names_the_step_for_the_mechanical_loads_alone() {
-    for input in [HOT_WALLS, HOT_AIR, FLUX, SKY] {
-        let model = format!("{input}{WEIGHT}");
-        let message = Study::bar("293.15 K", "293.15 K", &model, STRESS).refused(UNREAD);
-        Study::bar("293.15 K", "293.15 K", &model, &step_without_heat(&message))
-            .carries_its_weight();
-    }
-    // A load without a load case is in the case `default`, which both routes can select.
-    let model = format!(
-        "{HOT_WALLS}{}",
-        WEIGHT.split("\n    load_case").next().unwrap()
-    );
-    let message = Study::bar("293.15 K", "293.15 K", &model, STRESS).refused(UNREAD);
-    Study::bar("293.15 K", "293.15 K", &model, &step_without_heat(&message)).carries_its_weight();
-    Study::bar("293.15 K", "293.15 K", &model, &analyses_in(&message)).pushes_like(80.0);
-    // Without a mechanical load a structural step has nothing to solve.
-    let message = Study::bar("293.15 K", "293.15 K", HOT_WALLS, STRESS).refused(UNREAD);
-    assert!(!message.contains(WITHOUT_HEAT), "{message}");
-}
-
-/// The refusal keeps every load: the heat loads go to the heat step, the others to the preload.
-#[test]
-fn the_lines_of_the_refusal_share_the_load_cases_between_the_steps() {
-    let heating = "
-    load heating { heat_generation on geometry.bar.region.body = 10000 W/m^3 }
-    load_case heated { include load.heating }";
-    let model = format!("{HOT_WALLS}{WEIGHT}{heating}");
-    let message = Study::bar("293.15 K", "293.15 K", &model, STRESS).refused(UNREAD);
-    let analyses = analyses_in(&message);
-    assert!(
-        analyses.contains("thermal steady { load_cases = [load_case.heated] }"),
-        "{message}"
-    );
-    assert!(
-        analyses.contains("warmed; load_cases = [load_case.weighed]"),
-        "{message}"
-    );
-    // The heat raises the mean by q L^2 / 12 k = 18.52 K above the walls' 80 K.
-    Study::bar("293.15 K", "293.15 K", &model, &analyses).pushes_like(98.52);
-
-    // The step for the mechanical loads alone leaves the heating out of its load cases.
-    Study::bar("293.15 K", "293.15 K", &model, &step_without_heat(&message)).carries_its_weight();
-
-    let together = format!(
-        "{HOT_WALLS}{}{}
-    load_case both {{
-        include load.weight
-        include load.heating
-    }}",
-        WEIGHT.split("\n    load_case").next().unwrap(),
-        heating.split("\n    load_case").next().unwrap()
-    );
-    let message = Study::bar("293.15 K", "293.15 K", &together, STRESS).refused(UNREAD);
-    assert!(
-        message.contains("Split `load_case.both` first") && !message.contains(WITHOUT_HEAT),
-        "{message}"
-    );
 }
 
 /// Inputs that leave every body at the temperature the step gives it: no heat flows, so the
@@ -554,19 +694,6 @@ fn bodies_at_different_temperatures_name_every_unused_input() {
     );
 }
 
-/// A heat step whose temperature nothing takes: only the link is missing.
-#[test]
-fn an_unlinked_heat_step_is_named_in_the_line_to_write() {
-    let analyses = format!("analysis warm_up {{ thermal steady {{}} retain hot }}\n    {STRESS}");
-    let message = Study::bar("293.15 K", "293.15 K", HOT_WALLS, &analyses).refused(UNREAD);
-    assert!(
-        message.contains("`analysis stress after analysis.warm_up { thermomechanical preload { temperature = analysis.warm_up.state.hot } }`"),
-        "{message}"
-    );
-    // A structural step does not run beside the heat step.
-    assert!(!message.contains(WITHOUT_HEAT), "{message}");
-}
-
 /// Inputs that a heat step of the study reads stay accepted, and so do steps that need none.
 #[test]
 fn thermal_inputs_of_the_heat_step_and_of_structural_steps_stay_accepted() {
@@ -662,5 +789,12 @@ fn different_model_blocks_are_refused_only_when_the_step_reads_a_solved_temperat
         message.contains("`thermal { reference_temperature = 353.15 K }`"),
         "{message}"
     );
+    assert!(
+        message.contains("Write `reference_temperature = 293.15 K` in both"),
+        "{message}"
+    );
+    let mut same = differing(HOT_WALLS, HEAT_THEN_STRESS);
+    same.source = same.source.replace("353.15 K", "293.15 K");
+    same.pushes_like(80.0);
     differing(FIELD, STRESS).pushes_like(80.0);
 }

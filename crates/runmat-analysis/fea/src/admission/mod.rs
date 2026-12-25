@@ -14,6 +14,7 @@ mod registry;
 mod static_structure;
 mod structural;
 mod study;
+mod thermal_advice;
 mod thermal_stress;
 
 use std::fmt;
