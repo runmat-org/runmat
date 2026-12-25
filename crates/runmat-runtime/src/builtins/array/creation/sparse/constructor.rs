@@ -155,16 +155,7 @@ fn prepare_form(args: crate::call::BuiltinArguments) -> BuiltinResult<Constructi
                 columns.count(Vec::len),
                 values.count(TripletValues::len),
             ) {
-                let target = row_count.max(column_count).max(value_count);
-                if [row_count, column_count, value_count]
-                    .iter()
-                    .any(|&count| count != target && !(count == 1 && target > 1))
-                {
-                    return Err(sparse_error(
-                        &SPARSE_ERROR_INVALID_INPUT,
-                        "sparse: i, j, and v must have the same number of elements",
-                    ));
-                }
+                triplet_length([row_count, column_count, value_count])?;
             }
             if let Some((row_limit, col_limit)) = &dimensions {
                 for (indices, limit) in [(&rows, row_limit), (&columns, col_limit)] {

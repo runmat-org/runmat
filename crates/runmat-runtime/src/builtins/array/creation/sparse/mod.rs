@@ -2468,32 +2468,38 @@ fn sparse_from_logical_array(logical: &LogicalArray) -> BuiltinResult<SparseTens
         .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sparse: {err}")))
 }
 
+// A scalar expands to the common nonscalar length, including zero.
+fn triplet_length(counts: [usize; 3]) -> BuiltinResult<usize> {
+    let mut lengths = counts.into_iter().filter(|&n| n != 1);
+    let target = lengths.next().unwrap_or(1);
+    if lengths.any(|n| n != target) {
+        return Err(sparse_error(
+            &SPARSE_ERROR_INVALID_INPUT,
+            "sparse: i, j, and v must have the same number of elements",
+        ));
+    }
+    Ok(target)
+}
+
 fn sparse_from_parsed_triplets(
     rows_vec: Vec<usize>,
     cols_vec: Vec<usize>,
     values: TripletValues,
     dimensions: Option<(usize, usize)>,
 ) -> BuiltinResult<SparseTensor> {
-    let target_length = rows_vec.len().max(cols_vec.len()).max(values.len());
+    let target_length = triplet_length([rows_vec.len(), cols_vec.len(), values.len()])?;
 
-    let rows_vec = if rows_vec.len() == 1 && target_length > 1 {
+    let rows_vec = if rows_vec.len() == 1 && target_length != 1 {
         vec![rows_vec[0]; target_length]
     } else {
         rows_vec
     };
-    let cols_vec = if cols_vec.len() == 1 && target_length > 1 {
+    let cols_vec = if cols_vec.len() == 1 && target_length != 1 {
         vec![cols_vec[0]; target_length]
     } else {
         cols_vec
     };
     let values = values.expand_to(target_length)?;
-
-    if rows_vec.len() != cols_vec.len() || rows_vec.len() != values.len() {
-        return Err(sparse_error(
-            &SPARSE_ERROR_INVALID_INPUT,
-            "sparse: i, j, and v must have the same number of elements",
-        ));
-    }
 
     let explicit_dims = dimensions.is_some();
     let (mut rows, mut cols) = dimensions.unwrap_or((0, 0));
@@ -2621,7 +2627,7 @@ impl TripletValues {
     }
 
     fn expand_to(self, len: usize) -> BuiltinResult<Self> {
-        if self.len() != 1 || len <= 1 {
+        if self.len() != 1 || len == 1 {
             return Ok(self);
         }
         match self {
@@ -3672,6 +3678,22 @@ pub(crate) mod tests {
         assert_eq!(sparse.nnz(), 2);
         assert_eq!(sparse.get(0, 0), Some(7.0));
         assert_eq!(sparse.get(1, 2), Some(9.0));
+
+        let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
+        let zeros = expect_sparse(
+            sparse_builtin(vec![
+                empty.clone(),
+                empty.clone(),
+                Value::Num(1.0),
+                Value::Num(3.0),
+                Value::Num(4.0),
+            ])
+            .unwrap(),
+        );
+        assert_eq!(zeros.shape(), vec![3, 4]);
+        assert_eq!(zeros.nnz(), 0);
+        let pair = Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap());
+        assert!(sparse_builtin(vec![empty, Value::Num(1.), pair]).is_err());
     }
 
     #[test]
