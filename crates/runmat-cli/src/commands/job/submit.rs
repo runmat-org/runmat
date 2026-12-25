@@ -753,9 +753,24 @@ async fn wait_for_admission(
                     return Ok(admission);
                 }
             }
-            Err(error) => last_error = Some(error.to_string()),
+            Err(error) => {
+                last_error = Some(public_error(error));
+                // A run that has ended gets no machine any more.
+                if let Ok(run) = client.api().get_run(project_id, run_id).await {
+                    if let Some(end) = super::attach::end_without_result(&run) {
+                        bail!("{end}");
+                    }
+                }
+            }
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let run = client.api().get_run(project_id, run_id).await;
+    if let Some(end) = run
+        .ok()
+        .and_then(|run| super::attach::end_without_result(&run))
+    {
+        bail!("{end}");
     }
     bail!(
         "timed out waiting for an execution endpoint{}",
@@ -763,6 +778,144 @@ async fn wait_for_admission(
             .map(|error| format!(": {error}"))
             .unwrap_or_default()
     )
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::time::{Duration, Instant};
+
+    use runmat_server_client::execution::ExecutionClient;
+
+    const REFUSAL: &str = "You already have as many unfinished runs as your organization allows.";
+
+    /// A server that has a run without a machine.
+    fn serve(reason: serde_json::Value) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let resources = serde_json::json!({
+            "accelerators": [], "cpuMillicores": 1000, "maximumWallMillis": 1000,
+            "memoryBytes": 1, "scratchBytes": 1,
+        });
+        let mut run = serde_json::json!({
+            "id": "run", "orgId": "org", "projectId": "project", "submittedBy": "person",
+            "clusterId": "cluster", "queue": "default", "projectRevision": "revision",
+            "bundleCiphertextSizeClass": "small", "compatibilityFingerprints": {},
+            "resources": resources, "workerCount": 0, "workerResources": resources,
+            "billingState": "none", "reservedCoreMicroHours": 0, "state": "failed",
+            "version": 1, "createdAt": "2020-01-01T00:00:00Z",
+            "updatedAt": "2020-01-01T00:00:00Z",
+        });
+        run.as_object_mut()
+            .unwrap()
+            .extend(reason.as_object().unwrap().clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                let request = lines.next().unwrap().unwrap();
+                while !lines.next().unwrap().unwrap().is_empty() {}
+                let (status, body) = if request.contains("/admission") {
+                    let error = serde_json::json!({"error": {"code": "x", "message": REFUSAL, "requestId": "x"}});
+                    ("409 Conflict", error.to_string())
+                } else {
+                    ("200 OK", run.to_string())
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        address
+    }
+
+    async fn refusal(reason: serde_json::Value) -> String {
+        let client = ExecutionClient::new(&serve(reason), "token").unwrap();
+        let begin = Instant::now();
+        let error = super::wait_for_admission(&client, "project", "run")
+            .await
+            .unwrap_err();
+        assert!(begin.elapsed() < Duration::from_secs(5));
+        error.to_string()
+    }
+
+    #[tokio::test]
+    async fn a_refusal_is_the_sentence_of_the_server() {
+        let client = ExecutionClient::new(&serve(serde_json::json!({})), "token").unwrap();
+        let answer = client.api().get_run_admission("project", "run").await;
+        assert_eq!(
+            super::public_error(answer.unwrap_err()).to_string(),
+            REFUSAL
+        );
+    }
+
+    #[tokio::test]
+    async fn an_outage_of_the_server_does_not_end_the_command() {
+        let address = serve(serde_json::json!({"state": "running"}));
+        let target = address.trim_start_matches("http://").to_owned();
+        let front = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = format!("http://{}", front.local_addr().unwrap());
+        let client = ExecutionClient::new(&client, "token").unwrap();
+        // The first request loses its connection, the second meets a gateway without a server.
+        std::thread::spawn(move || {
+            drop(front.accept().unwrap());
+            for answer in [Some("502 Bad Gateway"), None] {
+                let mut stream = front.accept().unwrap().0;
+                let mut request = Vec::new();
+                for line in BufReader::new(stream.try_clone().unwrap()).lines() {
+                    let line = line.unwrap();
+                    request.extend_from_slice(line.as_bytes());
+                    request.extend_from_slice(b"\r\n");
+                    if line.is_empty() {
+                        break;
+                    }
+                }
+                if let Some(status) = answer {
+                    write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                } else {
+                    let mut server = std::net::TcpStream::connect(&target).unwrap();
+                    server.write_all(&request).unwrap();
+                    std::io::copy(&mut server, &mut stream).unwrap();
+                }
+            }
+        });
+        let long = Duration::from_secs(60);
+        let run = crate::commands::job::attach::follow(&client, "project", "run", long)
+            .await
+            .unwrap();
+        assert_eq!(run.state, "running");
+
+        let nobody = ExecutionClient::new("http://127.0.0.1:9", "token").unwrap();
+        let short = Duration::from_secs(2);
+        let error = crate::commands::job::attach::follow(&nobody, "project", "run", short).await;
+        assert!(error
+            .unwrap_err()
+            .to_string()
+            .contains("doesn't stop the run"));
+    }
+
+    #[tokio::test]
+    async fn a_run_without_a_machine_ends_the_wait_with_its_reason() {
+        let text = refusal(serde_json::json!({"reasonCode": "allocation-failed"})).await;
+        assert!(
+            text.starts_with("No machine of the cluster can take this run now."),
+            "{text}"
+        );
+        let sentence = "All machines are busy.";
+        let reason = serde_json::json!({
+            "reasonCode": "allocation-failed", "reasonMessage": sentence,
+        });
+        assert_eq!(refusal(reason).await, sentence);
+        let text = refusal(serde_json::json!({"state": "cancelled"})).await;
+        assert_eq!(text, "The run was cancelled.");
+    }
 }
 
 fn verify_evidence(

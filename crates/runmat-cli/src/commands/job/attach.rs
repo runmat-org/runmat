@@ -14,6 +14,9 @@ use runmat_server_client::execution::{public_error, ExecutionClient};
 use super::large_result::{summary, ResultJson, RunObjects};
 use super::secret;
 
+/// How long a command that follows a run waits for a server that does not answer.
+const PATIENCE: Duration = Duration::from_secs(15 * 60);
+
 pub async fn list(
     project: Option<uuid::Uuid>,
     limit: Option<u32>,
@@ -92,12 +95,7 @@ pub(crate) async fn await_outputs(run_id: &str) -> Result<ProgramExecutionOutput
 async fn await_outputs_of(run_id: &str, time_option: bool) -> Result<ProgramExecutionOutputs> {
     let (client, saved) = saved_client(run_id).await?;
     loop {
-        let run = client
-            .api()
-            .get_run(&saved.project_id, run_id)
-            .await
-            .map_err(public_error)?
-            .into_inner();
+        let run = follow(&client, &saved.project_id, run_id, PATIENCE).await?;
         if !terminal(&run.state) {
             tokio::time::sleep(Duration::from_secs(1)).await;
             continue;
@@ -166,12 +164,7 @@ fn run_objects<'a>(
 pub async fn attach(run_id: &str, no_follow: bool, json: bool) -> Result<()> {
     let (client, saved) = saved_client(run_id).await?;
     loop {
-        let run = client
-            .api()
-            .get_run(&saved.project_id, run_id)
-            .await
-            .map_err(public_error)?
-            .into_inner();
+        let run = follow(&client, &saved.project_id, run_id, PATIENCE).await?;
         if terminal(&run.state) {
             return print_terminal(&client, &saved, run, json).await;
         }
@@ -427,6 +420,46 @@ async fn diagnostic(
     String::from_utf8(text).context("remote diagnostic is not valid UTF-8")
 }
 
+/// Read the state of a run that this command follows. An outage of the server does not stop the
+/// run, so it ends the command only after `patience`.
+pub(super) async fn follow(
+    client: &ExecutionClient,
+    project_id: &str,
+    run_id: &str,
+    patience: Duration,
+) -> Result<runmat_server_client::execution::RunResponse> {
+    let begin = tokio::time::Instant::now();
+    let mut pause = Duration::from_secs(1);
+    let mut told = false;
+    loop {
+        let error = match client.api().get_run(project_id, run_id).await {
+            Ok(run) => return Ok(run.into_inner()),
+            Err(error) => error,
+        };
+        let unreachable = match error.status() {
+            Some(status) => matches!(status.as_u16(), 429 | 502 | 503 | 504),
+            None => matches!(
+                error,
+                runmat_server_client::public_api::Error::CommunicationError(_)
+            ),
+        };
+        if !unreachable {
+            return Err(public_error(error));
+        }
+        if begin.elapsed() >= patience {
+            bail!(
+                "The server can't be reached. This doesn't stop the run. See its result later with `runmat job attach {run_id}`."
+            );
+        }
+        if !told {
+            eprintln!("The server can't be reached. This doesn't stop the run. Trying again.");
+            told = true;
+        }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(Duration::from_secs(15));
+    }
+}
+
 /// Why a run ended without a result. A server that knows a sentence for the reason sends it.
 fn end_text(run: &runmat_server_client::execution::RunResponse) -> String {
     if run.reason_code.as_deref() == Some("cluster-time-over") {
@@ -460,6 +493,13 @@ fn cluster_time_reached(maximum_wall_millis: i64, time_option: bool) -> String {
     format!("The run reached the end of its cluster time of {time}.{hint}")
 }
 
+/// Why `run` ended, if it has ended without a result.
+pub(super) fn end_without_result(
+    run: &runmat_server_client::execution::RunResponse,
+) -> Option<String> {
+    (terminal(&run.state) && run.result_artifact_id.is_none()).then(|| end_text(run))
+}
+
 /// A reason that the server or the node agent gave because the run could not send a message of
 /// its own.
 fn reason_text(code: &str) -> Option<&'static str> {
@@ -481,6 +521,12 @@ fn reason_text(code: &str) -> Option<&'static str> {
         ),
         "worker-lost" => Some(
             "A worker of the run stopped answering, so the run was ended. Send the run again.",
+        ),
+        "request-exceeds-nodes" => {
+            Some("No machine of this cluster is large enough for this run.")
+        }
+        "allocation-failed" => Some(
+            "No machine of the cluster can take this run now. The machines may be busy, or none has enough memory. Send it again later, or request less memory.",
         ),
         _ => None,
     }

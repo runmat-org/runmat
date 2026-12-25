@@ -21,8 +21,24 @@ pub use trust::RemoteEndpointTrust;
 
 pub type RunResponse = public_api::types::RunResponse;
 
-pub fn public_error<T: std::fmt::Debug>(error: public_api::Error<T>) -> anyhow::Error {
-    crate::auth::map_public_error(error)
+/// What a person reads about a refused request: the sentence of the server, if it sent one.
+pub fn public_error<T: std::fmt::Debug + serde::Serialize>(
+    error: public_api::Error<T>,
+) -> anyhow::Error {
+    match error {
+        public_api::Error::ErrorResponse(answer) => {
+            let status = answer.status();
+            let body = serde_json::to_value(answer.into_inner()).unwrap_or_default();
+            match body["error"]["message"].as_str() {
+                Some(message) if !message.is_empty() => anyhow::anyhow!("{message}"),
+                _ => anyhow::anyhow!("the server answered {status}"),
+            }
+        }
+        public_api::Error::UnexpectedResponse(answer) => {
+            anyhow::anyhow!("the server answered {}", answer.status())
+        }
+        error => crate::auth::map_public_error(error),
+    }
 }
 
 pub(crate) fn to_i64(value: u64, field: &str) -> Result<i64> {
