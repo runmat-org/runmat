@@ -378,12 +378,12 @@ fn every_refusal_says_why_and_its_advice_gives_the_stress_by_hand() {
     let weight = WEIGHT.split("\n    load_case").next().unwrap();
     let heating = "
     load heating { heat_generation on geometry.bar.region.body = 10000 W/m^3 }";
-    let walls = "calculates no temperature and ignores thermal constraint `hot_a` and thermal constraint `hot_b`, so every body would stay at 293.15 K and have no thermal stress.";
+    let walls = "calculates no temperature and ignores thermal constraints `hot_a` and `hot_b`, so every body would stay at 293.15 K and would have no thermal stress.";
     let nonlinear =
         "analysis stress { thermomechanical nonlinear { start_load_factor = 0; end_load_factor = 1 } }";
     let heat_and_stress =
         format!("analysis heat {{ thermal steady {{}} retain warmed }}\n    {STRESS}");
-    let unlinked = "doesn't read the temperature that analysis `heat` solves, so every body would stay at 293.15 K and have no thermal stress.";
+    let unlinked = "doesn't read the temperature that analysis `heat` solves, so every body would stay at 293.15 K and would have no thermal stress.";
     for (model, analyses, why, warmer_k) in [
         (HOT_WALLS.to_string(), STRESS, walls, 80.0),
         (format!("{HOT_WALLS}{WEIGHT}"), STRESS, walls, 80.0),
@@ -392,7 +392,7 @@ fn every_refusal_says_why_and_its_advice_gives_the_stress_by_hand() {
         (HOT_AIR.to_string(), STRESS, "ignores thermal boundary `film`, so", 80.0),
         (format!("{HOT_AIR}{WEIGHT}"), STRESS, "ignores thermal boundary `film`, so", 80.0),
         // All heat leaves through the film: 1000 W/m^2 over 1000 W/m^2/K is 1 K.
-        (format!("{HOT_AIR}{FLUX}{WEIGHT}"), STRESS, "`film` and thermal boundary `flux`, so", 81.0),
+        (format!("{HOT_AIR}{FLUX}{WEIGHT}"), STRESS, "thermal boundaries `film` and `flux`, so", 81.0),
         // The heat raises the mean by q L^2 / 12 k = 18.52 K above the walls' 80 K.
         (
             format!("{HOT_WALLS}{WEIGHT}{heating}\n    load_case heated {{ include load.heating }}"),
@@ -461,7 +461,7 @@ fn check_and_run_print_the_reason_and_one_line_for_each_way_out() {
         &format!("{HOT_WALLS}{WEIGHT}"),
         STRESS,
     );
-    let expected = "analysis `stress` would give wrong stresses: it calculates no temperature and ignores thermal constraint `hot_a` and thermal constraint `hot_b`, so every body would stay at 293.15 K and have no thermal stress.
+    let expected = "analysis `stress` would give wrong stresses: it calculates no temperature and ignores thermal constraints `hot_a` and `hot_b`, so every body would stay at 293.15 K and would have no thermal stress.
 To include the heat: add `analysis heat { thermal steady { load_cases = [] } retain warmed }`, and replace `analysis stress` with `analysis stress after analysis.heat { thermomechanical preload { temperature = analysis.heat.state.warmed; load_cases = [load_case.weighed] } }`.
 If you know the temperature: keep the analysis, and add `load warm { temperature_field on <region> = <temperature> }` for each body to the model, and `include load.warm` to `load_case.weighed`.
 To leave the heat out: replace `analysis stress` with `analysis stress { structural static { load_cases = [load_case.weighed] } }`.";
@@ -567,7 +567,7 @@ fn thermal_inputs_that_change_no_temperature_stay_accepted() {
     );
     bar(&format!("{}{FIELD}", inputs(293.15))).pushes_like_and_warns(
         80.0,
-        &["Analysis `stress` takes its temperature from `load.warm` and doesn't use thermal constraint `held`, thermal boundary `film` and thermal boundary `sky`. To use them, solve the temperature in a thermal step first."],
+        &["Analysis `stress` takes its temperature from `load.warm` and doesn't use thermal constraint `held` and thermal boundaries `film` and `sky`. To use them, solve the temperature in a thermal step first."],
     );
     // Without expansion no temperature causes a stress.
     let mut rigid = bar(&format!("{HOT_WALLS}{WEIGHT}"));
@@ -581,10 +581,7 @@ fn thermal_inputs_that_change_no_temperature_stay_accepted() {
 #[test]
 fn a_field_decides_the_temperature_and_the_result_names_the_unused_inputs() {
     for (input, name) in [
-        (
-            HOT_WALLS,
-            "thermal constraint `hot_a` and thermal constraint `hot_b`",
-        ),
+        (HOT_WALLS, "thermal constraints `hot_a` and `hot_b`"),
         (HOT_AIR, "thermal boundary `film`"),
         (FLUX, "thermal boundary `flux`"),
         (SKY, "thermal boundary `sky`"),

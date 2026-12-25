@@ -262,7 +262,7 @@ fn unused_inputs(
         return None;
     }
     let step = step.step_id.as_str();
-    let named = listed(&inputs);
+    let named = named(&inputs);
     let temperature = if prescribed.fields.is_empty() {
         format!("Analysis `{step}` has no `temperature_field`, so its bodies are at the model's {}. It doesn't use {named}", kelvin(reference_k))
     } else {
@@ -338,6 +338,31 @@ pub(super) fn listed(items: &[String]) -> String {
         [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
         _ => items.concat(),
     }
+}
+
+/// Inputs such as "thermal constraint `hot_a`", with the kind written once for each group.
+fn named(inputs: &[String]) -> String {
+    let mut groups = Vec::<(&str, Vec<String>)>::new();
+    for input in inputs {
+        let (kind, name) = input.split_once(" `").unwrap_or((input, ""));
+        let name = format!("`{name}");
+        match groups.iter_mut().find(|(known, _)| *known == kind) {
+            Some((_, names)) => names.push(name),
+            None => groups.push((kind, vec![name])),
+        }
+    }
+    let groups = groups
+        .into_iter()
+        .map(|(kind, names)| {
+            let kind = match (names.len(), kind.strip_suffix('y')) {
+                (1, _) => kind.to_string(),
+                (_, Some(stem)) => format!("{stem}ies"),
+                (_, None) => format!("{kind}s"),
+            };
+            format!("{kind} {}", listed(&names))
+        })
+        .collect::<Vec<_>>();
+    listed(&groups)
 }
 
 /// Two authored temperatures are the same when they differ by unit conversion rounding only.
@@ -435,7 +460,7 @@ fn admit_thermal_inputs(
             "doesn't read the temperature that analysis `{}` solves",
             heat.step_id.as_str()
         ),
-        None => format!("calculates no temperature and ignores {}", listed(&ignored)),
+        None => format!("calculates no temperature and ignores {}", named(&ignored)),
     };
     // A signal may leave the bodies as they are, so its effect is not claimed.
     let claim = if wrong {
@@ -445,7 +470,7 @@ fn admit_thermal_inputs(
     };
     let held = temperature_k.map_or("the reference temperature".into(), kelvin);
     let message = format!(
-        "analysis `{}` {claim}{cause}, so every body would stay at {held} and have no thermal stress.\n{}",
+        "analysis `{}` {claim}{cause}, so every body would stay at {held} and would have no thermal stress.\n{}",
         step.step_id.as_str(),
         advice(realized, step, SteadyHeat::of(&inputs), stress_free_k)
     );
@@ -559,6 +584,27 @@ mod tests {
         assert!(!ThermalInput::Towards(&warm).changes(Some(293.15)));
         assert!(!ThermalInput::Towards(&warm).changes(None));
         assert!(!ThermalInput::Towards(&PrescribedValue::Signal(signal())).changes(Some(293.15)));
+    }
+
+    #[test]
+    fn inputs_of_one_kind_are_named_together() {
+        let inputs = [
+            "thermal constraint `hot_a`",
+            "thermal constraint `hot_b`",
+            "thermal boundary `film`",
+            "thermal boundary `sky`",
+            "thermal boundary `flux`",
+        ]
+        .map(String::from);
+        assert_eq!(named(&inputs[..1]), "thermal constraint `hot_a`");
+        assert_eq!(
+            named(&inputs[1..3]),
+            "thermal constraint `hot_b` and thermal boundary `film`"
+        );
+        assert_eq!(
+            named(&inputs),
+            "thermal constraints `hot_a` and `hot_b` and thermal boundaries `film`, `sky` and `flux`"
+        );
     }
 
     #[test]
