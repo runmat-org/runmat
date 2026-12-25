@@ -1166,7 +1166,9 @@
         "FEA-COUPLING-THERMOELASTIC-001"
       ],
       "docs": [
-        "language/reference/declarations.md"
+        "guides/thermal-stress.md",
+        "language/reference/declarations.md",
+        "physics/thermomechanical.md"
       ]
     },
     {
