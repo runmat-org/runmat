@@ -432,6 +432,8 @@ fn axis_command_modes_rewrite_to_string_args() {
         "axis tight",
         "axis equal",
         "axis square;",
+        "axis normal",
+        "axis vis3d;",
         "axis image",
         "axis ij",
         "axis xy",

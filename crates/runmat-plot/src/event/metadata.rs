@@ -266,6 +266,10 @@ impl From<SerializedLegendStyle> for LegendStyle {
 pub struct SerializedAxesMetadata {
     #[serde(default, skip_serializing_if = "is_false")]
     pub square_plot_box: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_plot_box: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub camera_view_angle_manual: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub retired: bool,
     #[serde(default, skip_serializing_if = "AxesPresentation::is_plot")]

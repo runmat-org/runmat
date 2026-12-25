@@ -333,6 +333,8 @@ pub struct AxesMetadata {
     pub box_enabled: bool,
     pub axis_equal: bool,
     pub square_plot_box: bool,
+    pub frozen_plot_box: Option<[f64; 3]>,
+    pub camera_view_angle_manual: bool,
     pub data_aspect_ratio: [f64; 3],
     pub data_aspect_ratio_mode: String,
     pub legend_enabled: bool,
@@ -755,6 +757,8 @@ impl Figure {
             box_enabled: true,
             axis_equal: false,
             square_plot_box: false,
+            frozen_plot_box: None,
+            camera_view_angle_manual: false,
             data_aspect_ratio: [1.0, 1.0, 1.0],
             data_aspect_ratio_mode: "auto".into(),
             // As in MATLAB, a legend is shown only once `legend` is called.
@@ -2301,6 +2305,42 @@ impl Figure {
         self.set_axes_axis_equal(self.active_axes_index, enabled);
         self.dirty = true;
     }
+    /// Preserve the renderer's current per-axis scale through view changes.
+    pub fn freeze_axes_aspect(&mut self, axes_index: usize) {
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        let bounds = self.data_bounds_for_axes(axes_index);
+        let meta = &mut self.axes_metadata[axes_index];
+        if meta.frozen_plot_box.is_some() {
+            return;
+        }
+        let display = display_bounds_3d(bounds, Some(meta));
+        let spans: [f64; 3] = std::array::from_fn(|i| {
+            let span = f64::from(display.max[i]) - f64::from(display.min[i]);
+            if span.is_finite() && span > 0.0 {
+                span
+            } else {
+                1.0
+            }
+        });
+        // Automatic 3-D scaling maps each full data range to one box edge.
+        // A manually chosen data ratio determines the relative edge lengths.
+        let ratio = if meta.data_aspect_ratio_mode == "manual" || meta.axis_equal {
+            meta.data_aspect_ratio
+        } else {
+            let shortest = spans.into_iter().fold(f64::INFINITY, f64::min);
+            spans.map(|span| span / shortest)
+        };
+        let edges: [f64; 3] = std::array::from_fn(|i| spans[i] / ratio[i]);
+        let shortest = edges.into_iter().fold(f64::INFINITY, f64::min);
+        let box_ratio = edges.map(|edge| edge / shortest);
+        meta.frozen_plot_box = Some(box_ratio);
+        meta.camera_view_angle_manual = true;
+        meta.data_aspect_ratio = ratio;
+        meta.data_aspect_ratio_mode = "manual".into();
+        self.refresh_prepared_tick_readback(axes_index);
+        self.dirty = true;
+    }
+
     pub fn set_square_plot_box(&mut self, axes_index: usize) {
         self.set_axes_axis_equal(axes_index, false);
         self.axes_metadata[axes_index].square_plot_box = true;
@@ -2310,6 +2350,7 @@ impl Figure {
         self.ensure_axes_metadata_capacity(axes_index + 1);
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
             meta.square_plot_box = false;
+            meta.frozen_plot_box = None;
             meta.axis_equal = enabled;
             meta.data_aspect_ratio_mode = if enabled { "manual" } else { "auto" }.into();
             if enabled {
@@ -2332,6 +2373,7 @@ impl Figure {
         self.ensure_axes_metadata_capacity(axes_index + 1);
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
             meta.square_plot_box = false;
+            meta.frozen_plot_box = None;
             meta.data_aspect_ratio = ratio;
             meta.data_aspect_ratio_mode = mode.into();
             meta.axis_equal = meta.data_aspect_ratio_mode == "manual" && ratio == [1.0, 1.0, 1.0];
@@ -5051,7 +5093,26 @@ mod tests {
         let mut figure = Figure::new();
         figure.set_subplot_grid(1, 2);
         figure.set_axes_zlabel(1, "Height");
+        figure.set_axes_limits(1, Some((0., 8.)), Some((0., 4.)));
+        figure.set_axes_z_limits(1, Some((-2., 2.)));
+        figure.freeze_axes_aspect(1);
         figure.set_axes_view(1, 45.0, 20.0);
+        let right = figure.axes_metadata(1).unwrap();
+        assert_eq!(right.data_aspect_ratio, [2., 1., 1.]);
+        assert_eq!(right.frozen_plot_box, Some([1.; 3]));
+        assert!(right.camera_view_angle_manual);
+        assert!(!figure.axes_metadata(0).unwrap().camera_view_angle_manual);
+        figure.set_axes_axis_equal(1, true);
+        figure.freeze_axes_aspect(1);
+        assert_eq!(
+            figure.axes_metadata(1).unwrap().frozen_plot_box,
+            Some([2., 1., 1.])
+        );
+        figure.set_axes_axis_equal(1, false);
+        let right = figure.axes_metadata(1).unwrap();
+        assert_eq!(right.frozen_plot_box, None);
+        assert_eq!(right.data_aspect_ratio_mode, "auto");
+        assert_eq!(right.x_limits, Some((0., 8.)));
 
         assert_eq!(figure.axes_metadata(0).unwrap().z_label, None);
         assert_eq!(

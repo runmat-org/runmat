@@ -209,6 +209,21 @@ fn render(
         }
         Ok(Value::Num(handle.as_u32() as f64))
     };
+    let box_mode = || {
+        Value::string(if meta.square_plot_box || meta.frozen_plot_box.is_some() {
+            "manual"
+        } else {
+            "auto"
+        })
+    };
+    let box_ratio = || tensor_from_vec(meta.frozen_plot_box.unwrap_or([1.0; 3]).to_vec());
+    let camera_mode = || {
+        Value::string(if meta.camera_view_angle_manual {
+            "manual"
+        } else {
+            "auto"
+        })
+    };
     let result = match property {
         None => {
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
@@ -258,6 +273,9 @@ fn render(
             );
             st.insert("Box", Value::Bool(meta.box_enabled));
             st.insert("AxisEqual", Value::Bool(meta.axis_equal));
+            st.insert("PlotBoxAspectRatio", box_ratio());
+            st.insert("PlotBoxAspectRatioMode", box_mode());
+            st.insert("CameraViewAngleMode", camera_mode());
             st.insert(
                 "DataAspectRatio",
                 tensor_from_vec(meta.data_aspect_ratio.to_vec()),
@@ -361,6 +379,9 @@ fn render(
         Some("legend") => Ok(object(PlotObjectKind::Legend)),
         Some("xaxis") => Ok(object(PlotObjectKind::XAxis)),
         Some("yaxis") => Ok(object(PlotObjectKind::YAxis)),
+        Some("plotboxaspectratio") => Ok(box_ratio()),
+        Some("plotboxaspectratiomode") => Ok(box_mode()),
+        Some("cameraviewanglemode") => Ok(camera_mode()),
         Some("xlim") => displayed_limit(AxesLimitProperty::X),
         Some("ylim") => displayed_limit(AxesLimitProperty::Y),
         Some("zlim") => displayed_limit(AxesLimitProperty::Z),

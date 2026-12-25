@@ -351,7 +351,8 @@ fn axis_rejects_resident_limits_before_provider_access() {
 fn axis_accepts_common_command_modes() {
     let _guard = setup();
     for mode in [
-        "equal", "auto", "tight", "image", "manual", "ij", "xy", "on", "off",
+        "equal", "square", "vis3d", "normal", "auto", "tight", "image", "manual", "ij", "xy", "on",
+        "off",
     ] {
         axis_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::String(mode.into())],

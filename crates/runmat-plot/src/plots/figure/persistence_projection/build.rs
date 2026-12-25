@@ -259,6 +259,8 @@ fn project_axes_metadata(
         box_enabled: source.box_enabled,
         axis_equal: source.axis_equal,
         square_plot_box: source.square_plot_box,
+        frozen_plot_box: source.frozen_plot_box,
+        camera_view_angle_manual: source.camera_view_angle_manual,
         data_aspect_ratio: source.data_aspect_ratio,
         data_aspect_ratio_mode: source.data_aspect_ratio_mode.clone(),
         legend_enabled: selected(FigureDecoration::Legend) && source.legend_enabled,

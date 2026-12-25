@@ -227,6 +227,9 @@ impl PlotRenderer {
     /// (`axis equal`, `daspect`); `None` when the box stretches to fill.
     pub fn overlay_plot_box_aspect_for_axes(&self, axes_index: usize) -> Option<f64> {
         let meta = self.last_figure.as_ref()?.axes_metadata(axes_index)?;
+        if let Some([x, y, _]) = meta.frozen_plot_box {
+            return Some(x / y);
+        }
         if meta.square_plot_box {
             return Some(1.);
         }

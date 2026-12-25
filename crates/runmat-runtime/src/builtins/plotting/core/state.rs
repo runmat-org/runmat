@@ -2259,24 +2259,23 @@ pub fn toggle_box() -> bool {
 }
 
 pub fn set_axis_equal(enabled: bool) {
-    set_axis_geometry(enabled, false);
+    set_axis_geometry(|figure, axes| figure.set_axes_axis_equal(axes, enabled));
 }
 
 pub fn set_axis_square() {
-    set_axis_geometry(false, true);
+    set_axis_geometry(|figure, axes| figure.set_square_plot_box(axes));
+}
+pub fn freeze_axis_aspect() {
+    set_axis_geometry(|figure, axes| figure.freeze_axes_aspect(axes));
 }
 
-fn set_axis_geometry(enabled: bool, square: bool) {
+fn set_axis_geometry(apply: impl FnOnce(&mut runmat_plot::plots::Figure, usize)) {
     let (handle, figure_clone) = {
         let mut reg = registry();
         let handle = reg.current;
         let state = get_state_mut(&mut reg, handle);
         let axes = state.active_axes;
-        if square {
-            state.figure.set_square_plot_box(axes);
-        } else {
-            state.figure.set_axes_axis_equal(axes, enabled);
-        }
+        apply(&mut state.figure, axes);
         state.revision = state.revision.wrapping_add(1);
         (handle, state.figure.clone())
     };

@@ -69,6 +69,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             if !matches!(
                 text.trim().to_ascii_lowercase().as_str(),
                 "square"
+                    | "normal"
+                    | "vis3d"
                     | "equal"
                     | "auto"
                     | "tight"

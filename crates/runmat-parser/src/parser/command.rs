@@ -65,7 +65,8 @@ const COMMAND_VERBS: &[CommandVerb] = &[
         name: "axis",
         arg_kind: CommandArgKind::Keyword {
             allowed: &[
-                "auto", "manual", "tight", "equal", "square", "image", "ij", "xy", "on", "off",
+                "auto", "manual", "tight", "equal", "square", "normal", "vis3d", "image", "ij",
+                "xy", "on", "off",
             ],
             optional: false,
         },

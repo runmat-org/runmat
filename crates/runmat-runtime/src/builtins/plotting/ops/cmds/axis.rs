@@ -127,6 +127,14 @@ pub fn axis_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
         return Err(axis_invalid_argument());
     };
     match mode.trim() {
+        "normal" => {
+            set_axis_equal(false);
+            Ok(Value::Bool(true))
+        }
+        "vis3d" => {
+            crate::builtins::plotting::state::freeze_axis_aspect();
+            Ok(Value::Bool(true))
+        }
         "square" => {
             crate::builtins::plotting::state::set_axis_square();
             Ok(Value::Bool(true))
