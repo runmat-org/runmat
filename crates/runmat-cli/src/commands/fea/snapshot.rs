@@ -113,9 +113,10 @@ async fn write_snapshot(
                     .evidence
                     .as_ref()
                     .and_then(|evidence| evidence.source_field_id.as_ref())
-                    .filter(|_| assessment.run_id.as_deref() == Some(run.run_id.as_str()));
+                    .filter(|_| assessment.run_id.as_deref() == Some(run.run_id.as_str()))
+                    .map(|id| runmat_runtime::analysis::shown_field_id(id).into_owned());
                 if let Some(id) = read.filter(|id| !ids.contains(id)) {
-                    ids.push(id.clone());
+                    ids.push(id);
                 }
             }
             (run.run_id.clone(), ids)

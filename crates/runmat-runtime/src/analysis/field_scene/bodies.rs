@@ -3,6 +3,7 @@
 //! translucent grey context; hidden bodies are left out.
 use super::regions::{RegionDraw, ViewRegions, BODY_REGION_TAG};
 use super::{field_magnitude, FieldData};
+use crate::analysis::second_side::seen_by;
 use crate::analysis::{AnalysisFieldLocation, AnalysisRenderMesh};
 use glam::Vec4;
 use runmat_plot::core::{AlphaMode, Material, Vertex};
@@ -137,6 +138,11 @@ pub(super) fn triangle_corner_samples(
     triangle: &[u32; 3],
     element_stride: usize,
 ) -> Result<[Option<f64>; 3], String> {
+    let on_second_side = mesh
+        .second_side
+        .as_ref()
+        .is_some_and(|side| side.holds_triangle(triangle_index));
+    let field = seen_by(field, field.second_side.as_deref(), on_second_side);
     let mut samples = [None; 3];
     for corner in 0..3 {
         let entity = match field.location {

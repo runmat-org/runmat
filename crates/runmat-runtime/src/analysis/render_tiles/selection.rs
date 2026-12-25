@@ -122,6 +122,11 @@ impl RenderTileIndex {
             volume_element_count: self.volume_element_count,
             mesh_count: self.meshes.len(),
             field_summaries: self.field_summaries.clone(),
+            second_sides: self
+                .meshes
+                .iter()
+                .map(|mesh| mesh.second_side.clone())
+                .collect(),
             model_bounds,
             nodes: plan
                 .nodes

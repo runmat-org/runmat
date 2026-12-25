@@ -10,9 +10,9 @@ use runmat_analysis_fea::results::field::RecoveredFieldSample;
 use runmat_plot::field_volume::Reduction;
 use runmat_runtime::analysis::field_scene::volume::VolumeViewKind;
 use runmat_runtime::analysis::{
-    analysis_field_page_by_run_id_op, AnalysisFieldDescriptor, AnalysisFieldLocation,
-    AnalysisFieldPageValues, AnalysisFieldRequestOptions, AnalysisFieldSelection,
-    AnalysisResultsData,
+    analysis_field_page_by_run_id_op, shown_field_id, AnalysisFieldDescriptor,
+    AnalysisFieldLocation, AnalysisFieldPageValues, AnalysisFieldRequestOptions,
+    AnalysisFieldSelection, AnalysisResultsData,
 };
 use runmat_runtime::operations::OperationContext;
 
@@ -384,9 +384,11 @@ const AMPLITUDE_OR_REAL: &[R] = &[R::Real, R::Magnitude, R::Complex];
 
 /// A solved field on the mesh: values at nodes or elements of the solver mesh. Authored
 /// study outputs republish solved fields under authored names with no physics family; the
-/// figure shows the solved field itself.
+/// figure shows the solved field itself. The values on the second side of a thermal joint are
+/// shown with the temperature field they belong to, never on their own.
 fn drawable(descriptor: &AnalysisFieldDescriptor) -> bool {
     descriptor.family != "unknown"
+        && shown_field_id(&descriptor.field_id) == descriptor.field_id
         && matches!(
             descriptor.location,
             AnalysisFieldLocation::Node | AnalysisFieldLocation::Element
@@ -1925,6 +1927,29 @@ pub(super) mod tests {
             assert_eq!(shown.shape, "undeformed");
         }
         assert_eq!(view(&profile, "temperature").label, "Temperature");
+    }
+
+    /// Beside a thermal joint a run also publishes the temperatures of the joint's second side:
+    /// the temperature views draw the temperature field, which shows each body its own side.
+    #[test]
+    fn a_joint_run_shows_its_temperature_field() {
+        for (first, second) in [
+            ("cht.temperature", "cht.interface_second_side_temperature"),
+            (
+                "thermal.temperature.0",
+                "thermal.interface_second_side_temperature.0",
+            ),
+        ] {
+            let layout = || AnalysisFieldLayout::scalar(Q::Temperature, FieldLocation::Node);
+            let fields = [
+                published(first, layout(), vec![4]),
+                published(second, layout(), vec![4]),
+            ];
+            let profile =
+                CaptureProfile::from_published(&[("run", &fields)], &Values::default()).unwrap();
+            assert_eq!(field_of(view(&profile, "temperature")), first);
+            assert_eq!(field_of(view(&profile, "temperature-section")), first);
+        }
     }
 
     /// Thermal transient: the end of the transient, titled with its retained time; heat flux

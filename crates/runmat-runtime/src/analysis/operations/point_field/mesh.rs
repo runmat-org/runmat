@@ -106,6 +106,13 @@ impl PointMesh {
         }
     }
 
+    /// Whether each volume element reads the second side of `field`; `None` for a field with one
+    /// value per node.
+    pub fn second_side_elements(&self, field: &SelectedField) -> Option<Vec<bool>> {
+        let side = field.second_side.as_ref()?;
+        Some(second_side::elements(&self.artifact, &side.bodies))
+    }
+
     pub fn corner_centroid(&self, element: usize) -> [f64; 3] {
         let corners = &self.elements[element][..4];
         let mut sum = [0.0; 3];

@@ -28,6 +28,32 @@ pub struct AnalysisRenderMesh {
     pub vertex_volume_node_indices: Vec<Option<usize>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triangle_volume_element_indices: Vec<Option<usize>>,
+    /// Present only when the run has a joint with one temperature on each side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_side: Option<AnalysisSecondSide>,
+}
+
+/// The second side of a run's joints with a thermal resistance or conductance: which bodies lie
+/// there and which fields have values of their own there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnalysisSecondSide {
+    /// The solver mesh regions on this side.
+    pub bodies: Vec<runmat_geometry_core::PersistentEntityId>,
+    /// The run's temperature fields, and the study outputs that republish one unchanged, each
+    /// with the field that holds its values on this side.
+    pub fields: Vec<AnalysisTwoSidedField>,
+    /// The surface triangles drawn as part of these bodies, in ascending order.
+    pub triangles: Vec<AnalysisRenderTriangleRange>,
+}
+
+/// A field with a value on each side of the run's joints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnalysisTwoSidedField {
+    pub field_id: String,
+    /// The field with the values on the second side; it agrees with `field_id` off the joints.
+    pub second_side_field_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

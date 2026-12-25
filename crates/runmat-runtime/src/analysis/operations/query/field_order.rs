@@ -2,8 +2,10 @@
 //!
 //! A run lists the run fields its declared outputs read first, in output order, then every other
 //! field in producer order. A study result then moves the fields its assessed outputs read ahead
-//! of those, so the first descriptor is the field behind the study's verdict.
+//! of those, so the first descriptor is the field behind the study's verdict. An output that reads
+//! the second side of a joint puts the temperature field first, which shows both sides.
 use super::*;
+use crate::analysis::second_side::shown_field_id;
 
 /// A run's fields in result order: the run fields its declared outputs read first, in output
 /// order, then every other field in producer order. Publication stores the inventory in this
@@ -34,8 +36,9 @@ fn declared_output_source_field_ids(run_result: &AnalysisRunResult) -> Vec<Strin
         .map(|scalar| scalar.source_field_id.as_ref());
     let mut ids: Vec<String> = Vec::new();
     for id in observed.chain(scalars).flatten() {
-        if !ids.contains(id) {
-            ids.push(id.clone());
+        let id = shown_field_id(id);
+        if !ids.iter().any(|known| *known == id) {
+            ids.push(id.into_owned());
         }
     }
     ids
@@ -76,8 +79,9 @@ pub(crate) fn assessed_source_field_ids(
         else {
             continue;
         };
-        if !ids.contains(id) {
-            ids.push(id.clone());
+        let id = shown_field_id(id);
+        if !ids.iter().any(|known| *known == id) {
+            ids.push(id.into_owned());
         }
     }
     ids

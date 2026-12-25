@@ -66,6 +66,9 @@ fn scene_view(
             vertices: tile.vertices,
             triangles: tile.triangles,
             regions: Vec::new(),
+            second_side: selection.second_sides[node.mesh_index]
+                .as_ref()
+                .map(|side| side.on_tile(&tile.global_triangle_indices)),
             vertex_volume_node_indices: tile.vertex_volume_node_indices,
             triangle_volume_element_indices: tile.triangle_volume_element_indices,
         });

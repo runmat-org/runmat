@@ -38,7 +38,7 @@ mod render_topology;
 pub use nonlinear_run_options::AnalysisNonlinearRunOptions;
 pub use render_topology::{
     AnalysisRenderMesh, AnalysisRenderRegion, AnalysisRenderTopology, AnalysisRenderTopologySource,
-    AnalysisRenderTriangleRange, AnalysisStudyRegion,
+    AnalysisRenderTriangleRange, AnalysisSecondSide, AnalysisStudyRegion, AnalysisTwoSidedField,
 };
 mod execution_choices;
 pub use execution_choices::*;

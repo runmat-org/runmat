@@ -36,6 +36,26 @@ pub(super) fn admit(
         fields.fields(),
     )
     .map_err(|e| e.to_string())?;
+    let solved = fields.fields().iter();
+    let solved: Vec<_> = solved
+        .map(|field| (field.definition().clone(), field.sample()))
+        .collect();
+    let fields = published_fields(fields);
+    let two_sided = second_side::two_sided_fields(
+        &solved
+            .iter()
+            .zip(&fields)
+            .map(|((definition, sample), field)| second_side::SolvedField {
+                field,
+                source_id: definition.field_id(),
+                sample: *sample,
+                second_side: definition.support().is_interface_side(),
+            })
+            .collect::<Vec<_>>(),
+        &completed.observation_results,
+    );
+    let supports = solved.iter().map(|(definition, _)| definition.support());
+    let render_topology = second_side::surface_with_sides(mesh, supports, two_sided);
     let run = FeaRunResult {
         identity: completed
             .workload()
@@ -60,7 +80,7 @@ pub(super) fn admit(
         observations: completed.observation_results.clone(),
         observation_histories: completed.observation_histories.clone(),
         series_reductions: completed.series_reductions.clone(),
-        fields: published_fields(fields),
+        fields,
     };
     let provenance = RunProvenance {
         requested_backend: run.requested_backend,
@@ -82,7 +102,7 @@ pub(super) fn admit(
     let result = AnalysisRunResult {
         run_id: run_id.into(),
         run,
-        render_topology: render_topology_from_solver_mesh(Some(mesh)),
+        render_topology,
         modal_results: None,
         buckling_results: None,
         thermal_results: None,

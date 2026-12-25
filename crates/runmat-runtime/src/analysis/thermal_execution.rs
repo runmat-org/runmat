@@ -1,9 +1,10 @@
 //! Thermal numerical execution and runtime result admission.
 use std::collections::BTreeMap;
 
-use runmat_analysis_core::{AnalysisModel, AnalysisProcedure, PhysicsFamily};
+use runmat_analysis_core::{AnalysisField, AnalysisModel, AnalysisProcedure, PhysicsFamily};
 use runmat_analysis_fea::{
-    run_thermal_with_options, ComputeBackend, ThermalProcedureControl, ThermalSolveOptions,
+    results::field::RecoveredFieldSample, run_thermal_with_options, ComputeBackend,
+    ThermalProcedureControl, ThermalSolveOptions,
 };
 
 use crate::operations::{
@@ -13,10 +14,10 @@ use crate::operations::{
 
 use super::{
     classify_run_status, contracts, diagnostic_metric, install_fea_solver_context,
-    map_fea_run_error, publish_standalone_run, render_topology_from_solver_mesh,
-    resolve_solver_mesh_artifact, storage, validate_thermal_run_model, AnalysisOperation,
-    AnalysisRunResult, AnalysisThermalRunOptions, FallbackEvent, QualityGate, QualityPolicy,
-    QualityReason, QualityReasonCode, RunProvenance, ThermalResultsData,
+    map_fea_run_error, publish_standalone_run, resolve_solver_mesh_artifact, second_side, storage,
+    validate_thermal_run_model, AnalysisOperation, AnalysisRunResult, AnalysisThermalRunOptions,
+    FallbackEvent, QualityGate, QualityPolicy, QualityReason, QualityReasonCode, RunProvenance,
+    ThermalResultsData,
 };
 
 pub fn analysis_run_thermal_with_options_op(
@@ -239,11 +240,31 @@ pub(super) fn execute_thermal_with_options(
     let solver_method = run.solver_method;
     let selected_preconditioner = run.preconditioner;
 
+    let two_sided = {
+        let states = |fields, second_side| {
+            let states = thermal_run.time_points_s.iter().zip(fields);
+            states.map(
+                move |(time, field): (&f64, &AnalysisField)| second_side::SolvedField {
+                    field,
+                    source_id: &field.field_id,
+                    sample: RecoveredFieldSample::TimeSeconds(*time),
+                    second_side,
+                },
+            )
+        };
+        let first = states(&thermal_run.temperature_snapshots, false);
+        let second = states(&thermal_run.interface_temperature_snapshots, true);
+        second_side::two_sided_fields(&first.chain(second).collect::<Vec<_>>(), &run.observations)
+    };
     let result = AnalysisRunResult {
         observation_scalars: Vec::new(),
         run_id: storage::next_run_id(),
         run,
-        render_topology: render_topology_from_solver_mesh(Some(&solver_mesh)),
+        render_topology: second_side::surface_with_sides(
+            &solver_mesh,
+            thermal_run.interface_side.as_ref(),
+            two_sided,
+        ),
         modal_results: None,
         buckling_results: None,
         thermal_results: Some(ThermalResultsData {

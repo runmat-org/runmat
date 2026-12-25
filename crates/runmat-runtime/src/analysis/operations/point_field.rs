@@ -142,7 +142,15 @@ pub(super) struct SelectedField {
     pub complex: bool,
     /// The statistic the values are; `None` when they are one state of the solution.
     pub statistic: Option<runmat_analysis_core::FieldStatistic>,
+    /// The second side's values, of a run whose joints have a temperature on each side.
+    pub second_side: Option<Box<SecondSideField>>,
     values: FieldValues,
+}
+
+/// The values on the second side of a run's joints and the bodies that lie there.
+pub(super) struct SecondSideField {
+    pub field: SelectedField,
+    pub bodies: Vec<runmat_meshing_core::PersistentEntityId>,
 }
 
 fn selection(field_id: &str, mode: Option<usize>) -> AnalysisFieldSelection {
@@ -242,6 +250,25 @@ fn supported_location(field_id: &str, location: AnalysisFieldLocation) -> Result
 impl SelectedField {
     /// The field `field_id` (the sample of mode `mode`) of the saved run `run_id`.
     pub fn saved(run_id: &str, field_id: &str, mode: Option<usize>) -> Result<Self, PointError> {
+        let mut selected = Self::saved_values(run_id, field_id, mode)?;
+        let side = second_side::of_run(run_id).map_err(|error| {
+            PointError::internal(
+                "FIELD_ARTIFACT_FAILED",
+                format!("failed to load FEA field artifact: {error}"),
+            )
+            .with("run_id", run_id)
+            .with("field_id", field_id)
+        })?;
+        let companion = side.as_ref().and_then(|side| side.companion_of(field_id));
+        if let Some(second) = companion {
+            let field = Self::saved_values(run_id, second, mode)?;
+            let bodies = side.as_ref().map_or(Vec::new(), |side| side.bodies.clone());
+            selected.second_side = Some(Box::new(SecondSideField { field, bodies }));
+        }
+        Ok(selected)
+    }
+
+    fn saved_values(run_id: &str, field_id: &str, mode: Option<usize>) -> Result<Self, PointError> {
         let selection = selection(field_id, mode);
         let first = read_saved_page(run_id, &selection, 0)?;
         let descriptor = &first.descriptor;
@@ -259,6 +286,7 @@ impl SelectedField {
             entity_count: descriptor.entity_count,
             complex,
             statistic: descriptor.layout.statistic,
+            second_side: None,
             values: FieldValues::Saved {
                 run_id: run_id.to_string(),
                 selection,
@@ -273,6 +301,25 @@ impl SelectedField {
 
     /// The field `field_id` (the state of mode `mode`) of a run held by the current session.
     pub fn session(
+        run_result: &AnalysisRunResult,
+        field_id: &str,
+        mode: Option<usize>,
+    ) -> Result<Self, PointError> {
+        let mut selected = Self::session_values(run_result, field_id, mode)?;
+        let side = run_result
+            .render_topology
+            .iter()
+            .flat_map(|topology| &topology.meshes)
+            .find_map(|mesh| mesh.second_side.as_ref());
+        if let Some((side, second)) = side.and_then(|s| Some((s, s.companion_of(field_id)?))) {
+            let field = Self::session_values(run_result, second, mode)?;
+            let bodies = side.bodies.clone();
+            selected.second_side = Some(Box::new(SecondSideField { field, bodies }));
+        }
+        Ok(selected)
+    }
+
+    fn session_values(
         run_result: &AnalysisRunResult,
         field_id: &str,
         mode: Option<usize>,
@@ -335,8 +382,15 @@ impl SelectedField {
             entity_count: descriptor.entity_count,
             complex,
             statistic: descriptor.layout.statistic,
+            second_side: None,
             values: FieldValues::Session(pairs),
         })
+    }
+
+    /// The field the cells on the second side of a joint read, or this one for the first side.
+    pub fn seen_by(&self, on_second_side: bool) -> &Self {
+        let second = self.second_side.as_ref().map(|side| &side.field);
+        second_side::seen_by(self, second, on_second_side)
     }
 
     /// The value set of one entity.

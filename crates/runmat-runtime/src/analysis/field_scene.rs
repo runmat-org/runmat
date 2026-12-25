@@ -3,8 +3,9 @@
 
 use super::render_tiles::{RenderViewSelection, MAX_TRIANGLES_PER_TILE};
 use super::{
-    analysis_field_page_by_run_id_op, storage, AnalysisFieldLocation, AnalysisFieldPageValues,
-    AnalysisFieldRequestOptions, AnalysisFieldSelection, AnalysisRenderTopology,
+    analysis_field_page_by_run_id_op, second_side, storage, AnalysisFieldLocation,
+    AnalysisFieldPageValues, AnalysisFieldRequestOptions, AnalysisFieldSelection,
+    AnalysisRenderTopology,
 };
 use crate::operations::OperationContext;
 use glam::{Vec3, Vec4};
@@ -29,6 +30,8 @@ struct FieldData {
     unit: String,
     /// A mode shape's zero-based `Mode` ordinal; its amplitude is a normalization, not metres.
     mode: Option<usize>,
+    /// The second side's values, of a run whose joints have a temperature on each side.
+    second_side: Option<Box<FieldData>>,
     /// A nodal displacement (or displacement mode shape) that can displace the drawn shape.
     deforms: bool,
 }
@@ -120,6 +123,7 @@ impl FieldData {
             label: label.into(),
             unit: unit.into(),
             mode: None,
+            second_side: None,
             deforms: location == AnalysisFieldLocation::Node && components == 3,
         }
     }
@@ -220,6 +224,7 @@ pub fn build_scene(
     if !exaggeration.is_finite() || !(0.0..=100.0).contains(&exaggeration) {
         return Err("FEA exaggeration must be finite and between 0 and 100".into());
     }
+    let saved_side = second_side::of_run(run_id)?;
     let load_from_solver_mesh = |detail| -> Result<_, String> {
         solver_mesh
             .map(|path| {
@@ -227,7 +232,13 @@ pub fn build_scene(
                     .map_err(|error| error.to_string())
             })
             .transpose()?
-            .and_then(|mesh| super::render_topology_from_solver_mesh_at(Some(&mesh), detail))
+            .and_then(|mesh| {
+                let mut drawn = super::render_topology_from_solver_mesh_at(Some(&mesh), detail)?;
+                if let Some(side) = &saved_side {
+                    second_side::attach(&mut drawn.0, &mesh, &side.bodies, &side.fields);
+                }
+                Some(drawn)
+            })
             .ok_or_else(|| FieldSceneError::render_topology_missing(run_id).to_string())
     };
     let (topology, dropped) = match detail {
@@ -288,7 +299,54 @@ pub fn build_scene(
     Ok((scene, scale, approximation))
 }
 
+/// A field with, in a run whose joints have a temperature on each side, the second side's values.
 fn load_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<FieldData, String> {
+    let mut field = load_one_field(run_id, selection)?;
+    if let Some(second) = second_side_selection(run_id, selection)? {
+        field.second_side = Some(Box::new(load_one_field(run_id, &second)?));
+    }
+    Ok(field)
+}
+
+/// The selection of the second side's values of `selection`, when the run saved some.
+fn second_side_selection(
+    run_id: &str,
+    selection: &AnalysisFieldSelection,
+) -> Result<Option<AnalysisFieldSelection>, String> {
+    let side = second_side::of_run(run_id)?;
+    let companion = side
+        .as_ref()
+        .and_then(|s| s.companion_of(&selection.field_id));
+    Ok(companion.map(|field_id| AnalysisFieldSelection {
+        field_id: field_id.into(),
+        ..selection.clone()
+    }))
+}
+
+/// Each corner the run's surface draws of `field_id`: the element a pick there gives, the
+/// position and the value its colour stands for.
+#[cfg(test)]
+pub(super) fn drawn_corners(
+    run_id: &str,
+    field_id: &str,
+) -> Result<Vec<(usize, [f64; 3], f64)>, String> {
+    let topology = storage::load_render_topology(run_id)?.ok_or("no saved surface")?;
+    let field = load_field(run_id, &AnalysisFieldSelection::new(field_id, None))?;
+    let mut corners = Vec::new();
+    for mesh in &topology.meshes {
+        for (index, triangle) in mesh.triangles.iter().enumerate() {
+            let element = mesh.triangle_volume_element_indices[index].ok_or("no element")?;
+            let samples = bodies::triangle_corner_samples(mesh, &field, index, triangle, 1)?;
+            for (&vertex, sample) in triangle.iter().zip(samples) {
+                let position = mesh.vertices[vertex as usize];
+                corners.push((element, position, sample.ok_or("no value")?));
+            }
+        }
+    }
+    Ok(corners)
+}
+
+fn load_one_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<FieldData, String> {
     let field_id = selection.field_id.as_str();
     let page = load_field_page(run_id, selection, 0)?;
     let descriptor = &page.descriptor;
@@ -328,6 +386,7 @@ fn load_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<FieldD
         label: field_id.to_string(),
         unit: descriptor.unit.clone().unwrap_or_default(),
         mode,
+        second_side: None,
         deforms,
     })
 }

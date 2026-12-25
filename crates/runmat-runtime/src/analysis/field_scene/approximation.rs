@@ -1,5 +1,6 @@
 //! What a drawn boundary surface leaves out of the solution.
 use super::{cast_position, deform_position, field_magnitude, FieldData};
+use crate::analysis::second_side::seen_by;
 use crate::analysis::{AnalysisFieldLocation, AnalysisRenderTopology};
 
 /// What a drawn surface leaves out of the solution on the boundary.
@@ -37,7 +38,7 @@ impl SurfaceApproximation {
         let Some(mesh) = topology.meshes.first() else {
             return Ok(approximation);
         };
-        for &[a, b, midside] in dropped {
+        for (edge, &[a, b, midside]) in dropped.iter().enumerate() {
             let drawn = |node: u32| {
                 deform_position(
                     cast_position(mesh.vertices[node as usize]),
@@ -55,6 +56,13 @@ impl SurfaceApproximation {
             approximation.position_error_m = approximation.position_error_m.max(gap);
             if let Some(field) = field.filter(|field| field.location == AnalysisFieldLocation::Node)
             {
+                // A quadratic face drops the midsides of its three edges and is drawn as one
+                // triangle, in the same order.
+                let on_second_side = mesh
+                    .second_side
+                    .as_ref()
+                    .is_some_and(|side| side.holds_triangle(edge / 3));
+                let field = seen_by(field, field.second_side.as_deref(), on_second_side);
                 let value = |node: u32| field_magnitude(field, node as usize, 1);
                 let error = (value(midside)? - 0.5 * (value(a)? + value(b)?)).abs();
                 if let Some(worst) = approximation.value_error.as_mut() {

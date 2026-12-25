@@ -87,13 +87,30 @@ pub(in crate::analysis) fn admit(
         effective_memory_ceiling_bytes: None,
         static_solve_path: None,
     };
+    let two_sided = {
+        let states = manifest.fields.iter().enumerate();
+        let solved = states.flat_map(|(state, entries)| {
+            let histories = &histories;
+            let entries = entries.iter().enumerate();
+            entries.map(move |(kind, entry)| second_side::SolvedField {
+                field: &histories[kind][state],
+                source_id: entry.definition.field_id(),
+                sample: entry.sample,
+                second_side: entry.definition.support().is_interface_side(),
+            })
+        });
+        second_side::two_sided_fields(&solved.collect::<Vec<_>>(), &run.observations)
+    };
     let [temperature_snapshots, temperature_gradient_snapshots, heat_flux_snapshots, energy_storage_rate_snapshots, interface_temperature_snapshots] =
         histories;
+    let supports = manifest.fields.iter().flatten();
+    let supports = supports.map(|entry| entry.definition.support());
+    let render_topology = second_side::surface_with_sides(mesh, supports, two_sided);
     let result = AnalysisRunResult {
         observation_scalars: Vec::new(),
         run_id: run_id.into(),
         run,
-        render_topology: render_topology_from_solver_mesh(Some(mesh)),
+        render_topology,
         modal_results: None,
         buckling_results: None,
         thermal_results: Some(ThermalResultsData {

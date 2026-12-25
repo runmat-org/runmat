@@ -20,6 +20,7 @@ fn tiles_round_trip_exact_topology_including_interior_nodes() {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2), Some(3)],
             triangle_volume_element_indices: vec![Some(0)],
+            second_side: None,
         }],
     };
     let (index, objects) = partition(&topology).unwrap();
@@ -59,6 +60,7 @@ fn tile_budget_preserves_global_triangle_identity() {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
             triangle_volume_element_indices: (0..count).map(Some).collect(),
+            second_side: None,
         }],
     };
     let (index, objects) = partition(&topology).unwrap();
@@ -169,6 +171,7 @@ fn one_large_exact_tile_has_a_bounded_overview() {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
             triangle_volume_element_indices: vec![Some(0); MAX_TRIANGLES_PER_TILE],
+            second_side: None,
         }],
     };
     let (index, _) = partition(&topology).unwrap();

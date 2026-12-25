@@ -133,6 +133,7 @@ pub(super) fn render_topology_from_solver_mesh_at(
                 regions,
                 vertex_volume_node_indices: (0..mesh.topology.nodes.len()).map(Some).collect(),
                 triangle_volume_element_indices,
+                second_side: None,
             }],
         },
         dropped,

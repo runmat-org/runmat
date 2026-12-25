@@ -48,11 +48,13 @@ mod evidence_filesystem;
 use evidence_filesystem::atomic_write_bytes;
 mod modal_run_admission;
 mod render_topology;
+mod second_side;
 use modal_run_admission::analysis_admit_modal_run_with_id;
 use render_topology::render_topology_from_solver_mesh;
 #[cfg(feature = "plot-core")]
 use render_topology::render_topology_from_solver_mesh_at;
 pub use render_topology::{DroppedMidsides, SurfaceDetail};
+pub use second_side::shown_field_id;
 pub mod assessment;
 mod nonlinear_result;
 pub use artifact_root::{
@@ -369,28 +371,29 @@ pub use contracts::{
     AnalysisResultsCompareData, AnalysisResultsCompareQuery, AnalysisResultsData,
     AnalysisResultsQuery, AnalysisResultsSummary, AnalysisRunDatasetFieldPagingPolicy,
     AnalysisRunDatasetPayload, AnalysisRunDatasetStudyRef, AnalysisRunOptions, AnalysisRunResult,
-    AnalysisRuntimeCapabilities, AnalysisSolverOptions, AnalysisStructuralFrequencyRunOptions,
-    AnalysisStructuralFrequencySolver, AnalysisStructuralTimeStepPolicy, AnalysisStudyIssue,
-    AnalysisStudyPlanData, AnalysisStudyPlanStepData, AnalysisStudyRunData, AnalysisStudySpec,
+    AnalysisRuntimeCapabilities, AnalysisSecondSide, AnalysisSolverOptions,
+    AnalysisStructuralFrequencyRunOptions, AnalysisStructuralFrequencySolver,
+    AnalysisStructuralTimeStepPolicy, AnalysisStudyIssue, AnalysisStudyPlanData,
+    AnalysisStudyPlanStepData, AnalysisStudyRunData, AnalysisStudySpec,
     AnalysisStudyStatePublicationData, AnalysisStudyStepNumericalResultData,
     AnalysisStudyStepRunData, AnalysisStudySweepData, AnalysisStudySweepFailureEntry,
     AnalysisStudySweepFailureKind, AnalysisStudySweepPlanData, AnalysisStudySweepPlanEntry,
     AnalysisStudySweepRunEntry, AnalysisStudySweepSpec, AnalysisStudySweepValidateData,
     AnalysisStudySweepValidateEntry, AnalysisStudyValidateResult, AnalysisThermalRunOptions,
     AnalysisTransientRunOptions, AnalysisTrendKindSummary, AnalysisTrendsData, AnalysisTrendsQuery,
-    AnalysisValidateResult, BucklingResultsData, ContactEnforcementOptions, EarlierRun,
-    FallbackEvent, FallbackReason, FallbackStage, ModalFrequencyBasis, ModalFrequencyUnits,
-    ModalResultsData, NonlinearMethod, NonlinearResultsData, PrecisionMode, PreconditionerMode,
-    QualityGate, QualityPolicy, QualityReason, QualityReasonCode, RenderTopologyPresence,
-    ResultOrigin, RunProvenance, RunStatus, StaticSolvePlacement, StructuralFrequencyResultsData,
-    StructuralRandomResponseResultsData, StructuralResponseSpectrumResultsData, ThermalResultsData,
-    TransientIntegrationMethod, TransientResultsData, UnreadableResult,
-    ANALYSIS_ARTIFACT_MANIFEST_KIND, ANALYSIS_DATASET_ARTIFACT_KIND,
-    ANALYSIS_DIAGNOSTICS_ARTIFACT_KIND, ANALYSIS_DIAGNOSTICS_SCHEMA_VERSION,
-    ANALYSIS_FIELD_BINDINGS_ARTIFACT_KIND, ANALYSIS_FIELD_BINDINGS_SCHEMA_VERSION,
-    ANALYSIS_FIELD_DEFAULT_MATERIALIZE_LIMIT, ANALYSIS_FIELD_DEFAULT_PAGE_SIZE,
-    ANALYSIS_OBJECT_ARTIFACT_METADATA_SCHEMA_VERSION, ANALYSIS_RUN_DATASET_KIND,
-    ANALYSIS_RUN_DATASET_SCHEMA_VERSION,
+    AnalysisTwoSidedField, AnalysisValidateResult, BucklingResultsData, ContactEnforcementOptions,
+    EarlierRun, FallbackEvent, FallbackReason, FallbackStage, ModalFrequencyBasis,
+    ModalFrequencyUnits, ModalResultsData, NonlinearMethod, NonlinearResultsData, PrecisionMode,
+    PreconditionerMode, QualityGate, QualityPolicy, QualityReason, QualityReasonCode,
+    RenderTopologyPresence, ResultOrigin, RunProvenance, RunStatus, StaticSolvePlacement,
+    StructuralFrequencyResultsData, StructuralRandomResponseResultsData,
+    StructuralResponseSpectrumResultsData, ThermalResultsData, TransientIntegrationMethod,
+    TransientResultsData, UnreadableResult, ANALYSIS_ARTIFACT_MANIFEST_KIND,
+    ANALYSIS_DATASET_ARTIFACT_KIND, ANALYSIS_DIAGNOSTICS_ARTIFACT_KIND,
+    ANALYSIS_DIAGNOSTICS_SCHEMA_VERSION, ANALYSIS_FIELD_BINDINGS_ARTIFACT_KIND,
+    ANALYSIS_FIELD_BINDINGS_SCHEMA_VERSION, ANALYSIS_FIELD_DEFAULT_MATERIALIZE_LIMIT,
+    ANALYSIS_FIELD_DEFAULT_PAGE_SIZE, ANALYSIS_OBJECT_ARTIFACT_METADATA_SCHEMA_VERSION,
+    ANALYSIS_RUN_DATASET_KIND, ANALYSIS_RUN_DATASET_SCHEMA_VERSION,
 };
 #[cfg(feature = "plot-core")]
 pub use figures::{

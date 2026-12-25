@@ -75,6 +75,7 @@ pub fn reconstruct(
             vertices,
             triangles,
             regions: mesh.regions.clone(),
+            second_side: mesh.second_side.clone(),
             vertex_volume_node_indices,
             triangle_volume_element_indices,
         });

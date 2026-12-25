@@ -131,6 +131,7 @@ pub fn partition(topology: &AnalysisRenderTopology) -> Result<RenderTilePartitio
             vertex_count: mesh.vertices.len(),
             triangle_count: mesh.triangles.len(),
             regions: mesh.regions.clone(),
+            second_side: mesh.second_side.clone(),
             tiles,
             lod_nodes,
             lod_root,

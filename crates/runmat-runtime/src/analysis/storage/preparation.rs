@@ -147,6 +147,10 @@ pub(super) fn prepare_run_artifact_with_admission(
         admit(typed_estimate(topology)?)?;
         let (mut index, objects) = render_tiles::partition(topology)?;
         index.field_summaries = summarize_render_fields(run, index.volume_element_count)?;
+        let sides = index.meshes.iter();
+        for side in sides.filter_map(|mesh| mesh.second_side.as_ref()) {
+            cover_both_sides(&mut index.field_summaries, side);
+        }
         index.validate()?;
         for (digest, bytes) in objects {
             match chunks.entry(digest) {
@@ -474,4 +478,22 @@ fn summarize_render_fields(
         return Err(error);
     }
     Ok(summaries)
+}
+
+/// The range a field with two sides at the run's joints is drawn in covers both sides.
+fn cover_both_sides(
+    summaries: &mut [RenderFieldSummary],
+    side: &crate::analysis::AnalysisSecondSide,
+) {
+    for index in 0..summaries.len() {
+        let second = side
+            .companion_of(&summaries[index].field_id)
+            .and_then(|id| summaries.iter().find(|summary| summary.field_id == id))
+            .map(|second| (second.minimum, second.maximum));
+        if let Some((minimum, maximum)) = second {
+            let summary = &mut summaries[index];
+            summary.minimum = summary.minimum.min(minimum);
+            summary.maximum = summary.maximum.max(maximum);
+        }
+    }
 }

@@ -46,16 +46,26 @@ fn probe(
     let reduction = reduction(field, request.component, true).map_err(whole)?;
     let mesh = PointMesh::load(request.solver_mesh_artifact_path.as_deref()).map_err(whole)?;
     let per_entity = mesh.values_per_entity(field).map_err(whole)?;
+    let second_side = mesh.second_side_elements(field);
+    let second_side = second_side.as_deref();
     let data = match &request.at {
         AnalysisResultsProbeTarget::One(location) => AnalysisResultsProbeData::One(
-            probe_location(field, &mesh, per_entity, reduction, location).map_err(whole)?,
+            probe_location(field, second_side, &mesh, per_entity, reduction, location)
+                .map_err(whole)?,
         ),
         AnalysisResultsProbeTarget::Many(locations) => {
             AnalysisResultsProbeData::Batch(AnalysisResultsProbeBatch {
                 values: locations
                     .iter()
                     .map(|location| {
-                        match probe_location(field, &mesh, per_entity, reduction, location) {
+                        match probe_location(
+                            field,
+                            second_side,
+                            &mesh,
+                            per_entity,
+                            reduction,
+                            location,
+                        ) {
                             Ok(value) => AnalysisResultsProbeSlot::Value(value),
                             Err(error) => {
                                 AnalysisResultsProbeSlot::Error(AnalysisResultsProbeSlotError {
@@ -76,8 +86,11 @@ fn probe(
     ))
 }
 
+/// `second_side` flags the volume elements that read the second side of a joint. A node has no
+/// cell and reads the first side.
 fn probe_location(
     field: &SelectedField,
+    second_side: Option<&[bool]>,
     mesh: &PointMesh,
     per_entity: usize,
     reduction: Reduction,
@@ -179,6 +192,7 @@ fn probe_location(
                 })
                 .expect("elements have nodes");
             if field.location == AnalysisFieldLocation::Node {
+                let field = field.seen_by(second_side.is_some_and(|second| second[element]));
                 let weights = shape_weights(positions.len(), located.barycentric);
                 let mut set = vec![[0.0; 2]; field.components];
                 for (&node, weight) in element_nodes.iter().zip(weights) {

@@ -4443,7 +4443,7 @@ fn scoped_fea_artifact_roots(root: &Path) -> FeaRuntimeConfigRestoreGuard {
     FeaRuntimeConfigRestoreGuard { previous }
 }
 
-fn write_ready_minimal_analysis_mesh_artifact(test_name: &str) -> (PathBuf, PathBuf) {
+pub(super) fn write_ready_minimal_analysis_mesh_artifact(test_name: &str) -> (PathBuf, PathBuf) {
     write_ready_analysis_mesh_artifact(test_name, &ready_minimal_analysis_mesh())
 }
 

@@ -337,6 +337,7 @@ fn simple_render_topology() -> AnalysisRenderTopology {
             regions: Vec::new(),
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
             triangle_volume_element_indices: Vec::new(),
+            second_side: None,
         }],
     }
 }
@@ -361,6 +362,7 @@ fn mapped_render_topology(
             regions: Vec::new(),
             vertex_volume_node_indices,
             triangle_volume_element_indices,
+            second_side: None,
         }],
     }
 }

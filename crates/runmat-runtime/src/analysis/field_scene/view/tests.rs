@@ -14,6 +14,7 @@ fn triangle() -> AnalysisRenderTopology {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
             triangle_volume_element_indices: vec![Some(0)],
+            second_side: None,
         }],
     }
 }

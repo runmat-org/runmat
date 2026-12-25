@@ -5,7 +5,7 @@
 //! value or basis; nothing is averaged. A viewer that draws triangles and lines shows them.
 
 use super::super::{
-    analysis_field_page_by_run_id_op, AnalysisFieldLocation, AnalysisFieldPageValues,
+    analysis_field_page_by_run_id_op, second_side, AnalysisFieldLocation, AnalysisFieldPageValues,
     AnalysisFieldRequestOptions, AnalysisFieldSelection, AnalysisRenderTopology,
 };
 use super::{append_feature_edges, scalar_color, FEATURE_EDGE_CREASE_DEGREES};
@@ -106,8 +106,10 @@ pub fn build_volume_scene(
     let mesh = tet_mesh(&artifact)?;
     let topology = super::super::render_topology_from_solver_mesh(Some(&artifact))
         .ok_or_else(|| format!("FEA run '{run_id}' has no boundary to draw"))?;
-    drop(artifact);
     let field = load_solved_field(run_id, &request.field, &mesh)?;
+    let (mesh, topology, field) =
+        with_both_sides(run_id, &request.field, &artifact, mesh, topology, field)?;
+    drop(artifact);
     let (origin, normal) = section_plane(&mesh, request.plane);
     let mut error = VolumeViewError::default();
     let mut chunks = Vec::new();
@@ -287,6 +289,65 @@ fn tet_mesh(artifact: &runmat_meshing_core::SolverMeshArtifact) -> Result<TetMes
         .map(|node| node.coordinates_m.canonical_value())
         .collect();
     TetMesh::new(positions, order, elements).map_err(|error| error.to_string())
+}
+
+/// The view's mesh, boundary and field with a node of its own on the second side of every joint
+/// that has a temperature on each side, so cells and surface triangles there read that side.
+/// Any other field comes back unchanged.
+fn with_both_sides(
+    run_id: &str,
+    selection: &AnalysisFieldSelection,
+    artifact: &runmat_meshing_core::SolverMeshArtifact,
+    mesh: TetMesh,
+    mut topology: AnalysisRenderTopology,
+    mut field: SolvedField,
+) -> Result<(TetMesh, AnalysisRenderTopology, SolvedField), String> {
+    let Some(second) = super::second_side_selection(run_id, selection)? else {
+        return Ok((mesh, topology, field));
+    };
+    let bodies = second_side::of_run(run_id)?.map_or(Vec::new(), |side| side.bodies);
+    let second = load_solved_field(run_id, &second, &mesh)?;
+    second_side::attach(&mut topology, artifact, &bodies, &[]);
+    let mut positions: Vec<[f64; 3]> = artifact
+        .topology
+        .nodes
+        .iter()
+        .map(|node| node.coordinates_m.canonical_value())
+        .collect();
+    let mut own_node: Vec<u32> = (0..positions.len() as u32).collect();
+    for node in 0..own_node.len() {
+        if field.real[node] != second.real[node] {
+            own_node[node] = positions.len() as u32;
+            positions.push(positions[node]);
+            field.real.push(second.real[node]);
+        }
+    }
+    let elements = second_side::elements(artifact, &bodies)
+        .into_iter()
+        .enumerate()
+        .flat_map(|(element, on_second_side)| {
+            let own_node = &own_node;
+            mesh.element_nodes(element).iter().map(move |&node| {
+                *second_side::seen_by(&node, own_node.get(node as usize), on_second_side)
+            })
+        })
+        .collect();
+    for surface in &mut topology.meshes {
+        let Some(side) = surface.second_side.take() else {
+            continue;
+        };
+        surface.vertices.clone_from(&positions);
+        surface.vertex_volume_node_indices = (0..positions.len()).map(Some).collect();
+        for (index, triangle) in surface.triangles.iter_mut().enumerate() {
+            let on_second_side = side.holds_triangle(index);
+            *triangle = triangle.map(|node| {
+                *second_side::seen_by(&node, own_node.get(node as usize), on_second_side)
+            });
+        }
+    }
+    let mesh =
+        TetMesh::new(positions, mesh.order(), elements).map_err(|error| error.to_string())?;
+    Ok((mesh, topology, field))
 }
 
 /// Every stored value of the field, real and imaginary parts kept apart (a phasor is drawn from

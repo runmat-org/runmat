@@ -16,6 +16,7 @@ fn large_surface_is_split_into_bounded_scene_chunks() {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
             triangle_volume_element_indices: vec![Some(0); MAX_TRIANGLES_PER_TILE + 1],
+            second_side: None,
         }],
     };
     let (scene, _) =
@@ -44,6 +45,7 @@ fn selected_nodal_field_recolors_surface_and_preserves_wireframe_edges() {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
             triangle_volume_element_indices: vec![Some(0)],
+            second_side: None,
         }],
     };
     let field = FieldData::inline(
@@ -207,6 +209,7 @@ fn element_colours_follow_owner_indices_without_nodal_smoothing() {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2), Some(3)],
             triangle_volume_element_indices: vec![Some(1), Some(0)],
+            second_side: None,
         }],
     };
     let field = FieldData::inline(
@@ -293,6 +296,7 @@ fn dense_cube_topology(n: usize) -> AnalysisRenderTopology {
             regions: vec![],
             vertex_volume_node_indices: (0..vertex_count).map(Some).collect(),
             triangle_volume_element_indices: vec![Some(0); triangle_count],
+            second_side: None,
         }],
     }
 }
@@ -374,6 +378,7 @@ fn triangle_with_stress(values: Vec<f64>) -> (AnalysisRenderTopology, FieldData)
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
             triangle_volume_element_indices: vec![Some(0)],
+            second_side: None,
         }],
     };
     let field = FieldData::inline(AnalysisFieldLocation::Node, 1, values, "stress", "Pa");
@@ -457,6 +462,7 @@ fn field_scene_chunks_name_each_triangles_element_and_reference_corners() {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
             triangle_volume_element_indices: vec![Some(7)],
+            second_side: None,
         }],
     };
     let displacement = FieldData::inline(

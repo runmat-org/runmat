@@ -24,6 +24,7 @@ fn yaw_arm() -> (AnalysisRenderTopology, Arc<BodyRegions>) {
             regions: vec![],
             vertex_volume_node_indices: vec![Some(0), Some(1), Some(2), Some(3)],
             triangle_volume_element_indices: vec![Some(0), Some(1), Some(2), Some(3)],
+            second_side: None,
         }],
     };
     let bodies = BodyRegions::of_elements(
@@ -231,4 +232,84 @@ fn a_study_deformation_scale_exaggerates_every_run_equally() {
     // The study's scale is the same for both runs.
     assert_eq!(scale(1e-3, Some(200.0)), 200.0);
     assert_eq!(scale(2e-3, Some(200.0)), 200.0);
+}
+
+/// Triangles 1 and 3 lie on the second side of a joint: each corner takes that side's colour,
+/// and a hidden body's side leaves the legend.
+#[test]
+fn triangles_on_the_second_side_of_a_joint_take_its_colours() {
+    let (mut topology, bodies) = yaw_arm();
+    let range_of = |start| crate::analysis::AnalysisRenderTriangleRange { start, count: 1 };
+    topology.meshes[0].second_side = Some(crate::analysis::AnalysisSecondSide {
+        bodies: Vec::new(),
+        fields: Vec::new(),
+        triangles: vec![range_of(1), range_of(3)],
+    });
+    let nodal = |values: [f64; 4]| {
+        FieldData::inline(AnalysisFieldLocation::Node, 1, values.to_vec(), "t", "K")
+    };
+    let mut field = nodal([300.0, 310.0, 310.0, 350.0]);
+    field.second_side = Some(Box::new(nodal([300.0, 330.0, 330.0, 350.0])));
+    let scene = draw(&topology, &field, ViewRegions::default());
+    assert_eq!(range(&scene), (300.0, 350.0));
+    let colours: Vec<_> = surfaces(&scene)[0]
+        .vertices
+        .iter()
+        .map(|vertex| vertex.color)
+        .collect();
+    let expected = [
+        [300.0, 310.0, 310.0],
+        [330.0, 350.0, 330.0],
+        [300.0, 310.0, 350.0],
+        [300.0, 330.0, 350.0],
+    ];
+    let expected: Vec<_> = expected
+        .into_iter()
+        .flatten()
+        .map(|value| scalar_color(value, 300.0, 350.0))
+        .collect();
+    assert_eq!(colours, expected);
+
+    let payload_alone = ViewRegions {
+        bodies: Some(bodies),
+        hide: vec!["arm".into(), "base".into()],
+        context: Vec::new(),
+    };
+    assert_eq!(
+        range(&draw(&topology, &field, payload_alone)),
+        (330.0, 350.0)
+    );
+}
+
+/// A simplified surface states the largest value error at the midside nodes it drops. Beside a
+/// joint, a dropped node has the value of the side its triangle is drawn on.
+#[test]
+fn the_error_of_a_dropped_midside_is_the_one_of_the_triangles_side() {
+    let (mut topology, _) = yaw_arm();
+    let marked = crate::analysis::AnalysisRenderTriangleRange { start: 1, count: 1 };
+    topology.meshes[0].second_side = Some(crate::analysis::AnalysisSecondSide {
+        bodies: Vec::new(),
+        fields: Vec::new(),
+        triangles: vec![marked],
+    });
+    let nodal = |values: [f64; 4]| {
+        FieldData::inline(AnalysisFieldLocation::Node, 1, values.to_vec(), "t", "K")
+    };
+    let mut field = nodal([300.0, 310.0, 310.0, 350.0]);
+    field.second_side = Some(Box::new(nodal([300.0, 330.0, 330.0, 350.0])));
+    // Node 1 is dropped halfway between nodes 0 and 3, where the drawn colour is 325 K.
+    for (triangle, error) in [(0, 15.0), (1, 5.0), (2, 15.0)] {
+        let mut dropped = vec![[0, 0, 0]; 12];
+        dropped[3 * triangle + 2] = [0, 3, 1];
+        let stated = super::approximation::SurfaceApproximation::of_dropped(
+            crate::analysis::SurfaceDetail::Corners,
+            &topology,
+            &dropped,
+            Some(&field),
+            None,
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(stated.value_error, Some(error), "triangle {triangle}");
+    }
 }

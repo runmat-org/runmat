@@ -57,38 +57,61 @@ fn extrema(
     let mesh = PointMesh::load(request.solver_mesh_artifact_path.as_deref())?;
     let per_entity = mesh.values_per_entity(field)?;
     let nodal = field.location == AnalysisFieldLocation::Node;
+    let second_side = mesh.second_side_elements(field);
     let kept = request
         .region
         .as_deref()
-        .map(|region| region_entities(&mesh, region, nodal))
+        .map(|region| region_entities(&mesh, region, nodal, second_side.as_deref()))
         .transpose()?;
     let mut count = 0usize;
     let mut minimum: Option<(f64, usize)> = None;
     let mut maximum: Option<(f64, usize)> = None;
-    field.scan(|entity, set| {
-        if kept.as_ref().is_some_and(|kept| !kept[entity / per_entity]) {
-            return Ok(());
+    // A node of a joint with a temperature on each side has one value per side.
+    for on_second_side in [false, true] {
+        if on_second_side && field.second_side.is_none() {
+            break;
         }
-        let value = field.scalar(set, reduction);
-        if !value.is_finite() {
-            return Err(PointError::input(
-                "FIELD_NOT_FINITE",
-                format!(
-                    "field '{}' has a non-finite value at entity {entity}",
-                    field.field_id
-                ),
-            )
-            .with("entity", entity));
-        }
-        count += 1;
-        if minimum.is_none_or(|(best, _)| value < best) {
-            minimum = Some((value, entity));
-        }
-        if maximum.is_none_or(|(best, _)| value > best) {
-            maximum = Some((value, entity));
-        }
-        Ok(())
-    })?;
+        field.seen_by(on_second_side).scan(|entity, set| {
+            let entity_kept = |kept: &RegionEntities| {
+                let mesh_entity = entity / per_entity;
+                [
+                    kept.first[mesh_entity],
+                    kept.second.get(mesh_entity).copied().unwrap_or(false),
+                ]
+            };
+            let [first, second] = kept.as_ref().map_or([true; 2], entity_kept);
+            if !(if on_second_side {
+                second
+            } else {
+                first || second
+            }) {
+                return Ok(());
+            }
+            // Each entity counts once, in the first pass.
+            count += usize::from(!on_second_side);
+            if !on_second_side && !first {
+                return Ok(());
+            }
+            let value = field.scalar(set, reduction);
+            if !value.is_finite() {
+                return Err(PointError::input(
+                    "FIELD_NOT_FINITE",
+                    format!(
+                        "field '{}' has a non-finite value at entity {entity}",
+                        field.field_id
+                    ),
+                )
+                .with("entity", entity));
+            }
+            if minimum.is_none_or(|(best, _)| value < best) {
+                minimum = Some((value, entity));
+            }
+            if maximum.is_none_or(|(best, _)| value > best) {
+                maximum = Some((value, entity));
+            }
+            Ok(())
+        })?;
+    }
     let (Some(minimum), Some(maximum)) = (minimum, maximum) else {
         return Err(PointError::input(
             "NO_VALUES",
@@ -135,10 +158,26 @@ fn extrema(
     })
 }
 
+/// The entities a region keeps, flagged in solver order. `second` holds the nodes seen from the
+/// second side of a joint and is empty for a field with one value per entity.
+struct RegionEntities {
+    first: Vec<bool>,
+    second: Vec<bool>,
+}
+
 /// The nodes (`nodal`) or volume elements a region keeps, flagged in solver order. A solid
 /// region keeps its elements and their nodes; a boundary region keeps its faces' nodes and the
 /// elements adjacent to them. `region` is a canonical analysis selection id.
-fn region_entities(mesh: &PointMesh, region: &str, nodal: bool) -> Result<Vec<bool>, PointError> {
+///
+/// With `second_side`, the elements on the second side of a joint with a temperature on each
+/// side, a node is kept for each side it is seen from: an element's own, and a boundary face's
+/// element's. A face shared by the two sides is seen from the first.
+fn region_entities(
+    mesh: &PointMesh,
+    region: &str,
+    nodal: bool,
+    second_side: Option<&[bool]>,
+) -> Result<RegionEntities, PointError> {
     runmat_geometry_core::PersistentEntityId::validate_analysis_selection_id(region).map_err(
         |error| {
             PointError::input(
@@ -166,6 +205,8 @@ fn region_entities(mesh: &PointMesh, region: &str, nodal: bool) -> Result<Vec<bo
         .collect::<HashMap<_, _>>();
     let mut elements = vec![false; mesh.elements.len()];
     let mut nodes = vec![false; mesh.nodes.len()];
+    let mut second_nodes = vec![false; second_side.map_or(0, |_| mesh.nodes.len())];
+    let on_second_side = |element: usize| second_side.is_some_and(|second| second[element]);
     let mut found = false;
     for (index, element) in topology.volume_elements.iter().enumerate() {
         if std::iter::once(&element.region_id)
@@ -174,17 +215,34 @@ fn region_entities(mesh: &PointMesh, region: &str, nodal: bool) -> Result<Vec<bo
         {
             found = true;
             elements[index] = true;
+            let seen = if on_second_side(index) {
+                &mut second_nodes
+            } else {
+                &mut nodes
+            };
             for &node in &mesh.elements[index] {
-                nodes[node] = true;
+                seen[node] = true;
             }
         }
     }
     for face in &topology.boundary_faces {
         if face.provenance.iter().any(names) {
             found = true;
+            let adjacent = &face.adjacent_volume_element_ids;
+            let second = !adjacent.is_empty()
+                && adjacent.iter().all(|id| {
+                    element_index
+                        .get(id)
+                        .is_some_and(|&element| on_second_side(element))
+                });
+            let seen = if second {
+                &mut second_nodes
+            } else {
+                &mut nodes
+            };
             for id in &face.node_ids {
                 if let Some(&node) = node_index.get(id) {
-                    nodes[node] = true;
+                    seen[node] = true;
                 }
             }
             for id in &face.adjacent_volume_element_ids {
@@ -201,5 +259,15 @@ fn region_entities(mesh: &PointMesh, region: &str, nodal: bool) -> Result<Vec<bo
         )
         .with("region", region));
     }
-    Ok(if nodal { nodes } else { elements })
+    Ok(if nodal {
+        RegionEntities {
+            first: nodes,
+            second: second_nodes,
+        }
+    } else {
+        RegionEntities {
+            first: elements,
+            second: Vec::new(),
+        }
+    })
 }

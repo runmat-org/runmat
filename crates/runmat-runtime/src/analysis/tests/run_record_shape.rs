@@ -14,7 +14,7 @@ use crate::analysis::storage::record_format::shape::{
 /// (ARTIFACT_SCHEMA_VERSION, shape digest of the stored run record).
 const PINNED_RUN_RECORD: (&str, &str) = (
     "analysis_run_artifact/2026-12-005",
-    "sha256:a3b7ecaf19ecf902634dd7c6ee97a952977185bb106295d00879582b262da4dd",
+    "sha256:303dca3afaab58c5722283e4e3fd739f1266b9512b14f1561f5ecb7bfa0e3bc4",
 );
 
 /// (frequency record versions, shape digest of the study step record they embed).
@@ -86,7 +86,18 @@ fn stored_run_shape() -> RecordShape {
     .data;
 
     let mut shape = RecordShape::default();
-    for run in [&solid, &modal, &transient] {
+    // The same run with a thermal joint, whose second side the surface records.
+    let mut joint = solid.clone();
+    joint.run_id = format!("{}-joint", solid.run_id);
+    joint.render_topology.as_mut().unwrap().meshes[0].second_side = Some(AnalysisSecondSide {
+        bodies: Vec::new(),
+        fields: vec![AnalysisTwoSidedField {
+            field_id: "cht.temperature".into(),
+            second_side_field_id: "cht.interface_second_side_temperature".into(),
+        }],
+        triangles: vec![AnalysisRenderTriangleRange { start: 0, count: 1 }],
+    });
+    for run in [&solid, &joint, &modal, &transient] {
         // The stored record, and the run it was prepared from: content the record chunks out
         // of its metadata is decoded back into these types.
         shape.record_stored_run(run);
@@ -108,6 +119,8 @@ fn stored_run_record_shape_is_pinned_to_its_format_version() {
         ("AnalysisRunResult", "modal_results"),
         ("AnalysisRunResult", "transient_results"),
         ("AnalysisRenderMesh", "regions"),
+        ("AnalysisRenderMesh", "second_side"),
+        ("AnalysisTwoSidedField", "second_side_field_id"),
         ("ScalarObservationEvidence", "source_field_id"),
         ("PersistedRunArtifact", "metadata"),
     ] {

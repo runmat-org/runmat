@@ -280,6 +280,7 @@ pub(super) async fn capture(
                     entities.map(|(nodes, _)| nodes.as_slice()),
                     entities.map(|(_, elements)| elements.as_slice()),
                     counted.as_ref(),
+                    mesh_path.as_deref(),
                 )
             })
             .transpose()

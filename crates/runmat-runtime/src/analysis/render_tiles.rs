@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnalysisRenderMesh, AnalysisRenderRegion, AnalysisRenderTopology, AnalysisRenderTopologySource,
+    AnalysisSecondSide,
 };
 
 pub const MAX_TRIANGLES_PER_TILE: usize = 8192;
@@ -39,6 +40,8 @@ pub struct RenderTileMeshIndex {
     pub vertex_count: usize,
     pub triangle_count: usize,
     pub regions: Vec<AnalysisRenderRegion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_side: Option<AnalysisSecondSide>,
     pub tiles: Vec<RenderTileDescriptor>,
     pub lod_nodes: Vec<RenderLodNode>,
     pub lod_root: Option<usize>,
@@ -98,6 +101,8 @@ pub struct RenderViewSelection {
     pub volume_element_count: usize,
     pub mesh_count: usize,
     pub field_summaries: Vec<RenderFieldSummary>,
+    /// Per mesh: its triangles on the second side of the run's joints.
+    pub second_sides: Vec<Option<AnalysisSecondSide>>,
     pub model_bounds: [[f64; 3]; 2],
     pub nodes: Vec<RenderSelectedNode>,
     pub exact: bool,
