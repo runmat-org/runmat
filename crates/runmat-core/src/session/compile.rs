@@ -1007,13 +1007,21 @@ fn is_build_file_source(_path: &Path) -> bool {
     false
 }
 
+#[derive(Clone, Copy)]
+enum LooseSourceMode {
+    Primary,
+    PathLookup,
+    Capture,
+}
+
 async fn compose_loose_project_async(
     context: &ProjectCompilationContext,
     source_index: &runmat_config::project::ProjectSourceIndex,
     profile: ParseProfile,
-    selected_capture: bool,
+    mode: LooseSourceMode,
     primary_text: Option<&str>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
+    let selected_capture = matches!(mode, LooseSourceMode::Capture);
     let mut out = CompanionSourceDiscovery {
         source_catalog: context.source_catalog.clone(),
         project_symbol_aliases: project_symbol_aliases(context.source_catalog.as_ref()),
@@ -1119,13 +1127,34 @@ async fn compose_loose_project_async(
         // A statically composed sibling cannot observe rehash. Resolve
         // ordinary functions through the session's live source loader in
         // this case. Class, package and private ownership stays lexical.
-        if refreshable
-            && is_function_source
+        if is_function_source
             && !is_class_source
             && !source.is_private
             && path.parent() == Some(parent)
         {
-            continue;
+            if refreshable {
+                continue;
+            }
+            // A path-loaded function can have a sibling shadowed by an
+            // earlier search root. Leave that call to live resolution.
+            if matches!(mode, LooseSourceMode::PathLookup) && !source.qualified_name.contains('.') {
+                let selected =
+                    runmat_runtime::builtins::common::path_search::find_file_with_extensions(
+                        &source.qualified_name,
+                        &[".p", ".m"],
+                        "function resolution",
+                    )
+                    .await
+                    .map_err(|err| {
+                        err.into_identified_runtime_error(
+                            "function resolution",
+                            "RunMat:FunctionSourceRead",
+                        )
+                    })?;
+                if selected.is_some_and(|other| !source_paths_equivalent(&other, &path)) {
+                    continue;
+                }
+            }
         }
         let mut body = program.body;
         let private_owner_scope = source
@@ -1188,6 +1217,26 @@ pub(super) async fn execution_companions(
     compose_project_compilation_context_async(&context, compat_mode, text).await
 }
 
+pub(super) async fn compose_path_function(
+    context: &ProjectCompilationContext,
+    compat: runmat_parser::CompatMode,
+    text: &str,
+) -> Result<CompanionSourceDiscovery, RuntimeError> {
+    if context.frozen.is_none() {
+        if let Some(index) = context.loose_index.as_ref() {
+            return compose_loose_project_async(
+                context,
+                index,
+                ParserOptions::new(compat).into(),
+                LooseSourceMode::PathLookup,
+                Some(text),
+            )
+            .await;
+        }
+    }
+    compose_project_compilation_context_async(context, compat, text).await
+}
+
 pub(super) async fn compose_project_compilation_context_async(
     context: &ProjectCompilationContext,
     compat_mode: runmat_parser::CompatMode,
@@ -1207,7 +1256,14 @@ pub(super) async fn compose_project_compilation_context_async(
         )
         .await
     } else if let Some(index) = context.loose_index.as_ref() {
-        compose_loose_project_async(context, index, profile, false, Some(text)).await
+        compose_loose_project_async(
+            context,
+            index,
+            profile,
+            LooseSourceMode::Primary,
+            Some(text),
+        )
+        .await
     } else {
         Ok(CompanionSourceDiscovery::default())
     }
@@ -1220,7 +1276,14 @@ async fn compose_project_compilation_context_with_profile(
     if let Some(frozen) = context.frozen.as_ref() {
         compose_frozen_project_async(context, frozen, profile, None).await
     } else if let Some(loose_index) = context.loose_index.as_ref() {
-        compose_loose_project_async(context, loose_index, profile, false, None).await
+        compose_loose_project_async(
+            context,
+            loose_index,
+            profile,
+            LooseSourceMode::Primary,
+            None,
+        )
+        .await
     } else {
         Ok(CompanionSourceDiscovery::default())
     }
@@ -1247,7 +1310,10 @@ pub(in crate::session) async fn compose_captured_build_file_context(
             .await
         }
         None => match context.loose_index.as_ref() {
-            Some(index) => compose_loose_project_async(context, index, profile, true, None).await,
+            Some(index) => {
+                compose_loose_project_async(context, index, profile, LooseSourceMode::Capture, None)
+                    .await
+            }
             None => Ok(CompanionSourceDiscovery::default()),
         },
     }

@@ -13325,6 +13325,27 @@ fn rehash_path_invalidates_session_source_cache_without_clearing_workspace() {
         "kept_out",
         &runmat_value::Value::Num(9.0)
     ));
+
+    let first = temp.path().join("priority");
+    std::fs::create_dir(&first).unwrap();
+    std::fs::write(
+        functions.join("caller_value.m"),
+        "function y = caller_value()\ny = changing_value();\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        first.join("changing_value.m"),
+        "function y = changing_value()\ny = 7;\nend\n",
+    )
+    .unwrap();
+    for command in [
+        "rehash('path'); assert(caller_value() == 2);",
+        "addpath('priority'); rehash('path'); assert(caller_value() == 7);",
+        "rmpath('priority'); rehash('path'); assert(caller_value() == 2);",
+    ] {
+        execute_text_request(&mut session, command)
+            .expect("follow the active path through a caller");
+    }
 }
 
 #[test]

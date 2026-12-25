@@ -260,6 +260,13 @@ async fn compile_dynamic_source(
         (DynamicSourceInput::CapturedBuildFile(_), Some(context)) => {
             session_compile::compose_captured_build_file_context(context, compat).await
         }
+        (
+            DynamicSourceInput::Lookup {
+                origin: FileCandidateOrigin::SearchRoot { .. },
+                ..
+            },
+            Some(context),
+        ) => session_compile::compose_path_function(context, compat, source_text).await,
         (_, Some(context)) => {
             session_compile::compose_project_compilation_context_async(context, compat, source_text)
                 .await

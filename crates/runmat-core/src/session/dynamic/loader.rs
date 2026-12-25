@@ -353,7 +353,7 @@ pub(in crate::session) async fn load_dynamic_function(
                 // prove that a cached executable still represents the program.
                 let compile::CompiledDynamicProduct {
                     unit, unit_bytes, admitted, source_records, selection, dependencies, has_implicit_constructor,
-                } = compile::compile_dynamic_product(compile::DynamicCompileRequest {
+                } = runtime.scope(compile::compile_dynamic_product(compile::DynamicCompileRequest {
                     #[cfg(not(target_arch = "wasm32"))]
                     evaluator: source_evaluator,
                     name: &name,
@@ -367,7 +367,7 @@ pub(in crate::session) async fn load_dynamic_function(
                     project_handoff: project_handoff.as_ref(),
                     phase: &phase,
                     dependency_only: false,
-                }).await?;
+                })).await?;
                 let entrypoint_origin = match selection {
                     super::super::DynamicDependencyIdentity::Callable(origin) => origin,
                     super::super::DynamicDependencyIdentity::DeclarationOnly { .. } => {
