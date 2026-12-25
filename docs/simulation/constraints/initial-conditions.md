@@ -37,8 +37,7 @@ model released_part {
 }
 ```
 
-Declaring an initial condition does not activate it. The consuming procedure selects one or more
-unique `model.initial.<name>` references:
+The consuming procedure selects one or more unique `model.initial.<name>` references:
 
 ```fea
 study release_test {
@@ -58,9 +57,7 @@ study release_test {
 ```
 
 The compiler checks that the procedure's physics family can consume every selected state kind and
-rejects duplicate references. Write `initial_conditions` after the procedure's closing brace. In
-RunMat 0.7.8 and earlier, declare only the conditions that the study uses: every declared condition
-takes effect.
+rejects duplicate references. Write `initial_conditions` after the procedure's closing brace.
 
 ## What exact value sources can an initial condition use?
 
