@@ -81,6 +81,11 @@ study fall {
     }
     output displacement = analysis.drop.field.node.displacement
     output peak_stress = max(analysis.drop.field.element.von_mises_stress, over = geometry.stack.region.lid)
+    assessment lid_strength {
+        value = output.peak_stress
+        maximum = 1000 GPa
+        evidence = authored_samples
+    }
 }
 ";
 
@@ -190,6 +195,11 @@ fn dropped_assembly_publishes_part_loads_and_a_closed_energy_balance() {
     // The declared `max` over the lid reaches the run record.
     let peak = published_scalar(project.path(), "peak_stress");
     assert!(peak.is_finite() && peak > 0.0, "peak stress {peak} Pa");
+    // It is the stress at the end time, so the limit on it has no verdict.
+    let run: Value = serde_json::from_str(&text).unwrap();
+    let verdict = &run["assessments"][0]["result"];
+    assert_eq!(verdict["status"], "indeterminate", "{verdict}");
+    assert_eq!(verdict["issue"], "incomplete_output", "{verdict}");
 
     // Two blocks: 12 x 12 x 4 mm and 9 x 9 x 3 mm of 2,700 kg/m3, falling 2 m.
     let bodies = impact["bodies"].as_array().unwrap();

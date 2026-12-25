@@ -35,6 +35,10 @@ pub struct PublishedStudyAssessment {
     /// no claim: the peak passed the check, or the check does not apply to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsettled_peak: Option<UnsettledPeak>,
+    /// The output holds only the last value of the run, so the limit has no verdict: the reason
+    /// and the way to cover the run, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_value_only: Option<String>,
     /// The run's movement warnings: a part moves as one block on soft supports
     /// (`FEA_STRUCTURAL_BLOCK_MOTION`), or the movement is too large for a linear study
     /// (`FEA_STRUCTURAL_LARGE_MOVEMENT`). They concern every result of the run, and `summary_line`
@@ -74,6 +78,7 @@ pub struct FeaReassessmentRequest {
 pub(in crate::analysis) mod movement;
 pub use movement::MovementWarning;
 pub(crate) mod summary_line;
+mod last_value;
 mod unsettled_peak;
 pub use unsettled_peak::UnsettledPeak;
 mod reassessment;
@@ -297,6 +302,8 @@ pub(in crate::analysis) fn evaluate_with_source(
         let mut evidence = None;
         let mut measurement = None;
         let mut per_mode_result = None;
+        let last_value =
+            step.and_then(|step| last_value::message(definition, producer, &step.procedure_step));
         if let Some(step) = step {
             if !metadata_by_run.contains_key(step.run_id.as_str())
                 && metadata_by_run.len() >= limits.maximum_runs
@@ -376,7 +383,7 @@ pub(in crate::analysis) fn evaluate_with_source(
                         .map_err(|error| {
                             Error::InvalidEvidence(format!("invalid assessment quantity: {error}"))
                         })?,
-                        complete: true,
+                        complete: last_value.is_none(),
                         numerically_acceptable: step.numerically_acceptable
                             && metadata.numerically_acceptable,
                         absolute_error_bound: None,
@@ -419,6 +426,7 @@ pub(in crate::analysis) fn evaluate_with_source(
             function_execution_diagnostic: None,
             summary_line: None,
             unsettled_peak: None,
+            last_value_only: last_value,
             movement_warnings: movement_warnings.cloned().unwrap_or_default(),
         };
         report.unsettled_peak = unsettled_peak::of(&report, producer);

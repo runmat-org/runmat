@@ -150,7 +150,9 @@ pub async fn reassess(
             if let Some(peak) = &assessment.unsettled_peak {
                 println!("  warning: {}", peak.message);
             }
-            if let Some(issue) = assessment.result.issue {
+            if let Some(reason) = &assessment.last_value_only {
+                println!("  {reason}");
+            } else if let Some(issue) = assessment.result.issue {
                 println!("  evidence: {issue:?}");
             }
             if let Some(diagnostic) = &assessment.function_execution_diagnostic {

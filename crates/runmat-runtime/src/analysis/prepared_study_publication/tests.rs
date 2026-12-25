@@ -66,6 +66,7 @@ fn fixture() -> (
         function_execution_diagnostic: None,
         summary_line: None,
         unsettled_peak: None,
+        last_value_only: None,
         movement_warnings: Vec::new(),
     }];
     let store = Arc::new(super::super::storage::InMemoryAnalysisArtifactStore::new());

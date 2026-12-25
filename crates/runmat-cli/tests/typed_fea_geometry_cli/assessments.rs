@@ -1,6 +1,6 @@
 //! Authored observations, isolated imported criteria and immutable cold reassessment.
 use super::*;
-use runmat_analysis_core::AssessmentStatus;
+use runmat_analysis_core::{AssessmentIssue, AssessmentStatus};
 use runmat_runtime::analysis::assessment::{PublishedStudyAssessment, PublishedStudyReassessment};
 
 fn invoke(project: &TempDir, args: &[&str]) -> Value {
@@ -153,13 +153,14 @@ fn authored_transient_and_frequency_assessments_reopen_without_re_solving_the_nu
 }
 
 /// An output without `sample` is the value at the end time: here, the last point of the history
-/// that reads the same reduction.
+/// that reads the same reduction. The pulse has its peak long before that, so a limit on the
+/// end value has no verdict, however wide; the limit on the largest sample has one.
 #[test]
 fn a_transient_reduction_publishes_its_value_at_the_end_time() {
     let project = TempDir::new().unwrap();
     fs::create_dir_all(project.path().join("src/geometry")).unwrap();
     let source = include_str!("../fixtures/typed_box_transient_assessments.fea")
-        .replace("    output peak = max(output.peak_history, over = time)", "    output last = sample(output.spatial_peak, over = time, at = [0.1 s])\n    output last_peak = max(output.last, over = time)\n    output peak = max(output.peak_history, over = time)");
+        .replace("    output peak = max(output.peak_history, over = time)", "    output last = sample(output.spatial_peak, over = time, at = [0.1 s])\n    output last_peak = max(output.last, over = time)\n    output peak = max(output.peak_history, over = time)\n    assessment end_deflection {\n        value = output.spatial_peak\n        maximum = 1 mm\n        evidence = authored_samples\n    }\n    assessment end_function {\n        value = output.spatial_peak\n        function = verify_peak\n        parameters = [1 mm]\n        evidence = authored_samples\n    }");
     for (path, contents) in [
         (
             "runmat.toml",
@@ -181,7 +182,7 @@ fn a_transient_reduction_publishes_its_value_at_the_end_time() {
     ] {
         fs::write(project.path().join(path), contents).unwrap();
     }
-    invoke(
+    let run = invoke(
         &project,
         &[
             "--offline",
@@ -196,5 +197,27 @@ fn a_transient_reduction_publishes_its_value_at_the_end_time() {
     let end = value("spatial_peak");
     assert!(end > 0.0);
     assert_eq!(end, value("last_peak"));
-    assert!(end <= value("peak"));
+    assert!(end < value("peak"));
+    let reports: Vec<PublishedStudyAssessment> =
+        serde_json::from_value(run["assessments"].clone()).unwrap();
+    let result = |id: &str| {
+        let report = reports
+            .iter()
+            .find(|report| report.definition.assessment_id == id)
+            .unwrap();
+        (report.result.status, report.result.issue)
+    };
+    let end_only = (
+        AssessmentStatus::Indeterminate,
+        Some(AssessmentIssue::IncompleteOutput),
+    );
+    assert_eq!(result("end_deflection"), end_only);
+    assert_eq!(result("end_function"), end_only);
+    assert_eq!(result("deflection"), (AssessmentStatus::Passed, None));
+    for report in &reports {
+        assert_eq!(
+            report.last_value_only.is_some(),
+            report.definition.output_id == "spatial_peak"
+        );
+    }
 }
