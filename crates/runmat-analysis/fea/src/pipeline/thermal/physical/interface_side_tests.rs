@@ -192,7 +192,7 @@ fn assert_stored_blocks_cover(
         .unwrap();
         for partition in &partitions.partitions {
             let nodes = selection
-                .partition_source_indices(&partitions, partition)
+                .partition_source_indices(&partitions, partition, field.definition())
                 .unwrap();
             select_canonical_field_partitions(&entry, &nodes).unwrap();
         }

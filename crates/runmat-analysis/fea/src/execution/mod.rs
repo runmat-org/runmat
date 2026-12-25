@@ -91,11 +91,11 @@ mod frequency_scope;
 mod frequency_workload;
 mod identity;
 mod initial_field;
+pub use initial_field::{can_start_a_study, AdmittedInitialField, InitialFieldBinding};
 pub(crate) use initial_field::{
     validate_initial_field_declarations, validate_initial_field_inventory,
     validate_initial_field_selection,
 };
-pub use initial_field::{can_start_a_study, AdmittedInitialField, InitialFieldBinding};
 mod modal_result;
 mod modal_workload;
 mod object;

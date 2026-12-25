@@ -68,8 +68,13 @@ fn fluid(cells: [usize; 3], bodies: &[&str], coupling: FluidCoupling) -> Fluid {
     let regions = bodies.iter().map(|body| region(body)).collect::<Vec<_>>();
     let complete = derive(FiniteVolumeCellSelection::AllElements);
     let selected = derive(FiniteVolumeCellSelection::regions(regions.clone()).unwrap());
-    let definitions =
-        VolumeMeshLayout::source_definitions(&projection, &selected, coupling).unwrap();
+    let definitions = VolumeMeshLayout::source_definitions(
+        &projection,
+        &selected,
+        &case.model.interfaces,
+        coupling,
+    )
+    .unwrap();
     let inside = |cell: usize| {
         let element = complete.cells[cell].source_element_index;
         regions.contains(&projection.elements[element].region_id)

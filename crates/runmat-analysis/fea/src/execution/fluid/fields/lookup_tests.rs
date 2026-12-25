@@ -82,9 +82,13 @@ impl Study {
         let channel = region("channel");
         let complete = derive(FiniteVolumeCellSelection::AllElements);
         let fluid = derive(FiniteVolumeCellSelection::regions(vec![channel.clone()]).unwrap());
-        let mut definitions =
-            VolumeMeshLayout::source_definitions(&projection, &fluid, FluidCoupling::ConjugateHeat)
-                .unwrap();
+        let mut definitions = VolumeMeshLayout::source_definitions(
+            &projection,
+            &fluid,
+            &[],
+            FluidCoupling::ConjugateHeat,
+        )
+        .unwrap();
         definitions.push(
             RecoveredFieldDefinition::new(
                 "solid.von_mises",
