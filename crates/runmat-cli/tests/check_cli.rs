@@ -1387,6 +1387,8 @@ fn plane_poiseuille_example_publishes_the_analytic_pressure_drop() {
         "    assessment poiseuille_drop { value = output.pressure_drop; minimum = 34.2 Pa; maximum = 37.8 Pa; evidence = authored_samples }\n",
     );
     let drop = passed_assessment(&payload, "poiseuille_drop");
+    // A flow study without heat has no heat balance to report.
+    assert!(payload.get("conjugate_energy_balance").is_none());
     eprintln!("plane Poiseuille pressure_drop = {drop} Pa (developed 36 Pa)");
 }
 
@@ -1428,6 +1430,182 @@ fn cht_plate_channel_example_runs_as_a_coupled_study() {
         "    assessment plate_warms { value = output.peak_temperature; minimum = 293 K; maximum = 1000 K; evidence = authored_samples }\n",
     );
     passed_assessment(&payload, "plate_warms");
+}
+
+/// `cht-plate-channel` on a coarse mesh with a more viscous coolant, after `changes`.
+fn plate_channel(temp: &TempDir, changes: &[(&str, &str)]) -> &'static str {
+    let examples = repository_fixture(temp).join("docs/simulation/examples");
+    let replace = |text: String, from: &str, to: &str| {
+        assert_eq!(text.matches(from).count(), 1, "{from}");
+        text.replace(from, to)
+    };
+    let mut source = fs::read_to_string(examples.join("cht-plate-channel.fea")).unwrap();
+    source = replace(source, "target_size = 0.00125 m", "target_size = 0.005 m");
+    for (from, to) in changes {
+        source = replace(source, from, to);
+    }
+    let materials = examples.join("cht-plate-channel.materials.module");
+    let text = fs::read_to_string(&materials).unwrap();
+    let text = replace(
+        text,
+        "dynamic_viscosity = 0.01 Pa*s",
+        "dynamic_viscosity = 1 Pa*s",
+    );
+    fs::write(materials, text).unwrap();
+    fs::write(examples.join("plate-channel.fea"), source).unwrap();
+    "docs/simulation/examples/plate-channel.fea"
+}
+
+const INLET: &str = "region.inlet; value = 293.15 K";
+const HEATING: &str =
+    "thermal.heat_flux { target = geometry.cell.region.heater; value = 1000 W/m^2 }";
+const STEADY: &str = "conjugate_heat_transfer steady {}";
+const INTERFACE: &str = "    interface wetted {";
+const RADIATION: &str = "thermal.radiation { target = geometry.cell.region.heater; ambient_temperature = 293.15 K; emissivity = 0.9 }";
+
+fn energy_balance(temp: &TempDir, study: &str) -> (Value, Value) {
+    let output = runmat_from_repository(temp, &["run", study, "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let payload: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let balance = payload["conjugate_energy_balance"].clone();
+    assert!(balance.is_object(), "{payload}");
+    (payload, balance)
+}
+
+fn watts(balance: &Value, name: &str) -> f64 {
+    balance[name]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{name}: {balance}"))
+}
+
+fn assert_near(actual: f64, expected: f64, relative: f64, what: &str) {
+    assert!(
+        (actual - expected).abs() <= relative * expected.abs(),
+        "{what}: {actual} W, expected {expected} W"
+    );
+}
+
+/// 1000 W/m² on the plate's outer face, 300 mm by 5 mm, all leave with the coolant.
+const HEATER_W: f64 = 1000.0 * 0.3 * 0.005;
+
+#[test]
+fn a_heated_coolant_takes_heat_in_the_conjugate_balance() {
+    let temp = TempDir::new().unwrap();
+    let (_, balance) = energy_balance(&temp, plate_channel(&temp, &[]));
+    assert_near(
+        watts(&balance, "applied_power_w"),
+        HEATER_W,
+        1e-9,
+        "applied",
+    );
+    let into_fluid = -watts(&balance, "fluid_heat_w");
+    assert!(into_fluid > 0.0, "{balance}");
+    assert_near(
+        into_fluid + watts(&balance, "prescribed_boundary_power_w"),
+        HEATER_W,
+        1e-5,
+        "carried away",
+    );
+    assert_eq!(watts(&balance, "convection_loss_w"), 0.0);
+    assert_eq!(watts(&balance, "storage_rate_w"), 0.0);
+    assert!(balance.get("radiation_loss_w").is_none(), "{balance}");
+}
+
+#[test]
+fn convection_and_radiation_are_separate_losses_in_the_conjugate_balance() {
+    let temp = TempDir::new().unwrap();
+    let study = plate_channel(
+        &temp,
+        &[
+            (INLET, "region.inlet; value = 600 K"),
+            (HEATING, "thermal.convection { target = geometry.cell.region.heater; ambient_temperature = 293.15 K; coefficient = 20 W/m^2/K }"),
+            (INTERFACE, &format!("    load surroundings {{ {RADIATION} }}\n{INTERFACE}")),
+            ("    output velocity =", "    output outer_mean = mean(output.temperature, over = geometry.cell.region.heater)\n    assessment cooled { value = output.outer_mean; maximum = 600 K; evidence = authored_samples }\n    output velocity ="),
+        ],
+    );
+    let (payload, balance) = energy_balance(&temp, study);
+    let mean = passed_assessment(&payload, "cooled");
+    let area = 0.3 * 0.005;
+    let convection = 20.0 * area * (mean - 293.15);
+    assert_near(
+        watts(&balance, "convection_loss_w"),
+        convection,
+        1e-6,
+        "convection",
+    );
+    // The face is nearly at one temperature, so its mean gives the radiated heat within 0.1 %.
+    let radiation = 0.9 * 5.670_374_419e-8 * area * (mean.powi(4) - 293.15f64.powi(4));
+    assert_near(
+        watts(&balance, "radiation_loss_w"),
+        radiation,
+        1e-3,
+        "radiation",
+    );
+    assert_near(
+        watts(&balance, "fluid_heat_w") - watts(&balance, "prescribed_boundary_power_w"),
+        watts(&balance, "convection_loss_w") + watts(&balance, "radiation_loss_w"),
+        1e-5,
+        "supplied",
+    );
+}
+
+/// In the first 10 ms the heat has not reached the coolant's outlet: the plate stores it.
+#[test]
+fn a_transient_conjugate_balance_counts_the_heat_it_stores() {
+    let temp = TempDir::new().unwrap();
+    let study = plate_channel(
+        &temp,
+        &[
+            (STEADY, "conjugate_heat_transfer transient { start_time = 0 s; end_time = 0.01 s; time_step = 0.01 s }"),
+            (INTERFACE, &format!("    initial start {{ thermal.temperature {{ target = whole_model; uniform = 293.15 K }} }}\n{INTERFACE}")),
+        ],
+    );
+    let (_, balance) = energy_balance(&temp, study);
+    assert_near(watts(&balance, "storage_rate_w"), HEATER_W, 0.02, "stored");
+}
+
+/// The plate starts at 600 K and radiates for 20 s; the line is that of the last 5 s step.
+#[test]
+fn a_transient_conjugate_run_prints_its_heat_balance() {
+    let temp = TempDir::new().unwrap();
+    let study = plate_channel(
+        &temp,
+        &[
+            (INLET, "region.inlet; value = 600 K"),
+            (HEATING, RADIATION),
+            (STEADY, "conjugate_heat_transfer transient { start_time = 0 s; end_time = 20 s; time_step = 5 s }"),
+            (INTERFACE, &format!("    initial start {{ thermal.temperature {{ target = whole_model; uniform = 600 K }} }}\n{INTERFACE}")),
+        ],
+    );
+    let output = runmat_from_repository(&temp, &["run", study]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let line = stdout
+        .lines()
+        .find(|line| line.contains("energy balance:"))
+        .unwrap_or_else(|| panic!("no energy balance in {stdout}"));
+    for (name, expected) in [
+        ("heat from the fluid", 3.177063),
+        ("radiation loss", 9.213437),
+        ("storage", -5.736519),
+        ("prescribed-temperature reaction", -0.299855),
+    ] {
+        let printed = line
+            .split_once(&format!("{name} "))
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .and_then(|number| number.parse::<f64>().ok())
+            .unwrap_or_else(|| panic!("{name}: {line}"));
+        assert_near(printed, expected, 1e-4, name);
+    }
+    assert!(line.contains(" applied 0.000000 W"), "{line}");
 }
 
 // witness: FEA-COUPLING-FSI-001/interface @

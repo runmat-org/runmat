@@ -18,6 +18,7 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
+            conjugate_energy_balance: None,
             impact: None,
             root_id: root_id.into(),
             procedure: match result
@@ -59,6 +60,7 @@ pub(in super::super) fn completed_summary(
         }),
         CompletedFeaStudyResult::AcousticResponse(result) => Ok(LocalRunSummary {
             thermal_energy_balance: None,
+            conjugate_energy_balance: None,
             impact: None,
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
@@ -99,6 +101,7 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
+            conjugate_energy_balance: None,
             impact: None,
             root_id: root_id.into(),
             procedure: "magnetostatics",
@@ -130,6 +133,7 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
+            conjugate_energy_balance: None,
             impact: None,
             root_id: root_id.into(),
             procedure: "harmonic_maxwell",
@@ -161,6 +165,7 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
+            conjugate_energy_balance: None,
             impact: None,
             root_id: root_id.into(),
             procedure: "quasistatic_j2_solid",
@@ -192,6 +197,11 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
+            conjugate_energy_balance: result
+                .completion
+                .result
+                .conjugate_heat()
+                .map(|heat| (&heat.evidence.energy).into()),
             impact: None,
             root_id: root_id.into(),
             procedure: "steady_incompressible_fluid",
@@ -223,6 +233,7 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
+            conjugate_energy_balance: None,
             impact: None,
             root_id: root_id.into(),
             procedure: "acoustic_harmonic",
@@ -254,6 +265,7 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
+            conjugate_energy_balance: None,
             impact: None,
             root_id: root_id.into(),
             procedure: "line_parameters",
@@ -286,6 +298,7 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
+            conjugate_energy_balance: None,
             impact: Some((&result.completion.result.histories).into()),
             root_id: root_id.into(),
             procedure: "impact",
@@ -321,6 +334,7 @@ pub(in super::super) fn completed_summary(
                 .energy_balances
                 .last()
                 .map(super::ThermalEnergyBalanceSummary::from),
+            conjugate_energy_balance: None,
             root_id: root_id.into(),
             procedure: match result.completion.workload.procedure {
                 runmat_analysis_fea::ThermalProcedureControl::Steady => "thermal_steady",

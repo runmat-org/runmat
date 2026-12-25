@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::presentation;
 
+mod conjugate;
 mod impact;
 mod local;
 use local::completed_summary;
@@ -18,6 +19,9 @@ pub(super) struct LocalRunSummary {
     /// Signed global heat balance of the final thermal solve, in watts.
     #[serde(skip_serializing_if = "Option::is_none")]
     thermal_energy_balance: Option<ThermalEnergyBalanceSummary>,
+    /// Signed heat balance of a conjugate heat transfer study at its final state, in watts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conjugate_energy_balance: Option<conjugate::ConjugateEnergyBalanceSummary>,
     /// Peak loads, energy balance and time steps of a drop or impact.
     #[serde(skip_serializing_if = "Option::is_none")]
     impact: Option<impact::ImpactRunSummary>,
@@ -243,6 +247,7 @@ pub(super) fn local_summary(
         assessment_summary: publication.into(),
         solve_placement: SolvePlacementSummary::of(completed.numerical()),
         thermal_energy_balance: None,
+        conjugate_energy_balance: None,
         impact: None,
         root_id: root_id.into(),
         procedure: numerical_kind(completed.numerical()),
@@ -354,6 +359,9 @@ fn print_summary(
             balance.prescribed_heat_entering_w,
             balance.prescribed_heat_leaving_w
         );
+    }
+    if let Some(balance) = &summary.conjugate_energy_balance {
+        balance.print(&styles);
     }
     for step in &load_balance {
         print_load_balance(&styles, step);
