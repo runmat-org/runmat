@@ -354,6 +354,10 @@ pub(crate) async fn prepare(value: Value, c: &mut ScalarCooperation) -> BuiltinR
     let owner = Owner::Solver;
     let value = if empty(&value) {
         Value::Struct(runmat_value::UnboundedStructValueBuilder::new().finish())
+    } else if matches!(&value, Value::Object(_)) {
+        // Options nested in a problem are not top-level solver arguments.
+        // Apply the same class check and projection before validating Solver.
+        super::super::optimoptions::options_record(&value, c.runtime())?
     } else {
         value
     };

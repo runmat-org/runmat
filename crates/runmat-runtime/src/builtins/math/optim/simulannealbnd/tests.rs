@@ -118,13 +118,14 @@ fn distinct_acceptance_cooling_and_random_bound_repair_are_not_local_solver_alia
     let _outputs = crate::output_count::push_output_count(Some(4)).unwrap();
     let result = block_on(execute(
         Some(&runtime),
-        args(vec![
-            Value::FunctionHandle("sa_default".into()),
-            Value::Num(2.0),
-            Value::Num(2.0),
-            Value::Num(2.0),
-            generated.value().clone(),
-        ]),
+        args(vec![structure([
+            ("objective", Value::FunctionHandle("sa_default".into())),
+            ("x0", Value::Num(2.0)),
+            ("lb", Value::Num(2.0)),
+            ("ub", Value::Num(2.0)),
+            ("solver", Value::from("simulannealbnd")),
+            ("options", generated.value().clone()),
+        ])]),
     ))
     .unwrap();
     assert_eq!(number(&result.as_slice()[0]), 2.0);

@@ -398,7 +398,17 @@ fn color_forms_are_typed_gather_and_valid_calls_observe_once() {
             panic!("missing form");
         };
         assert_eq!(forms.len(), 1);
-        assert_eq!(forms[0].signatures, &[0]);
+        let signatures: &[usize] = match name {
+            "lab2rgb" => &[0, 1],
+            "rgb2lab" => &[0, 1, 2],
+            _ => &[0],
+        };
+        assert_eq!(
+            entry.descriptor.signatures.len(),
+            signatures.len(),
+            "{name}"
+        );
+        assert_eq!(forms[0].signatures, signatures, "{name}");
         assert_eq!(forms[0].data_arguments, &[0]);
         assert_eq!(
             forms[0].operation,
