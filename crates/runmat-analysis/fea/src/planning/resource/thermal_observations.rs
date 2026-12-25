@@ -24,13 +24,15 @@ impl ThermalObservationResourceFacts {
         step: &ProcedureStep,
         model: &AnalysisModel,
     ) -> Result<Self, ResourcePlanningError> {
-        // Final fields and spatial reductions are evaluated after the solve, but their selectors and components
-        // must still be admissible before numerical assembly. Keep their validation
-        // separate from the inline-history reservation below.
+        // Final fields, values at points and spatial reductions are evaluated after the solve, but
+        // their selectors and components must still be admissible before numerical assembly. Keep
+        // their validation separate from the inline-history reservation below.
         if step.observations.iter().any(|request| {
             matches!(
                 request,
-                ObservationRequest::Field(_) | ObservationRequest::Reduction(_)
+                ObservationRequest::Field(_)
+                    | ObservationRequest::Probe(_)
+                    | ObservationRequest::Reduction(_)
             )
         }) {
             let projection = AnalysisProjection::derive(mesh).map_err(invalid)?;

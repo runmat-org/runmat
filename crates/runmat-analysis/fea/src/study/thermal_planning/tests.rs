@@ -348,3 +348,34 @@ fn shared_heat_source_is_preserved_and_unmaterialized_signal_is_rejected() {
     });
     assert!(plan_thermal_study(&study, policy()).is_err());
 }
+
+#[test]
+fn plans_a_temperature_at_a_point_in_steady_and_transient_steps() {
+    use runmat_analysis_core::{
+        FieldLocation, ObservationQuantity, ObservationTarget, Position, RecoveryPolicy,
+    };
+    let ObservationRequest::History(mut spec) = crate::tests::nodal_history_observation(
+        "sensor",
+        ObservationQuantity::Temperature,
+        SamplingPolicy::Final,
+    ) else {
+        unreachable!()
+    };
+    spec.recovery = RecoveryPolicy::ShapeFunctionInterpolation;
+    spec.output_location = FieldLocation::Point;
+    spec.target = ObservationTarget::Point {
+        position: Position::new([0.0; 3]),
+    };
+    for mut step in [
+        ProcedureStep::thermal_steady("heat"),
+        ProcedureStep::thermal_transient("heat"),
+    ] {
+        step.observations = vec![ObservationRequest::Probe(spec.clone())];
+        plan_thermal_study(&compiled(step.clone()), policy()).unwrap();
+        // A probe names no time of its own; times belong to a history.
+        let mut timed = spec.clone();
+        timed.sampling = SamplingPolicy::EveryAcceptedIncrement;
+        step.observations = vec![ObservationRequest::Probe(timed)];
+        assert!(plan_thermal_study(&compiled(step), policy()).is_err());
+    }
+}

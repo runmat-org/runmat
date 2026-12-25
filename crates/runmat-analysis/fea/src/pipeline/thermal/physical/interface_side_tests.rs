@@ -1,7 +1,8 @@
-//! Outputs beside a finite-conductance joint read the side of the body they name.
+//! Outputs beside a finite-conductance joint read the side of the body they name, and outputs at
+//! points read the temperature, gradient and heat flux there.
 use runmat_analysis_core::*;
 use runmat_meshing_core::{
-    fixtures::{fixture_region, layered_box_mesh},
+    fixtures::{elevate_planar_tet4_fixture, fixture_region, layered_box_mesh},
     SolverMeshArtifact,
 };
 
@@ -90,9 +91,14 @@ pub(crate) fn temperature(
     ) else {
         unreachable!()
     };
-    if matches!(target, ObservationTarget::Point { .. }) {
+    if matches!(
+        target,
+        ObservationTarget::Point { .. } | ObservationTarget::Path { .. }
+    ) {
         spec.recovery = RecoveryPolicy::ShapeFunctionInterpolation;
         spec.output_location = FieldLocation::Point;
+        spec.target = target;
+        return ObservationRequest::Probe(spec);
     }
     spec.target = target;
     let Some(spatial) = spatial else {
@@ -132,8 +138,11 @@ fn observe(
             history_fields::INTERFACE,
             &result.interface_temperature_snapshots,
         ),
+        (1, &result.temperature_gradient_snapshots),
+        (2, &result.heat_flux_snapshots),
     ]
     .into_iter()
+    .filter(|(index, _)| *index != history_fields::INTERFACE || result.interface_side.is_some())
     .map(|(index, snapshots)| {
         RecoveredField::new(
             history_fields::snapshot_definition(index, last, result.interface_side.as_ref())
@@ -210,10 +219,14 @@ pub(crate) fn close(result: &ObservationResult, expected: f64, tolerance: f64) {
     );
 }
 
+fn point(position: [f64; 3]) -> ObservationTarget {
+    ObservationTarget::Point {
+        position: Position::new(position),
+    }
+}
+
 fn outputs([bottom, top]: [&str; 2]) -> Vec<ObservationRequest> {
-    let point = |y| ObservationTarget::Point {
-        position: Position::new([0.2, y, 0.2]),
-    };
+    let point = |y| point([0.2, y, 0.2]);
     vec![
         temperature("bottom_min", body(bottom), Some(SpatialReduction::Minimum)),
         temperature("bottom_mean", body(bottom), Some(SpatialReduction::Average)),
@@ -376,4 +389,95 @@ fn outputs_without_one_side_are_refused_before_the_solve_and_name_both_bodies() 
         });
     step.observations = vec![temperature("joint_mean", joint(), average)];
     ThermalObservationResourceFacts::derive(&mesh, &step, &perfect).unwrap();
+}
+
+/// A probe of the element field `quantity` at `position`, as `interpolate` writes it.
+fn element_probe(
+    id: &str,
+    quantity: ObservationQuantity,
+    position: [f64; 3],
+) -> ObservationRequest {
+    let ObservationRequest::Probe(mut spec) = temperature(id, point(position), None) else {
+        unreachable!()
+    };
+    spec.quantity = quantity;
+    spec.value_shape = quantity.canonical_value_shape();
+    spec.source_location = FieldLocation::Element;
+    spec.output_location = FieldLocation::Element;
+    spec.recovery = RecoveryPolicy::Native;
+    ObservationRequest::Probe(spec)
+}
+
+/// Two layers in perfect contact: the temperature is linear in each and has a kink between them,
+/// so linear and quadratic elements hold it exactly at every point.
+#[test]
+fn points_read_the_exact_steady_temperature_in_linear_and_quadratic_elements() {
+    let (linear, input) = stack(["lower", "upper"], ThermalInterfaceTransfer::Perfect);
+    let q = (HOT - COLD) / (SPLIT / conductivity("lower") + (1.0 - SPLIT) / conductivity("upper"));
+    let exact = |[_, y, _]: [f64; 3]| {
+        if y < SPLIT {
+            HOT - q * y / conductivity("lower")
+        } else {
+            COLD + q * (1.0 - y) / conductivity("upper")
+        }
+    };
+    let positions = [
+        // Inside an element, on a mesh node, between two nodes, on the face between two layers of
+        // elements, on the border of the bodies, on the surface and at a corner.
+        [0.11, 0.23, 0.07],
+        [0.25, 0.6, 0.25],
+        [0.25, 0.7, 0.25],
+        [0.13, 0.8, 0.31],
+        [0.2, SPLIT, 0.2],
+        [0.0, 0.33, 0.1],
+        [0.5, 1.0, 0.5],
+    ];
+    for mesh in [linear.clone(), elevate_planar_tet4_fixture(linear)] {
+        let mut requests = positions
+            .iter()
+            .enumerate()
+            .map(|(index, &position)| temperature(&format!("p{index}"), point(position), None))
+            .collect::<Vec<_>>();
+        let path = ObservationTarget::Path {
+            positions: positions.map(Position::new).to_vec(),
+        };
+        requests.push(temperature("path", path, None));
+        let inside = [0.2, 0.15, 0.2];
+        for (id, quantity) in [
+            ("gradient", ObservationQuantity::TemperatureGradient),
+            ("flux", ObservationQuantity::HeatFlux),
+        ] {
+            requests.push(element_probe(id, quantity, inside));
+        }
+        let results = observe(&mesh, &input, requests);
+        let (points, rest) = results.split_at(positions.len());
+        for (result, position) in points.iter().zip(positions) {
+            close(result, exact(position), 1e-7 * HOT);
+        }
+        let values = rest[0].field.as_host_f64().unwrap();
+        assert_eq!(values.len(), positions.len());
+        for (value, position) in values.iter().zip(positions) {
+            assert!((value - exact(position)).abs() < 1e-7 * HOT, "{position:?}");
+        }
+        for (result, along) in rest[1..].iter().zip([-q / conductivity("lower"), q]) {
+            let values = result.field.as_host_f64().unwrap();
+            assert_eq!(values.len(), 3);
+            for (value, expected) in values.iter().zip([0.0, along, 0.0]) {
+                assert!((value - expected).abs() < 1e-5 * q, "{value} {expected}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_point_outside_the_bodies_is_refused_before_the_solve() {
+    let (mesh, input) = stack(["lower", "upper"], ThermalInterfaceTransfer::Perfect);
+    let mut step = input.model.sequence.steps[0].clone();
+    step.observations = vec![temperature("beside", point([0.2, 1.1, 0.2]), None)];
+    let message = ThermalObservationResourceFacts::derive(&mesh, &step, &input.model)
+        .unwrap_err()
+        .to_string();
+    for part in ["beside", "point lies outside the admitted solid topology"] {
+        assert!(message.contains(part), "{part:?} missing from {message}");
+    }
 }
