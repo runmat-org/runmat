@@ -1490,8 +1490,14 @@ fn table_unready_axes_metadata_and_statistics_fail_before_display_without_swallo
         run(vec![continuity]).unwrap_err().identifier(),
         Some("RunMat:summary:UnsupportedForm")
     );
+    let registered = block_on(call(
+        None,
+        "addprop",
+        &[table, Value::from("Instrument"), Value::from("table")],
+    ))
+    .unwrap();
     let custom = with_properties(
-        table,
+        registered.value().clone(),
         vec![(
             "CustomProperties",
             Value::Struct(StructValue::from_fields_unbounded([(
