@@ -5,7 +5,10 @@ use runmat_analysis_core::{
 use runmat_execution::Digest;
 use runmat_meshing_core::SolverMeshArtifact;
 
-use crate::{execution::InitialFieldBinding, FeaRunError};
+use crate::{
+    execution::{AdmittedInitialField, InitialFieldBinding},
+    FeaRunError,
+};
 
 pub(crate) fn validate_selected(
     model: &AnalysisModel,
@@ -29,7 +32,7 @@ pub(crate) fn values<'a>(
     topology: Digest,
     node_count: usize,
     fields: &'a [InitialFieldBinding],
-) -> Result<Option<&'a [f64]>, FeaRunError> {
+) -> Result<Option<AdmittedInitialField<'a>>, FeaRunError> {
     let InitialValue::FieldArtifact(reference) = &condition.value else {
         return Ok(None);
     };
@@ -51,6 +54,6 @@ pub(crate) fn values<'a>(
         })?;
     binding
         .admit(selected, topology, node_count)
-        .map(|field| Some(field.values()))
+        .map(Some)
         .map_err(|error| FeaRunError::InvalidModel(error.to_string()))
 }

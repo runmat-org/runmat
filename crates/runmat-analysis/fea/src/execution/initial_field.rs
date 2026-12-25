@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::results::field::{
     RecoveredField, RecoveredFieldArtifact, RecoveredFieldDefinition, RecoveredFieldEntityDomain,
-    RecoveredFieldNumericRepresentation,
+    RecoveredFieldNumericRepresentation, RecoveredFieldSupport,
 };
 
 use super::{AnalysisExecutionError, AnalysisExecutionResult};
@@ -27,6 +27,10 @@ pub(crate) use selection::{
 pub struct InitialFieldBinding {
     reference: InitialFieldArtifactRef,
     artifact: RecoveredFieldArtifact,
+    /// The temperature on the second side of the source run's joints. A joint with a thermal
+    /// resistance has two temperatures at a node, and the declared field holds the first side's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    second_side: Option<RecoveredFieldArtifact>,
 }
 
 #[derive(Deserialize)]
@@ -34,13 +38,19 @@ pub struct InitialFieldBinding {
 struct BindingWire {
     reference: InitialFieldArtifactRef,
     artifact: RecoveredFieldArtifact,
+    #[serde(default)]
+    second_side: Option<RecoveredFieldArtifact>,
 }
 
 impl TryFrom<BindingWire> for InitialFieldBinding {
     type Error = AnalysisExecutionError;
 
     fn try_from(wire: BindingWire) -> Result<Self, Self::Error> {
-        Self::new(wire.reference, wire.artifact)
+        let binding = Self::new(wire.reference, wire.artifact)?;
+        match wire.second_side {
+            Some(side) => binding.with_second_side(side),
+            None => Ok(binding),
+        }
     }
 }
 
@@ -56,9 +66,20 @@ impl InitialFieldBinding {
         let binding = Self {
             reference,
             artifact,
+            second_side: None,
         };
         binding.validate()?;
         Ok(binding)
+    }
+
+    /// Adds the second side's temperature that the same run saved at the same sample.
+    pub fn with_second_side(
+        mut self,
+        side: RecoveredFieldArtifact,
+    ) -> AnalysisExecutionResult<Self> {
+        self.second_side = Some(side);
+        self.validate()?;
+        Ok(self)
     }
 
     pub fn reference(&self) -> &InitialFieldArtifactRef {
@@ -67,6 +88,11 @@ impl InitialFieldBinding {
 
     pub fn artifact(&self) -> &RecoveredFieldArtifact {
         &self.artifact
+    }
+
+    /// The temperature on the second side of the source run's joints, when that run has joints.
+    pub fn second_side(&self) -> Option<&RecoveredFieldArtifact> {
+        self.second_side.as_ref()
     }
 
     pub fn validate(&self) -> AnalysisExecutionResult<()> {
@@ -91,7 +117,32 @@ impl InitialFieldBinding {
                 "source content or topology differs from its declaration",
             ));
         }
-        self.selected_field().map(|_| ())
+        let field = self.selected_field()?;
+        let Some(side) = &self.second_side else {
+            return Ok(());
+        };
+        side.validate()
+            .map_err(|error| invalid(&error.to_string()))?;
+        if side.recovery_request != self.artifact.recovery_request
+            || side.source != self.artifact.source
+            || side.topology_digest != self.artifact.topology_digest
+            || side.entity_counts != self.artifact.entity_counts
+        {
+            return Err(invalid(
+                "the second side of the joint comes from another result",
+            ));
+        }
+        match side.fields() {
+            [second]
+                if second.sample() == field.sample()
+                    && is_second_side_of(second.definition(), field.definition()) =>
+            {
+                Ok(())
+            }
+            _ => Err(invalid(
+                "the second side of the joint is not the declared temperature's",
+            )),
+        }
     }
 
     fn selected_field(&self) -> AnalysisExecutionResult<&RecoveredField> {
@@ -143,22 +194,56 @@ impl InitialFieldBinding {
         if !definition.support().is_complete() {
             return Err(invalid("the saved field covers only part of the mesh"));
         }
-        let values = field.storage().as_host_f64().ok_or_else(|| {
-            invalid("field must be explicitly materialized on the execution host")
-        })?;
-        if values.iter().any(|value| {
-            !value.is_finite() || (quantity == ObservationQuantity::Temperature && *value < 0.0)
-        }) {
-            return Err(invalid(
-                "field has nonfinite or physically invalid initial values",
-            ));
-        }
+        let second_side = self
+            .second_side
+            .iter()
+            .flat_map(RecoveredFieldArtifact::fields)
+            .map(|side| {
+                let values = physical_values(side)?;
+                AnalysisExecutionResult::Ok((side.definition().support(), values))
+            })
+            .next()
+            .transpose()?;
         Ok(AdmittedInitialField {
             binding: self,
             field,
-            values,
+            values: physical_values(field)?,
+            second_side,
         })
     }
+}
+
+fn physical_values(field: &RecoveredField) -> AnalysisExecutionResult<&[f64]> {
+    let values = field
+        .storage()
+        .as_host_f64()
+        .ok_or_else(|| invalid("field must be explicitly materialized on the execution host"))?;
+    let temperature = field.definition().quantity() == ObservationQuantity::Temperature;
+    if values
+        .iter()
+        .any(|value| !value.is_finite() || (temperature && *value < 0.0))
+    {
+        return Err(invalid(
+            "field has nonfinite or physically invalid initial values",
+        ));
+    }
+    Ok(values)
+}
+
+/// Whether `side` is the temperature that a joint's second bodies have where `field` holds the
+/// first bodies'.
+pub fn is_second_side_of(
+    side: &RecoveredFieldDefinition,
+    field: &RecoveredFieldDefinition,
+) -> bool {
+    let nodal_temperature = |definition: &RecoveredFieldDefinition| {
+        definition.quantity() == ObservationQuantity::Temperature
+            && is_nodal(definition, &ObservationValueShape::Scalar)
+    };
+    nodal_temperature(side)
+        && nodal_temperature(field)
+        && matches!(side.support(), RecoveredFieldSupport::InterfaceSide { .. })
+        && field.support().is_complete()
 }
 
 /// A validated borrow. The source field identity/sample is retained for consumer evidence.
@@ -167,6 +252,7 @@ pub struct AdmittedInitialField<'a> {
     binding: &'a InitialFieldBinding,
     field: &'a RecoveredField,
     values: &'a [f64],
+    second_side: Option<(&'a RecoveredFieldSupport, &'a [f64])>,
 }
 
 impl<'a> AdmittedInitialField<'a> {
@@ -178,6 +264,11 @@ impl<'a> AdmittedInitialField<'a> {
     }
     pub const fn values(self) -> &'a [f64] {
         self.values
+    }
+    /// The bodies on the second side of the source run's joints and, per mesh node, their
+    /// temperature.
+    pub const fn second_side(self) -> Option<(&'a RecoveredFieldSupport, &'a [f64])> {
+        self.second_side
     }
 }
 

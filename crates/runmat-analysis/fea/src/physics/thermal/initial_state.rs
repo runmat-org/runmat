@@ -52,7 +52,7 @@ pub(crate) enum ThermalInitialStateError {
         detail: String,
     },
     #[error(
-        "Initial condition `{initial_condition_id}` can't use this saved temperature yet: at the joint with a thermal resistance, the two parts have different temperatures, and the saved field holds only one of them. Start from a `uniform` temperature instead."
+        "Initial condition `{initial_condition_id}` can't use this saved temperature: at the joint with a thermal resistance, the two parts have different temperatures, and the saved field holds only one of them. Run the saved study again with this resistance in it and start from the new result, or start from a `uniform` temperature."
     )]
     FieldAcrossJoint { initial_condition_id: String },
     #[error("thermal initial field admission failed: {detail}")]
@@ -162,16 +162,26 @@ pub(crate) fn realize(
             });
         }
         let nodes = target_nodes(projection, condition)?;
-        // A field holds one value per mesh node: the first side's. The second side's temperature
-        // is unknown, and the first side's value would be wrong by the jump across the joint.
-        if field.is_some() && nodes.iter().any(|&node| mesh_node(node) != node) {
+        let second_side = field.and_then(|field| field.second_side());
+        // Without the second side's temperature, the first side's value would be wrong by the
+        // jump across the joint.
+        if field.is_some()
+            && second_side.is_none()
+            && nodes.iter().any(|&node| mesh_node(node) != node)
+        {
             return Err(ThermalInitialStateError::FieldAcrossJoint {
                 initial_condition_id: condition.initial_condition_id.clone(),
             });
         }
+        let on_second_side = second_side
+            .map(|(support, _)| support.nodes_of_side_alone(projection))
+            .unwrap_or_default();
         for node in nodes {
             let value = match (field, uniform) {
-                (Some(values), _) => values[node],
+                (Some(field), _) => match second_side {
+                    Some((_, values)) if on_second_side[node] => values[mesh_node(node)],
+                    _ => field.values()[mesh_node(node)],
+                },
                 (_, Some(value)) => value,
                 _ => unreachable!("admitted initial condition has a field or uniform value"),
             };

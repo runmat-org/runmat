@@ -8,6 +8,7 @@ use runmat_analysis_execution::{
 use runmat_analysis_fea::{
     execution::{AnalysisNumericalObjectKind, InitialFieldBinding},
     planning::resource::PreparedInputResourceFacts,
+    results::field::RecoveredFieldArtifact,
 };
 use runmat_execution_artifact::object::ObjectInventoryLimits;
 
@@ -21,6 +22,49 @@ pub(super) struct InitialFieldInput {
     pub manifest_digest: Digest,
     pub payload_digest: Digest,
     pub resources: PreparedInputResourceFacts,
+    /// The temperature on the second side of the source run's joints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_side: Option<SecondSideInput>,
+}
+
+/// The study declares the first side only, so the second side brings its own content digest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SecondSideInput {
+    pub content_digest: Digest,
+    pub manifest_digest: Digest,
+    pub payload_digest: Digest,
+    pub resources: PreparedInputResourceFacts,
+}
+
+/// One saved field on its way to the worker.
+struct TransportedField<'a> {
+    content_digest: Digest,
+    manifest_digest: Digest,
+    payload_digest: Digest,
+    resources: &'a PreparedInputResourceFacts,
+}
+
+impl InitialFieldInput {
+    fn declared(&self) -> NativeExecutionResult<TransportedField<'_>> {
+        Ok(TransportedField {
+            content_digest: self.reference.content_digest.parse().map_err(protocol)?,
+            manifest_digest: self.manifest_digest,
+            payload_digest: self.payload_digest,
+            resources: &self.resources,
+        })
+    }
+}
+
+impl SecondSideInput {
+    fn transported(&self) -> TransportedField<'_> {
+        TransportedField {
+            content_digest: self.content_digest,
+            manifest_digest: self.manifest_digest,
+            payload_digest: self.payload_digest,
+            resources: &self.resources,
+        }
+    }
 }
 
 pub(super) fn source_ceiling(study: &RealizedStudy) -> NativeExecutionResult<u64> {
@@ -68,6 +112,11 @@ pub(super) fn validate_bindings(
     .map_err(protocol)
 }
 
+/// The declared field and, for a run with joints, the second side saved beside it.
+fn artifacts(field: &InitialFieldBinding) -> impl Iterator<Item = &RecoveredFieldArtifact> {
+    std::iter::once(field.artifact()).chain(field.second_side())
+}
+
 fn charge(resources: &PreparedInputResourceFacts) -> NativeExecutionResult<u64> {
     // Original transport and its store handoff coexist with canonical decoding,
     // reconstructed physical fields and closed source/expectation ownership.
@@ -92,19 +141,26 @@ pub(super) fn validate_inputs(
     validate_references(study, inputs.iter().map(|input| &input.reference))?;
     let mut remaining = source_ceiling(study)?;
     for input in inputs {
-        if input.manifest_digest.bytes() == &[0; 32]
-            || input.payload_digest.bytes() == &[0; 32]
-            || input.resources.encoded_payload_bytes.0 == 0
-            || input.resources.transport_closure_bytes.0 < input.resources.encoded_payload_bytes.0
-            || input.resources.decoded_resident_bytes_admission_budget.0 == 0
-        {
-            return Err(protocol("original field input descriptor is invalid"));
+        remaining = admit_descriptor(&input.declared()?, remaining)?;
+        if let Some(side) = &input.second_side {
+            remaining = admit_descriptor(&side.transported(), remaining)?;
         }
-        remaining = remaining
-            .checked_sub(charge(&input.resources)?)
-            .ok_or_else(|| protocol("original source union exceeds its residency ceiling"))?;
     }
     Ok(())
+}
+
+fn admit_descriptor(input: &TransportedField<'_>, remaining: u64) -> NativeExecutionResult<u64> {
+    if input.manifest_digest.bytes() == &[0; 32]
+        || input.payload_digest.bytes() == &[0; 32]
+        || input.resources.encoded_payload_bytes.0 == 0
+        || input.resources.transport_closure_bytes.0 < input.resources.encoded_payload_bytes.0
+        || input.resources.decoded_resident_bytes_admission_budget.0 == 0
+    {
+        return Err(protocol("original field input descriptor is invalid"));
+    }
+    remaining
+        .checked_sub(charge(input.resources)?)
+        .ok_or_else(|| protocol("original source union exceeds its residency ceiling"))
 }
 
 pub(super) struct PreparedSources {
@@ -121,9 +177,9 @@ pub(super) fn prepare(
     validate_bindings(study, fields)?;
     let maximum = source_ceiling(study)?;
     let mut construction_remaining = maximum;
-    for field in fields {
+    for artifact in fields.iter().flat_map(artifacts) {
         let required = runmat_analysis_execution::recovered_field_transport_reservation_bytes(
-            field.artifact(),
+            artifact,
             SOURCE_CHUNK_BYTES,
         )
         .map_err(protocol)?;
@@ -142,9 +198,9 @@ pub(super) fn prepare(
     let mut objects = BTreeMap::new();
     let mut references = BTreeMap::new();
     let mut remaining = maximum;
-    for field in fields {
+    let mut transport = |artifact: &RecoveredFieldArtifact| -> NativeExecutionResult<_> {
         let prepared = prepare_recovered_field_objects(
-            field.artifact(),
+            artifact,
             SOURCE_CHUNK_BYTES,
             ObjectNamespace::InputValue,
             limits,
@@ -155,21 +211,32 @@ pub(super) fn prepare(
         remaining = remaining
             .checked_sub(charge(&resources)?)
             .ok_or_else(|| protocol("original source union exceeds its residency ceiling"))?;
-        inputs.push(InitialFieldInput {
-            reference: field.reference().clone(),
-            manifest_digest: prepared.root.digest,
-            payload_digest: prepared.manifest.payload_digest,
-            resources,
-        });
         for reference in prepared
             .unique_references(access, ValueRefKind::DriverObject)
             .map_err(protocol)?
         {
             references.insert(reference.id, ValuePayload::Object(Box::new(reference)));
         }
+        let descriptor = SecondSideInput {
+            content_digest: artifact.identity().digest(),
+            manifest_digest: prepared.root.digest,
+            payload_digest: prepared.manifest.payload_digest,
+            resources,
+        };
         for object in prepared.objects {
             objects.insert(object.descriptor.digest, object);
         }
+        Ok(descriptor)
+    };
+    for field in fields {
+        let declared = transport(field.artifact())?;
+        inputs.push(InitialFieldInput {
+            reference: field.reference().clone(),
+            manifest_digest: declared.manifest_digest,
+            payload_digest: declared.payload_digest,
+            resources: declared.resources,
+            second_side: field.second_side().map(&mut transport).transpose()?,
+        });
     }
     validate_inputs(study, &inputs)?;
     Ok(PreparedSources {
@@ -200,7 +267,7 @@ pub(super) fn decode(
     let mut expected = BTreeMap::new();
     let mut fields = Vec::new();
     let maximum = source_ceiling(study)?;
-    for input in inputs {
+    let mut receive = |input: TransportedField<'_>| -> NativeExecutionResult<_> {
         let root = supplied
             .values()
             .find(|reference| reference.logical_digest == input.manifest_digest)
@@ -214,13 +281,13 @@ pub(super) fn decode(
             store,
             root,
             AnalysisNumericalObjectKind::Field,
-            input.reference.content_digest.parse().map_err(protocol)?,
+            input.content_digest,
             input.payload_digest,
             access,
             limits,
         )
         .map_err(protocol)?;
-        if prepared_input_resource_facts(std::slice::from_ref(&prepared)).map_err(protocol)?
+        if &prepared_input_resource_facts(std::slice::from_ref(&prepared)).map_err(protocol)?
             != input.resources
         {
             return Err(protocol(
@@ -233,8 +300,18 @@ pub(super) fn decode(
         {
             expected.insert(reference.id, reference);
         }
-        let artifact = decode_recovered_field_artifact(&prepared).map_err(protocol)?;
-        fields.push(InitialFieldBinding::new(input.reference.clone(), artifact).map_err(protocol)?);
+        decode_recovered_field_artifact(&prepared).map_err(protocol)
+    };
+    for input in inputs {
+        let artifact = receive(input.declared()?)?;
+        let mut field =
+            InitialFieldBinding::new(input.reference.clone(), artifact).map_err(protocol)?;
+        if let Some(side) = &input.second_side {
+            field = field
+                .with_second_side(receive(side.transported())?)
+                .map_err(protocol)?;
+        }
+        fields.push(field);
     }
     if supplied.len() != expected.len()
         || expected

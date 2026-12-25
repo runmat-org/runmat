@@ -1,10 +1,20 @@
 //! Actual solved U/V through portable source closure. CAD consumer physics is separate.
 use super::*;
 use runmat_analysis_core::{
-    AuthoredInitialCondition, AuthoredInitialConditionKind, AuthoredInitialConditionTarget,
-    CoordinateFrame, InitialValue, ObservationQuantity,
+    AnalysisField, AuthoredInitialCondition, AuthoredInitialConditionKind,
+    AuthoredInitialConditionTarget, CoordinateFrame, FieldLocation, InitialFieldArtifactRef,
+    InitialValue, ObservationQuantity, ObservationValueShape,
 };
-use runmat_analysis_fea::execution::InitialFieldBinding;
+use runmat_analysis_fea::execution::{
+    FieldRecoveryPlan, FieldRecoveryRequest, FieldRecoverySource, FieldTopologyIdentity,
+    InitialFieldBinding, SequenceIdentity, SolverResultIdentity, StepIdentity,
+};
+use runmat_analysis_fea::results::field::{
+    RecoveredField, RecoveredFieldArtifact, RecoveredFieldDefinition, RecoveredFieldEntityCounts,
+    RecoveredFieldEntityDomain, RecoveredFieldNumericRepresentation, RecoveredFieldSample,
+    RecoveredFieldSupport,
+};
+use runmat_meshing_core::PersistentEntityKind;
 
 pub(crate) fn verify_original_field_transport(fields: &[InitialFieldBinding]) {
     let temporary = tempfile::tempdir().unwrap();
@@ -173,4 +183,147 @@ pub(crate) fn verify_original_field_transport(fields: &[InitialFieldBinding]) {
         .resources
         .maximum_resident_bytes = Some(1);
     assert!(super::super::initial_fields::prepare(&capped, fields, &access).is_err());
+}
+
+/// One nodal temperature of a run with a joint, as its own artifact.
+fn saved_side(id: &str, support: RecoveredFieldSupport, kelvin: f64) -> RecoveredFieldArtifact {
+    let nodes = 6;
+    let definition = RecoveredFieldDefinition::new(
+        id,
+        ObservationQuantity::Temperature,
+        FieldLocation::Node,
+        RecoveredFieldEntityDomain::Nodes,
+        ObservationValueShape::Scalar,
+        RecoveredFieldNumericRepresentation::Real,
+    )
+    .unwrap()
+    .with_support(support)
+    .unwrap();
+    let values = (0..nodes).map(|node| kelvin + node as f64).collect();
+    let storage = AnalysisField::host_f64(id, definition.layout(), vec![nodes], values);
+    let step = StepIdentity::new(
+        SequenceIdentity::new(Digest::sha256("joint-run")).unwrap(),
+        Digest::sha256("heat"),
+    )
+    .unwrap();
+    let source = FieldRecoverySource::SolverResult(
+        SolverResultIdentity::from_step_result(step, Digest::sha256("result")).unwrap(),
+    );
+    let mesh = Digest::sha256("mesh");
+    let request = FieldRecoveryRequest::new(
+        step,
+        source,
+        FieldTopologyIdentity::VolumeMesh {
+            mesh_digest: runmat_meshing_core::StableDigest::from_bytes(*mesh.bytes()),
+        },
+        FieldRecoveryPlan::default(),
+    )
+    .unwrap();
+    RecoveredFieldArtifact::new(
+        request.identity(),
+        source,
+        mesh,
+        RecoveredFieldEntityCounts {
+            nodes,
+            volume_elements: 1,
+            oriented_faces: 0,
+            volume_integration_points: 0,
+            oriented_edges: 0,
+            beam_elements: 0,
+            shell_elements: 0,
+            connectors: 0,
+            constraint_groups: 0,
+        },
+        vec![RecoveredField::new(definition, RecoveredFieldSample::Final, storage).unwrap()],
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_saved_temperature_reaches_the_worker_with_the_second_side_of_its_joint() {
+    let first = saved_side(
+        "thermal.temperature.0",
+        RecoveredFieldSupport::Complete,
+        400.0,
+    );
+    let entity = runmat_meshing_core::fixtures::fixture_entity;
+    let second = saved_side(
+        "thermal.interface_second_side_temperature.0",
+        RecoveredFieldSupport::interface_side(
+            vec![entity(PersistentEntityKind::Region, "second_body")],
+            vec![entity(PersistentEntityKind::Face, "joint")],
+        )
+        .unwrap(),
+        320.0,
+    );
+    let reference = InitialFieldArtifactRef {
+        artifact_id: "joint-run".into(),
+        content_digest: first.identity().digest().to_string(),
+        topology_digest: first.topology_digest.to_string(),
+        field_id: "thermal.temperature.0".into(),
+    };
+    let one_side = InitialFieldBinding::new(reference.clone(), first).unwrap();
+    let both_sides = one_side.clone().with_second_side(second).unwrap();
+
+    let temporary = tempfile::tempdir().unwrap();
+    let path = temporary.path().join("main.fea");
+    std::fs::write(&path, SOURCE).unwrap();
+    std::fs::write(temporary.path().join("materials.module"), MATERIALS).unwrap();
+    let checked =
+        runmat_runtime::analysis::check_fea_path_in_root(temporary.path(), &path).unwrap();
+    let resolved = checked.resolve_study("main.fea", "static").unwrap();
+    let mut study = resolved
+        .study
+        .realize_with_models(&resolved.models, &resolved.geometry, &[])
+        .unwrap();
+    study.model.initial_conditions = vec![AuthoredInitialCondition {
+        initial_condition_id: "saved".into(),
+        target: AuthoredInitialConditionTarget::WholeModel,
+        frame: CoordinateFrame::Global,
+        kind: AuthoredInitialConditionKind::Temperature(InitialValue::FieldArtifact(reference)),
+    }];
+    let access = ArtifactAccess {
+        authorization_scope: "saved-joint".into(),
+        encryption_context: Digest::sha256("saved-joint-key"),
+    };
+    let mut store =
+        crate::FilesystemObjectStore::open(temporary.path().join("transport"), 64 << 20).unwrap();
+    for (binding, sides) in [(one_side, 1), (both_sides, 2)] {
+        let fields = std::slice::from_ref(&binding);
+        let sent = super::super::initial_fields::prepare(&study, fields, &access).unwrap();
+        for object in &sent.objects {
+            store.write_verified(object).unwrap();
+        }
+        let received = super::super::initial_fields::decode(
+            &study,
+            &sent.inputs,
+            &sent.arguments,
+            &access,
+            &store,
+        )
+        .unwrap();
+        assert_eq!(received, fields);
+
+        // A field without a second side is described with the same members as before.
+        let described = serde_json::to_value(&sent.inputs).unwrap();
+        assert_eq!(
+            described[0].get("second_side").is_some(),
+            sides == 2,
+            "{described:#}"
+        );
+        assert_eq!(described[0].as_object().unwrap().len(), 3 + sides);
+
+        let mut foreign = sent.inputs.clone();
+        if let Some(side) = &mut foreign[0].second_side {
+            side.content_digest = Digest::sha256("another result");
+            assert!(super::super::initial_fields::decode(
+                &study,
+                &foreign,
+                &sent.arguments,
+                &access,
+                &store
+            )
+            .is_err());
+        }
+    }
 }

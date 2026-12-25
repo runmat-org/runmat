@@ -130,6 +130,11 @@ All four artifact strings are required and nonempty. The declaration binds ident
 must still verify field quantity, units, topology compatibility, coverage, and interpolation before
 the procedure consumes it.
 
+A run whose bodies meet at a contact conductance or resistance saves the temperature on both sides of
+the joint. A heat analysis that starts from its saved temperature starts each side from its own
+values. The declaration names the temperature field and its `content_digest`; the second side comes
+with it.
+
 ## How do I start a structural transient analysis from a displaced shape?
 
 Use `structural.displacement` when the initial nodal configuration is known independently of the

@@ -30,8 +30,28 @@ pub(in crate::analysis::storage) fn validate_catalog(
 
 pub(super) struct OriginalFieldSource<'a> {
     pub catalog: &'a RecoveredFieldArtifactManifest,
+    pub field: SavedField<'a>,
+    /// The temperature on the second side of the run's joints at the same sample.
+    pub second_side: Option<SavedField<'a>>,
+}
+
+pub(super) struct SavedField<'a> {
     pub entry: &'a RecoveredFieldArtifactEntry,
-    pub field: &'a PersistedFieldArtifact,
+    pub payload: &'a PersistedFieldArtifact,
+}
+
+impl<'a> SavedField<'a> {
+    fn of(
+        run: &'a PersistedRunArtifact,
+        entry: &'a RecoveredFieldArtifactEntry,
+    ) -> Result<Self, AnalysisPublicationError> {
+        let payload = run
+            .fields
+            .iter()
+            .find(|field| field.field_id == entry.definition.field_id())
+            .ok_or("original field payload missing")?;
+        Ok(Self { entry, payload })
+    }
 }
 
 pub(super) fn select<'a>(
@@ -51,15 +71,20 @@ pub(super) fn select<'a>(
     if selected.next().is_some() {
         return Err("initial field requires an explicit unique source sample".into());
     }
-    let field = run
-        .fields
-        .iter()
-        .find(|f| f.field_id == field_id)
-        .ok_or("original field payload missing")?;
+    let mut sides = catalog.fields.iter().filter(|side| {
+        side.sample == entry.sample && is_second_side_of(&side.definition, &entry.definition)
+    });
+    let second_side = sides
+        .next()
+        .map(|side| SavedField::of(run, side))
+        .transpose()?;
+    if sides.next().is_some() {
+        return Err("saved temperature has several second sides".into());
+    }
     Ok(Some(OriginalFieldSource {
         catalog,
-        entry,
-        field,
+        field: SavedField::of(run, entry)?,
+        second_side,
     }))
 }
 

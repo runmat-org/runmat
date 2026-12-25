@@ -174,6 +174,34 @@ impl RecoveredFieldSupport {
         }
     }
 
+    /// Per projection node: whether only bodies of this interface side meet there. A joint of
+    /// the projection has one node per side, so each side is told by its own bodies, whichever
+    /// of them the interface names first.
+    pub(crate) fn nodes_of_side_alone(
+        &self,
+        projection: &crate::topology::AnalysisProjection,
+    ) -> Vec<bool> {
+        let mut inside = vec![false; projection.nodes.len()];
+        let Self::InterfaceSide { regions, .. } = self else {
+            return inside;
+        };
+        let mut outside = inside.clone();
+        for element in &projection.elements {
+            let side = if regions.binary_search(&element.region_id).is_ok() {
+                &mut inside
+            } else {
+                &mut outside
+            };
+            for &node in &element.node_indices {
+                side[node] = true;
+            }
+        }
+        for (inside, outside) in inside.iter_mut().zip(outside) {
+            *inside &= !outside;
+        }
+        inside
+    }
+
     /// Stored entity count: the complete domain or the resolved support.
     pub fn stored_entities(&self, complete: usize) -> usize {
         match self {

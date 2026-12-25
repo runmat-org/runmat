@@ -29,14 +29,47 @@ pub(in crate::analysis::storage) fn workspace(
             message: "original field construction exceeds its remaining read ceiling".into(),
         })
 }
+fn source_workspace(
+    source: &catalog::OriginalFieldSource<'_>,
+    maximum: u64,
+) -> Result<u64, AnalysisPublicationError> {
+    let field = workspace(source.field.payload, maximum)?;
+    let Some(side) = &source.second_side else {
+        return Ok(field);
+    };
+    // Both sides stay resident in one binding.
+    Ok(field + workspace(side.payload, maximum - field)?)
+}
+
 fn reconstruct(
     run_id: &str,
-    catalog: &RecoveredFieldArtifactManifest,
-    entry: &RecoveredFieldArtifactEntry,
-    field: &PersistedFieldArtifact,
+    source: &catalog::OriginalFieldSource<'_>,
     mut read: impl FnMut(Digest) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<InitialFieldBinding, AnalysisPublicationError> {
-    let payload = super::super::field_reader::read_field_payload(field, &mut read)?;
+    let artifact = saved_artifact(source.catalog, &source.field, &mut read)?;
+    let reference = runmat_analysis_core::InitialFieldArtifactRef {
+        artifact_id: run_id.into(),
+        content_digest: artifact.identity().digest().to_string(),
+        topology_digest: artifact.topology_digest.to_string(),
+        field_id: source.field.payload.field_id.clone(),
+    };
+    let binding = InitialFieldBinding::new(reference, artifact).map_err(|e| e.to_string())?;
+    let Some(side) = &source.second_side else {
+        return Ok(binding);
+    };
+    let side = saved_artifact(source.catalog, side, &mut read)?;
+    binding
+        .with_second_side(side)
+        .map_err(|e| e.to_string().into())
+}
+
+fn saved_artifact(
+    catalog: &RecoveredFieldArtifactManifest,
+    saved: &catalog::SavedField<'_>,
+    read: &mut impl FnMut(Digest) -> Result<Option<Vec<u8>>, String>,
+) -> Result<RecoveredFieldArtifact, AnalysisPublicationError> {
+    let (entry, field) = (saved.entry, saved.payload);
+    let payload = super::super::field_reader::read_field_payload(field, read)?;
     let values = decode_field_values(&payload)?;
     let recovered = RecoveredField::new(
         entry.definition.clone(),
@@ -56,21 +89,14 @@ fn reconstruct(
     if recovered.identity() != entry.field {
         return Err("original field differs from authenticated source catalog".into());
     }
-    let artifact = RecoveredFieldArtifact::new(
+    RecoveredFieldArtifact::new(
         catalog.recovery_request,
         catalog.source,
         catalog.topology_digest,
         catalog.entity_counts,
         vec![recovered],
     )
-    .map_err(|e| e.to_string())?;
-    let reference = runmat_analysis_core::InitialFieldArtifactRef {
-        artifact_id: run_id.into(),
-        content_digest: artifact.identity().digest().to_string(),
-        topology_digest: artifact.topology_digest.to_string(),
-        field_id: field.field_id.clone(),
-    };
-    InitialFieldBinding::new(reference, artifact).map_err(|e| e.to_string().into())
+    .map_err(|e| e.to_string().into())
 }
 
 impl InMemoryAnalysisArtifactStore {
@@ -132,20 +158,15 @@ impl InMemoryAnalysisArtifactStore {
             }
         })?;
         validate_persisted_run(run, run_id)?;
-        let Some(catalog::OriginalFieldSource {
-            catalog,
-            entry,
-            field,
-        }) = catalog::select(run, field_id)?
-        else {
+        let Some(source) = catalog::select(run, field_id)? else {
             return Ok(None);
         };
-        workspace(field, remaining)?;
+        source_workspace(&source, remaining)?;
         let chunks = self
             .chunks
             .read()
             .map_err(|_| "field source chunks poisoned")?;
-        reconstruct(run_id, catalog, entry, field, |digest| {
+        reconstruct(run_id, &source, |digest| {
             let Some(bytes) = chunks.get(&digest) else {
                 return Ok(None);
             };
@@ -190,16 +211,12 @@ impl access::FilesystemAccess<'_> {
             let PersistedAnalysisArtifact::Standard(run) = record else {
                 return Ok(None);
             };
-            let Some(catalog::OriginalFieldSource {
-                catalog,
-                entry,
-                field,
-            }) = catalog::select(run, field_id)?
-            else {
+            let Some(source) = catalog::select(run, field_id)? else {
                 return Ok(None);
             };
-            let _construction = self.reserve_resident(workspace(field, self.remaining_bytes())?)?;
-            reconstruct(run_id, catalog, entry, field, |digest| {
+            let _construction =
+                self.reserve_resident(source_workspace(&source, self.remaining_bytes())?)?;
+            reconstruct(run_id, &source, |digest| {
                 self.read_chunk(digest).map_err(|e| e.to_string())
             })
             .map(Some)

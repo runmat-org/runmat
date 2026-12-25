@@ -9,7 +9,7 @@ use runmat_analysis_fea::{
     },
     results::field::{
         RecoveredFieldDefinition, RecoveredFieldEntityCounts, RecoveredFieldEntityDomain,
-        RecoveredFieldNumericRepresentation, RecoveredFieldSample,
+        RecoveredFieldNumericRepresentation, RecoveredFieldSample, RecoveredFieldSupport,
     },
     ComputeBackend,
 };
@@ -420,4 +420,112 @@ fn the_five_newest_runs_are_listed_newest_first() {
             saved: 7
         }
     );
+}
+
+/// A run with a saved temperature on both sides of a joint, in the catalog order given.
+fn joint_source(second_first: bool) -> (AnalysisRunResult, RecoveredFieldArtifact) {
+    let (mut run, displacement) = source();
+    let nodes = displacement.entity_counts.nodes;
+    let entity = runmat_meshing_core::fixtures::fixture_entity;
+    let body = entity(
+        runmat_meshing_core::PersistentEntityKind::Region,
+        "second_body",
+    );
+    let joint = entity(runmat_meshing_core::PersistentEntityKind::Face, "joint");
+    let side = RecoveredFieldSupport::interface_side(vec![body], vec![joint]).unwrap();
+    let mut fields = [
+        (
+            "thermal.temperature.0",
+            RecoveredFieldSupport::Complete,
+            400.0,
+        ),
+        ("thermal.interface_second_side_temperature.0", side, 320.0),
+    ]
+    .map(|(id, support, kelvin)| {
+        let definition = RecoveredFieldDefinition::new(
+            id,
+            ObservationQuantity::Temperature,
+            FieldLocation::Node,
+            RecoveredFieldEntityDomain::Nodes,
+            ObservationValueShape::Scalar,
+            RecoveredFieldNumericRepresentation::Real,
+        )
+        .unwrap()
+        .with_support(support)
+        .unwrap();
+        let values = (0..nodes).map(|node| kelvin + node as f64).collect();
+        let layout = definition.layout();
+        let storage = AnalysisField::host_f64(id, layout, vec![nodes], values);
+        RecoveredField::new(definition, RecoveredFieldSample::Final, storage).unwrap()
+    })
+    .to_vec();
+    if second_first {
+        fields.reverse();
+    }
+    run.run_id = format!("joint_source_{second_first}");
+    run.run.fields = fields.iter().map(|field| field.storage().clone()).collect();
+    let artifact = RecoveredFieldArtifact::new(
+        displacement.recovery_request,
+        displacement.source,
+        displacement.topology_digest,
+        displacement.entity_counts,
+        fields,
+    )
+    .unwrap();
+    (run, artifact)
+}
+
+#[test]
+fn a_saved_temperature_brings_the_second_side_of_its_joint() {
+    let _guard = tests::analysis_test_guard();
+    reset_artifact_store_for_tests();
+    let root = std::env::temp_dir().join(format!(
+        "runmat-joint-field-{}",
+        Utc::now().timestamp_nanos_opt().unwrap()
+    ));
+    let disk = FilesystemAnalysisArtifactStore::new(root.clone());
+    let memory = InMemoryAnalysisArtifactStore::new();
+    for store in [&memory as &dyn AnalysisArtifactStore, &disk] {
+        for second_first in [false, true] {
+            let (run, artifact) = joint_source(second_first);
+            store
+                .commit_publication(prepare(&run, &artifact.manifest().unwrap()))
+                .unwrap();
+            let binding = store
+                .export_initial_field(&run.run_id, "thermal.temperature.0", LIMIT)
+                .unwrap()
+                .unwrap();
+            let of = |id: &str| {
+                let field = artifact
+                    .fields()
+                    .iter()
+                    .find(|field| field.definition().field_id() == id)
+                    .unwrap();
+                RecoveredFieldArtifact::new(
+                    artifact.recovery_request,
+                    artifact.source,
+                    artifact.topology_digest,
+                    artifact.entity_counts,
+                    vec![field.clone()],
+                )
+                .unwrap()
+            };
+            let first = of("thermal.temperature.0");
+            // The checksum a study names stays the one of the field it names.
+            assert_eq!(
+                binding.reference().content_digest,
+                first.identity().digest().to_string()
+            );
+            let expected = InitialFieldBinding::new(binding.reference().clone(), first)
+                .unwrap()
+                .with_second_side(of("thermal.interface_second_side_temperature.0"))
+                .unwrap();
+            assert_eq!(binding, expected);
+            assert_eq!(
+                store.initial_field_ids(&run.run_id, LIMIT).unwrap(),
+                Some(vec!["thermal.temperature.0".to_owned()])
+            );
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }

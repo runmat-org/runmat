@@ -1,6 +1,6 @@
 //! Original typed field catalogs share publication, chunk storage and bounded reads.
 use super::*;
-use runmat_analysis_fea::execution::{can_start_a_study, InitialFieldBinding};
+use runmat_analysis_fea::execution::{can_start_a_study, is_second_side_of, InitialFieldBinding};
 use runmat_analysis_fea::results::field::{
     RecoveredField, RecoveredFieldArtifact, RecoveredFieldArtifactEntry,
     RecoveredFieldArtifactManifest,
