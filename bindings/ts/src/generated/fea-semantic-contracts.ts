@@ -3043,7 +3043,9 @@ export interface PreviewSurfacePatch {
   area_m2: number;
   radius_m: number | null;
   thickness_m: number | null;
+  face_thickness_m: number | null;
   gap_m: number | null;
+  width_m: number | null;
 }
 
 export type ProcedureSettings = "none"
