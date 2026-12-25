@@ -1262,6 +1262,7 @@ fn fea_study_options_accept_a_jointly_validated_meshing_object() {
 
 #[test]
 fn fea_study_requires_explicit_model() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::tempdir().expect("tempdir should be created");
     let geometry_path = tmp.path().join("part.step");
     std::fs::write(&geometry_path, SIMPLE_STEP).expect("geometry fixture should write");
@@ -1286,6 +1287,7 @@ fn fea_study_requires_explicit_model() {
 
 #[test]
 fn fea_model_requires_explicit_procedure_sequence() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::tempdir().expect("tempdir should be created");
     let geometry_path = tmp.path().join("part.step");
     std::fs::write(&geometry_path, SIMPLE_STEP).expect("geometry fixture should write");
@@ -1511,6 +1513,7 @@ fn material_assignment_revision_is_uint32_and_round_trips_into_a_model() {
 
 #[test]
 fn fea_model_rejects_ambiguous_component_option_aliases() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::tempdir().expect("tempdir should be created");
     let geometry_path = tmp.path().join("part.step");
     std::fs::write(&geometry_path, SIMPLE_STEP).expect("geometry fixture should write");
@@ -1541,6 +1544,7 @@ fn fea_model_rejects_ambiguous_component_option_aliases() {
 
 #[test]
 fn typed_constructors_build_full_study_and_sweep_objects() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::tempdir().expect("tempdir should be created");
     let geometry_path = tmp.path().join("part.step");
     std::fs::write(&geometry_path, SIMPLE_STEP).expect("geometry fixture should write");

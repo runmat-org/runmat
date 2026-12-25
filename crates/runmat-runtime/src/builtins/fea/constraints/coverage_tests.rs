@@ -110,6 +110,7 @@ fn origin() -> Value {
 
 #[test]
 fn every_region_constraint_method_builds_its_family_kind() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     let block = Block::load();
     let face = || block.region("x_min");
     let pressure = block_on(values::pressure_pascals_builtin(Value::Num(0.0))).unwrap();
@@ -260,6 +261,7 @@ fn every_region_constraint_method_builds_its_family_kind() {
 
 #[test]
 fn paired_tie_and_periodic_methods_cover_thermal_and_acoustic_families() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     let block = Block::load();
     let pairing = || block_on(periodic_pairing_matching_builtin(None)).unwrap();
     let tie = block_on(thermal_tie_builtin(
@@ -427,6 +429,7 @@ fn revision(value: &Value) -> Option<Value> {
 
 #[test]
 fn geometry_bound_model_objects_share_the_uint32_revision_class() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     let block = Block::load();
     let face = || block.region("x_min");
     let force = block_on(signals::force_constant(

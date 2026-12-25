@@ -117,6 +117,7 @@ async fn response_spectrum_domain_retains_typed_spectrum_id() {
 
 #[tokio::test]
 async fn configured_sequence_round_trips_with_typed_study_contracts() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     super::super::ensure_value_classes_registered();
 
     let object = activations::boundary("fixed".into())

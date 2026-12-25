@@ -44,6 +44,7 @@ fn distinct_region(region: &Value) -> Value {
 
 #[test]
 fn fixed_constraint_is_bound_to_the_selected_geometry_revision() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::TempDir::new().unwrap();
     let path = tmp.path().join("part.stl");
     std::fs::write(
