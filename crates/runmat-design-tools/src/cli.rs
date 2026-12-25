@@ -765,15 +765,10 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
     }
     for f in result["files"].as_array().into_iter().flatten() {
         let name = f["name"].as_str().unwrap_or("export");
-        let content = f["content"].as_str().unwrap_or("");
-        let bytes = if f["encoding"] == "base64" {
-            base64::engine::general_purpose::STANDARD
-                .decode(content)
-                .unwrap_or_default()
-        } else {
-            content.as_bytes().to_vec()
-        };
-        let path = match write_under(&out, Path::new(name), &bytes) {
+        let written = exported_bytes(f).and_then(|bytes| {
+            write_under(&out, Path::new(name), &bytes).map_err(|e| e.to_string())
+        });
+        let path = match written {
             Ok(path) => path,
             Err(e) => {
                 tell!(io, "{name}: {e}");
@@ -786,4 +781,40 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
         tell!(io, "note: {}", n.as_str().unwrap_or(""));
     }
     ExitCode::SUCCESS
+}
+
+/// The bytes of one exported file. A file whose content is missing or damaged is an error, and
+/// nothing is written in its place.
+fn exported_bytes(file: &Value) -> Result<Vec<u8>, String> {
+    let content = file["content"]
+        .as_str()
+        .ok_or("the export has no content, so no file was written")?;
+    if file["encoding"] != "base64" {
+        return Ok(content.as_bytes().to_vec());
+    }
+    base64::engine::general_purpose::STANDARD
+        .decode(content)
+        .map_err(|e| format!("the export is damaged, so no file was written ({e})"))
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::exported_bytes;
+    use serde_json::json;
+
+    #[test]
+    fn a_damaged_export_is_an_error_and_not_an_empty_file() {
+        let base64 = |content| json!({ "encoding": "base64", "content": content });
+        assert_eq!(exported_bytes(&base64("AQI=")), Ok(vec![1, 2]));
+        assert_eq!(
+            exported_bytes(&json!({ "content": "solid" })),
+            Ok(b"solid".to_vec())
+        );
+        assert!(exported_bytes(&base64("A*"))
+            .unwrap_err()
+            .contains("damaged"));
+        assert!(exported_bytes(&json!({}))
+            .unwrap_err()
+            .contains("no content"));
+    }
 }
