@@ -24,11 +24,20 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .get(index)
             .and_then(literal_text)
         {
-            Some(text) if text.eq_ignore_ascii_case("like") => {
-                like = Some(index + 1);
-                index += 2;
+            Some(text)
+                if text.eq_ignore_ascii_case("like") || text.eq_ignore_ascii_case("double") =>
+            {
+                let prototype = text.eq_ignore_ascii_case("like");
+                if let Some(message) =
+                    super::randperm_selector_error(index, request.arguments.len(), prototype)
+                {
+                    diagnostics.push(argument_error("RM-RANDPERM-SELECTOR", message, index));
+                }
+                if prototype {
+                    like = Some(index + 1);
+                }
+                break;
             }
-            Some(text) if text.eq_ignore_ascii_case("double") => index += 1,
             Some(text) if text.eq_ignore_ascii_case("single") => {
                 diagnostics.push(argument_error(
                     "RM-RANDPERM-SINGLE",

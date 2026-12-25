@@ -397,10 +397,12 @@ mod tests {
     }
 
     #[test]
-    fn bootstrap_zero_outputs_skip_argument_validation() {
+    fn bootstrap_zero_outputs_still_require_data() {
         let result = infer(&BOOTSTRP_CATALOG_ENTRY, &request(Vec::new(), Vec::new(), 0));
         assert!(result.outputs.is_empty());
-        assert!(result.diagnostics.is_empty());
+        assert!(!result.diagnostics.is_empty());
+        assert!(!BOOTSTRP_CATALOG_ENTRY.descriptor.accepts_counts(2, 1));
+        assert!(BOOTSTRP_CATALOG_ENTRY.descriptor.accepts_counts(3, 2));
     }
 
     #[test]

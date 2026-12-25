@@ -180,10 +180,10 @@ impl ParsedRandPerm {
                             &RANDPERM_LIKE_EXTENSION,
                             "randperm",
                         )?;
-                        if matches!(template, OutputTemplate::Like(_)) {
-                            return Err(builtin_error(
-                                "randperm: duplicate 'like' prototype specified",
-                            ));
+                        if let Some(message) =
+                            runmat_builtins::randperm_selector_error(idx, args.len(), true)
+                        {
+                            return Err(builtin_error(message));
                         }
                         let Some(proto) = args.get(idx + 1).cloned() else {
                             return Err(builtin_error("randperm: expected prototype after 'like'"));
@@ -197,10 +197,10 @@ impl ParsedRandPerm {
                             &RANDPERM_EXPLICIT_DOUBLE_EXTENSION,
                             "randperm",
                         )?;
-                        if matches!(template, OutputTemplate::Like(_)) {
-                            return Err(builtin_error(
-                                "randperm: cannot combine 'double' with a 'like' prototype",
-                            ));
+                        if let Some(message) =
+                            runmat_builtins::randperm_selector_error(idx, args.len(), false)
+                        {
+                            return Err(builtin_error(message));
                         }
                         idx += 1;
                         continue;
@@ -708,6 +708,18 @@ pub(crate) mod tests {
     #[test]
     fn randperm_like_requires_prototype() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+        for suffix in [
+            vec![Value::from("double")],
+            vec![Value::from("like"), Value::from(1)],
+            vec![Value::from(2)],
+        ] {
+            let mut args = vec![Value::from(4), Value::from("double")];
+            args.extend(suffix);
+            assert!(randperm_builtin(args)
+                .unwrap_err()
+                .message()
+                .contains("one final"));
+        }
         let args = vec![Value::from(4), Value::from("like")];
         let err = randperm_builtin(args).unwrap_err();
         assert!(err.message().contains("prototype after 'like'"));

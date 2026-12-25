@@ -259,3 +259,14 @@ pub const RANDPERM_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1]
         overload: BuiltinIntegerOverloadKind::StructuralParameter,
         notes: "Ordinary calls return a double row vector; the one-input GPU form is separately resident, while explicit double/like selectors remain declared RunMat extensions.",
     }];
+
+/// A selector closes the argument list. An optional sample size precedes it.
+pub fn randperm_selector_error(index: usize, count: usize, like: bool) -> Option<&'static str> {
+    if like && index + 1 == count {
+        Some("randperm: expected prototype after 'like'")
+    } else if index > 2 || count != index + 1 + usize::from(like) {
+        Some("randperm: specify one final output selector after N and optional K")
+    } else {
+        None
+    }
+}

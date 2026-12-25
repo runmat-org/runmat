@@ -2,10 +2,6 @@ use super::super::super::random_inference::*;
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    // The Runtime zero-output form exits before argument/callback validation.
-    if request.outputs.requested.known_count() == Some(0) {
-        return finish(entry, request, Vec::new(), Vec::new());
-    }
     let diagnostics = arity(request, 3, None);
     let nboot = literal_count(request, 0);
     let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);

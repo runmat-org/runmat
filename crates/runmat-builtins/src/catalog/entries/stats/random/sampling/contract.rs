@@ -210,8 +210,17 @@ pub const INPUTS_N: [BuiltinParamDescriptor; 1] = [PARAM_N];
 
 pub const INPUTS_N_SZ: [BuiltinParamDescriptor; 2] = [PARAM_N, PARAM_SZ];
 
-pub const INPUTS_BOOTSTRP: [BuiltinParamDescriptor; 3] =
-    [PARAM_NBOOT, PARAM_BOOTFUN, PARAM_BOOT_DATA];
+pub const INPUTS_BOOTSTRP: [BuiltinParamDescriptor; 4] = [
+    PARAM_NBOOT,
+    PARAM_BOOTFUN,
+    BuiltinParamDescriptor {
+        name: "d",
+        arity: BuiltinParamArity::Required,
+        description: "First data array.",
+        ..PARAM_BOOT_DATA
+    },
+    PARAM_BOOT_DATA,
+];
 
 pub const INPUTS_DIVIDERAND_Q: [BuiltinParamDescriptor; 1] = [PARAM_Q];
 

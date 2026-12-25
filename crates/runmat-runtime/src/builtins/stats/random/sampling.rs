@@ -1832,7 +1832,6 @@ pub mod bootstrp {
     ) -> BuiltinResult<Value> {
         let requested_outputs = crate::output_count::current_output_count();
         match requested_outputs {
-            Some(0) => return Ok(Value::output_list(Vec::new())),
             Some(count) if count > 2 => {
                 return Err(super::sampling_error(
                     "bootstrp",
@@ -1852,7 +1851,8 @@ pub mod bootstrp {
                 eval.bootsam.unwrap_or(Value::Num(0.0)),
             ])),
             None => Ok(eval.bootstat),
-            Some(0) | Some(_) => unreachable!("validated output count before evaluation"),
+            Some(0) => Ok(Value::output_list(Vec::new())),
+            Some(_) => unreachable!("validated output count before evaluation"),
         }
     }
 }
@@ -3004,6 +3004,7 @@ mod tests {
 
     #[test]
     fn bootstrp_rejects_mismatched_data_and_extra_outputs() {
+        let zero = crate::output_count::push_output_count(Some(0)).expect("zero outputs");
         let x = Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap());
         let y = Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap());
         let err = block_on(bootstrp::bootstrp_builtin(
@@ -3017,6 +3018,7 @@ mod tests {
         .unwrap_err();
         assert!(err.message().contains("same number of rows"));
 
+        drop(zero);
         let _guard = crate::output_count::push_output_count(Some(3)).expect("output-count scope");
         let data = Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap());
         let err = block_on(bootstrp::bootstrp_builtin(
