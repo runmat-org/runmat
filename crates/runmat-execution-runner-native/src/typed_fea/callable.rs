@@ -9,15 +9,27 @@ pub(super) struct CompiledImportedFunction {
     pub executable: runmat_execution::ExecutableUnitEnvelope,
 }
 
+/// Why a study with functions carries no project.
+async fn project_missing(source: &runmat_core::CheckedFeaSessionSource) -> String {
+    let found = runmat_package::discover_frozen_project_from_async(
+        source.physical_path(),
+        Default::default(),
+    );
+    match found.await {
+        Err(error) if source.captured_sources().is_none() => error.to_string(),
+        _ => runmat_analysis_language::FUNCTION_NEEDS_PROJECT.to_string(),
+    }
+}
+
 pub(super) async fn compile_imported_function(
     source: &runmat_core::CheckedFeaSessionSource,
     module_path: &str,
     symbol: &str,
     expected_source_digest: Option<&str>,
 ) -> Result<CompiledImportedFunction, String> {
-    let frozen = source.frozen_project().ok_or_else(|| {
-        "imported FEA functions require an enclosing frozen RunMat project".to_string()
-    })?;
+    let Some(frozen) = source.frozen_project() else {
+        return Err(project_missing(source).await);
+    };
     let module = runmat_analysis_language::LogicalSourcePath::new(module_path.to_string())
         .map_err(|error| error.to_string())?;
     let symbol = runmat_analysis_language::SourceSymbol::new(symbol.to_string())
@@ -127,14 +139,16 @@ pub(super) async fn compile_imported_function(
     let compiled_binding =
         runmat_analysis_execution::named_callable::CompiledCallableBinding::from_selected_identity(
             &executable.manifest.identity,
-            &definition.qualified_name,
+            symbol.as_str(),
         )
         .map_err(|error| error.to_string())?;
     Ok(CompiledImportedFunction {
         revision,
         callable: BundleCallable {
             owner_identity: source_id.package_instance.to_string(),
-            qualified_name: definition.qualified_name,
+            // The name the study imports. The project's own name for the function also has the
+            // folders its file is in.
+            qualified_name: symbol.as_str().to_owned(),
             source_digest,
         },
         compiled_binding,

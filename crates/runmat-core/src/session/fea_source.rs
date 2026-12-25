@@ -216,11 +216,23 @@ impl RunMatSession {
                 }
             }
         }
+        // The study and its functions run as one project, so a study with functions carries the
+        // project around it when the host named none. Like a script's project, it is found in the
+        // files the host selected. One that can't be read is reported when the study runs.
+        let frozen_project = match project {
+            None if !functions.is_empty() => runmat_package::discover_frozen_project_from_async(
+                &physical_path,
+                Default::default(),
+            )
+            .await
+            .unwrap_or_default(),
+            project => project,
+        };
         Ok(CheckedFeaSessionSource {
             checked: prepared.check(functions, profiles)?,
             captured: None,
             physical_path,
-            frozen_project: project,
+            frozen_project,
             project_manifest,
             program_environment: crate::program_environment(self.compat_mode()),
             compatibility_mode: self.compat_mode(),

@@ -127,6 +127,10 @@ pub trait ExecutionProfileSource {
     ) -> Result<ExecutionProfileFacts, SourceDiagnostic>;
 }
 
+/// What a person reads when a study outside a project uses a `.m` function.
+pub const FUNCTION_NEEDS_PROJECT: &str = "This study uses a `.m` function, so it needs a project: \
+    put a `runmat.toml` in its folder or a folder above it.";
+
 pub fn remote_execution_profile_facts(
     profiles: impl IntoIterator<Item = (String, bool)>,
 ) -> Result<Vec<ExecutionProfileFacts>, SourceIdentityError> {

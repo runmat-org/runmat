@@ -112,6 +112,9 @@ mod publication_chain;
 mod result_progress;
 #[path = "analysis_process_conformance/signal.rs"]
 mod signal;
+#[cfg(feature = "occt-native")]
+#[path = "analysis_process_conformance/study_functions.rs"]
+mod study_functions;
 #[path = "analysis_process_conformance/thermal.rs"]
 mod thermal;
 #[path = "analysis_process_conformance/thermal_prestress.rs"]
@@ -284,6 +287,11 @@ async fn parent() {
         impact_authored::run().await;
         return;
     }
+    #[cfg(feature = "occt-native")]
+    if std::env::args_os().any(|argument| argument == "--study-functions-only") {
+        study_functions::run().await;
+        return;
+    }
     if std::env::args_os().any(|argument| argument == "--result-transaction-only") {
         #[cfg(feature = "occt-native")]
         result_transaction::run().await;
@@ -330,6 +338,8 @@ async fn parent() {
     }
     #[cfg(feature = "occt-native")]
     result_transaction::run().await;
+    #[cfg(feature = "occt-native")]
+    study_functions::run().await;
     #[cfg(feature = "occt-native")]
     impact_authored::run().await;
     #[cfg(feature = "occt-native")]

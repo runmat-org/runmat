@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use runmat_analysis_language::{remote_execution_profile_facts, ExecutionProfileFacts};
+use runmat_analysis_language::{
+    remote_execution_profile_facts, ExecutionProfileFacts, FUNCTION_NEEDS_PROJECT,
+};
 use runmat_language::semantic::{
     operation_pattern_from_value_fact, FunctionFacts, FunctionRequest, LogicalSourcePath,
 };
@@ -29,7 +31,7 @@ pub(crate) async fn resolve_project_facts(
     source_overlays: &BTreeMap<PathBuf, String>,
 ) -> Result<FeaProjectFacts, String> {
     if !requests.is_empty() && project.is_none() {
-        return Err("imported `.m` functions require an enclosing frozen RunMat project".into());
+        return Err(FUNCTION_NEEDS_PROJECT.into());
     }
     let profiles = match project {
         Some(project) => {
@@ -52,9 +54,7 @@ pub(crate) async fn resolve_project_facts(
     let mut function_sources = BTreeMap::new();
     for request in requests {
         let path = physical_path(source_root, &request.module_path)?;
-        let project = project.ok_or_else(|| {
-            "imported `.m` functions require an enclosing frozen RunMat project".to_string()
-        })?;
+        let project = project.ok_or_else(|| FUNCTION_NEEDS_PROJECT.to_string())?;
         if !project.contains_visible_source(&path) {
             return Err(format!(
                 "imported function {} is not visible in the frozen RunMat project",

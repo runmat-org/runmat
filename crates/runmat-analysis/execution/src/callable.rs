@@ -1213,6 +1213,59 @@ mod tests {
         );
     }
 
+    /// Two files of a project may hold the same text under one name, each calling the helpers in
+    /// its own folder. The file is part of the identity, so their samples stay apart.
+    #[test]
+    fn functions_with_one_name_and_text_in_two_files_have_their_own_identity() {
+        let admit = |file: &str| {
+            let mut signal = signal();
+            let PhysicalSignal::Force(value) = &mut signal else {
+                unreachable!()
+            };
+            let SignalRepresentation::Generator(generator) = &mut value.representation else {
+                unreachable!()
+            };
+            generator.invocation.callable =
+                runmat_analysis_core::GeneratorCallable::ImportedFunction(Box::new(
+                    runmat_analysis_core::ImportedFunctionIdentity {
+                        module_path: file.into(),
+                        symbol: "pulse".into(),
+                        source_digest: digest("loads.m")
+                            .to_string()
+                            .trim_start_matches("sha256:")
+                            .into(),
+                        interop_digest: None,
+                    },
+                ));
+            let mut callable = callable();
+            callable.qualified_name = "pulse".into();
+            admit_named_signal_generator(
+                &signal,
+                revision(),
+                callable,
+                CompiledCallableBinding::fixture(
+                    "pulse",
+                    "pulse",
+                    ProgramFunctionId(7),
+                    digest("executable-source"),
+                ),
+                &analysis(),
+                &BTreeSet::new(),
+            )
+            .unwrap()
+        };
+        let (first, second) = (admit("a/pulse.m"), admit("b/pulse.m"));
+        assert_eq!(
+            first.generator_identity,
+            admit("a/pulse.m").generator_identity
+        );
+        assert_ne!(first.generator_identity, second.generator_identity);
+        assert_ne!(
+            first.materialization_identity,
+            second.materialization_identity
+        );
+    }
+
     #[test]
     fn admits_only_semantically_bound_portable_closures_and_hashes_capture_values() {
         let mut facts = analysis();

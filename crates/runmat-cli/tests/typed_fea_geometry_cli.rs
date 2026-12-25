@@ -48,6 +48,8 @@ mod structural_load_balance;
 mod structural_vertex_moment;
 #[path = "typed_fea_geometry_cli/structural_weight.rs"]
 mod structural_weight;
+#[path = "typed_fea_geometry_cli/study_folders.rs"]
+mod study_folders;
 
 fn runmat(project: &TempDir, args: &[&str]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
