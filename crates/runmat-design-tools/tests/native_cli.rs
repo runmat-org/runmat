@@ -154,6 +154,53 @@ fn native_run_publishes_the_canonical_single_file_export() {
     assert!(saved.contains("viewBox=\"0 0 420 297\""), "{saved}");
 }
 
+/// `runmat design export` and `run` read a part's gauge table from its folder, and write nothing
+/// when it isn't there: the sheet would have the thickness written in the part's text.
+#[test]
+fn native_exports_stop_without_a_gauge_table() {
+    const COVER: &str = "part cover {\n    sheet_metal = { gauges = \"tables/shop.csv\", gauge = \"A\" }\n    sketch s1 on origin.zx {\n        up = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])\n        base = line(start = [0 mm, 0 mm], end = [50 mm, 0 mm])\n    }\n    feature base = sheet_metal.base_flange(\n        profile = sketch.s1,\n        depth = 40 mm,\n        rules = { thickness = 2 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) },\n    )\n    feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(base, ordinal = 0))\n}\n";
+    let workspace = Workspace::new();
+    let root = workspace.0.to_str().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(workspace.0.join(name), text).unwrap();
+    write("cover.part", COVER);
+    write(
+        "sheet.drawing",
+        &SHEET
+            .replace("{ plate }", "{ cover }")
+            .replace("= plate", "= cover"),
+    );
+    std::fs::create_dir(workspace.0.join("tables")).unwrap();
+    let table = "tables/shop.csv";
+    let run = |args: &[&str]| {
+        let mut args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        args[1] = workspace.0.join(&args[1]).to_str().unwrap().to_owned();
+        args.extend(["--root", root, "--out", root].map(str::to_owned));
+        let (ok, stdout, stderr) = runmat_cli(&args);
+        let said = String::from_utf8_lossy(&stdout) + String::from_utf8_lossy(&stderr);
+        (ok, said.into_owned())
+    };
+    let pdf = r#"{"format":"pdf"}"#;
+    for args in [
+        &["export", "cover.part", "--format", "step"][..],
+        &["export", "cover.part", "--format", "dxf"],
+        &["export", "cover.part", "--format", "stl"],
+        &["export", "sheet.drawing", "--format", "pdf"],
+        &["run", "sheet.drawing", "drawing.export", "--values", pdf],
+    ] {
+        write(
+            table,
+            "gauge,thickness_mm,bend_radius_mm,k_factor\nA,3,4,0.4\n",
+        );
+        let (ok, said) = run(args);
+        assert!(ok, "{args:?}: {said}");
+        std::fs::remove_file(workspace.0.join(table)).unwrap();
+        let (ok, said) = run(args);
+        assert!(!ok, "{args:?} went out: {said}");
+        let why = "cover.part can't read tables/shop.csv. Nothing was exported.";
+        assert!(said.contains(why), "{args:?}: {said}");
+    }
+}
+
 /// Runs `runmat check …` or `runmat design …` in-process: whether it succeeded, its stdout and
 /// its stderr.
 fn runmat_cli(args: &[String]) -> (bool, Vec<u8>, Vec<u8>) {

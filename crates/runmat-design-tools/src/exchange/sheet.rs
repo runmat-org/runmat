@@ -15,7 +15,7 @@ use crate::formats::sheet::{
 use crate::{Files, ToolError};
 use runmat_cad::drawing::flat_pattern::{FlatPatternSheet, SheetCurve};
 use runmat_cad::model::sheet_metal::BendDirection;
-use runmat_cad_wasm::exchange::notes::part_note;
+use runmat_cad_wasm::exchange::notes::{part_note, tables_read};
 use serde_json::Value;
 
 use super::{binary_file, floats, text_file, ExportFormat, ExportedFile};
@@ -219,7 +219,11 @@ pub(super) fn drawing_sheet(
             None => format!("{path} has no sheets"),
         }));
     };
-    let layout = &data["layouts"][sheet["name"].as_str().unwrap_or_default()];
+    let sheet_id = sheet["name"].as_str().unwrap_or_default();
+    if let Some(why) = runmat_cad_wasm::drawing::shown::export_refusal(&compiled, sheet_id) {
+        return Err(ToolError::new("unread_table", why));
+    }
+    let layout = &data["layouts"][sheet_id];
     // Files name the sheet by its number, as its title block does.
     let sheet_name = (index + 1).to_string();
     let size = floats(&layout["size"]);
@@ -368,14 +372,8 @@ pub(super) fn flat_pattern(
 ) -> Result<Sheet, ToolError> {
     let part = runmat_cad_wasm::runtime::regenerate_part_in_files(path, text, files)
         .map_err(|_| ToolError::new("not_compiled", format!("{path} has syntax errors")))?;
-    notes.extend(part_note(
-        path,
-        Some(text),
-        None,
-        &part.document,
-        &part.result,
-        files,
-    ));
+    tables_read(path, &part.document, files).map_err(|why| ToolError::new("unread_table", why))?;
+    notes.extend(part_note(path, Some(text), None, &part.result));
     // The outline as cut: from the flat body (holes and cuts in the flats included).
     if let Some((_, layout)) = runmat_cad_wasm::exchange::flat::flat_layout(&part) {
         return Ok(flat_pattern_sheet(

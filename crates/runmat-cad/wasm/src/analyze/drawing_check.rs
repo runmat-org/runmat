@@ -16,7 +16,7 @@ use super::{Analysis, Row};
 use crate::runtime::Files;
 use runmat_cad::drawing::standard::DrawingStandard;
 use runmat_cad::drawing::units::DrawingUnits;
-use runmat_cad::drawing::{DrawingDocument, ViewKind};
+use runmat_cad::drawing::{DrawingDocument, View, ViewKind};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
@@ -603,19 +603,34 @@ fn references(document: &DrawingDocument, answer: &Value, data: &Value, out: &mu
             severity,
         });
     }
-    // A model the compile couldn't read: each view showing it.
-    for p in answer["diagnostics"].as_array().into_iter().flatten() {
+    // What is wrong with a shown model: on each view showing it. One of a part inside an
+    // assembly names the part's own file, so it is on the views of the assemblies.
+    let problems = answer["diagnostics"].as_array().into_iter().flatten();
+    for p in problems.filter(|p| {
+        let code = p["code"].as_str().unwrap_or("");
+        p["severity"] == "error" && code.starts_with("cad.xref.")
+    }) {
         let message = p["message"].as_str().unwrap_or("");
-        for v in &document.views {
+        let shows = |v: &View| {
             let file = v.model.file.as_str();
-            if message.starts_with(&format!("{file} ")) {
-                out.push(Finding {
-                    rule: "Model",
-                    item: format!("view:{}", v.name),
-                    message: format!("The {} view no longer shows its model: {message}", v.name),
-                    severity: "error",
-                });
+            p["path"] == file || message.starts_with(&format!("{file} "))
+        };
+        let alone = document.views.iter().any(shows);
+        for v in &document.views {
+            if !(shows(v) || !alone && v.model.file.as_str().ends_with(".assembly")) {
+                continue;
             }
+            let message = if message.contains("its views are empty") {
+                format!("The {} view no longer shows its model: {message}", v.name)
+            } else {
+                message.to_owned()
+            };
+            out.push(Finding {
+                rule: "Model",
+                item: format!("view:{}", v.name),
+                message,
+                severity: "error",
+            });
         }
     }
 }

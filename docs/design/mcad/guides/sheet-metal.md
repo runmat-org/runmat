@@ -61,7 +61,7 @@ sheet_metal = { gauges = shop_gauges, gauge = "16", bend_table = shop_k }
 - **Bend table in the project**: a CSV file with the columns `thickness_mm,radius_mm,angle_deg,allowance_mm`. A bend takes the allowance of the row for its thickness and radius, interpolated in angle. The flat pattern of a bend with no row for its thickness and radius fails, and the error names both.
 - **Each feature's own rule**: the part line is removed, and each base flange's `rule` applies again.
 
-A table file is part of what the part depends on: saving a change to it rebuilds the part and its flat pattern. A file that is missing or doesn't parse is reported in the bottom strip with its line number.
+A table file is part of what the part depends on: saving a change to it rebuilds the part and its flat pattern. A file that is missing or doesn't parse is reported in the bottom strip with its line number. Without its table the part is drawn with the thickness and bend radius written in its features, so its drawings show an error and nothing is exported until the table can be read.
 
 ## 2. Flanges, reliefs and formed features
 

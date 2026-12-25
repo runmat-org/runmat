@@ -252,6 +252,7 @@ pub fn part_step_in_files(
     let part =
         crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
             .map_err(|d| first_message(&d))?;
+    notes::tables_read(path, &part.document, files)?;
     part_step_of(path, part)
 }
 
@@ -262,8 +263,8 @@ pub struct PartFile {
     pub notes: Vec<String>,
 }
 
-/// [`part_step_in_files`] for the Export command: refuses a part with no shape, and notes an
-/// error of the part.
+/// [`part_step_in_files`] for the Export command: refuses a part with no shape or with a
+/// gauge or bend table that can't be read, and notes an error of the part.
 pub fn part_export(
     path: &str,
     text: &str,
@@ -274,15 +275,9 @@ pub fn part_export(
     let part =
         crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
             .map_err(|d| first_message(&d))?;
+    notes::tables_read(path, &part.document, files)?;
     notes::has_shape(path, Some(text), &part.result)?;
-    let note = notes::part_note(
-        path,
-        Some(text),
-        configuration,
-        &part.document,
-        &part.result,
-        files,
-    );
+    let note = notes::part_note(path, Some(text), configuration, &part.result);
     let bytes = match format {
         ExchangeFormat::Iges => part_iges_of(path, part),
         _ => part_step_of(path, part)?,

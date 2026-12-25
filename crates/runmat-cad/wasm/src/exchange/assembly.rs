@@ -103,6 +103,9 @@ pub fn assembly_step_in(
 ) -> Result<Option<AssemblyStep>, String> {
     let resolution =
         resolve_assembly_in(path, text, files, configuration).map_err(|d| first_message(&d))?;
+    if boards.is_some() {
+        super::notes::assembly_tables_read(&resolution, files)?;
+    }
     let resolved = &resolution.resolved;
     let mut notes: Vec<String> = Vec::new();
     let mut items: Vec<Item> = Vec::new();
@@ -207,9 +210,7 @@ pub fn assembly_step_in(
                                 &key.0,
                                 files.get(&key.0).map(String::as_str),
                                 node.configuration.name.as_ref().map(|n| n.as_str()),
-                                document,
                                 &result,
-                                files,
                             ));
                         }
                         let display =

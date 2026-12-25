@@ -14,7 +14,8 @@
 //!   meshes ([`crate::hlr`]).
 //! - **Output.** `{ projection: { kind: "drawing", data }, models: { <file as written>:
 //!   <display> }, diagnostics }`; a view whose model is missing or doesn't compile is reported
-//!   as a warning and the sheet draws its frame without geometry.
+//!   and the sheet draws its frame without geometry. What is wrong with a shown model, or with a
+//!   part of one, is a problem of the drawing too ([`shown`]).
 
 pub mod auto;
 mod cuts;
@@ -23,6 +24,7 @@ pub mod layout;
 pub(crate) mod occurrences;
 pub mod progress;
 pub(crate) mod props;
+pub mod shown;
 pub mod title;
 pub(crate) mod values;
 mod view_picks;
@@ -355,6 +357,7 @@ pub fn compile_json_in(
     let mut model_keys: BTreeMap<String, String> = BTreeMap::new();
     let stage = progress::stage();
     let mut problems: Vec<Diagnostic> = Vec::new();
+    let mut unread = shown::Unread::default();
     let warn = |code: &str, message: String| Diagnostic {
         code: code.to_string(),
         path: path.to_owned(),
@@ -370,10 +373,7 @@ pub fn compile_json_in(
     for file in model_files(path, text, files) {
         let at = resolve_path(path, &file, files);
         let Some(source) = files.get(&at) else {
-            problems.push(warn(
-                "cad.xref.unknown_file",
-                format!("{file} isn't in the workspace, so its views are empty"),
-            ));
+            problems.push(shown::unknown_file(path, &file));
             continue;
         };
         // The sheet stage paints the sheets before any model is regenerated. A part's declared
@@ -399,27 +399,19 @@ pub fn compile_json_in(
                     display,
                     diagnostics,
                     indented_bom: indented,
+                    parts,
                 }) => {
-                    // The assembly's errors leave its views without what failed to build: the
-                    // drawing says so, with the first error, the way the assembly's editor does.
-                    let errors: Vec<&Diagnostic> = diagnostics
-                        .iter()
-                        .filter(|d| d.severity == "error")
-                        .collect();
-                    if let Some(first) = errors.first() {
-                        problems.push(fail(
-                            "cad.xref.publisher_broken",
-                            format!(
-                                "{file} has {} error{}, so its views leave out what didn't build; the first, in {}: {}",
-                                errors.len(),
-                                if errors.len() == 1 { "" } else { "s" },
-                                first.path,
-                                first.message
-                            ),
-                        ));
-                    }
-                    let table = |d: &&Diagnostic| d.code == "cad.xref.publisher_table";
-                    problems.extend(diagnostics.iter().filter(table).cloned());
+                    // What the assembly's parts can't read and what failed to build leave its
+                    // views wrong or incomplete: the drawing says so.
+                    problems.extend(shown::assembly(
+                        &document,
+                        &at,
+                        &file,
+                        &parts,
+                        &diagnostics,
+                        files,
+                        &mut unread,
+                    ));
                     models.indented.insert(file.clone(), indented);
                     let occ = index["occurrences"]
                         .as_array()
@@ -442,10 +434,7 @@ pub fn compile_json_in(
                     models.names.insert(file.clone(), BTreeSet::new());
                     displays.insert(file.clone(), tagged("assembly", display));
                 }
-                Err(_) => problems.push(warn(
-                    "cad.xref.publisher_broken",
-                    format!("{file} doesn't compile, so its views are empty"),
-                )),
+                Err(found) => problems.push(shown::not_compiled(&at, &file, found)),
             }
             continue;
         }
@@ -455,26 +444,18 @@ pub fn compile_json_in(
         );
         match progress::regenerated_part(&at, source, configuration, files) {
             Ok(part) => {
-                // A part's errors leave its views without what its failed features make: the
-                // drawing says so, as it does for an assembly.
+                // What the part can't read and what failed to build leave its views wrong or
+                // incomplete: the drawing says so.
                 let found = crate::runtime::regen_diagnostics(&at, &part);
-                let errors: Vec<&Diagnostic> =
-                    found.iter().filter(|d| d.severity == "error").collect();
-                if let Some(first) = errors.first() {
-                    let line = crate::exchange::line_of(source, first.start as u32);
-                    problems.push(fail(
-                        "cad.xref.publisher_broken",
-                        format!(
-                            "{file} has {} error{}, so its views leave out what didn't build; the first, on line {line}: {}",
-                            errors.len(),
-                            if errors.len() == 1 { "" } else { "s" },
-                            first.message
-                        ),
-                    ));
-                }
-                for table in crate::runtime::unread_tables(&at, &part.document, files) {
-                    problems.push(warn("cad.xref.publisher_table", format!("{file}: {table}")));
-                }
+                problems.extend(shown::part(
+                    &document,
+                    &at,
+                    &file,
+                    &part.document,
+                    &found,
+                    files,
+                    &mut unread,
+                ));
                 let mut names = BTreeSet::new();
                 for body in &part.index.bodies {
                     for name in body.names.iter().chain(body.faces.iter().flatten()) {
@@ -539,12 +520,10 @@ pub fn compile_json_in(
                 );
                 exact.insert(file.clone(), part);
             }
-            Err(_) => problems.push(warn(
-                "cad.xref.publisher_broken",
-                format!("{file} doesn't compile, so its views are empty"),
-            )),
+            Err(found) => problems.push(shown::not_compiled(&at, &file, found)),
         }
     }
+    let mut problems = shown::ordered(problems);
     // The models as the output carries them (in the browser host, mesh arrays as references to
     // the bytes beside the JSON). The drawing measures and projects their numbers in place: its
     // readers take each mesh array through `wire::numbers`, which reads a reference from the
@@ -1290,6 +1269,9 @@ pub fn compile_json_in(
         "diagnostics".into(),
         serde_json::to_value(&problems).unwrap_or(Value::Null),
     );
+    if let Some(unread) = unread.json() {
+        answer.insert(shown::UNREAD_TABLES.into(), unread);
+    }
     json_text(&Value::Object(answer))
 }
 
@@ -1734,11 +1716,15 @@ fn without_occurrences(display: &Value, paths: &[String]) -> Option<Value> {
     let occurrences = out["data"]["occurrences"].as_array_mut()?;
     occurrences.retain(|occ| {
         let path = occ["path"].as_str().unwrap_or("");
-        !paths
-            .iter()
-            .any(|x| path == x || path.starts_with(&format!("{x}/")))
+        !paths.iter().any(|x| is_under(path, x))
     });
     Some(out)
+}
+
+/// Whether the occurrence `path` is the occurrence `other` or in it.
+fn is_under(path: &str, other: &str) -> bool {
+    path.strip_prefix(other)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 #[cfg(test)]

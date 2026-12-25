@@ -5,7 +5,7 @@
 
 use crate::formats::sheet::{standard_linetypes, Layer, Shape, Sheet};
 use crate::ToolError;
-use runmat_cad_wasm::exchange::notes::part_note;
+use runmat_cad_wasm::exchange::notes::{part_note, tables_read};
 use std::collections::BTreeMap;
 
 fn fail(message: String) -> ToolError {
@@ -36,6 +36,7 @@ pub fn face_dxf(
             ),
         )
     })?;
+    tables_read(path, &part.document, files).map_err(|why| ToolError::new("unread_table", why))?;
     let face = part
         .display
         .bodies
@@ -106,14 +107,7 @@ pub fn face_dxf(
         }
     }
     sheet.paper = [hi[0] - lo[0], hi[1] - lo[1]];
-    let note = part_note(
-        path,
-        Some(text),
-        configuration,
-        &part.document,
-        &part.result,
-        files,
-    );
+    let note = part_note(path, Some(text), configuration, &part.result);
     Ok((super::dxf::write(&sheet), note))
 }
 

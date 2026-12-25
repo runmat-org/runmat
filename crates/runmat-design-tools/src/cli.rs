@@ -305,10 +305,10 @@ pub fn check(args: &[String], io: &mut Io) -> ExitCode {
     }
 }
 
-/// The files `path` reads, transitively, that the workspace walk left out (a STEP file a part
-/// imports from outside its project folder), read from disk. The tools' kernel reads imports
-/// only from the files it is passed ([`crate::kernel::install`]), so the CLI, which runs on the
-/// user's own files, gathers them here.
+/// The files `path` reads, transitively, that the workspace walk left out (a part's gauge table,
+/// or a STEP file it imports from outside its project folder), read from disk. The tools' kernel
+/// reads imports only from the files it is passed ([`crate::kernel::install`]), so the CLI, which
+/// runs on the user's own files, gathers them here.
 fn add_outside_dependencies(path: &str, files: &mut crate::Files) {
     let mut queue = vec![path.to_owned()];
     let mut visited = std::collections::BTreeSet::new();
@@ -319,7 +319,10 @@ fn add_outside_dependencies(path: &str, files: &mut crate::Files) {
         let Some(text) = files.get(&next).cloned() else {
             continue;
         };
-        for dependency in crate::dependencies(&next, &text) {
+        // A design imported by its folder is the file there that declares it.
+        let mut wanted = crate::dependencies(&next, &text);
+        wanted.extend(crate::dependency_files(&next, &text, files));
+        for dependency in wanted {
             if dependency.ends_with('/') {
                 continue;
             }

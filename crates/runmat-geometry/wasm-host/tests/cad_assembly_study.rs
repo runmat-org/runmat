@@ -1,7 +1,7 @@
 //! An assembly as a study's geometry, on OCCT: the study stops when a part it would hold reports
 //! an error, names a gauge or bend table that can't be read, or can't be read itself. It names each
-//! one. A part the study leaves out stops nothing, and the assembly's STEP export writes what it
-//! can, with a note.
+//! one. A part the study leaves out stops nothing. The assembly's STEP export writes what it can,
+//! with a note, and stops for a table that can't be read.
 
 use runmat_cad_wasm::exchange::study::study_geometry;
 use runmat_cad_wasm::exchange::{assembly_step, AssemblyStep};
@@ -258,7 +258,7 @@ fn with_sheet(settings: &str) -> Files {
 }
 
 #[test]
-fn a_table_that_cant_be_read_stops_the_study_and_not_the_export() {
+fn a_table_that_cant_be_read_stops_the_study_and_the_export() {
     let part = |files: &Files| study_geometry("/p/sheet.part", files, None);
     let cases = [
         (
@@ -281,8 +281,10 @@ fn a_table_that_cant_be_read_stops_the_study_and_not_the_export() {
             let error = study(files).expect_err("the study stops");
             assert!(error.starts_with("`two`: `sheet.part`: "), "{error}");
             assert!(error.contains(table), "{error}");
-            let exported = export(files);
-            assert_eq!(solids(&String::from_utf8(exported.step).unwrap()), 2);
+            let error = assembly_step(RIG, &files[RIG], files).expect_err("the export stops");
+            assert!(error.starts_with("sheet.part"), "{error}");
+            assert!(error.contains(table), "{error}");
+            assert!(error.ends_with("Nothing was exported."), "{error}");
         }
     }
 }

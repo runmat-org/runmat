@@ -29,6 +29,10 @@ pub fn def_file(def: &str) -> Option<&str> {
     file.ends_with(".part").then_some(file)
 }
 
+/// Why a feature of a library definition the part doesn't have fails.
+pub const NOT_READ: &str =
+    "its library file isn't in the project, or doesn't hold the definition it names";
+
 /// The library files a part's instances read.
 pub fn files(document: &PartDocument) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();

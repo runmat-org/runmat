@@ -90,6 +90,16 @@ pub fn assembly_meshes_with(
     options: &TessellationOptions,
 ) -> Result<AssemblyMeshes, Vec<Diagnostic>> {
     let resolution = resolve_assembly_in(path, text, files, configuration)?;
+    super::notes::assembly_tables_read(&resolution, files).map_err(|message| {
+        vec![Diagnostic {
+            code: "cad.xref.publisher_table".into(),
+            path: path.to_owned(),
+            start: 0,
+            end: 0,
+            severity: "error".into(),
+            message,
+        }]
+    })?;
     let resolved = &resolution.resolved;
     let mut out = AssemblyMeshes {
         prototypes: Vec::new(),
@@ -148,9 +158,7 @@ pub fn assembly_meshes_with(
                         let (result, kernel) = regenerate_configured(document, &node.configuration);
                         let name = node.configuration.name.as_ref().map(|n| n.as_str());
                         let text = files.get(&file).map(String::as_str);
-                        if let Some(said) =
-                            super::notes::part_note(&file, text, name, document, &result, files)
-                        {
+                        if let Some(said) = super::notes::part_note(&file, text, name, &result) {
                             note(&mut out.notes, said);
                         }
                         let bodies = runmat_cad::display::model_bodies(&result)

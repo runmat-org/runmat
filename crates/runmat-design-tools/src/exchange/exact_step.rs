@@ -7,9 +7,13 @@
 use crate::{kind_of, text_of, DesignKind, Files, ToolError};
 use runmat_cad::regen::kernel::ExchangeFormat;
 use runmat_cad_wasm::exchange::board::BoardStepOptions;
+use runmat_cad_wasm::exchange::notes::is_refusal;
 use runmat_cad_wasm::exchange::{assembly_step_in, part_export};
 
 fn not_compiled(path: &str, message: String) -> ToolError {
+    if is_refusal(&message) {
+        return ToolError::new("unread_table", message);
+    }
     ToolError::new(
         "not_compiled",
         format!("{path} doesn't compile (design.check lists why): {message}"),

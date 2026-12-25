@@ -198,6 +198,9 @@ pub fn model_scene_with(
 ) -> Result<Scene3d, ToolError> {
     let text = text_of(files, path)?;
     let not_compiled = |d: Vec<runmat_cad_wasm::runtime::Diagnostic>| {
+        if let Some(refused) = d.iter().find(|d| notes::is_refusal(&d.message)) {
+            return ToolError::new("unread_table", refused.message.clone());
+        }
         ToolError::new(
             "not_compiled",
             format!(
@@ -220,15 +223,15 @@ pub fn model_scene_with(
                 configuration,
             )
             .map_err(not_compiled)?;
+            notes::tables_read(path, &part.document, files)
+                .map_err(|why| ToolError::new("unread_table", why))?;
             notes::has_shape(path, Some(text), &part.result)
                 .map_err(|why| ToolError::new("not_compiled", why))?;
             scene.notes.extend(notes::part_note(
                 path,
                 Some(text),
                 configuration,
-                &part.document,
                 &part.result,
-                files,
             ));
             let output = part.document.parts.first();
             let material = output

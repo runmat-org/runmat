@@ -129,8 +129,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 id,
                 None,
                 DiagCode::RegenInvalid,
-                "its library file isn't in the project, or doesn't hold the definition it names"
-                    .into(),
+                crate::model::library::NOT_READ.into(),
                 Vec::new(),
             )),
             _ => return Ok(None),

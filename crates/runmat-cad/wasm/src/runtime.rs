@@ -355,6 +355,12 @@ pub(crate) fn project_file(path: &str, reference: &str, files: &Files) -> Option
     files.get(&resolve_path(path, reference, files)).cloned()
 }
 
+/// [`project_file`], else the file in the thread's workspace ([`values_host::workspace`]).
+pub(crate) fn workspace_file(path: &str, reference: &str, files: &Files) -> Option<String> {
+    project_file(path, reference, files)
+        .or_else(|| project_file(path, reference, &*values_host::workspace()?))
+}
+
 pub(crate) fn parse_part_in_files(
     path: &str,
     text: &str,
@@ -382,14 +388,8 @@ fn regenerate_parsed(
     let Some(document) = parsed.document else {
         return Err(syntax_diagnostics(path, text, &parsed.diagnostics));
     };
-    let read = |reference: &str| {
-        files
-            .and_then(|files| project_file(path, reference, files))
-            .or_else(|| {
-                let workspace = values_host::workspace()?;
-                project_file(path, reference, &workspace)
-            })
-    };
+    let none = Files::new();
+    let read = |reference: &str| workspace_file(path, reference, files.unwrap_or(&none));
     // The part's gauge and bend table, read from the project, in every sheet body's rules.
     let (document, table_problems) =
         runmat_cad::model::sheet_metal::tables::resolve(&document, &read);
@@ -522,8 +522,32 @@ const TABLE_UNREAD: &str = "cad.regen.table_unread";
 /// asks for. Such a part is built from the numbers written in its features. Empty for a part that
 /// names no table.
 pub fn unread_tables(path: &str, document: &PartDocument, files: &Files) -> Vec<String> {
-    let read = |reference: &str| project_file(path, reference, files);
+    let read = |reference: &str| workspace_file(path, reference, files);
     runmat_cad::model::sheet_metal::tables::resolve(document, &read).1
+}
+
+/// [`unread_tables`] as what a drawing or an export says, naming the part and the table file:
+/// "sheet.part can't read tables/shop.csv", or the reason a table that is there can't be used.
+pub(crate) fn table_faults(path: &str, document: &PartDocument, files: &Files) -> Vec<String> {
+    use runmat_cad::model::sheet_metal::tables;
+    let part = path.rsplit('/').next().unwrap_or(path);
+    let tables = document.sheet_metal.as_ref().map(tables::files);
+    let gone: Vec<String> = tables
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|file| workspace_file(path, file, files).is_none())
+        .collect();
+    let mut faults = Vec::new();
+    for why in unread_tables(path, document, files) {
+        let fault = match gone.iter().find(|file| why.contains(&format!("`{file}`"))) {
+            Some(file) => format!("{part} can't read {file}"),
+            None => format!("{part}: {why}"),
+        };
+        if !faults.contains(&fault) {
+            faults.push(fault);
+        }
+    }
+    faults
 }
 
 pub fn compile_part(path: &str, text: &str) -> Result<CompiledPart, Vec<Diagnostic>> {
@@ -655,6 +679,8 @@ pub struct AssemblyResolution {
     pub documents: BTreeMap<String, PartDocument>,
     pub resolved: runmat_cad::assembly::resolve::ResolvedAssembly,
     pub problems: Vec<Diagnostic>,
+    /// The errors of each regenerated part that has any, at their places in the part's file.
+    pub part_errors: BTreeMap<String, Vec<Diagnostic>>,
     /// Each regenerated part file's digest ([`part_cache::digest`] of its cache key), by file.
     pub digests: BTreeMap<String, String>,
     /// What each part file that reads others reads ([`read_files`]), by file: part of the key of
@@ -870,6 +896,7 @@ pub fn resolve_assembly_in(
     let mut displays: BTreeMap<String, PartDisplay> = BTreeMap::new();
     let mut documents: BTreeMap<String, PartDocument> = BTreeMap::new();
     let mut problems = Vec::new();
+    let mut part_errors: BTreeMap<String, Vec<Diagnostic>> = BTreeMap::new();
     let mut digests: BTreeMap<String, String> = BTreeMap::new();
     let mut reads: BTreeMap<String, String> = BTreeMap::new();
     let mut unbuilt: BTreeMap<String, String> = BTreeMap::new();
@@ -962,20 +989,34 @@ pub fn resolve_assembly_in(
                         unbuilt.insert(key.clone(), reason);
                     }
                 },
-                DefinitionKind::Assembly => match parse_assembly_in(&file, text, &scope).document {
-                    Some(sub) => {
-                        queue.push((file.clone(), sub.clone()));
-                        source.add_assembly(sub);
+                DefinitionKind::Assembly => {
+                    let parsed = parse_assembly_in(&file, text, &scope);
+                    match parsed.document {
+                        Some(sub) => {
+                            queue.push((file.clone(), sub.clone()));
+                            source.add_assembly(sub);
+                        }
+                        None => {
+                            let found = syntax_diagnostics(&file, text, &parsed.diagnostics);
+                            let first = found.first().map_or("", |d| d.message.as_str());
+                            problems.push(Diagnostic {
+                                code: "cad.xref.publisher_broken".into(),
+                                path: file.clone(),
+                                start: 0,
+                                end: 0,
+                                severity: "error".into(),
+                                message: format!("{key} has errors: {first}"),
+                            });
+                            failed_parts.push(FailedPart {
+                                missing: runmat_cad::assembly::source::SourceError::NotFound {
+                                    file: runmat_cad::ids::FilePath::new(&key),
+                                }
+                                .to_string(),
+                                message: format!("{key} has errors, so it draws nothing: {first}"),
+                            });
+                        }
                     }
-                    None => problems.push(Diagnostic {
-                        code: "cad.xref.publisher_broken".into(),
-                        path: file.clone(),
-                        start: 0,
-                        end: 0,
-                        severity: "error".into(),
-                        message: format!("{key} has errors"),
-                    }),
-                },
+                }
                 _ => {
                     let read = read_files(&file, text, files);
                     let cache_key = assembly_part_key(&key, text, files, &read);
@@ -992,6 +1033,11 @@ pub fn resolve_assembly_in(
                             // A part that regenerates with errors (a feature the kernel refused)
                             // says so on the assembly, at the assembly's top, and so does one
                             // whose gauge or bend table can't be read.
+                            let errors = part.diagnostics.iter().filter(|d| d.severity == "error");
+                            let errors: Vec<Diagnostic> = errors.cloned().collect();
+                            if !errors.is_empty() {
+                                part_errors.insert(key.clone(), errors);
+                            }
                             for d in &part.diagnostics {
                                 let code = match (d.severity.as_str(), d.code.as_str()) {
                                     ("error", _) => "cad.xref.publisher_broken",
@@ -1127,6 +1173,7 @@ pub fn resolve_assembly_in(
         documents,
         resolved,
         problems,
+        part_errors,
         digests,
         reads,
         unbuilt,
@@ -1153,7 +1200,7 @@ pub fn compile_assembly_known(
     configuration: Option<&str>,
     known: &BTreeSet<String>,
 ) -> Result<(Value, Value, Vec<Diagnostic>), Vec<Diagnostic>> {
-    compile_assembly_with(path, text, files, configuration, known, |_, _| ())
+    compile_assembly_with(path, text, files, configuration, known, |_| ())
 }
 
 /// An assembly's projection, display, diagnostics and hierarchical parts list.
@@ -1162,6 +1209,8 @@ pub struct CompiledAssemblyWithIndentedBom {
     pub display: Value,
     pub diagnostics: Vec<Diagnostic>,
     pub indented_bom: Vec<runmat_cad::assembly::bom::IndentedRow>,
+    /// The parts in it and what is wrong with them, for a drawing's own problems.
+    pub parts: crate::drawing::shown::Parts,
 }
 
 /// [`compile_assembly`] with the assembly's indented BOM (sub-assemblies as lines with their
@@ -1172,21 +1221,27 @@ pub fn compile_assembly_indented(
     files: &Files,
 ) -> Result<CompiledAssemblyWithIndentedBom, Vec<Diagnostic>> {
     let mut rows = Vec::new();
-    let (index, display, problems) = compile_assembly_with(
-        path,
-        text,
-        files,
-        None,
-        &BTreeSet::new(),
-        |resolved, source| {
-            rows = runmat_cad::assembly::bom::indented_bom(resolved, Some(source));
-        },
-    )?;
+    let mut parts = crate::drawing::shown::Parts::default();
+    let (index, display, problems) =
+        compile_assembly_with(path, text, files, None, &BTreeSet::new(), |assembly| {
+            rows =
+                runmat_cad::assembly::bom::indented_bom(&assembly.resolved, Some(&assembly.source));
+            parts.documents = assembly.documents.clone();
+            parts.errors = assembly.part_errors.clone();
+            parts.unbuilt = assembly.unbuilt.clone();
+            let tree = &assembly.resolved;
+            parts.placed = (0..tree.nodes.len() as u32)
+                .filter(|id| tree.node(*id).parent.is_some())
+                .filter(|id| runmat_cad::assembly::representation::exported(tree, *id))
+                .map(|id| (tree.path(id), tree.node(id).source_key()))
+                .collect();
+        })?;
     Ok(CompiledAssemblyWithIndentedBom {
         index,
         display,
         diagnostics: problems,
         indented_bom: rows,
+        parts,
     })
 }
 
@@ -1197,8 +1252,10 @@ fn compile_assembly_with(
     files: &Files,
     configuration: Option<&str>,
     known: &BTreeSet<String>,
-    also: impl FnOnce(&runmat_cad::assembly::resolve::ResolvedAssembly, &MemorySource),
+    also: impl FnOnce(&AssemblyResolution),
 ) -> Result<(Value, Value, Vec<Diagnostic>), Vec<Diagnostic>> {
+    let resolution = resolve_assembly_in(path, text, files, configuration)?;
+    also(&resolution);
     let AssemblyResolution {
         mut source,
         displays,
@@ -1208,8 +1265,8 @@ fn compile_assembly_with(
         digests,
         reads,
         unbuilt,
-    } = resolve_assembly_in(path, text, files, configuration)?;
-    also(&resolved, &source);
+        ..
+    } = resolution;
     let index = build_assembly_index(&resolved, Some(&source));
     let configured = crate::configured::configured_displays(&resolved, &documents, &reads, files);
     // Assembly features (cuts, holes, weld beads) change the components they affect.
