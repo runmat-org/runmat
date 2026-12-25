@@ -1,7 +1,7 @@
 //! Paints a geometry scene's view overlay (see `geometry_scene::view_overlay`) in the egui pass,
 //! over the model, on native surfaces and in the browser alike.
 
-use crate::geometry_scene::view_overlay::{anchored_box_min, triangulate};
+use crate::geometry_scene::view_overlay::{text_box_min, triangulate};
 use crate::geometry_scene::{
     ViewOverlay, ViewOverlayItem, ViewOverlayMarkerShape, ViewOverlayProjector, ViewOverlayStroke,
 };
@@ -143,9 +143,10 @@ fn paint_item(
             offset_px,
             background,
             angle_deg,
+            keep_in_view,
             ..
         } => {
-            let Some(anchor_point) = projector.point(*space, *point) else {
+            let Some(point) = projector.point(*space, *point) else {
                 return;
             };
             let galley = painter.layout_no_wrap(
@@ -154,8 +155,10 @@ fn paint_item(
                 color(*text_color),
             );
             let size = Vec2::new(galley.size().x, galley.size().y);
-            let anchor_point = anchor_point + Vec2::from(*offset_px);
-            let min = anchored_box_min(anchor_point, size, *anchor);
+            let offset = Vec2::from(*offset_px);
+            let anchor_point = point + offset;
+            let keep = *keep_in_view && *angle_deg == 0.0;
+            let min = text_box_min(projector.viewport, point, offset, size, *anchor, keep);
             if let Some(background) = background {
                 let padding = egui::vec2(3.0, 1.0);
                 let rect = egui::Rect::from_min_size(at(min), galley.size()).expand2(padding);
@@ -306,6 +309,7 @@ mod tests {
                     offset_px: [4.0, -4.0],
                     background: Some([0.0, 0.0, 0.0, 0.5]),
                     angle_deg: 30.0,
+                    keep_in_view: false,
                 },
             ],
         });
@@ -319,5 +323,78 @@ mod tests {
         });
         // Dashes, the polygon fill and outline, two marker arms, the text and its background.
         assert!(output.shapes.len() >= 6, "{} shapes", output.shapes.len());
+    }
+
+    /// Where a mark at `x`, `y` of a 200x100 view and its label are painted: the label's text box
+    /// and the mark's center.
+    fn painted_label(at: [f32; 2], keep_in_view: bool) -> (egui::Rect, egui::Pos2) {
+        let point = [at[0], at[1], 0.0];
+        let mut overlay = ViewOverlay::default();
+        overlay.set_layer(ViewOverlayLayer {
+            id: "marks".into(),
+            z: 0,
+            items: vec![
+                ViewOverlayItem::Marker {
+                    id: None,
+                    space: ViewOverlaySpace::Screen,
+                    at: point,
+                    shape: ViewOverlayMarkerShape::Circle,
+                    size_px: 12.0,
+                    fill: Some([1.0, 0.0, 0.0, 1.0]),
+                    stroke: None,
+                },
+                ViewOverlayItem::Text {
+                    id: None,
+                    space: ViewOverlaySpace::Screen,
+                    at: point,
+                    text: "Max 9.848e-6 m".into(),
+                    color: [1.0; 4],
+                    size_px: 11.0,
+                    anchor: ViewOverlayTextAnchor::BottomLeft,
+                    offset_px: [8.0, -8.0],
+                    background: None,
+                    angle_deg: 0.0,
+                    keep_in_view,
+                },
+            ],
+        });
+        let view = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 100.0));
+        let projector = ViewOverlayProjector {
+            view_projection: Mat4::IDENTITY,
+            viewport: [200.0, 100.0],
+        };
+        let output = egui::Context::default().run(egui::RawInput::default(), |ctx| {
+            paint_view_overlay(ctx, view, &overlay, &projector);
+        });
+        let (mut label, mut mark) = (None, None);
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    label = Some(egui::Rect::from_min_size(text.pos, text.galley.size()));
+                }
+                egui::Shape::Circle(circle) => mark = Some(circle.center),
+                _ => {}
+            }
+        }
+        (label.expect("a label"), mark.expect("a mark"))
+    }
+
+    #[test]
+    fn a_label_kept_in_the_view_moves_to_its_marks_other_side_and_the_mark_stays() {
+        let view = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 100.0));
+        for (at, left, above) in [
+            ([40.0, 60.0], false, true),
+            ([180.0, 60.0], true, true),
+            ([40.0, 6.0], false, false),
+            ([199.0, 1.0], true, false),
+        ] {
+            let (label, mark) = painted_label(at, true);
+            assert_eq!(mark, egui::pos2(at[0], at[1]), "the mark at {at:?} moved");
+            assert!(view.contains_rect(label), "{at:?}: {label:?} is cut off");
+            assert_eq!(label.max.x < mark.x, left, "{at:?}: {label:?}");
+            assert_eq!(label.max.y < mark.y, above, "{at:?}: {label:?}");
+        }
+        // Without the option the label stays as placed, across the view's edge.
+        assert!(painted_label([180.0, 60.0], false).0.max.x > view.max.x);
     }
 }

@@ -213,6 +213,7 @@ fn markers_polygons_and_text_pick_by_their_drawn_extent() {
                 offset_px: [0.0, 0.0],
                 background: None,
                 angle_deg: 0.0,
+                keep_in_view: false,
             },
         ],
     ));
@@ -304,5 +305,57 @@ fn a_concave_polygon_triangulates_inside_itself() {
         assert!(!triangles
             .iter()
             .any(|[a, b, c]| polygon_contains(&[points[*a], points[*b], points[*c]], notch)));
+    }
+}
+
+#[test]
+fn a_text_kept_in_the_view_changes_sides_or_shifts_inward() {
+    let anchor = ViewOverlayTextAnchor::BottomLeft;
+    let place = |at: [f32; 2], width: f32| {
+        let (at, size) = (Vec2::from(at), Vec2::new(width, 14.0));
+        text_box_min([200.0, 100.0], at, Vec2::new(8.0, -8.0), size, anchor, true)
+    };
+    // Right of its point while it fits, else as far to the left of it.
+    assert_eq!(place([80.0, 60.0], 80.0), Vec2::new(88.0, 38.0));
+    assert_eq!(place([150.0, 60.0], 80.0), Vec2::new(62.0, 38.0));
+    // On neither side: shifted in, still above its point.
+    assert_eq!(place([100.0, 60.0], 120.0), Vec2::new(76.0, 38.0));
+    // Wider than the view: its start shows.
+    assert_eq!(place([100.0, 60.0], 300.0), Vec2::new(4.0, 38.0));
+    // A point outside the view keeps its label where it was, outside too.
+    assert_eq!(place([230.0, 60.0], 80.0), Vec2::new(238.0, 38.0));
+}
+
+#[test]
+fn a_text_kept_in_the_view_is_picked_where_it_is_drawn() {
+    let mut overlay = ViewOverlay::default();
+    let item = |keep_in_view: bool| ViewOverlayItem::Text {
+        id: Some("label".into()),
+        space: ViewOverlaySpace::Screen,
+        at: [180.0, 60.0, 0.0],
+        text: "Max 9.848e-6 m".into(),
+        color: [1.0; 4],
+        size_px: 11.0,
+        anchor: ViewOverlayTextAnchor::BottomLeft,
+        offset_px: [8.0, -8.0],
+        background: None,
+        angle_deg: 0.0,
+        keep_in_view,
+    };
+    let projector = ViewOverlayProjector {
+        view_projection: Mat4::IDENTITY,
+        viewport: [200.0, 100.0],
+    };
+    for keep in [true, false] {
+        overlay.set_layer(ViewOverlayLayer {
+            id: "marks".into(),
+            z: 0,
+            items: vec![item(keep)],
+        });
+        assert_eq!(overlay.pick(&projector, [140.0, 46.0], 0.0).is_some(), keep);
+        assert_eq!(
+            overlay.pick(&projector, [195.0, 46.0], 0.0).is_some(),
+            !keep
+        );
     }
 }

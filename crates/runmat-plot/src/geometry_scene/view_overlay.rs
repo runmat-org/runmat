@@ -158,6 +158,11 @@ pub enum ViewOverlayItem {
         background: Option<[f32; 4]>,
         #[serde(default)]
         angle_deg: f32,
+        /// For a label beside its point: when the box would cross the view's edge, it goes to the
+        /// point's other side, or is shifted inward if it fits on neither. The point never moves.
+        /// Rotated text, and a point outside the view, stay as placed.
+        #[serde(default)]
+        keep_in_view: bool,
     },
 }
 
@@ -429,6 +434,41 @@ pub fn anchored_box_min(point: Vec2, size: Vec2, anchor: ViewOverlayTextAnchor) 
     point - Vec2::new(size.x * fx, size.y * fy)
 }
 
+/// Space between a text kept in the view and the view's edge; its background reaches 3 px out.
+const VIEW_MARGIN_PX: f32 = 4.0;
+
+/// The top-left corner of a text's box of `size` for the point `at` in the view (both in view px).
+pub fn text_box_min(
+    viewport: [f32; 2],
+    at: Vec2,
+    offset: Vec2,
+    size: Vec2,
+    anchor: ViewOverlayTextAnchor,
+    keep_in_view: bool,
+) -> Vec2 {
+    let min = anchored_box_min(at + offset, size, anchor);
+    let in_view = at.cmpge(Vec2::ZERO).all() && at.cmple(Vec2::from(viewport)).all();
+    if !keep_in_view || !in_view {
+        return min;
+    }
+    let place = |min: f32, size: f32, at: f32, view: f32| {
+        let last = view - VIEW_MARGIN_PX - size;
+        let fits = |min: f32| min >= VIEW_MARGIN_PX && min <= last;
+        let other_side = 2.0 * at - min - size;
+        if fits(min) {
+            min
+        } else if fits(other_side) {
+            other_side
+        } else {
+            min.min(last).max(VIEW_MARGIN_PX)
+        }
+    };
+    Vec2::new(
+        place(min.x, size.x, at.x, viewport[0]),
+        place(min.y, size.y, at.y, viewport[1]),
+    )
+}
+
 fn item_distance(projector: &ViewOverlayProjector, item: &ViewOverlayItem, p: Vec2) -> Option<f32> {
     match item {
         ViewOverlayItem::Polyline {
@@ -466,11 +506,15 @@ fn item_distance(projector: &ViewOverlayProjector, item: &ViewOverlayItem, p: Ve
             size_px,
             anchor,
             offset_px,
+            angle_deg,
+            keep_in_view,
             ..
         } => {
-            let point = projector.point(*space, *at)? + Vec2::from(*offset_px);
+            let point = projector.point(*space, *at)?;
             let size = estimated_text_size(text, *size_px);
-            let min = anchored_box_min(point, size, *anchor);
+            let keep = *keep_in_view && *angle_deg == 0.0;
+            let offset = Vec2::from(*offset_px);
+            let min = text_box_min(projector.viewport, point, offset, size, *anchor, keep);
             let max = min + size;
             let dx = (min.x - p.x).max(p.x - max.x).max(0.0);
             let dy = (min.y - p.y).max(p.y - max.y).max(0.0);

@@ -2042,6 +2042,8 @@ export type ViewOverlayItemState =
       offsetPx?: [number, number];
       background?: ViewOverlayColor | null;
       angleDeg?: number;
+      /** For a label beside its point: it changes sides, or shifts inward, when the view's edge would cut it. */
+      keepInView?: boolean;
     });
 /** One named group of items; setting it replaces all of them, and an empty layer is removed. */
 export interface ViewOverlayLayerState {
