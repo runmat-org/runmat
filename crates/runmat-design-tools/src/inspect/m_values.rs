@@ -19,7 +19,7 @@ use runmat_core::design_value::{explain, functions_folder};
 pub use runmat_core::design_value::{source_line, value_script};
 use runmat_core::RunningComputation;
 use runmat_execution::CancellationReason;
-use runmat_filesystem::{FsProvider, NativeFsProvider};
+use runmat_filesystem::{FsProvider, NativeFsProvider, ProjectReads};
 use runmat_runtime::context::{ComputationFiles, ProjectAccess};
 use serde_json::Value as Json;
 use std::path::{Path, PathBuf};
@@ -38,6 +38,8 @@ pub struct SessionRunner {
     /// and not in an app.
     can_set_limit: bool,
     outside_code: OutsideCode,
+    /// Where the project's files that the values read or look for are noted.
+    reads: Option<ProjectReads>,
 }
 
 /// Where a value's function reads its project's files.
@@ -94,6 +96,7 @@ impl Default for SessionRunner {
             time_limit,
             can_set_limit: true,
             outside_code: OutsideCode::Never,
+            reads: None,
         }
     }
 }
@@ -143,6 +146,13 @@ impl SessionRunner {
         self
     }
 
+    /// Notes in `reads` the project's files that the values read or look for, so a host that keeps
+    /// a result knows when to compute it again.
+    pub fn noting_reads(mut self, reads: ProjectReads) -> Self {
+        self.reads = Some(reads);
+        self
+    }
+
     pub fn with_time_limit(mut self, limit: Duration) -> Self {
         self.time_limit = limit;
         self
@@ -178,7 +188,11 @@ impl SessionRunner {
             file: sources.first().map(|(path, _)| PathBuf::from(path)),
             function: function.to_owned(),
             outside_code: outside_code == OutsideCode::Allowed,
+            reads: self.reads.clone(),
         };
+        if run.outside_code {
+            self.note_outside_files(sources);
+        }
         // The session runs on a thread of its own. Called from inside a host's async runtime
         // (the CLI's `runmat check`), `block_on` on that runtime's thread never let the
         // session's own tasks finish, and the check spun at full CPU.
@@ -322,6 +336,7 @@ struct Run {
     function: String,
     /// Whether the session may run outside code.
     outside_code: bool,
+    reads: Option<ProjectReads>,
 }
 
 impl SessionRunner {
@@ -332,6 +347,25 @@ impl SessionRunner {
             ProjectFiles::Host { on_disk, .. } => on_disk.as_ref()?.folder.clone(),
         };
         folder.canonicalize().ok()
+    }
+
+    /// Notes the libraries, MEX functions and Python modules beside the functions. Outside code
+    /// opens them itself, so the session doesn't see them being read.
+    fn note_outside_files(&self, sources: &[(String, String)]) {
+        let Some(reads) = &self.reads else { return };
+        for (file, text) in sources {
+            let file = Path::new(file);
+            let root = match &self.files {
+                ProjectFiles::OnDisk => crate::workspace::project_root(file),
+                ProjectFiles::Host { root, .. } => root.clone(),
+            };
+            let Some(folder) = file.parent().and_then(|f| f.strip_prefix(&root).ok()) else {
+                continue;
+            };
+            for beside in runmat_language::m_calls::interop_candidates(text) {
+                reads.note_file(&folder.join(beside));
+            }
+        }
     }
 
     fn project_folder(&self, sources: &[(String, String)]) -> Option<PathBuf> {
@@ -375,6 +409,7 @@ impl Run {
                 functions: functions_folder(&file, &self.function),
                 outside_code: self.outside_code,
                 on_disk: on_disk.as_deref(),
+                reads: self.reads.as_ref(),
             },
         )
         .await

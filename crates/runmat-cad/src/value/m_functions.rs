@@ -49,6 +49,15 @@ pub trait MRunner {
         function: &str,
         arguments: &[f64],
     ) -> Result<Vec<f64>, String>;
+    /// [`Self::call`] for a use marked `volatile`, whose result holds for one regeneration.
+    fn call_volatile(
+        &self,
+        sources: &[(String, String)],
+        function: &str,
+        arguments: &[f64],
+    ) -> Result<Vec<f64>, String> {
+        self.call(sources, function, arguments)
+    }
     /// The runtime version, part of every cache key.
     fn runtime_version(&self) -> String;
 
@@ -304,7 +313,12 @@ impl DynamicValueEvaluator for MFunctions<'_> {
         }
         let sources = joined(self.sources(&f));
         let run = || -> Result<f64, String> {
-            match self.runner.call(&sources, &f.name, &ordered)?.as_slice() {
+            let answer = if call.volatile {
+                self.runner.call_volatile(&sources, &f.name, &ordered)?
+            } else {
+                self.runner.call(&sources, &f.name, &ordered)?
+            };
+            match answer.as_slice() {
                 [v] => Ok(*v),
                 many => Err(format!(
                     "`{}` returned {} numbers; a design value takes one",

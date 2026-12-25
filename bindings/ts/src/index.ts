@@ -10,7 +10,7 @@ import { installStudyGeometryProvider, type StudyGeometryNativeExports, type Stu
 import type { OpenTelemetryNativeExports, OpenTelemetryExportStats, OpenTelemetryStartupHeaders } from "./observability.js";
 export type { OpenTelemetryExportStats, OpenTelemetryStartupHeaders } from "./observability.js";
 import { computeNativeDesignValue } from "./design-value.js";
-import type { DesignValueNativeExports, DesignValueRequest } from "./design-value.js";
+import type { DesignValueAnswer, DesignValueNativeExports, DesignValueRequest } from "./design-value.js";
 import { checkNativeSource } from "./source-check.js";
 import {
   bindAppGraphicsEditor,
@@ -2423,7 +2423,7 @@ export async function checkSource(request: SourceCheckRequest, wasmModule?: Wasm
 }
 
 /** Compute one design value in a session of its own, which calculates and reads the project's files. */
-export async function computeDesignValue(request: DesignValueRequest, wasmModule?: WasmInitInput): Promise<number[]> {
+export async function computeDesignValue(request: DesignValueRequest, wasmModule?: WasmInitInput): Promise<DesignValueAnswer> {
   return computeNativeDesignValue(await loadNativeModule(wasmModule), request);
 }
 

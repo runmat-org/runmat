@@ -20,7 +20,8 @@ use crate::core::analysis::{
     LastGoodAnalysis,
 };
 use crate::core::design::{
-    design_dependencies, design_dialect, DesignDocumentAnalysis, DesignFiles, DesignValues,
+    design_dependencies, design_dialect, update_design_values, DesignDocumentAnalysis, DesignFiles,
+    DesignValueUpdates, DesignValues,
 };
 use crate::core::fea::{analyze_fea_source, is_fea_uri, FeaDocumentAnalysis};
 use crate::core::workspace::workspace_symbols_with_project_async;
@@ -90,10 +91,6 @@ runmat_thread_local! {
     /// regenerated them on the exact kernel and supplied them with `setDesignEntities`.
     static DESIGN_ENTITIES: RefCell<BTreeMap<String, serde_json::Value>> = RefCell::new(BTreeMap::new());
 }
-
-/// The most call results the server keeps. Keys carry the sources' text, so edits leave old
-/// results behind; past this many, the oldest-keyed go first.
-const DESIGN_VALUES_LIMIT: usize = 4096;
 
 runmat_thread_local! {
     static WORKSPACE_REVISION: Cell<u64> = Cell::new(0);
@@ -481,18 +478,15 @@ pub fn fea_edit(path: String, text: String, edits_json: String) -> Result<String
 }
 
 /// Supplies `.m` call results the host ran (`{ "<call key>": [6.58e-3] }`, or
-/// `{ "<call key>": { "error": "…" } }`), over the ones supplied before. A design document's
+/// `{ "<call key>": { "error": "…" } }`), over the ones supplied before; `null` forgets a call's
+/// result. A design document's
 /// next analysis reads them: the hover shows a value computed by an `.m` function.
 #[wasm_bindgen(js_name = "setDesignValues")]
 pub fn set_design_values(values: JsValue) -> Result<JsValue, JsValue> {
-    let values: DesignValues = serde_wasm_bindgen::from_value(values)
+    let values: DesignValueUpdates = serde_wasm_bindgen::from_value(values)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     DESIGN_VALUES.with(|stored| {
-        let mut stored = stored.borrow_mut();
-        stored.extend(values);
-        while stored.len() > DESIGN_VALUES_LIMIT {
-            stored.pop_first();
-        }
+        update_design_values(&mut stored.borrow_mut(), values);
     });
     WORKSPACE_REVISION.with(|workspace| workspace.set(workspace.get().saturating_add(1)));
     Ok(JsValue::NULL)

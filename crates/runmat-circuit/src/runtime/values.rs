@@ -166,6 +166,7 @@ fn evaluate(
             function: name,
             sources,
             arguments,
+            volatile: false,
         })),
     }
 }

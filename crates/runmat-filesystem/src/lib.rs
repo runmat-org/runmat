@@ -75,7 +75,7 @@ pub use native_path::{
     NativePathGrant, NativeProcessRevocation,
 };
 pub use native_path_intent::NativePathIntent;
-pub use project_read::ProjectReadProvider;
+pub use project_read::{ProjectReadProvider, ProjectReads};
 pub use provider_path::{
     capture_provider_file_url, capture_provider_for_paths, capture_provider_path,
     is_absolute_in_selected_namespace, is_portable_relative, join_child_path, logical_path_string,

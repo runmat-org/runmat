@@ -21,6 +21,10 @@ pub struct PendingCall {
     pub sources: Vec<(String, String)>,
     /// SI doubles, in the order the `function` line declares them.
     pub arguments: Vec<f64>,
+    /// The use is marked `volatile`: the host runs the call once each time the design
+    /// regenerates, and keeps its result for that regeneration only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub volatile: bool,
 }
 
 /// A result the host evaluated: the result's elements, or the error the function raised.
@@ -49,6 +53,16 @@ pub fn call_key(sources: &[(String, String)], function: &str, arguments: &[f64])
         part(&a.to_bits().to_be_bytes());
     }
     hex::encode(h.finalize())
+}
+
+/// The key of a call whose use is marked `volatile`. Another use of the same call without the
+/// mark has the [`call_key`], and keeps its result.
+pub fn volatile_call_key(
+    sources: &[(String, String)],
+    function: &str,
+    arguments: &[f64],
+) -> String {
+    format!("volatile-{}", call_key(sources, function, arguments))
 }
 
 /// The parameter names of `name`'s `function` line.

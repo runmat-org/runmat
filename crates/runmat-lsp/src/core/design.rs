@@ -54,6 +54,27 @@ pub type DesignFiles = BTreeMap<String, String>;
 /// host has run its call and supplied the result.
 pub type DesignValues = BTreeMap<String, runmat_cad::value::m_table::TableResult>;
 
+/// What a host sends about the calls it ran: a result by call key, or `null` for a call whose
+/// result no longer holds.
+pub type DesignValueUpdates = BTreeMap<String, Option<runmat_cad::value::m_table::TableResult>>;
+
+/// The most call results a server keeps. Keys carry the sources' text, so edits leave old results
+/// behind; past this many, the first keys go.
+const DESIGN_VALUES_LIMIT: usize = 4096;
+
+/// Takes `updates` over the results supplied before.
+pub fn update_design_values(values: &mut DesignValues, updates: DesignValueUpdates) {
+    for (key, result) in updates {
+        match result {
+            Some(result) => values.insert(key, result),
+            None => values.remove(&key),
+        };
+    }
+    while values.len() > DESIGN_VALUES_LIMIT {
+        values.pop_first();
+    }
+}
+
 /// Semantic-token modifier bit 0 (`declaration`, `semantic_tokens::legend`).
 const DECLARATION: u32 = 1;
 

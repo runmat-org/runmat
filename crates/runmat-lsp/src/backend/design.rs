@@ -9,18 +9,17 @@ use tower_lsp::lsp_types::Url;
 use crate::core::workspace::uri_to_path;
 
 use crate::core::design::{
-    design_dependencies, design_dialect, DesignDocumentAnalysis, DesignFiles, DesignValues,
+    design_dependencies, design_dialect, update_design_values, DesignDocumentAnalysis, DesignFiles,
+    DesignValueUpdates,
 };
 
 use super::{RunMatLanguageServer, RunmatStatusNotification};
 
-/// The most call results the server keeps; past this many, the oldest-keyed go first.
-const DESIGN_VALUES_LIMIT: usize = 4096;
-
-/// `runmat/designValues`: `.m` call results the host ran, by call key.
+/// `runmat/designValues`: `.m` call results the host ran, by call key, and the calls whose result
+/// no longer holds.
 #[derive(Debug, serde::Deserialize)]
 pub struct DesignValuesParams {
-    pub values: DesignValues,
+    pub values: DesignValueUpdates,
 }
 
 impl RunMatLanguageServer {
@@ -32,10 +31,7 @@ impl RunMatLanguageServer {
     ) -> tower_lsp::jsonrpc::Result<()> {
         {
             let mut state = self.state.write().await;
-            state.design_values.extend(params.values);
-            while state.design_values.len() > DESIGN_VALUES_LIMIT {
-                state.design_values.pop_first();
-            }
+            update_design_values(&mut state.design_values, params.values);
         }
         reanalyze_open_documents(self).await;
         Ok(())

@@ -135,3 +135,38 @@ fn an_error_the_function_raised_reaches_the_diagnostics_and_a_part_without_calls
     let text = out["diagnostics"].to_string();
     assert!(text.contains("lift must be positive"), "{text}");
 }
+
+/// A use marked `volatile` has a key of its own, so the host can run it for each regeneration
+/// and keep the result of the use beside it.
+#[test]
+fn a_volatile_call_is_listed_apart_from_the_same_call_without_the_mark() {
+    let part = "part boss {\n    let kept = width() as m\n    let live = volatile width() as m\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = live)\n    }\n    feature disc = extrude(profile = sketch.s, distance = kept)\n}\n";
+    let width = "function w = width()\nw = 0.01;\nend\n";
+    let files: Files = [("/p/width.m".to_owned(), width.to_owned())].into();
+    let compile = |values: Value| -> Value {
+        let options = json!({ "values": values }).to_string();
+        let out = compile_json_with_values("/p/boss.part", part, &files, &options);
+        serde_json::from_str(&out).unwrap()
+    };
+    let calls = compile(json!({}))["pending_values"].clone();
+    let calls = calls.as_array().unwrap();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_ne!(calls[0]["key"], calls[1]["key"]);
+    let is_volatile = |call: &&Value| call["volatile"] == true;
+    let live = calls.iter().find(is_volatile).expect("the marked use");
+    let kept = calls.iter().find(|call| !is_volatile(call)).unwrap();
+    // With the kept result alone, the marked use is still to run.
+    let results = json!({ kept["key"].as_str().unwrap(): [0.01] });
+    assert_eq!(compile(results)["pending_values"], json!([live]));
+    let results = json!({
+        kept["key"].as_str().unwrap(): [0.01],
+        live["key"].as_str().unwrap(): [0.02],
+    });
+    let out = compile(results);
+    assert!(out.get("pending_values").is_none());
+    let lets = &out["projection"]["data"]["index"]["lets"];
+    assert_eq!(
+        (&lets[0]["si"], &lets[1]["si"]),
+        (&json!(0.01), &json!(0.02))
+    );
+}

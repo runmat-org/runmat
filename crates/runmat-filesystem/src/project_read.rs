@@ -21,6 +21,9 @@ use std::{
     sync::Arc,
 };
 
+mod reads;
+pub use reads::ProjectReads;
+
 pub struct ProjectReadProvider {
     inner: Arc<dyn FsProvider>,
     /// The project's folder as the host named it.
@@ -30,6 +33,8 @@ pub struct ProjectReadProvider {
     /// The folder of the function that reads the files. When a file is missing, one of the same
     /// name there is what the person may have meant.
     functions: Option<PathBuf>,
+    /// Where the paths asked for are noted.
+    reads: Option<ProjectReads>,
     /// Where `root` is on this computer, when programs may start in the project.
     #[cfg(not(target_arch = "wasm32"))]
     programs: Option<PathBuf>,
@@ -61,6 +66,7 @@ impl ProjectReadProvider {
             named,
             root,
             functions: None,
+            reads: None,
             #[cfg(not(target_arch = "wasm32"))]
             programs: None,
         })
@@ -79,6 +85,19 @@ impl ProjectReadProvider {
     pub fn read_by_functions_in(mut self, functions: PathBuf) -> Self {
         self.functions = Some(functions);
         self
+    }
+
+    /// Notes in `reads` every path that is read or looked for from now on.
+    pub fn noting_reads(mut self, reads: ProjectReads) -> Self {
+        self.reads = Some(reads);
+        self
+    }
+
+    /// Notes `path`, followed as far as it exists, when it is in the project.
+    fn note(&self, path: &Path) {
+        if let (Some(reads), Some(inside)) = (&self.reads, below(path, &self.root)) {
+            reads.note_file(&inside);
+        }
     }
 
     /// The project's folder with links resolved.
@@ -127,6 +146,7 @@ impl ProjectReadProvider {
             match self.inner.symlink_metadata(&next).await {
                 Ok(found) if found.is_symlink() => {
                     links += 1;
+                    self.note(&next);
                     if links > MAX_LINKS {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidInput,
@@ -147,10 +167,14 @@ impl ProjectReadProvider {
                 Ok(_) => at = next,
                 // A provider without links has nothing to follow.
                 Err(error) if error.kind() == io::ErrorKind::Unsupported => at = next,
-                Err(error) => return Err(error),
+                Err(error) => {
+                    self.note(&with_steps(next, &steps));
+                    return Err(error);
+                }
             }
         }
         if below(&at, &self.root).is_some() {
+            self.note(&at);
             Ok(at)
         } else {
             Err(outside(path))
@@ -254,6 +278,20 @@ fn steps(path: &Path) -> Vec<Step> {
     }
     steps.reverse();
     steps
+}
+
+/// `at` with the `steps` that are left, by text alone.
+fn with_steps(mut at: PathBuf, steps: &[Step]) -> PathBuf {
+    for step in steps.iter().rev() {
+        match step {
+            Step::Start(start) => at = start.clone(),
+            Step::Up => {
+                at.pop();
+            }
+            Step::Into(name) => at.push(name),
+        }
+    }
+    at
 }
 
 /// The rest of `path` after `folder`, by text alone. Upper and lower case are the same where
@@ -408,6 +446,9 @@ impl FsProvider for ProjectReadProvider {
 
     async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
         let resolved = self.resolve(path).await?;
+        if let (Some(reads), Some(inside)) = (&self.reads, below(&resolved, &self.root)) {
+            reads.note_listing(&inside);
+        }
         self.inner.read_dir(&resolved).await
     }
 
@@ -443,6 +484,9 @@ impl FsProvider for ProjectReadProvider {
 
 #[cfg(test)]
 mod outside_tests;
+
+#[cfg(test)]
+mod reads_tests;
 
 #[cfg(all(test, unix))]
 mod tests {

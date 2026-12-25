@@ -14,7 +14,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-pub use runmat_language::m_calls::{call_key, PendingCall, TableResult, PENDING};
+pub use runmat_language::m_calls::{
+    call_key, volatile_call_key, PendingCall, TableResult, PENDING,
+};
 
 /// Answers `.m` calls from evaluated results and records the calls it can't answer.
 pub struct TableRunner {
@@ -40,14 +42,19 @@ impl TableRunner {
     }
 }
 
-impl MRunner for TableRunner {
-    fn call(
+impl TableRunner {
+    fn answer(
         &self,
         sources: &[(String, String)],
         function: &str,
         arguments: &[f64],
+        volatile: bool,
     ) -> Result<Vec<f64>, String> {
-        let key = call_key(sources, function, arguments);
+        let key = if volatile {
+            volatile_call_key(sources, function, arguments)
+        } else {
+            call_key(sources, function, arguments)
+        };
         match self.results.get(&key) {
             Some(TableResult::Values(v)) => Ok(v.clone()),
             Some(TableResult::Error { error }) => Err(error.clone()),
@@ -59,11 +66,32 @@ impl MRunner for TableRunner {
                         function: function.to_owned(),
                         sources: sources.to_vec(),
                         arguments: arguments.to_vec(),
+                        volatile,
                     });
                 }
                 Err(PENDING.into())
             }
         }
+    }
+}
+
+impl MRunner for TableRunner {
+    fn call(
+        &self,
+        sources: &[(String, String)],
+        function: &str,
+        arguments: &[f64],
+    ) -> Result<Vec<f64>, String> {
+        self.answer(sources, function, arguments, false)
+    }
+
+    fn call_volatile(
+        &self,
+        sources: &[(String, String)],
+        function: &str,
+        arguments: &[f64],
+    ) -> Result<Vec<f64>, String> {
+        self.answer(sources, function, arguments, true)
     }
 
     fn runtime_version(&self) -> String {

@@ -550,6 +550,20 @@ fn a_value_the_host_ran_shows_in_the_hover_with_its_function() {
     assert!(hover.contains("**Value:** 32 mm"), "{hover}");
 }
 
+/// A host sends each call's newest result, and `null` for one that no longer holds.
+#[test]
+fn a_result_the_host_takes_back_is_forgotten() {
+    let mut values = DesignValues::new();
+    for sent in [
+        serde_json::json!({ "base": [0.016], "wide": [0.032] }),
+        serde_json::json!({ "base": null, "wide": [0.04] }),
+    ] {
+        update_design_values(&mut values, serde_json::from_value(sent).unwrap());
+    }
+    let wide = runmat_cad::value::m_table::TableResult::Values(vec![0.04]);
+    assert_eq!(values, DesignValues::from([("wide".to_string(), wide)]));
+}
+
 /// A circuit component value computed by an `.m` function (PCB-38): the hover names the
 /// param, the function and its file, read from the source while the value waits for the
 /// runtime.

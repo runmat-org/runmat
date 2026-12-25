@@ -5,7 +5,7 @@
 //! installed, so a port added later reaches nothing unless it is listed here.
 
 use super::{RuntimeSelectedLocalServices, RuntimeServicePorts};
-use runmat_filesystem::{FsProvider, InvocationFilesystem, ProjectReadProvider};
+use runmat_filesystem::{FsProvider, InvocationFilesystem, ProjectReadProvider, ProjectReads};
 use std::{
     path::{Path, PathBuf},
     rc::Rc,
@@ -34,6 +34,8 @@ pub struct ProjectAccess<'a> {
     pub outside_code: bool,
     /// Where `root` is on this computer, for outside code. Without it no program can be started.
     pub on_disk: Option<&'a Path>,
+    /// Where the files the session reads or looks for are noted.
+    pub reads: Option<&'a ProjectReads>,
 }
 
 impl ComputationFiles {
@@ -47,23 +49,9 @@ impl ComputationFiles {
         .expect("the root folder is absolute")
     }
 
-    /// The files under `root`, read through `provider`. Relative paths start at `root`, in every
-    /// app. Functions are looked up there and then in `functions`, when it is in the project.
-    pub async fn project(
-        provider: Arc<dyn FsProvider>,
-        root: &Path,
-        functions: Option<&Path>,
-    ) -> std::io::Result<Self> {
-        let access = ProjectAccess {
-            root,
-            functions,
-            outside_code: false,
-            on_disk: None,
-        };
-        Self::open(provider, access).await
-    }
-
-    /// The project `access` names, read through `provider`.
+    /// The project `access` names, read through `provider`. Relative paths start at its folder, in
+    /// every app. Functions are looked up there and then in `access.functions`, when that is in
+    /// the project.
     pub async fn open(
         provider: Arc<dyn FsProvider>,
         access: ProjectAccess<'_>,
@@ -81,6 +69,10 @@ impl ComputationFiles {
         };
         let files = match &functions {
             Some(folder) => files.read_by_functions_in(folder.clone()),
+            None => files,
+        };
+        let files = match access.reads {
+            Some(reads) => files.noting_reads(reads.clone()),
             None => files,
         };
         let root = files.root().to_path_buf();

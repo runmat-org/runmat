@@ -12,14 +12,14 @@ for (const folder of ["/data", "/parts"]) await filesystem.createDirAll(folder);
 await write("/data/lift.csv", "3,4\n");
 await initRunMat({ applicationSettings: "isolatedMemory", enableGpu: false, enableJit: false, telemetryConsent: false, fsProvider: filesystem, wasmModule });
 
-const value = async (path, name, body, ...values) => {
+const answer = async (path, name, body, ...values) => {
   const text = `function v = ${name}(x)\n${body}\nend\n`;
   await write(path, text);
-  try {
-    return await computeDesignValue({ root: "/", sources: [[path, text]], function: name, arguments: values }, wasmModule);
-  } catch (error) {
-    return typeof error === "string" ? error : error.message;
-  }
+  return computeDesignValue({ root: "/", sources: [[path, text]], function: name, arguments: values }, wasmModule);
+};
+const value = async (...call) => {
+  const { values, error } = await answer(...call);
+  return values ?? error;
 };
 
 // A path starts at the project's root, also for a function in a subfolder.
@@ -28,6 +28,14 @@ assert.deepEqual(await value("/parts/total.m", "total", total), [7]);
 await write("/data/lift.csv", "5,4\n");
 assert.equal(await value("/parts/total.m", "total", total), "/parts/total.m:4: too wide");
 await write("/data/lift.csv", "3,4\n");
+
+// The answer names the files it came from, also one that isn't there yet.
+const lift = await answer("/value.m", "value", "v = numel(fileread('data/lift.csv'));");
+assert.deepEqual(lift.values, [4]);
+assert.ok(lift.reads.includes("/data/lift.csv"), String(lift.reads));
+const drag = await answer("/value.m", "value", "v = numel(fileread('data/drag.csv'));");
+assert.ok(drag.error.includes("drag.csv"), drag.error);
+assert.ok(drag.reads.includes("/data/drag.csv"), String(drag.reads));
 
 assert.deepEqual(await value("/twice.m", "twice", "v = 2 * x;", 0.1 + 0.2), [2 * (0.1 + 0.2)]);
 assert.deepEqual(await value("/value.m", "value", "h = freqz([1 1], 1, 8); v = abs(h(1));"), [2]);
