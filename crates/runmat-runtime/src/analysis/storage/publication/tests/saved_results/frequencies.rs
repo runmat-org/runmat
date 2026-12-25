@@ -267,6 +267,19 @@ fn a_complex_tensor_is_still_refused() {
             let error = analysis_results_extrema_by_run_id_op(request, context()).unwrap_err();
             assert_eq!(error.message, format!("{several}; give `mode`"));
             assert_eq!(error.error_code, "RM.FEA.RESULTS_EXTREMA.SAMPLE_REQUIRED");
+            let request = AnalysisResultsProbeRequest {
+                run_id: run.into(),
+                field_id: field.into(),
+                solver_mesh_artifact_path: Some(mesh.clone()),
+                component: None,
+                mode: None,
+                at: AnalysisResultsProbeTarget::One(AnalysisResultsProbeLocation::Node(
+                    AnalysisResultsProbeNode { node: 0 },
+                )),
+            };
+            let error = analysis_results_probe_by_run_id_op(request, context()).unwrap_err();
+            assert_eq!(error.message, format!("{several}; give `mode`"));
+            assert_eq!(error.error_code, "RM.FEA.RESULTS_PROBE.SAMPLE_REQUIRED");
         }
     });
     with_run("one-frequency", |run, _| {
