@@ -132,9 +132,14 @@ fn blocked_execution_rejects_resource_and_control_substitution() {
     .err()
     .unwrap();
     assert!(
-        error
-            .to_string()
-            .contains("accuracy resource ceiling exceeded"),
+        matches!(
+            &error,
+            FeaRunError::Resource(crate::planning::resource::ResourcePlanningError::AccuracyCeiling {
+                resource: crate::planning::resource::RESIDENT_MEMORY_RESOURCE,
+                required,
+                maximum,
+            }) if *maximum == 1 && *required > 1
+        ),
         "{error}"
     );
 }

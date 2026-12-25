@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use runmat_analysis_core::{AnalysisModel, AnalysisProcedure, PhysicsFamily};
-use runmat_analysis_fea::planning::resource::ResourcePlanningError;
+use runmat_analysis_fea::planning::resource::{ResourcePlanningError, RESIDENT_MEMORY_RESOURCE};
 use runmat_analysis_fea::{AnalysisRunIdentity, FeaRunError};
 
 use crate::operations::{
@@ -73,6 +73,16 @@ pub(super) fn map_fea_run_error(
             model_details(),
         ),
         FeaRunError::Resource(error) => {
+            let mut details = model_details();
+            if let ResourcePlanningError::AccuracyCeiling {
+                resource: RESIDENT_MEMORY_RESOURCE,
+                required,
+                maximum,
+            } = error
+            {
+                details.insert("required_bytes".to_string(), required.to_string());
+                details.insert("maximum_bytes".to_string(), maximum.to_string());
+            }
             let error_type = match error {
                 ResourcePlanningError::Cancelled => return cancelled(),
                 ResourcePlanningError::Accounting(cause) => {
@@ -105,7 +115,7 @@ pub(super) fn map_fea_run_error(
                     severity: OperationErrorSeverity::Error,
                 },
                 error.to_string(),
-                model_details(),
+                details,
             )
         }
         FeaRunError::AcceleratorRequired(error) => operation_error(

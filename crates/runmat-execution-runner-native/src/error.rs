@@ -59,8 +59,24 @@ pub enum NativeExecutionError {
     Driver(runmat_execution_runner::RunnerError),
     /// A typed resource refusal: a plan that fits no admitted path, or a task whose memory or
     /// scratch request exceeds what the target pool offers.
-    #[error("FEA resource planning failed: {0}")]
+    #[error("{}", resource_failure(.0))]
     Resource(runmat_analysis_fea::planning::resource::ResourcePlanningError),
+}
+
+/// The refusal for memory is a complete sentence for the person who runs the study.
+fn resource_failure(
+    error: &runmat_analysis_fea::planning::resource::ResourcePlanningError,
+) -> String {
+    use runmat_analysis_fea::planning::resource::{
+        ResourcePlanningError, RESIDENT_MEMORY_RESOURCE,
+    };
+    match error {
+        ResourcePlanningError::AccuracyCeiling {
+            resource: RESIDENT_MEMORY_RESOURCE,
+            ..
+        } => error.to_string(),
+        error => format!("FEA resource planning failed: {error}"),
+    }
 }
 
 impl From<runmat_execution_runner::RunnerError> for NativeExecutionError {

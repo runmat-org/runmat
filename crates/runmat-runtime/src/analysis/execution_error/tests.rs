@@ -49,3 +49,30 @@ fn resource_ceiling_is_capacity_not_invalid_physics() {
     );
     assert_eq!(invalid.error_type, OperationErrorType::Contract);
 }
+
+/// The message gives the memory in GB, so the exact bytes are in the details.
+#[test]
+fn a_memory_refusal_keeps_its_exact_bytes_in_the_details() {
+    let model = runmat_analysis_fea::fixtures::fixture_model(
+        runmat_analysis_fea::fixtures::FixtureId::StructuralTransientTet4Reference,
+    );
+    let refused = map_fea_run_error(
+        AnalysisOperation::Transient,
+        &model,
+        &OperationContext::new(None, None),
+        FeaRunError::Resource(ResourcePlanningError::AccuracyCeiling {
+            resource: RESIDENT_MEMORY_RESOURCE,
+            required: 11_274_721_281,
+            maximum: 11_274_721_280,
+        }),
+    );
+    assert!(
+        refused.message.starts_with(
+            "This study needs about 11.274721281 GB of memory, and this run can use 11.274721280 GB."
+        ),
+        "{}",
+        refused.message
+    );
+    assert_eq!(refused.context["required_bytes"], "11274721281");
+    assert_eq!(refused.context["maximum_bytes"], "11274721280");
+}

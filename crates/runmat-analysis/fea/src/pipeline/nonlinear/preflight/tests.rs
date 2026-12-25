@@ -85,9 +85,14 @@ fn authored_memory_ceiling_rejects_before_physical_assembly_and_solve() {
         .maximum_resident_bytes = Some(plan.request.memory_bytes - 1);
     let error = run_nonlinear_with_options(&model, ComputeBackend::Cpu, options).unwrap_err();
     assert!(
-        error
-            .to_string()
-            .contains("accuracy resource ceiling exceeded"),
+        matches!(
+            &error,
+            FeaRunError::Resource(crate::planning::resource::ResourcePlanningError::AccuracyCeiling {
+                resource: crate::planning::resource::RESIDENT_MEMORY_RESOURCE,
+                required,
+                maximum,
+            }) if *required == plan.request.memory_bytes && *maximum == *required - 1
+        ),
         "{error}"
     );
 }

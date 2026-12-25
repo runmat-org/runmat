@@ -26,9 +26,7 @@ pub enum ResourcePlanningError {
     Accounting(#[from] runmat_simulation_usage::LedgerError),
     #[error("FEA resource arithmetic overflow: {0}")]
     Overflow(&'static str),
-    #[error(
-        "accuracy resource ceiling exceeded for {resource}: requires {required}, maximum {maximum}"
-    )]
+    #[error("{}", accuracy_ceiling(.resource, *.required, *.maximum))]
     AccuracyCeiling {
         resource: &'static str,
         required: u64,
@@ -105,6 +103,28 @@ impl From<runmat_canonical_codec::CanonicalCodecError> for ResourcePlanningError
 
 /// The accuracy-ceiling resource name for resident memory.
 pub const RESIDENT_MEMORY_RESOURCE: &str = "resident memory bytes";
+
+/// Memory is stated in gigabytes with what to change; the variant keeps the exact bytes.
+fn accuracy_ceiling(resource: &str, required: u64, maximum: u64) -> String {
+    if resource != RESIDENT_MEMORY_RESOURCE {
+        return format!(
+            "accuracy resource ceiling exceeded for {resource}: requires {required}, maximum {maximum}"
+        );
+    }
+    let (required, maximum) = distinct_gigabytes(required, maximum);
+    format!(
+        "This study needs about {required} GB of memory, and this run can use {maximum} GB. Try a coarser mesh (a larger `target_size` or `maximum_deviation`), or run it on a computer with more memory. This is an estimate, so the real need can be lower."
+    )
+}
+
+/// One decimal, or as many as two different figures need to read differently.
+fn distinct_gigabytes(required: u64, maximum: u64) -> (String, String) {
+    let text = |bytes: u64, decimals: usize| format!("{:.decimals$}", bytes as f64 / 1e9);
+    let decimals = (1..9)
+        .find(|decimals| text(required, *decimals) != text(maximum, *decimals))
+        .unwrap_or(9);
+    (text(required, decimals), text(maximum, decimals))
+}
 
 fn display_bytes(bytes: &Option<u64>) -> String {
     bytes.map_or_else(|| "an unknown number of".into(), |bytes| bytes.to_string())

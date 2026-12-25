@@ -87,14 +87,15 @@ pub(crate) async fn execute_with_pool(
         match coordinator.phase() {
             NonlinearSolidStudyPhase::ReadyForBlock { .. } => {
                 let (executed, accounting) =
-                    execute!(coordinator.prepare_block().map_err(protocol)?);
+                    execute!(coordinator.prepare_block().map_err(planning_failure)?);
                 coordinator
                     .complete_block(pool, executed.response, accounting)
                     .map_err(protocol)?;
             }
             NonlinearSolidStudyPhase::ReadyForFieldRecovery => {
-                let (executed, accounting) =
-                    execute!(coordinator.prepare_field_recovery().map_err(protocol)?);
+                let (executed, accounting) = execute!(coordinator
+                    .prepare_field_recovery()
+                    .map_err(planning_failure)?);
                 coordinator
                     .complete_field_recovery(pool, executed.response, accounting)
                     .map_err(protocol)?;
@@ -168,6 +169,63 @@ pub(crate) async fn execute_with_pool(
         }
     }
 }
+
+/// A refusal for resources stays typed; every other preparation failure is a protocol error.
+fn planning_failure(error: runmat_analysis_execution::AnalysisBridgeError) -> NativeExecutionError {
+    use runmat_analysis_execution::AnalysisBridgeError;
+    use runmat_analysis_fea::contracts::FeaRunError;
+    match error {
+        AnalysisBridgeError::Resource(error)
+        | AnalysisBridgeError::FeaRun(FeaRunError::Resource(error)) => {
+            NativeExecutionError::Resource(error)
+        }
+        error => protocol(error),
+    }
+}
+
 fn protocol(error: impl std::fmt::Display) -> NativeExecutionError {
     NativeExecutionError::Protocol(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_analysis_execution::AnalysisBridgeError;
+    use runmat_analysis_fea::contracts::FeaRunError;
+    use runmat_analysis_fea::planning::resource::{
+        ResourcePlanningError, RESIDENT_MEMORY_RESOURCE,
+    };
+
+    /// A nonlinear study that does not fit in memory is refused in plain sentences with both
+    /// figures in GB; the error keeps the exact bytes. Another limit keeps its wording.
+    #[test]
+    fn a_nonlinear_study_that_needs_too_much_memory_says_what_to_change() {
+        let refused = |resource| ResourcePlanningError::AccuracyCeiling {
+            resource,
+            required: 17_482_093_439,
+            maximum: 11_274_721_280,
+        };
+        for bridge in [
+            AnalysisBridgeError::Resource(refused(RESIDENT_MEMORY_RESOURCE)),
+            AnalysisBridgeError::FeaRun(FeaRunError::Resource(refused(RESIDENT_MEMORY_RESOURCE))),
+        ] {
+            let error = planning_failure(bridge);
+            assert_eq!(
+                error.to_string(),
+                "This study needs about 17.5 GB of memory, and this run can use 11.3 GB. Try a coarser mesh (a larger `target_size` or `maximum_deviation`), or run it on a computer with more memory. This is an estimate, so the real need can be lower."
+            );
+            assert!(matches!(
+                error,
+                NativeExecutionError::Resource(ResourcePlanningError::AccuracyCeiling {
+                    required: 17_482_093_439,
+                    maximum: 11_274_721_280,
+                    ..
+                })
+            ));
+        }
+        assert_eq!(
+            planning_failure(AnalysisBridgeError::Resource(refused("result publication"))).to_string(),
+            "FEA resource planning failed: accuracy resource ceiling exceeded for result publication: requires 17482093439, maximum 11274721280"
+        );
+    }
 }
