@@ -71,7 +71,9 @@ fn original_node_owner_durably_starts_ends_and_confirms_one_observation() {
     signer.sign_node_clock_start(&mut foreign).unwrap();
     publish_json(&retained_file, &foreign).unwrap();
     publish_json(&request_file, &request).unwrap();
-    assert!(observe_starts(root.path(), &credential, std::slice::from_ref(&scope)).is_err());
+    let refused = observe_starts(root.path(), &credential, std::slice::from_ref(&scope)).unwrap();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0].0, scope.allocation_lease_id);
     assert!(request_file.exists());
     publish_json(&retained_file, &start).unwrap();
     observe_starts(root.path(), &credential, std::slice::from_ref(&scope)).unwrap();

@@ -10,7 +10,9 @@ use runmat_execution_transport_native::control::{
 use runmat_execution_transport_native::{TransportError, TransportResult};
 use runmat_server_client::public_api::{self, types};
 
-use crate::server_api::{inventory_to_api, map_error, to_i64, to_u64};
+use crate::server_api::{inventory_to_api, map_allocation_error, map_error, to_i64, to_u64};
+
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[derive(Clone)]
 pub struct HttpNodeControlPlane {
@@ -28,7 +30,13 @@ impl HttpNodeControlPlane {
         Ok(Self {
             client: public_api::Client::new(&base_url),
             base_url,
-            http: reqwest::Client::new(),
+            // The same bounds as the generated client: the service ends overdue runs between
+            // its requests, so none may wait for an answer without end.
+            http: reqwest::Client::builder()
+                .connect_timeout(REQUEST_TIMEOUT)
+                .timeout(REQUEST_TIMEOUT)
+                .build()
+                .map_err(|error| TransportError::Unavailable(error.to_string()))?,
         })
     }
 }
@@ -293,7 +301,7 @@ impl NodeControlPlane for HttpNodeControlPlane {
                 &transition_body(heartbeat, allocation)?,
             )
             .await
-            .map_err(map_error)?;
+            .map_err(map_allocation_error)?;
         Ok(())
     }
 
@@ -315,7 +323,7 @@ impl NodeControlPlane for HttpNodeControlPlane {
                 },
             )
             .await
-            .map_err(map_error)?;
+            .map_err(map_allocation_error)?;
         Ok(())
     }
 
@@ -397,7 +405,7 @@ impl NodeControlPlane for HttpNodeControlPlane {
                 &transition_body(heartbeat, allocation)?,
             )
             .await
-            .map_err(map_error)?;
+            .map_err(map_allocation_error)?;
         Ok(())
     }
 
@@ -425,7 +433,7 @@ impl NodeControlPlane for HttpNodeControlPlane {
                 &body,
             )
             .await
-            .map_err(map_error)?;
+            .map_err(map_allocation_error)?;
         Ok(())
     }
 
@@ -447,7 +455,7 @@ impl NodeControlPlane for HttpNodeControlPlane {
                 &body,
             )
             .await
-            .map_err(map_error)?;
+            .map_err(map_allocation_error)?;
         Ok(())
     }
 
@@ -650,6 +658,6 @@ fn map_bootstrap_error<E: std::fmt::Debug>(error: public_api::Error<E>) -> Trans
     if error.status().is_some_and(|status| status.as_u16() == 409) {
         TransportError::NotReady
     } else {
-        map_error(error)
+        map_allocation_error(error)
     }
 }

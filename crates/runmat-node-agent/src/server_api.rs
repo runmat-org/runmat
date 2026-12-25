@@ -31,6 +31,17 @@ pub(crate) fn to_u64(value: i64, field: &str) -> TransportResult<u64> {
     u64::try_from(value).map_err(|_| TransportError::Unavailable(format!("{field} is negative")))
 }
 
+/// The error of a request about one allocation: an answer other than a failure of the whole
+/// server concerns this allocation alone.
+pub(crate) fn map_allocation_error<E: std::fmt::Debug>(
+    error: public_api::Error<E>,
+) -> TransportError {
+    match error.status().map(|status| status.as_u16()) {
+        None | Some(401 | 403 | 429 | 502..=504) => map_error(error),
+        Some(_) => TransportError::Refused(error.to_string()),
+    }
+}
+
 pub(crate) fn map_error<E: std::fmt::Debug>(error: public_api::Error<E>) -> TransportError {
     if error
         .status()

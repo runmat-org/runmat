@@ -19,6 +19,10 @@ pub(super) struct RemoteDriverConfig {
     pub authority: DriverAuthority,
     pub endpoint_identity_file: PathBuf,
     pub ready_v1: bool,
+    /// When the cluster time of the run is over, if the node agent said so.
+    pub run_end_unix_millis: Option<u64>,
+    /// Written once the run has finished, so that the node agent lets its result be stored.
+    pub finished_file: Option<PathBuf>,
     pub clock_parent: Option<DriverClockParent>,
 }
 
@@ -195,6 +199,13 @@ impl RemoteDriverConfig {
                 .ok()
                 .as_deref()
                 == Some("1"),
+            run_end_unix_millis: std::env::var("RUNMAT_EXECUTION_RUN_END_UNIX_MILLIS")
+                .ok()
+                .map(|value| value.parse())
+                .transpose()
+                .map_err(|_| invalid("the end of the cluster time is malformed"))?,
+            finished_file: std::env::var_os("RUNMAT_EXECUTION_RUN_FINISHED_FILE")
+                .map(PathBuf::from),
             clock_parent: Some(DriverClockParent {
                 allocation_fence: required("RUNMAT_EXECUTION_DRIVER_ALLOCATION_FENCE")?
                     .parse()

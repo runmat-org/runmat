@@ -1,0 +1,203 @@
+//! The processes a run has started, also those that left the process group of its leader.
+//!
+//! A process belongs to a run when its parent does, when it was seen to belong to it before, or
+//! when it carries the launch nonce of the run in its environment. A process escapes only if it
+//! clears its environment and loses its parent between two looks at the process table.
+//!
+//! On Windows the job object of the leader holds the whole tree, so nothing is collected here.
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, Signal, System, UpdateKind};
+
+use crate::{AgentError, AgentResult};
+
+/// How long an ended process may take to disappear.
+const DISAPPEARANCE_BOUND: Duration = Duration::from_secs(5);
+/// Every look finds the processes started before their parent stopped; one look usually suffices.
+const MAXIMUM_LOOKS: usize = 100;
+
+/// Reading the table takes longer the more threads the machine runs. The pause after each regular
+/// look is this many times as long as the look, which keeps the cost below 5 % of one core.
+const PAUSE_PER_LOOK: u32 = 20;
+
+#[derive(Default)]
+pub(super) struct ProcessTable {
+    system: System,
+    next_look: Option<Instant>,
+}
+
+impl ProcessTable {
+    /// Read the table for the regular check, unless the last look was too recent.
+    pub(super) fn refresh_if_due(&mut self) -> bool {
+        let started = Instant::now();
+        if self.next_look.is_some_and(|next| started < next) {
+            return false;
+        }
+        self.refresh();
+        let ended = Instant::now();
+        self.next_look = Some(ended + (ended - started) * PAUSE_PER_LOOK);
+        true
+    }
+
+    pub(super) fn refresh(&mut self) {
+        self.system.refresh_processes_specifics(
+            ProcessRefreshKind::new()
+                .with_memory()
+                .with_environ(UpdateKind::OnlyIfNotSet),
+        );
+    }
+
+    pub(super) fn memory_bytes(&self, process_id: u32) -> Option<u64> {
+        Some(self.system.process(Pid::from_u32(process_id))?.memory())
+    }
+
+    fn signal(&self, process: Pid, signal: Signal) {
+        // A process that ended by itself since the last look needs no signal.
+        if let Some(process) = self.system.process(process) {
+            process.kill_with(signal);
+        }
+    }
+}
+
+pub(super) struct Descendants {
+    /// The environment entry, unique for each launch, that the leader was started with.
+    marker: String,
+    /// Each process with its start time, so that a reused process number is not taken for it.
+    members: BTreeMap<Pid, u64>,
+}
+
+impl Descendants {
+    pub(super) fn new(nonce_variable: &str, nonce: &str) -> Self {
+        Self {
+            marker: format!("{nonce_variable}={nonce}"),
+            members: BTreeMap::new(),
+        }
+    }
+
+    /// Bring the members up to date and return the new ones. `leader` is the process the agent
+    /// started, as long as it has not been reaped.
+    pub(super) fn observe(&mut self, table: &ProcessTable, leader: Option<u32>) -> Vec<Pid> {
+        if cfg!(windows) {
+            return Vec::new();
+        }
+        let leader = leader.map(Pid::from_u32);
+        let agent = Pid::from_u32(std::process::id());
+        let living = |process: &sysinfo::Process| {
+            process.thread_kind().is_none()
+                && !matches!(
+                    process.status(),
+                    ProcessStatus::Zombie | ProcessStatus::Dead
+                )
+        };
+        let processes = table.system.processes();
+        self.members.retain(|id, started| {
+            processes
+                .get(id)
+                .is_some_and(|process| living(process) && process.start_time() == *started)
+        });
+        let mut added = Vec::new();
+        loop {
+            let before = added.len();
+            for (id, process) in processes {
+                if Some(*id) == leader
+                    || *id == agent
+                    || self.members.contains_key(id)
+                    || !living(process)
+                {
+                    continue;
+                }
+                let related = process.parent().is_some_and(|parent| {
+                    Some(parent) == leader || self.members.contains_key(&parent)
+                }) || process.environ().contains(&self.marker);
+                if related {
+                    self.members.insert(*id, process.start_time());
+                    added.push(*id);
+                }
+            }
+            if added.len() == before {
+                return added;
+            }
+        }
+    }
+
+    /// Stop the leader and all members, so that none starts another process unseen.
+    pub(super) fn stop(&mut self, table: &mut ProcessTable, leader: u32) {
+        if cfg!(windows) {
+            return;
+        }
+        table.refresh();
+        self.observe(table, Some(leader));
+        table.signal(Pid::from_u32(leader), Signal::Stop);
+        for member in self.members.keys() {
+            table.signal(*member, Signal::Stop);
+        }
+        for _ in 0..MAXIMUM_LOOKS {
+            table.refresh();
+            let added = self.observe(table, Some(leader));
+            if added.is_empty() {
+                return;
+            }
+            for member in added {
+                table.signal(member, Signal::Stop);
+            }
+        }
+    }
+
+    /// End all members, also those whose parent has ended since the last look.
+    ///
+    /// This comes before the group of the leader is ended: a member outside that group can be
+    /// the parent of a process in it, and would keep the ended process in the process table.
+    pub(super) fn kill(&mut self, table: &mut ProcessTable) {
+        if cfg!(windows) {
+            return;
+        }
+        table.refresh();
+        self.observe(table, None);
+        for member in self.members.keys() {
+            table.signal(*member, Signal::Kill);
+        }
+    }
+
+    /// End all members and wait until they are gone. The leader has ended before.
+    pub(super) async fn end(&mut self, table: &mut ProcessTable) -> AgentResult<()> {
+        let deadline = Instant::now() + DISAPPEARANCE_BOUND;
+        loop {
+            table.refresh();
+            self.observe(table, None);
+            if self.members.is_empty() {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(AgentError::AllocationRejected(format!(
+                    "{} processes of the run did not end",
+                    self.members.len()
+                )));
+            }
+            for member in self.members.keys() {
+                table.signal(*member, Signal::Kill);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regular_looks_pause_in_proportion_to_their_cost() {
+        let mut table = ProcessTable::default();
+        let started = Instant::now();
+        assert!(table.refresh_if_due());
+        let look = started.elapsed();
+        let next = table.next_look.unwrap();
+        assert!(next <= started + look * (PAUSE_PER_LOOK + 1));
+        // A look that ends a run is never put off.
+        table.next_look = Some(Instant::now() + Duration::from_secs(600));
+        assert!(!table.refresh_if_due());
+        table.refresh();
+        assert!(table.memory_bytes(std::process::id()).is_some());
+    }
+}

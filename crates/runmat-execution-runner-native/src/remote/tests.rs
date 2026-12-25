@@ -50,6 +50,7 @@ struct FakeState {
     diagnostics: Vec<(Option<String>, Option<String>)>,
     usage: Vec<u64>,
     fail_store_at: Option<usize>,
+    usage_fails: bool,
 }
 
 struct FakeStoredArtifact {
@@ -86,7 +87,11 @@ impl DriverControlPlane for FakeControl {
         _authority: &DriverAuthority,
         source_sequence: u64,
     ) -> TransportResult<bool> {
-        self.state.lock().unwrap().usage.push(source_sequence);
+        let mut state = self.state.lock().unwrap();
+        if state.usage_fails {
+            return Err(TransportError::Unavailable("injected usage failure".into()));
+        }
+        state.usage.push(source_sequence);
         Ok(true)
     }
 
@@ -207,6 +212,74 @@ async fn remote_driver_executes_exact_encrypted_program_and_commits_once() {
 }
 
 #[tokio::test]
+async fn a_driver_reports_the_end_of_its_cluster_time() {
+    let _gc = runmat_gc::gc_test_guard();
+    let run_id = "run-cluster-time";
+    let directory = tempfile::tempdir().unwrap();
+    let finished = directory.path().join("finished");
+    // The report arrives also when the last use or the text cannot be stored. The driver stores
+    // two checkpoints before.
+    for (usage_fails, fail_store_at) in [(false, None), (true, None), (true, Some(3))] {
+        let (program, _, bytes) = super::pool_tests::executable_bundle().await;
+        let bundle = runmat_execution_artifact::archive::read_bundle(
+            bytes.as_slice(),
+            ArchiveLimits::default(),
+        )
+        .unwrap();
+        let end = RunEnd {
+            millis: Some(super::fea_admission::now()),
+            finished_file: Some(finished.clone()),
+            usage_fails,
+            fail_store_at,
+        };
+        let (control, run_key) =
+            drive_encrypted_request(run_id, bundle, None, Some(program.callable), end).await;
+        let state = control.state.lock().unwrap();
+        assert_eq!(
+            state.transitions,
+            vec![
+                (DriverRunTarget::Running, None),
+                (DriverRunTarget::Failed, None)
+            ]
+        );
+        assert_eq!(state.usage.is_empty(), usage_fails);
+        let (reason, diagnostic) = state.diagnostics.last().unwrap();
+        assert_eq!(reason.as_deref(), Some("cluster-time-over"));
+        assert_eq!(diagnostic.is_none(), fail_store_at.is_some());
+        if let Some(diagnostic) = diagnostic {
+            let encrypted = &state.downloads[diagnostic];
+            let purpose = EncryptionPurpose::DetailedEvent;
+            let text = open_object(&run_key, encrypted, run_id, purpose).unwrap();
+            assert_eq!(text, b"the run reached the end of its cluster time");
+        }
+        assert!(!finished.exists(), "the run did not finish");
+    }
+}
+
+#[tokio::test]
+async fn a_driver_tells_the_node_agent_that_its_run_has_finished() {
+    let _gc = runmat_gc::gc_test_guard();
+    let directory = tempfile::tempdir().unwrap();
+    let finished = directory.path().join("finished");
+    let (program, _, bytes) = super::pool_tests::executable_bundle().await;
+    let bundle =
+        runmat_execution_artifact::archive::read_bundle(bytes.as_slice(), ArchiveLimits::default())
+            .unwrap();
+    let end = RunEnd {
+        finished_file: Some(finished.clone()),
+        ..RunEnd::default()
+    };
+    let run_id = "run-finished";
+    let (control, _) =
+        drive_encrypted_request(run_id, bundle, None, Some(program.callable), end).await;
+    assert!(finished.exists());
+    let state = control.state.lock().unwrap();
+    let (target, result) = state.transitions.last().unwrap();
+    assert_eq!(*target, DriverRunTarget::Succeeded);
+    assert!(result.is_some());
+}
+
+#[tokio::test]
 async fn replacement_driver_consumes_an_exact_resume_safe_checkpoint() {
     // Program execution roots values in the process-wide GC heap.
     let _gc = runmat_gc::gc_test_guard();
@@ -280,6 +353,8 @@ async fn remote_driver_commits_verified_externalized_results() {
     let run_key = RunKeyMaterial::from_entropy([41; 32]).unwrap();
     let config = RemoteDriverConfig {
         ready_v1: false,
+        run_end_unix_millis: None,
+        finished_file: None,
         clock_parent: None,
         authority: DriverAuthority {
             server_url: "https://control.invalid".into(),
@@ -334,6 +409,8 @@ async fn driver_wraps_inline_graph_result_in_the_terminal_envelope() {
     };
     let config = RemoteDriverConfig {
         ready_v1: false,
+        run_end_unix_millis: None,
+        finished_file: None,
         clock_parent: None,
         authority: DriverAuthority {
             server_url: "https://control.invalid".into(),
@@ -386,6 +463,8 @@ async fn cancelled_console_free_completion_does_not_publish_a_result() {
     let run_id = "run-cancelled-completion";
     let config = RemoteDriverConfig {
         ready_v1: false,
+        run_end_unix_millis: None,
+        finished_file: None,
         clock_parent: None,
         authority: DriverAuthority {
             server_url: "https://control.invalid".into(),
@@ -994,6 +1073,116 @@ async fn run_encrypted_remote_request_with_prior_sequence(
     prior_checkpoint_sequence: Option<u64>,
     callable: Option<ProgramCallable>,
 ) -> ProgramExecutionResponse {
+    let (control, run_key) = drive_encrypted_request(
+        run_id,
+        bundle,
+        prior_checkpoint_sequence,
+        callable,
+        RunEnd::default(),
+    )
+    .await;
+    let state = control.state.lock().unwrap();
+    let diagnostics = state
+        .diagnostics
+        .iter()
+        .map(|(reason, id)| {
+            (
+                reason,
+                id.as_ref().map(|id| {
+                    let encrypted = state
+                        .downloads
+                        .get(id)
+                        .expect("original diagnostic artifact retained");
+                    open_object(
+                        &run_key,
+                        encrypted,
+                        run_id,
+                        EncryptionPurpose::DetailedEvent,
+                    )
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                }),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        state.transitions,
+        vec![
+            (DriverRunTarget::Running, None),
+            (DriverRunTarget::Succeeded, Some("stored-3".into()))
+        ],
+        "original remote driver diagnostics: {diagnostics:?}"
+    );
+    assert_eq!(state.usage.len(), 1);
+    assert_eq!(state.usage[0], 1);
+    assert_eq!(state.stored.len(), 3);
+    assert_eq!(state.stored[0].kind, DriverArtifactKind::Checkpoint);
+    assert_eq!(state.stored[1].kind, DriverArtifactKind::Checkpoint);
+    assert_eq!(state.stored[2].kind, DriverArtifactKind::Result);
+    let first_sequence = prior_checkpoint_sequence.map_or(1, |sequence| sequence + 1);
+    assert_eq!(
+        state.stored[0].checkpoint,
+        Some((first_sequence, CheckpointDisposition::ResumeSafe))
+    );
+    assert_eq!(
+        state.stored[1].checkpoint,
+        Some((first_sequence + 1, CheckpointDisposition::Indeterminate))
+    );
+    let ready_checkpoint = super::checkpoint::RemoteDriverCheckpoint::from_canonical_bytes(
+        &open_object(
+            &run_key,
+            &state.stored[0].ciphertext,
+            run_id,
+            EncryptionPurpose::Checkpoint,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        ready_checkpoint.phase,
+        super::checkpoint::RemoteDriverCheckpointPhase::ReadyToExecute
+    );
+    let started_checkpoint = super::checkpoint::RemoteDriverCheckpoint::from_canonical_bytes(
+        &open_object(
+            &run_key,
+            &state.stored[1].ciphertext,
+            run_id,
+            EncryptionPurpose::Checkpoint,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        started_checkpoint.phase,
+        super::checkpoint::RemoteDriverCheckpointPhase::EffectsMayHaveStarted
+    );
+    let result = open_object(
+        &run_key,
+        &state.stored[2].ciphertext,
+        run_id,
+        EncryptionPurpose::Result,
+    )
+    .unwrap();
+    let outputs = serde_json::from_slice::<ProgramExecutionOutputs>(&result).unwrap();
+    outputs.validate().unwrap();
+    outputs.response
+}
+
+/// How the cluster time of a driven run ends, and which calls to the server then fail.
+#[derive(Default)]
+struct RunEnd {
+    millis: Option<u64>,
+    finished_file: Option<std::path::PathBuf>,
+    usage_fails: bool,
+    fail_store_at: Option<usize>,
+}
+
+async fn drive_encrypted_request(
+    run_id: &str,
+    bundle: ExecutionBundle,
+    prior_checkpoint_sequence: Option<u64>,
+    callable: Option<ProgramCallable>,
+    end: RunEnd,
+) -> (Arc<FakeControl>, RunKeyMaterial) {
     let bundle = if bundle.manifest.project_runtime_policy.is_none() {
         let policy =
             crate::remote::runtime_settings::fixture_policy(&bundle.manifest.program_revision);
@@ -1125,6 +1314,8 @@ async fn run_encrypted_remote_request_with_prior_sequence(
                         .map(|(download, bytes)| (download.artifact_id.clone(), bytes.clone())),
                 )
                 .collect(),
+            usage_fails: end.usage_fails,
+            fail_store_at: end.fail_store_at,
             ..Default::default()
         }),
     });
@@ -1132,95 +1323,13 @@ async fn run_encrypted_remote_request_with_prior_sequence(
         authority,
         endpoint_identity_file: identity_path,
         ready_v1: false,
+        run_end_unix_millis: end.millis,
+        finished_file: end.finished_file,
         clock_parent: None,
     };
 
     run_remote_driver(config, control.clone()).await.unwrap();
-
-    let state = control.state.lock().unwrap();
-    let diagnostics = state
-        .diagnostics
-        .iter()
-        .map(|(reason, id)| {
-            (
-                reason,
-                id.as_ref().map(|id| {
-                    let encrypted = state
-                        .downloads
-                        .get(id)
-                        .expect("original diagnostic artifact retained");
-                    open_object(
-                        &run_key,
-                        encrypted,
-                        run_id,
-                        EncryptionPurpose::DetailedEvent,
-                    )
-                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                }),
-            )
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        state.transitions,
-        vec![
-            (DriverRunTarget::Running, None),
-            (DriverRunTarget::Succeeded, Some("stored-3".into()))
-        ],
-        "original remote driver diagnostics: {diagnostics:?}"
-    );
-    assert_eq!(state.usage.len(), 1);
-    assert_eq!(state.usage[0], 1);
-    assert_eq!(state.stored.len(), 3);
-    assert_eq!(state.stored[0].kind, DriverArtifactKind::Checkpoint);
-    assert_eq!(state.stored[1].kind, DriverArtifactKind::Checkpoint);
-    assert_eq!(state.stored[2].kind, DriverArtifactKind::Result);
-    let first_sequence = prior_checkpoint_sequence.map_or(1, |sequence| sequence + 1);
-    assert_eq!(
-        state.stored[0].checkpoint,
-        Some((first_sequence, CheckpointDisposition::ResumeSafe))
-    );
-    assert_eq!(
-        state.stored[1].checkpoint,
-        Some((first_sequence + 1, CheckpointDisposition::Indeterminate))
-    );
-    let ready_checkpoint = super::checkpoint::RemoteDriverCheckpoint::from_canonical_bytes(
-        &open_object(
-            &run_key,
-            &state.stored[0].ciphertext,
-            run_id,
-            EncryptionPurpose::Checkpoint,
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        ready_checkpoint.phase,
-        super::checkpoint::RemoteDriverCheckpointPhase::ReadyToExecute
-    );
-    let started_checkpoint = super::checkpoint::RemoteDriverCheckpoint::from_canonical_bytes(
-        &open_object(
-            &run_key,
-            &state.stored[1].ciphertext,
-            run_id,
-            EncryptionPurpose::Checkpoint,
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        started_checkpoint.phase,
-        super::checkpoint::RemoteDriverCheckpointPhase::EffectsMayHaveStarted
-    );
-    let result = open_object(
-        &run_key,
-        &state.stored[2].ciphertext,
-        run_id,
-        EncryptionPurpose::Result,
-    )
-    .unwrap();
-    let outputs = serde_json::from_slice::<ProgramExecutionOutputs>(&result).unwrap();
-    outputs.validate().unwrap();
-    outputs.response
+    (control, run_key)
 }
 
 fn resource_request() -> runmat_execution_transport_native::control::ResourceRequest {

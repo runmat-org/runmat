@@ -1,16 +1,13 @@
 #![cfg(unix)]
 //! A cluster run lasts until its clock ends it, however many cores it uses.
 
-use std::os::unix::fs::PermissionsExt as _;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use runmat_execution_transport_native::control::{
-    AllocationRole, DriverBootstrapCredential, NodeAllocation, ResourceRequest,
-    WorkerBootstrapCredential,
-};
-use runmat_node_agent::allocation::{
-    AllocationLaunchContext, AllocationProcesses, Sandbox, WorkerRetirementScope,
-};
+use runmat_execution_transport_native::control::AllocationRole;
+use runmat_node_agent::allocation::WorkerRetirementScope;
+
+mod support;
+use support::{launch, Run};
 
 const BUSY: &str = "RUNMAT_TEST_BUSY_CORES";
 const WALL: Duration = Duration::from_secs(6);
@@ -31,108 +28,6 @@ fn busy_process() {
     spin()
 }
 
-struct Run {
-    processes: AllocationProcesses,
-    sandbox: Sandbox,
-    started: Instant,
-    _directory: tempfile::TempDir,
-}
-
-async fn launch(role: AllocationRole, script: &str) -> Run {
-    let directory = tempfile::tempdir().unwrap();
-    let executable = directory.path().join("run.sh");
-    std::fs::write(&executable, format!("#!/bin/bash\n{script}\n")).unwrap();
-    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let root = directory.path().join("allocation");
-    std::fs::create_dir(&root).unwrap();
-    let sandbox = Sandbox {
-        stdout: root.join("stdout.log"),
-        stderr: root.join("stderr.log"),
-        root,
-    };
-    let allocation = NodeAllocation {
-        id: "lease-busy".into(),
-        run_id: "run".into(),
-        project_id: "project".into(),
-        queue: "default".into(),
-        resources: ResourceRequest {
-            cpu_millicores: 2_000,
-            memory_bytes: 8 * 1024 * 1024 * 1024,
-            scratch_bytes: 1024,
-            accelerators: Vec::new(),
-            maximum_wall_millis: u64::try_from(WALL.as_millis()).unwrap(),
-        },
-        accelerator_devices: Vec::new(),
-        role,
-        state: "active".into(),
-        fencing_token: 1,
-        expires_at_millis: 4_000_000_000_000,
-    };
-    let context = AllocationLaunchContext {
-        runmat_executable: &executable,
-        allocation: &allocation,
-        sandbox: &sandbox,
-        server_url: "https://server.test",
-        clock_domain_nonce: [1; 16],
-    };
-    let mut processes = AllocationProcesses::default();
-    let started = Instant::now();
-    match role {
-        AllocationRole::Driver => {
-            let bootstrap = DriverBootstrapCredential {
-                run_id: allocation.run_id.clone(),
-                org_id: "org".into(),
-                project_id: allocation.project_id.clone(),
-                allocation_lease_id: allocation.id.clone(),
-                driver_lease_id: "driver-lease".into(),
-                fencing_token: 1,
-                credential: "credential".into(),
-                ready_v1: false,
-                expires_at_millis: allocation.expires_at_millis,
-            };
-            processes
-                .launch_driver(context, &bootstrap, "fixture-node-identity")
-                .await
-        }
-        AllocationRole::Worker => {
-            let bootstrap = WorkerBootstrapCredential {
-                run_id: allocation.run_id.clone(),
-                org_id: "org".into(),
-                project_id: allocation.project_id.clone(),
-                allocation_lease_id: allocation.id.clone(),
-                allocation_fencing_token: 1,
-                driver_fencing_token: 1,
-                endpoint_fingerprint: "f".repeat(64),
-                run_key_envelope: vec![5; 32],
-                expires_at_millis: allocation.expires_at_millis,
-                relay_path: "/v1/execution/workers/lease-busy/relay".into(),
-                relay_protocol: "runmat-worker-relay-v1".into(),
-                relay_ticket: "ticket".into(),
-                ready_v1: false,
-            };
-            let host = runmat_node_agent::inventory::host(
-                runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
-            )
-            .unwrap();
-            processes
-                .launch_worker(
-                    context,
-                    &bootstrap,
-                    &host,
-                    &runmat_process_host::ProcessSpawnEvidence::default(),
-                )
-                .await
-        }
-    }
-    .unwrap();
-    Run {
-        processes,
-        sandbox,
-        started,
-        _directory: directory,
-    }
-}
-
 /// The script of a run that keeps `cores` cores busy. It first lifts the limit on the threads
 /// of the user, which counts what else this user runs on the machine.
 fn busy(cores: usize) -> String {
@@ -150,7 +45,7 @@ async fn a_busy_run_lasts_until_its_clock_on_one_core_and_on_two() {
         (AllocationRole::Driver, 2),
         (AllocationRole::Worker, 2),
     ] {
-        let mut run = launch(role, &busy(cores)).await;
+        let mut run = launch(role, WALL, &busy(cores)).await;
         let logs = |run: &Run| {
             std::fs::read_to_string(&run.sandbox.stdout).unwrap()
                 + &std::fs::read_to_string(&run.sandbox.stderr).unwrap()
@@ -191,7 +86,7 @@ async fn a_busy_run_lasts_until_its_clock_on_one_core_and_on_two() {
 
 #[tokio::test]
 async fn a_run_ended_by_the_processor_time_limit_says_so() {
-    let mut run = launch(AllocationRole::Driver, "kill -XCPU $$").await;
+    let mut run = launch(AllocationRole::Driver, WALL, "kill -XCPU $$").await;
     let mut prepare = |_: &str, _: Option<&WorkerRetirementScope>| Ok(());
     while run
         .processes

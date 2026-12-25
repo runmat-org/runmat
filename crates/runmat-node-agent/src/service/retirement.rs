@@ -8,7 +8,10 @@ use runmat_execution::security::{
 
 use crate::allocation::WorkerRetirementScope;
 use crate::enrollment::NodeCredential;
-use crate::{AgentError, AgentResult};
+use crate::{own_state, AgentError, AgentResult};
+
+/// The runs whose processes were ended and whose release the server has not confirmed yet.
+const FILE: &str = "pending-worker-retirements.json";
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase", deny_unknown_fields)]
@@ -31,9 +34,17 @@ pub(super) fn load(
     credential: &NodeCredential,
     maximum_allocations: usize,
 ) -> AgentResult<BTreeMap<String, PendingRetirementRecord>> {
+    let path = state_directory.join(FILE);
+    own_state(&path, read(&path, credential, maximum_allocations))
+}
+
+fn read(
+    path: &Path,
+    credential: &NodeCredential,
+    maximum_allocations: usize,
+) -> AgentResult<BTreeMap<String, PendingRetirementRecord>> {
     use std::io::Read as _;
 
-    let path = state_directory.join("pending-worker-retirements.json");
     let limit = budget(maximum_allocations)?;
     let read = std::fs::File::open(path).and_then(|file| {
         let mut bytes = Vec::with_capacity(limit.min(16 * 1024));
@@ -128,7 +139,19 @@ pub(super) fn persist(
     maximum_allocations: usize,
     pending: &BTreeMap<String, PendingRetirementRecord>,
 ) -> AgentResult<()> {
-    let path = state_directory.join("pending-worker-retirements.json");
+    let path = state_directory.join(FILE);
+    own_state(
+        &path,
+        write(&path, state_directory, maximum_allocations, pending),
+    )
+}
+
+fn write(
+    path: &Path,
+    state_directory: &Path,
+    maximum_allocations: usize,
+    pending: &BTreeMap<String, PendingRetirementRecord>,
+) -> AgentResult<()> {
     let temporary = state_directory.join(".pending-worker-retirements.pending");
     let bytes = serde_json::to_vec(pending)?;
     if bytes.len() > budget(maximum_allocations)? {
@@ -162,7 +185,7 @@ pub(super) fn persist(
         file.write_all(&bytes)?;
         file.sync_all()?;
     }
-    runmat_process_host::durable_file::publish_synced_file(&temporary, &path)?;
+    runmat_process_host::durable_file::publish_synced_file(&temporary, path)?;
     Ok(())
 }
 

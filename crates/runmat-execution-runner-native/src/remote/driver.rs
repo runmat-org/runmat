@@ -26,6 +26,8 @@ pub(super) use program::AdmittedRemoteProgram;
 pub(super) mod local_graph;
 
 const MEDIA_TYPE: &str = "application/vnd.runmat.execution+ciphertext";
+/// A host recognizes these words and adds the length of the cluster time and its own setting.
+const CLUSTER_TIME_OVER: &str = "the run reached the end of its cluster time";
 const RETAIN_FOR_SECONDS: u64 = 7 * 24 * 60 * 60;
 
 pub async fn run_remote_driver_from_env() -> NativeExecutionResult<()> {
@@ -319,9 +321,29 @@ pub(super) async fn run_remote_driver(
             .await
         }
     };
+    let run_end = async {
+        match config.run_end_unix_millis {
+            Some(end) => {
+                let remaining = end.saturating_sub(super::fea_admission::now());
+                tokio::time::sleep(Duration::from_millis(remaining)).await
+            }
+            None => std::future::pending().await,
+        }
+    };
     tokio::pin!(execution);
+    tokio::pin!(run_end);
     let response = loop {
         tokio::select! {
+            biased;
+            () = &mut run_end => {
+                return end_with_cluster_time(
+                    control.as_ref(),
+                    &config,
+                    &run_key,
+                    &mut usage_sequence,
+                )
+                .await;
+            }
             response = &mut execution => {
                 match response? {
                     Ok(response) => {
@@ -372,15 +394,28 @@ pub(super) async fn run_remote_driver(
                 }
             },
             _ = tokio::time::sleep(Duration::from_secs(5)) => {
-                report_usage(
-                    control.as_ref(),
-                    &config,
-                    &mut usage_sequence,
-                ).await?;
-                let heartbeat = control
-                    .heartbeat(&config.authority, 60)
-                    .await
-                    .map_err(protocol)?;
+                let report = async {
+                    report_usage(control.as_ref(), &config, &mut usage_sequence).await?;
+                    control
+                        .heartbeat(&config.authority, 60)
+                        .await
+                        .map_err(protocol)
+                };
+                // A server that answers slowly must not hide the end of the cluster time.
+                let heartbeat = tokio::select! {
+                    biased;
+                    () = &mut run_end => None,
+                    heartbeat = report => Some(heartbeat?),
+                };
+                let Some(heartbeat) = heartbeat else {
+                    return end_with_cluster_time(
+                        control.as_ref(),
+                        &config,
+                        &run_key,
+                        &mut usage_sequence,
+                    )
+                    .await;
+                };
                 if heartbeat.cancellation_requested {
                     if supports_owned_cancellation {
                         direct_cancellation.store(true, std::sync::atomic::Ordering::Release);
@@ -405,8 +440,71 @@ pub(super) async fn run_remote_driver(
             }
         }
     };
+    if let Some(file) = &config.finished_file {
+        // Without the file the node agent ends this process with the cluster time.
+        if let Err(error) = std::fs::write(file, b"") {
+            eprintln!("the node agent could not be told that the run has finished: {error}");
+        }
+    }
     report_usage(control.as_ref(), &config, &mut usage_sequence).await?;
-    commit_response(control.as_ref(), &config, &run_key, response).await
+    let commit = commit_response(control.as_ref(), &config, &run_key, response);
+    tokio::pin!(commit);
+    loop {
+        tokio::select! {
+            biased;
+            committed = &mut commit => return committed,
+            _ = tokio::time::sleep(Duration::from_secs(20)) => {
+                // Storing a large result can take longer than the driver lease, which the
+                // server prolongs up to the end of the allocation.
+                if let Err(error) = control.heartbeat(&config.authority, 60).await {
+                    eprintln!("the driver lease was not prolonged: {error}");
+                }
+            }
+        }
+    }
+}
+
+/// Tell the server that the cluster time is over. The node agent ends this process shortly
+/// afterwards, so a step that fails or waits must not keep the message from being sent.
+async fn end_with_cluster_time(
+    control: &dyn DriverControlPlane,
+    config: &RemoteDriverConfig,
+    run_key: &runmat_execution_artifact::encryption::RunKeyMaterial,
+    usage_sequence: &mut u64,
+) -> NativeExecutionResult<()> {
+    let usage = tokio::time::timeout(
+        Duration::from_secs(2),
+        report_usage(control, config, usage_sequence),
+    )
+    .await;
+    if !matches!(usage, Ok(Ok(()))) {
+        eprintln!("the last use of the run could not be reported");
+    }
+    let text = tokio::time::timeout(
+        Duration::from_secs(4),
+        store_encrypted(
+            control,
+            &config.authority,
+            run_key,
+            DriverArtifactKind::Diagnostic,
+            EncryptionPurpose::DetailedEvent,
+            CLUSTER_TIME_OVER.as_bytes(),
+            None,
+        ),
+    )
+    .await;
+    // The reason code alone also says why the run ended.
+    let text = text.ok().and_then(Result::ok);
+    eprintln!("{CLUSTER_TIME_OVER}");
+    transition(
+        control,
+        config,
+        DriverRunTarget::Failed,
+        Some("cluster-time-over"),
+        None,
+        text,
+    )
+    .await
 }
 
 /// Execute an admitted Direct program on the driver host with its independent

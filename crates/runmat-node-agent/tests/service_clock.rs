@@ -1,0 +1,440 @@
+#![cfg(unix)]
+//! The service ends an overdue run also while the server is silent, and all runs when it fails.
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use runmat_execution_transport_native::control::{
+    AllocationRole, DriverBootstrapCredential, EnrolledNode, EnrollmentRequest, NodeAllocation,
+    NodeControlPlane, NodeHeartbeat, NodeStatus, ResourceRequest, RotatedCredential,
+    WorkerBootstrapCredential,
+};
+use runmat_execution_transport_native::{TransportError, TransportResult};
+use runmat_node_agent::enrollment::{CredentialStore, NodeCredential};
+use runmat_node_agent::service::{HttpNodeControlPlane, NodeAgentService, Shutdown};
+use runmat_node_agent::AgentConfig;
+use runmat_process_host::is_process_alive;
+
+const OFFERED: u8 = 0;
+const ACTIVE: u8 = 1;
+/// The server no longer answers.
+const UNREACHABLE: u8 = 2;
+/// The server lists the same allocation twice, which the agent refuses for good.
+const INVALID: u8 = 3;
+/// The server lists a worker and a driver as well; see `a_fault_of_one_run_does_not_end_the_others`.
+const FAULTY: u8 = 4;
+/// The server lists three allocations that cannot be started before a good one.
+const REFUSED_BEFORE: u8 = 5;
+
+struct Control {
+    state: AtomicU8,
+    after_launch: u8,
+    wall: Duration,
+    released: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl NodeControlPlane for Control {
+    async fn enroll(&self, _: EnrollmentRequest) -> TransportResult<EnrolledNode> {
+        unreachable!()
+    }
+
+    async fn heartbeat(&self, _: NodeHeartbeat) -> TransportResult<NodeStatus> {
+        if self.state.load(Ordering::SeqCst) == UNREACHABLE {
+            return Err(TransportError::Unavailable("no answer".into()));
+        }
+        Ok(NodeStatus {
+            state: "active".into(),
+            credential_epoch: 1,
+            lease_epoch: 1,
+        })
+    }
+
+    async fn rotate_credential(&self, _: &NodeHeartbeat) -> TransportResult<RotatedCredential> {
+        unreachable!()
+    }
+
+    async fn allocations(&self, _: &NodeHeartbeat) -> TransportResult<Vec<NodeAllocation>> {
+        let state = self.state.load(Ordering::SeqCst);
+        let allocation = NodeAllocation {
+            id: "lease-1".into(),
+            run_id: "run-1".into(),
+            project_id: "project-1".into(),
+            queue: "default".into(),
+            resources: ResourceRequest {
+                cpu_millicores: 1,
+                memory_bytes: 1024 * 1024 * 1024,
+                scratch_bytes: 1024,
+                accelerators: Vec::new(),
+                maximum_wall_millis: u64::try_from(self.wall.as_millis()).unwrap(),
+            },
+            accelerator_devices: Vec::new(),
+            role: AllocationRole::Driver,
+            state: if state == OFFERED {
+                "offered"
+            } else {
+                "active"
+            }
+            .into(),
+            fencing_token: 1,
+            expires_at_millis: 4_000_000_000_000,
+        };
+        let other = |id: &str, role| NodeAllocation {
+            id: id.into(),
+            role,
+            ..allocation.clone()
+        };
+        let released = self.released.lock().unwrap().clone();
+        Ok(match state {
+            INVALID => vec![allocation; 2],
+            FAULTY => vec![
+                other("lease-0", AllocationRole::Driver),
+                other("lease-2", AllocationRole::Worker),
+                allocation,
+            ],
+            REFUSED_BEFORE => vec![
+                other("lease-0", AllocationRole::Driver),
+                other("lease-refused", AllocationRole::Driver),
+                NodeAllocation {
+                    state: "offered".into(),
+                    ..other("unsafe/name", AllocationRole::Worker)
+                },
+                allocation,
+            ]
+            .into_iter()
+            .filter(|allocation| !released.contains(&allocation.id))
+            .collect(),
+            _ => vec![allocation],
+        })
+    }
+
+    async fn accept(&self, _: &NodeHeartbeat, _: &NodeAllocation) -> TransportResult<()> {
+        self.state.store(ACTIVE, Ordering::SeqCst);
+        Ok(())
+    }
+
+    async fn publish_endpoint_identity(
+        &self,
+        _: &NodeHeartbeat,
+        _: &NodeAllocation,
+        _: runmat_execution::security::EndpointIdentityEvidence,
+    ) -> TransportResult<()> {
+        Ok(())
+    }
+
+    async fn driver_bootstrap(
+        &self,
+        heartbeat: &NodeHeartbeat,
+        allocation: &NodeAllocation,
+    ) -> TransportResult<DriverBootstrapCredential> {
+        if allocation.id == "lease-refused" {
+            return Err(TransportError::Refused("404 Not Found".into()));
+        }
+        if self.state.load(Ordering::SeqCst) == ACTIVE {
+            self.state.store(self.after_launch, Ordering::SeqCst);
+        }
+        let run_id = if allocation.id == "lease-0" {
+            "another run".into()
+        } else {
+            allocation.run_id.clone()
+        };
+        Ok(DriverBootstrapCredential {
+            run_id,
+            org_id: heartbeat.org_id.clone(),
+            project_id: allocation.project_id.clone(),
+            allocation_lease_id: allocation.id.clone(),
+            driver_lease_id: "driver-lease-1".into(),
+            fencing_token: 1,
+            credential: "driver-credential".into(),
+            ready_v1: false,
+            expires_at_millis: allocation.expires_at_millis,
+        })
+    }
+
+    async fn worker_bootstrap(
+        &self,
+        heartbeat: &NodeHeartbeat,
+        allocation: &NodeAllocation,
+    ) -> TransportResult<WorkerBootstrapCredential> {
+        Ok(WorkerBootstrapCredential {
+            run_id: allocation.run_id.clone(),
+            org_id: heartbeat.org_id.clone(),
+            project_id: allocation.project_id.clone(),
+            allocation_lease_id: allocation.id.clone(),
+            allocation_fencing_token: 1,
+            driver_fencing_token: 1,
+            endpoint_fingerprint: "f".repeat(64),
+            run_key_envelope: vec![5; 32],
+            expires_at_millis: allocation.expires_at_millis,
+            relay_path: "/v1/execution/workers/lease-2/relay".into(),
+            relay_protocol: "runmat-worker-relay-v1".into(),
+            relay_ticket: "ticket".into(),
+            ready_v1: false,
+        })
+    }
+
+    async fn release(&self, _: &NodeHeartbeat, lease: &NodeAllocation) -> TransportResult<()> {
+        self.released.lock().unwrap().push(lease.id.clone());
+        Ok(())
+    }
+
+    async fn complete_drain(&self, _: &NodeHeartbeat) -> TransportResult<()> {
+        Ok(())
+    }
+}
+
+fn any_heartbeat() -> NodeHeartbeat {
+    runmat_node_agent::service::heartbeat_for(
+        &NodeCredential {
+            server_endpoint: runmat_node_agent::config::ServerEndpoint::parse("http://127.0.0.1:1")
+                .unwrap(),
+            node_id: "node-1".into(),
+            cluster_id: "cluster-1".into(),
+            org_id: "org-1".into(),
+            identity_secret: String::new(),
+            identity_public_key: Vec::new(),
+            identity_fingerprint: String::new(),
+            credential: "c".repeat(43),
+            credential_epoch: 1,
+            lease_epoch: 1,
+        },
+        runmat_node_agent::inventory::collect(
+            runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
+        )
+        .unwrap(),
+        60,
+    )
+}
+
+struct Node {
+    service: NodeAgentService,
+    control: Arc<Control>,
+    directory: tempfile::TempDir,
+}
+
+/// A node whose runs start one child in the group of the run and one in its own group.
+fn node(after_launch: u8, wall: Duration, heartbeat_interval: Duration) -> Node {
+    let directory = tempfile::tempdir().unwrap();
+    let executable = directory.path().join("run.sh");
+    std::fs::write(
+        &executable,
+        "#!/bin/bash\n[ -z \"$RUNMAT_EXECUTION_WORKER_REMOTE\" ] || { touch attempt-journal/foreign; exit; }\necho $$\nsleep 300 & echo $!\nset -m\nsleep 300 & echo $!\necho complete\nwait\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let state_directory = directory.path().join("state");
+    std::fs::create_dir(&state_directory).unwrap();
+    let secret = [19; 32];
+    let signer = runmat_execution::security::EndpointIdentitySigner::from_secret(secret).unwrap();
+    let server_url = "http://127.0.0.1:1";
+    CredentialStore::new(&state_directory)
+        .claim()
+        .unwrap()
+        .store(&NodeCredential {
+            server_endpoint: runmat_node_agent::config::ServerEndpoint::parse(server_url).unwrap(),
+            node_id: "node-1".into(),
+            cluster_id: "cluster-1".into(),
+            org_id: "org-1".into(),
+            identity_secret: base64::Engine::encode(
+                &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+                secret,
+            ),
+            identity_public_key: signer.public_key().to_vec(),
+            identity_fingerprint: signer.fingerprint(),
+            credential: "c".repeat(43),
+            credential_epoch: 1,
+            lease_epoch: 1,
+        })
+        .unwrap();
+    let config = AgentConfig {
+        state_directory,
+        server_url: server_url.into(),
+        runmat_executable: executable,
+        heartbeat_interval,
+        heartbeat_ttl: Duration::from_secs(600),
+        drain_timeout: Duration::from_secs(1),
+        maximum_allocations: 3,
+        trust_tier: runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
+    };
+    let control = Arc::new(Control {
+        state: AtomicU8::new(OFFERED),
+        after_launch,
+        wall,
+        released: Default::default(),
+    });
+    Node {
+        service: NodeAgentService::load(config, control.clone()).unwrap(),
+        control,
+        directory,
+    }
+}
+
+async fn launched(directory: &std::path::Path) -> Vec<u32> {
+    let log = directory.join("state/allocations/lease-1/stdout.log");
+    let waiting = Instant::now();
+    loop {
+        let printed = std::fs::read_to_string(&log).unwrap_or_default();
+        if printed.contains("complete") {
+            let processes = printed.lines().filter_map(|line| line.parse().ok());
+            let processes = processes.collect::<Vec<u32>>();
+            assert_eq!(processes.len(), 3, "{printed}");
+            return processes;
+        }
+        assert!(waiting.elapsed() < Duration::from_secs(30), "{printed}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn gone_within(processes: &[u32], bound: Duration) {
+    let waiting = Instant::now();
+    while let Some(alive) = processes.iter().find(|process| is_process_alive(**process)) {
+        assert!(
+            waiting.elapsed() < bound,
+            "process {alive} is alive after {bound:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// The run lasts 7 s, and the agent waits from second 5 to second 10 of it for the next try.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_clock_ends_a_run_while_the_server_is_unreachable() {
+    let Node {
+        service, directory, ..
+    } = node(UNREACHABLE, Duration::from_secs(7), Duration::from_secs(5));
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let processes = launched(directory.path()).await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(is_process_alive(processes[0]), "the run ended too early");
+    // A driver may use a quarter of so short a time to report, then the next tick ends it.
+    gone_within(&processes, Duration::from_millis(3_600)).await;
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_service_ends_its_runs() {
+    let Node {
+        service, directory, ..
+    } = node(INVALID, Duration::from_secs(600), Duration::from_secs(1));
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let processes = launched(directory.path()).await;
+    running.await.unwrap().unwrap_err();
+    gone_within(&processes, Duration::from_millis(500)).await;
+}
+
+/// One driver cannot be started, one worker left an unreadable journal, and the running driver
+/// wrote an unreadable clock request.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fault_of_one_run_does_not_end_the_others() {
+    let Node {
+        service, directory, ..
+    } = node(FAULTY, Duration::from_secs(600), Duration::from_secs(1));
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let processes = launched(directory.path()).await;
+    let allocations = directory.path().join("state/allocations");
+    std::fs::write(allocations.join("lease-1/clock-requests/a.json"), "?").unwrap();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(allocations.join("lease-0").exists());
+    assert!(allocations.join("lease-2/attempt-journal/foreign").exists());
+    assert!(!running.is_finished(), "the service ended");
+    for process in &processes {
+        assert!(is_process_alive(*process), "a neighbor was ended");
+    }
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+    gone_within(&processes, Duration::from_millis(500)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_allocation_does_not_keep_the_next_from_starting() {
+    let Node {
+        service,
+        control,
+        directory,
+    } = node(ACTIVE, Duration::from_secs(600), Duration::from_secs(1));
+    control.state.store(REFUSED_BEFORE, Ordering::SeqCst);
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let processes = launched(directory.path()).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    // What the node could not start is returned at once. What the server refused is not.
+    let released = control.released.lock().unwrap().clone();
+    assert_eq!(released, ["lease-0", "unsafe/name"]);
+    assert!(is_process_alive(processes[0]));
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+}
+
+/// The node agent cannot go on without its own state, and says which file it is about.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unusable_state_directory_ends_the_service_and_is_named() {
+    let Node {
+        service, directory, ..
+    } = node(ACTIVE, Duration::from_secs(600), Duration::from_secs(1));
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let processes = launched(directory.path()).await;
+    let state = directory.path().join("state/clock-observations");
+    std::fs::remove_dir_all(&state).unwrap();
+    std::fs::write(&state, "").unwrap();
+    let error = running.await.unwrap().unwrap_err().to_string();
+    assert!(error.contains("clock-observations"), "{error}");
+    gone_within(&processes, Duration::from_millis(500)).await;
+}
+
+#[tokio::test]
+async fn an_answer_about_one_allocation_differs_from_a_silent_server() {
+    let app = axum::Router::new().fallback(|uri: axum::http::Uri| async move {
+        let status = uri
+            .path()
+            .split('-')
+            .find_map(|part| part.get(..3)?.parse().ok());
+        axum::http::StatusCode::from_u16(status.unwrap()).unwrap()
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let control = HttpNodeControlPlane::new(server).unwrap();
+    let fixture = Control {
+        state: AtomicU8::new(ACTIVE),
+        after_launch: ACTIVE,
+        wall: Duration::from_secs(1),
+        released: Default::default(),
+    };
+    let heartbeat = any_heartbeat();
+    let mut allocation = fixture.allocations(&heartbeat).await.unwrap().remove(0);
+    for (status, one_allocation) in [(418, true), (500, true), (503, false), (401, false)] {
+        allocation.id = format!("status-{status}");
+        let answer = control.release(&heartbeat, &allocation).await;
+        assert_eq!(
+            matches!(answer, Err(TransportError::Refused(_))),
+            one_allocation,
+            "{status}: {answer:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_heartbeat_to_a_silent_server_gives_up() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let control =
+        HttpNodeControlPlane::new(format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let heartbeat = any_heartbeat();
+    let answer = tokio::time::timeout(
+        Duration::from_secs(25),
+        control.clock_heartbeat(heartbeat, Vec::new(), Vec::new(), Vec::new()),
+    )
+    .await
+    .expect("the request waits without end");
+    assert!(
+        matches!(answer, Err(TransportError::Unavailable(_))),
+        "{answer:?}"
+    );
+}

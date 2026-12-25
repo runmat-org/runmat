@@ -60,6 +60,7 @@ async fn local_wall_limit_kills_the_owned_process_tree() {
             },
             &bootstrap,
             "fixture-node-identity",
+            &runmat_process_host::ProcessSpawnEvidence::default(),
         )
         .await
         .unwrap();

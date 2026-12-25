@@ -27,6 +27,8 @@ pub enum AgentError {
     UnsafeCredential(String),
     #[error("allocation was rejected: {0}")]
     AllocationRejected(String),
+    #[error("the node agent cannot use its own state in {0}: {1}")]
+    OwnState(std::path::PathBuf, #[source] Box<AgentError>),
     #[error("agent transport failed: {0}")]
     Transport(#[from] runmat_execution_transport_native::TransportError),
     #[error("agent process failed: {0}")]
@@ -42,3 +44,8 @@ pub enum AgentError {
 }
 
 pub type AgentResult<T> = Result<T, AgentError>;
+
+/// Name the file or directory of the node agent that `result` is about.
+fn own_state<T>(path: impl Into<std::path::PathBuf>, result: AgentResult<T>) -> AgentResult<T> {
+    result.map_err(|error| AgentError::OwnState(path.into(), Box::new(error)))
+}

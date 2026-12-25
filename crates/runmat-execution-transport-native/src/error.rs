@@ -16,6 +16,9 @@ pub enum TransportError {
     Encryption(String),
     #[error("control-plane transport is unavailable: {0}")]
     Unavailable(String),
+    /// The control plane answered and refused this one request.
+    #[error("control plane refused the request: {0}")]
+    Refused(String),
     #[error("control-plane resource is not ready")]
     NotReady,
     #[error("credential or lease is stale")]

@@ -4,8 +4,10 @@ use std::sync::Arc;
 use chrono::Utc;
 use runmat_execution::security::{EndpointIdentitySigner, WorkerTreeRetirementEvidenceV1};
 use runmat_execution_transport_native::control::{
-    AllocationRole, NodeControlPlane, NodeHeartbeat, ReconnectBackoff,
+    AllocationRole, NodeAllocation, NodeControlPlane, NodeHeartbeat, NodeInventory,
+    ReconnectBackoff,
 };
+use runmat_execution_transport_native::TransportError;
 use runmat_process_host::ProcessSpawnEvidence;
 
 use super::clock_observer::{
@@ -19,7 +21,7 @@ use crate::allocation::{
     AllocationProcesses, DrainState, WorkerRetirementScope,
 };
 use crate::enrollment::{decode_secret, CredentialStore, NodeCredential, OwnedCredentialStore};
-use crate::{inventory, AgentConfig, AgentError, AgentResult};
+use crate::{inventory, own_state, AgentConfig, AgentError, AgentResult};
 
 pub struct NodeAgentService {
     config: AgentConfig,
@@ -29,6 +31,10 @@ pub struct NodeAgentService {
     drain: DrainState,
     pending_release: BTreeMap<String, PendingRetirementRecord>,
     launched_worker_leases: BTreeMap<String, LaunchLedgerRecord>,
+    /// Allocations whose start failed in a way that may have left a process behind.
+    uncertain_starts: BTreeSet<String>,
+    /// The last fault reported for each allocation, so that a lasting one is logged once.
+    faults: BTreeMap<String, String>,
     /// Live process-generation observation domain; never restored from disk.
     clock_domain_nonce: [u8; 16],
     // Declared last: process/state fields drop before the credential writer lease.
@@ -57,7 +63,8 @@ impl NodeAgentService {
             &credential,
             config.maximum_allocations,
         )?;
-        let launched_worker_leases = load_launch_ledger(&config.state_directory)?;
+        let ledger = config.state_directory.join(LAUNCH_LEDGER);
+        let launched_worker_leases = own_state(&ledger, load_launch_ledger(&ledger))?;
         if launched_worker_leases.len() > config.maximum_allocations
             || pending_release.len() > config.maximum_allocations
             || launched_worker_leases
@@ -80,6 +87,8 @@ impl NodeAgentService {
             drain: DrainState::Accepting,
             pending_release,
             launched_worker_leases,
+            uncertain_starts: BTreeSet::new(),
+            faults: BTreeMap::new(),
             clock_domain_nonce: loop {
                 let nonce: [u8; 16] = rand::random();
                 if nonce.iter().any(|value| *value != 0) {
@@ -89,10 +98,19 @@ impl NodeAgentService {
         })
     }
 
-    pub async fn run(
-        mut self,
-        mut shutdown: tokio::sync::watch::Receiver<bool>,
-    ) -> AgentResult<()> {
+    pub async fn run(mut self, shutdown: tokio::sync::watch::Receiver<bool>) -> AgentResult<()> {
+        let outcome = self.serve(shutdown).await;
+        if outcome.is_err() {
+            // Without the service no clock ends these runs, so they end with it.
+            if let Err(error) = self.terminate_all().await {
+                eprintln!("the runs of this node could not all be ended: {error}");
+            }
+            return outcome;
+        }
+        self.shutdown().await
+    }
+
+    async fn serve(&mut self, mut shutdown: tokio::sync::watch::Receiver<bool>) -> AgentResult<()> {
         let mut heartbeat_tick = tokio::time::interval(self.config.heartbeat_interval);
         heartbeat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut resource_tick = tokio::time::interval(std::time::Duration::from_millis(500));
@@ -115,34 +133,77 @@ impl NodeAgentService {
                     match self.reconcile_once().await {
                         Ok(()) => reconnect.reset(),
                         Err(AgentError::Transport(_)) => {
-                            tokio::time::sleep(reconnect.next_delay()).await;
+                            // Wait without holding up the clock of the running processes.
+                            heartbeat_tick.reset_after(reconnect.next_delay());
                         }
                         Err(error) => return Err(error),
                     }
                 }
                 _ = resource_tick.tick() => {
-                    observe_starts(&self.config.state_directory, &self.credential, &self.processes.driver_clock_scopes())?;
-                    let state_directory = &self.config.state_directory;
-                    let maximum_allocations = self.config.maximum_allocations;
-                    let pending_release = &mut self.pending_release;
-                    let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
-                        retirement::prepare(
-                            state_directory,
-                            maximum_allocations,
-                            pending_release,
-                            allocation_id,
-                            scope,
-                        )
-                    };
-                    let retired = self.processes.enforce_local_limits(
-                        Utc::now().timestamp_millis(),
-                        &mut prepare,
-                    ).await?;
-                    self.record_retired(retired)?;
+                    let refused = observe_starts(&self.config.state_directory, &self.credential, &self.processes.driver_clock_scopes())?;
+                    for (allocation_id, error) in refused {
+                        self.report_fault(&allocation_id, "its clock request was refused", &error);
+                    }
+                    self.end_overdue().await?;
                 }
             }
         }
-        self.shutdown().await
+        Ok(())
+    }
+
+    /// Log a fault that concerns one allocation. The other runs of the node go on.
+    fn report_fault(&mut self, allocation_id: &str, what: &str, error: &AgentError) {
+        let fault = format!("{what}: {error}");
+        if self.faults.get(allocation_id) != Some(&fault) {
+            eprintln!("allocation {allocation_id}: {fault}");
+            self.faults.insert(allocation_id.to_owned(), fault);
+        }
+    }
+
+    async fn end_overdue(&mut self) -> AgentResult<()> {
+        let state_directory = &self.config.state_directory;
+        let maximum_allocations = self.config.maximum_allocations;
+        let pending_release = &mut self.pending_release;
+        let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
+            retirement::prepare(
+                state_directory,
+                maximum_allocations,
+                pending_release,
+                allocation_id,
+                scope,
+            )
+        };
+        let retired = self
+            .processes
+            .enforce_local_limits(Utc::now().timestamp_millis(), &mut prepare)
+            .await?;
+        self.record_retired(retired)
+    }
+
+    async fn terminate_all(&mut self) -> AgentResult<()> {
+        let state_directory = &self.config.state_directory;
+        let maximum_allocations = self.config.maximum_allocations;
+        let pending_release = &mut self.pending_release;
+        let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
+            retirement::prepare(
+                state_directory,
+                maximum_allocations,
+                pending_release,
+                allocation_id,
+                scope,
+            )
+        };
+        let outcome = self.processes.terminate_all(&mut prepare).await;
+        let (retired, failure) = match outcome {
+            Ok(retired) => (retired, None),
+            // The runs that did end are on record all the same.
+            Err(error) => (
+                self.processes.reap_finished(&mut prepare).await?,
+                Some(error),
+            ),
+        };
+        self.record_retired(retired)?;
+        failure.map_or(Ok(()), Err)
     }
 
     pub async fn reconcile_once(&mut self) -> AgentResult<()> {
@@ -159,7 +220,7 @@ impl NodeAgentService {
             .await?;
         let status = clock_response.node;
         if status.credential_epoch != self.credential.credential_epoch {
-            return Err(runmat_execution_transport_native::TransportError::StaleAuthority.into());
+            return Err(TransportError::StaleAuthority.into());
         }
         acknowledge_clocks(
             &self.config.state_directory,
@@ -177,20 +238,7 @@ impl NodeAgentService {
         if status.state == "draining" {
             self.drain.begin();
         } else if status.state != "active" {
-            let state_directory = &self.config.state_directory;
-            let maximum_allocations = self.config.maximum_allocations;
-            let pending_release = &mut self.pending_release;
-            let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
-                retirement::prepare(
-                    state_directory,
-                    maximum_allocations,
-                    pending_release,
-                    allocation_id,
-                    scope,
-                )
-            };
-            let retired = self.processes.terminate_all(&mut prepare).await?;
-            self.record_retired(retired)?;
+            self.terminate_all().await?;
             return Err(AgentError::AllocationRejected(format!(
                 "node state {} cannot run allocations",
                 status.state
@@ -203,6 +251,10 @@ impl NodeAgentService {
             &clock_response.demands,
         )?;
         let allocations = self.control.allocations(&heartbeat).await?;
+        let listed = |id: &str| allocations.iter().any(|lease| lease.id == id);
+        self.uncertain_starts.retain(|id| listed(id));
+        self.faults
+            .retain(|id, _| self.processes.contains(id) || listed(id));
         // A certified release ACK does not make a stale desired snapshot safe
         // to relaunch. Retain the single-launch tombstone until a subsequent
         // authoritative listing actually excludes the old lease.
@@ -263,11 +315,11 @@ impl NodeAgentService {
             let allocation = allocations
                 .iter()
                 .find(|allocation| allocation.id == allocation_id);
-            match (allocation, evidence.as_ref()) {
+            let released = match (allocation, evidence.as_ref()) {
                 (Some(allocation), Some(evidence)) => {
                     self.control
                         .release_retired_worker(&heartbeat, allocation, evidence)
-                        .await?;
+                        .await
                 }
                 (None, Some(evidence)) => {
                     // The signed evidence carries the original lease and
@@ -275,19 +327,30 @@ impl NodeAgentService {
                     // on the lease remaining in the active listing.
                     self.control
                         .release_retired_worker_evidence(&heartbeat, evidence)
-                        .await?;
+                        .await
                 }
-                (Some(allocation), None) => {
-                    self.control.release(&heartbeat, allocation).await?;
-                }
+                (Some(allocation), None) => self.control.release(&heartbeat, allocation).await,
                 (None, None) => {
                     // Ordinary driver release has no certified worker record.
                     // Authoritative absence is its terminal release state.
+                    Ok(())
                 }
+            };
+            if let Err(error) = released.map_err(AgentError::from) {
+                if concerns_the_node(&error) {
+                    return Err(error);
+                }
+                // The record stays, and its release is tried again with the next heartbeat.
+                self.report_fault(&allocation_id, "its release was refused", &error);
+                continue;
             }
             released_this_pass.insert(allocation_id.clone());
             if let Some(evidence) = &evidence {
-                cleanup_retired_attempt_journal(&self.config.state_directory, &allocation_id)?;
+                if let Err(error) =
+                    cleanup_retired_attempt_journal(&self.config.state_directory, &allocation_id)
+                {
+                    self.report_fault(&allocation_id, "its journal was not removed", &error);
+                }
                 if let Some(record) = self.launched_worker_leases.get_mut(&allocation_id) {
                     if record.fencing_token == evidence.allocation_fencing_token {
                         record.certified_acknowledged = true;
@@ -311,97 +374,33 @@ impl NodeAgentService {
             }
             if allocation.state != "active"
                 || self.processes.contains(&allocation.id)
+                || self.uncertain_starts.contains(&allocation.id)
                 || released_this_pass.contains(&allocation.id)
                 || self.pending_release.contains_key(&allocation.id)
             {
                 continue;
             }
-            validate_active(allocation, &inventory, now_millis)?;
-            let sandbox = prepare_sandbox(&self.config.state_directory, allocation, &inventory)?;
             let spawn_evidence = ProcessSpawnEvidence::default();
-            let launch = match allocation.role {
-                AllocationRole::Driver => {
-                    let bootstrap =
-                        match self.control.driver_bootstrap(&heartbeat, allocation).await {
-                            Ok(bootstrap) => bootstrap,
-                            Err(runmat_execution_transport_native::TransportError::NotReady) => {
-                                continue
-                            }
-                            Err(error) => return Err(error.into()),
-                        };
-                    validate_driver_bootstrap(
-                        &self.credential,
-                        allocation,
-                        &bootstrap,
-                        now_millis,
-                    )?;
-                    self.processes
-                        .launch_driver(
-                            AllocationLaunchContext {
-                                runmat_executable: &self.config.runmat_executable,
-                                allocation,
-                                sandbox: &sandbox,
-                                server_url: &self.config.server_url,
-                                clock_domain_nonce: self.clock_domain_nonce,
-                            },
-                            &bootstrap,
-                            &self.credential.identity_fingerprint,
-                        )
-                        .await
+            let launched = self
+                .launch(
+                    allocation,
+                    &heartbeat,
+                    &inventory,
+                    now_millis,
+                    &spawn_evidence,
+                )
+                .await;
+            if let Err(error) = launched {
+                if concerns_the_node(&error) {
+                    return Err(error);
                 }
-                AllocationRole::Worker => {
-                    if self.launched_worker_leases.contains_key(&allocation.id) {
-                        // A previous agent generation may still own this tree.
-                        // An unchanged grant cannot be relaunched from list presence.
-                        continue;
-                    }
-                    let bootstrap =
-                        match self.control.worker_bootstrap(&heartbeat, allocation).await {
-                            Ok(bootstrap) => bootstrap,
-                            Err(runmat_execution_transport_native::TransportError::NotReady) => {
-                                continue
-                            }
-                            Err(error) => return Err(error.into()),
-                        };
-                    validate_worker_bootstrap(
-                        &self.credential,
-                        allocation,
-                        &bootstrap,
-                        now_millis,
-                    )?;
-                    self.launched_worker_leases.insert(
-                        allocation.id.clone(),
-                        LaunchLedgerRecord {
-                            fencing_token: allocation.fencing_token,
-                            certified_acknowledged: false,
-                        },
-                    );
-                    self.persist_launch_ledger()?;
-                    self.processes
-                        .launch_worker(
-                            AllocationLaunchContext {
-                                runmat_executable: &self.config.runmat_executable,
-                                allocation,
-                                sandbox: &sandbox,
-                                server_url: &self.config.server_url,
-                                clock_domain_nonce: self.clock_domain_nonce,
-                            },
-                            &bootstrap,
-                            &inventory.host,
-                            &spawn_evidence,
-                        )
-                        .await
+                self.report_fault(&allocation.id, "it was not started", &error);
+                if spawn_evidence.is_unverified() {
+                    // Something of it may be running, so it is neither returned nor started again.
+                    self.uncertain_starts.insert(allocation.id.clone());
+                } else {
+                    self.give_back(&heartbeat, allocation, &error).await?;
                 }
-            };
-            if let Err(error) = launch {
-                if allocation.role == AllocationRole::Worker && !spawn_evidence.is_unverified() {
-                    self.launched_worker_leases.remove(&allocation.id);
-                    self.persist_launch_ledger()?;
-                }
-                if allocation.role == AllocationRole::Driver || !spawn_evidence.is_unverified() {
-                    let _ = self.control.release(&heartbeat, allocation).await;
-                }
-                return Err(error);
             }
         }
         for allocation in allocations {
@@ -411,22 +410,152 @@ impl NodeAgentService {
             if allocation.state != "offered" || released_this_pass.contains(&allocation.id) {
                 continue;
             }
-            validate_offer(&allocation, &inventory, now_millis)?;
-            let sandbox = prepare_sandbox(&self.config.state_directory, &allocation, &inventory)?;
-            let evidence = prepare_endpoint_identity(
-                &self.credential,
-                &allocation,
-                &sandbox,
-                self.config.trust_tier,
-                u64::try_from(now_millis).map_err(|_| {
-                    AgentError::AllocationRejected("system clock predates Unix epoch".into())
-                })?,
-            )?;
-            self.control
-                .publish_endpoint_identity(&heartbeat, &allocation, evidence)
-                .await?;
-            self.control.accept(&heartbeat, &allocation).await?;
+            let accepted = self
+                .accept(&allocation, &heartbeat, &inventory, now_millis)
+                .await;
+            if let Err(error) = accepted {
+                if concerns_the_node(&error) {
+                    return Err(error);
+                }
+                self.report_fault(&allocation.id, "it was not accepted", &error);
+                self.give_back(&heartbeat, &allocation, &error).await?;
+            }
         }
+        Ok(())
+    }
+
+    /// Return an allocation of which nothing was started, so that the server closes its run or
+    /// places it elsewhere. If the server itself refused the request, there is nothing to return.
+    /// The server keeps an active worker until its time is over: it asks for the signed end of
+    /// a process there never was. That worker is tried again with the next heartbeat.
+    async fn give_back(
+        &mut self,
+        heartbeat: &NodeHeartbeat,
+        allocation: &NodeAllocation,
+        reason: &AgentError,
+    ) -> AgentResult<()> {
+        let refused_by_server = matches!(reason, AgentError::Transport(_));
+        let active_worker =
+            allocation.role == AllocationRole::Worker && allocation.state == "active";
+        if refused_by_server || active_worker {
+            return Ok(());
+        }
+        match self.control.release(heartbeat, allocation).await {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let error = AgentError::from(error);
+                if concerns_the_node(&error) {
+                    return Err(error);
+                }
+                self.report_fault(&allocation.id, "it was not given back", &error);
+                Ok(())
+            }
+        }
+    }
+
+    /// Start the process of one active allocation.
+    async fn launch(
+        &mut self,
+        allocation: &NodeAllocation,
+        heartbeat: &NodeHeartbeat,
+        inventory: &NodeInventory,
+        now_millis: i64,
+        spawn_evidence: &ProcessSpawnEvidence,
+    ) -> AgentResult<()> {
+        validate_active(allocation, inventory, now_millis)?;
+        let sandbox = prepare_sandbox(&self.config.state_directory, allocation, inventory)?;
+        let launch = match allocation.role {
+            AllocationRole::Driver => {
+                let bootstrap = match self.control.driver_bootstrap(heartbeat, allocation).await {
+                    Ok(bootstrap) => bootstrap,
+                    Err(TransportError::NotReady) => return Ok(()),
+                    Err(error) => return Err(error.into()),
+                };
+                validate_driver_bootstrap(&self.credential, allocation, &bootstrap, now_millis)?;
+                self.processes
+                    .launch_driver(
+                        AllocationLaunchContext {
+                            runmat_executable: &self.config.runmat_executable,
+                            allocation,
+                            sandbox: &sandbox,
+                            server_url: &self.config.server_url,
+                            clock_domain_nonce: self.clock_domain_nonce,
+                        },
+                        &bootstrap,
+                        &self.credential.identity_fingerprint,
+                        spawn_evidence,
+                    )
+                    .await
+            }
+            AllocationRole::Worker => {
+                if self.launched_worker_leases.contains_key(&allocation.id) {
+                    // A previous agent generation may still own this tree.
+                    // An unchanged grant cannot be relaunched from list presence.
+                    return Ok(());
+                }
+                let bootstrap = match self.control.worker_bootstrap(heartbeat, allocation).await {
+                    Ok(bootstrap) => bootstrap,
+                    Err(TransportError::NotReady) => return Ok(()),
+                    Err(error) => return Err(error.into()),
+                };
+                validate_worker_bootstrap(&self.credential, allocation, &bootstrap, now_millis)?;
+                self.launched_worker_leases.insert(
+                    allocation.id.clone(),
+                    LaunchLedgerRecord {
+                        fencing_token: allocation.fencing_token,
+                        certified_acknowledged: false,
+                    },
+                );
+                self.persist_launch_ledger()?;
+                self.processes
+                    .launch_worker(
+                        AllocationLaunchContext {
+                            runmat_executable: &self.config.runmat_executable,
+                            allocation,
+                            sandbox: &sandbox,
+                            server_url: &self.config.server_url,
+                            clock_domain_nonce: self.clock_domain_nonce,
+                        },
+                        &bootstrap,
+                        &inventory.host,
+                        spawn_evidence,
+                    )
+                    .await
+            }
+        };
+        if let Err(error) = launch {
+            if allocation.role == AllocationRole::Worker && !spawn_evidence.is_unverified() {
+                self.launched_worker_leases.remove(&allocation.id);
+                self.persist_launch_ledger()?;
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Accept one offered allocation.
+    async fn accept(
+        &self,
+        allocation: &NodeAllocation,
+        heartbeat: &NodeHeartbeat,
+        inventory: &NodeInventory,
+        now_millis: i64,
+    ) -> AgentResult<()> {
+        validate_offer(allocation, inventory, now_millis)?;
+        let sandbox = prepare_sandbox(&self.config.state_directory, allocation, inventory)?;
+        let evidence = prepare_endpoint_identity(
+            &self.credential,
+            allocation,
+            &sandbox,
+            self.config.trust_tier,
+            u64::try_from(now_millis).map_err(|_| {
+                AgentError::AllocationRejected("system clock predates Unix epoch".into())
+            })?,
+        )?;
+        self.control
+            .publish_endpoint_identity(heartbeat, allocation, evidence)
+            .await?;
+        self.control.accept(heartbeat, allocation).await?;
         Ok(())
     }
 
@@ -494,45 +623,25 @@ impl NodeAgentService {
                     ));
                 }
             }
-            let evidence = if let Some(scope) = scope {
-                let encrypted_attempt_receipts = retired_encrypted_receipts(&scope)?;
-                let retired = scope.retired_monotonic.ok_or_else(|| {
-                    AgentError::AllocationRejected(
-                        "retired worker lacks node clock observation".into(),
-                    )
-                })?;
-                let mut evidence = WorkerTreeRetirementEvidenceV1 {
-                    schema_version: 1,
-                    org_id: self.credential.org_id.clone(),
-                    cluster_id: self.credential.cluster_id.clone(),
-                    node_id: self.credential.node_id.clone(),
-                    run_id: scope.run_id,
-                    allocation_lease_id: scope.allocation_lease_id,
-                    allocation_fencing_token: scope.allocation_fencing_token,
-                    driver_fencing_token: scope.driver_fencing_token,
-                    process_id: scope.process_id,
-                    process_launch_nonce: scope.process_launch_nonce,
-                    retired_at_unix_millis: scope.retired_at_unix_millis,
-                    clock_domain_nonce: scope.clock_domain_nonce,
-                    retired_monotonic_ticks: retired.ticks,
-                    ticks_per_second: retired.ticks_per_second,
-                    encrypted_attempt_receipts,
-                    identity_public_key: self.credential.identity_public_key.clone(),
-                    identity_fingerprint: self.credential.identity_fingerprint.clone(),
-                    signature: Vec::new(),
-                };
-                signer
-                    .sign_worker_tree_retirement(&mut evidence)
-                    .map_err(|error| AgentError::UnsafeCredential(error.to_string()))?;
-                Some(evidence)
-            } else {
-                None
+            let evidence = match scope
+                .map(|scope| self.retirement_evidence(&signer, scope))
+                .transpose()
+            {
+                Ok(evidence) => evidence,
+                Err(error) => {
+                    // The entry stays, so its capacity stays taken and this is tried again.
+                    self.report_fault(&allocation_id, "its end could not be certified", &error);
+                    continue;
+                }
             };
             committed.push(allocation_id.clone());
             next.insert(
                 allocation_id,
                 PendingRetirementRecord::Certified { evidence },
             );
+        }
+        if committed.is_empty() {
+            return Ok(());
         }
         retirement::persist(
             &self.config.state_directory,
@@ -542,6 +651,41 @@ impl NodeAgentService {
         self.pending_release = next;
         self.processes.commit_retired(&committed)?;
         Ok(())
+    }
+
+    fn retirement_evidence(
+        &self,
+        signer: &EndpointIdentitySigner,
+        scope: WorkerRetirementScope,
+    ) -> AgentResult<WorkerTreeRetirementEvidenceV1> {
+        let encrypted_attempt_receipts = retired_encrypted_receipts(&scope)?;
+        let retired = scope.retired_monotonic.ok_or_else(|| {
+            AgentError::AllocationRejected("retired worker lacks node clock observation".into())
+        })?;
+        let mut evidence = WorkerTreeRetirementEvidenceV1 {
+            schema_version: 1,
+            org_id: self.credential.org_id.clone(),
+            cluster_id: self.credential.cluster_id.clone(),
+            node_id: self.credential.node_id.clone(),
+            run_id: scope.run_id,
+            allocation_lease_id: scope.allocation_lease_id,
+            allocation_fencing_token: scope.allocation_fencing_token,
+            driver_fencing_token: scope.driver_fencing_token,
+            process_id: scope.process_id,
+            process_launch_nonce: scope.process_launch_nonce,
+            retired_at_unix_millis: scope.retired_at_unix_millis,
+            clock_domain_nonce: scope.clock_domain_nonce,
+            retired_monotonic_ticks: retired.ticks,
+            ticks_per_second: retired.ticks_per_second,
+            encrypted_attempt_receipts,
+            identity_public_key: self.credential.identity_public_key.clone(),
+            identity_fingerprint: self.credential.identity_fingerprint.clone(),
+            signature: Vec::new(),
+        };
+        signer
+            .sign_worker_tree_retirement(&mut evidence)
+            .map_err(|error| AgentError::UnsafeCredential(error.to_string()))?;
+        Ok(evidence)
     }
 
     fn persist_pending_release(&self) -> AgentResult<()> {
@@ -569,10 +713,11 @@ impl NodeAgentService {
     }
 
     fn persist_launch_ledger(&self) -> AgentResult<()> {
-        let path = self
-            .config
-            .state_directory
-            .join("launched-worker-leases.json");
+        let path = self.config.state_directory.join(LAUNCH_LEDGER);
+        own_state(&path, self.write_launch_ledger(&path))
+    }
+
+    fn write_launch_ledger(&self, path: &std::path::Path) -> AgentResult<()> {
         let temporary = self.config.state_directory.join(format!(
             ".launched-worker-leases-{}.tmp",
             rand::random::<u64>()
@@ -600,7 +745,7 @@ impl NodeAgentService {
             file.write_all(&bytes)?;
             file.sync_all()?;
         }
-        runmat_process_host::durable_file::publish_synced_file(&temporary, &path)?;
+        runmat_process_host::durable_file::publish_synced_file(&temporary, path)?;
         Ok(())
     }
 
@@ -608,24 +753,22 @@ impl NodeAgentService {
         let deadline = tokio::time::Instant::now() + self.config.drain_timeout;
         while self.processes.active_count() > 0 && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            self.end_overdue().await?;
         }
-        let state_directory = &self.config.state_directory;
-        let maximum_allocations = self.config.maximum_allocations;
-        let pending_release = &mut self.pending_release;
-        let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
-            retirement::prepare(
-                state_directory,
-                maximum_allocations,
-                pending_release,
-                allocation_id,
-                scope,
-            )
-        };
-        let retired = self.processes.terminate_all(&mut prepare).await?;
-        self.record_retired(retired)?;
+        self.terminate_all().await?;
         self.drain.begin();
         Ok(())
     }
+}
+
+/// Whether an error met at one allocation affects all: the server did not answer or no longer
+/// accepts this node, or the node agent cannot use its own state.
+fn concerns_the_node(error: &AgentError) -> bool {
+    matches!(
+        error,
+        AgentError::Transport(TransportError::Unavailable(_) | TransportError::StaleAuthority)
+            | AgentError::OwnState(..)
+    )
 }
 
 fn cleanup_retired_attempt_journal(
@@ -667,10 +810,10 @@ fn cleanup_retired_attempt_journal(
     Ok(())
 }
 
-fn load_launch_ledger(
-    state_directory: &std::path::Path,
-) -> AgentResult<BTreeMap<String, LaunchLedgerRecord>> {
-    let path = state_directory.join("launched-worker-leases.json");
+/// The workers this node has started, so that none is started twice.
+const LAUNCH_LEDGER: &str = "launched-worker-leases.json";
+
+fn load_launch_ledger(path: &std::path::Path) -> AgentResult<BTreeMap<String, LaunchLedgerRecord>> {
     match std::fs::read(path) {
         Ok(bytes) => {
             if bytes.len() > 1024 * 1024 {

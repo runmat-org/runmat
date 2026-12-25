@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use runmat_execution_transport_native::control::DriverBootstrapCredential;
 use runmat_execution_transport_native::control::NodeAllocation;
@@ -15,12 +16,16 @@ use crate::{AgentError, AgentResult};
 
 #[path = "launch/authority.rs"]
 mod authority;
+#[path = "launch/descendants.rs"]
+mod descendants;
 use authority::ProcessLaunchAuthority;
 pub use authority::{AllocationLaunchContext, DriverClockScope, WorkerRetirementScope};
+use descendants::{Descendants, ProcessTable};
 
 #[derive(Default)]
 pub struct AllocationProcesses {
     children: BTreeMap<String, ManagedProcess>,
+    table: ProcessTable,
 }
 
 struct ManagedProcess {
@@ -32,6 +37,13 @@ struct ManagedProcess {
     maximum_wall_millis: u64,
     started_at_millis: i64,
     stderr: PathBuf,
+    descendants: Descendants,
+    /// The tree was stopped so that it could be ended; the leader may be gone since.
+    stopped: bool,
+    /// Not all processes ended at the last attempt; the next one waits until then.
+    retry_at: Option<Instant>,
+    /// A driver writes this file once its run has finished and only the result is on its way.
+    finished_file: Option<PathBuf>,
     worker_retirement: Option<WorkerRetirementScope>,
     driver_clock: Option<DriverClockScope>,
     /// The owned tree has retired, but its durable retirement record has not
@@ -175,7 +187,7 @@ impl AllocationProcesses {
                 journal_directory.to_string_lossy().into_owned(),
             ),
             (
-                "RUNMAT_EXECUTION_PROCESS_LAUNCH_NONCE",
+                WORKER_NONCE,
                 base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(process_launch_nonce),
             ),
             (
@@ -221,6 +233,7 @@ impl AllocationProcesses {
         context: AllocationLaunchContext<'_>,
         bootstrap: &DriverBootstrapCredential,
         node_identity_fingerprint: &str,
+        spawn_evidence: &ProcessSpawnEvidence,
     ) -> AgentResult<u32> {
         use base64::Engine as _;
         let AllocationLaunchContext {
@@ -290,7 +303,7 @@ impl AllocationProcesses {
                 allocation.fencing_token.to_string(),
             ),
             (
-                "RUNMAT_EXECUTION_DRIVER_PROCESS_NONCE",
+                DRIVER_NONCE,
                 base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(process_launch_nonce),
             ),
             (
@@ -308,6 +321,15 @@ impl AllocationProcesses {
             (
                 "RUNMAT_EXECUTION_CLOCK_RECEIPT_DIRECTORY",
                 receipt_directory.to_string_lossy().into_owned(),
+            ),
+            (
+                "RUNMAT_EXECUTION_RUN_END_UNIX_MILLIS",
+                run_end_millis(
+                    chrono::Utc::now().timestamp_millis(),
+                    allocation.resources.maximum_wall_millis,
+                    allocation.expires_at_millis,
+                )
+                .to_string(),
             ),
         ] {
             command.environment.insert(name.to_string(), value);
@@ -333,6 +355,15 @@ impl AllocationProcesses {
             stderr: sandbox.stderr.clone(),
         };
         command.resource_limits = allocation_limits(allocation);
+        // The name is new for each launch, so a file of an earlier attempt does not count.
+        let finished_file = sandbox.root.join(format!(
+            "finished-{}",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(process_launch_nonce)
+        ));
+        command.environment.insert(
+            "RUNMAT_EXECUTION_RUN_FINISHED_FILE".to_string(),
+            finished_file.to_string_lossy().into_owned(),
+        );
         let clock = DriverClockScope {
             run_id: bootstrap.run_id.clone(),
             allocation_lease_id: allocation.id.clone(),
@@ -346,7 +377,11 @@ impl AllocationProcesses {
             allocation,
             command,
             sandbox.stderr.clone(),
-            ProcessLaunchAuthority::Driver { clock },
+            ProcessLaunchAuthority::Driver {
+                spawn_evidence,
+                clock,
+                finished_file,
+            },
         )
         .await
     }
@@ -358,12 +393,9 @@ impl AllocationProcesses {
         stderr: PathBuf,
         authority: ProcessLaunchAuthority<'_>,
     ) -> AgentResult<u32> {
-        let child = match &authority {
-            ProcessLaunchAuthority::Worker { spawn_evidence, .. } => {
-                command.spawn_observed(spawn_evidence).await?
-            }
-            ProcessLaunchAuthority::Driver { .. } => command.spawn().await?,
-        };
+        let (ProcessLaunchAuthority::Worker { spawn_evidence, .. }
+        | ProcessLaunchAuthority::Driver { spawn_evidence, .. }) = &authority;
+        let child = command.spawn_observed(spawn_evidence).await?;
         let process_id = child.id().ok_or_else(|| {
             let process_kind = match &authority {
                 ProcessLaunchAuthority::Worker { .. } => "worker",
@@ -371,7 +403,19 @@ impl AllocationProcesses {
             };
             AgentError::AllocationRejected(format!("{process_kind} process has no id"))
         })?;
-        let (worker_retirement, driver_clock) = match authority {
+        let encoded = |nonce: [u8; 16]| {
+            use base64::Engine as _;
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(nonce)
+        };
+        let descendants = match &authority {
+            ProcessLaunchAuthority::Worker { journal, .. } => {
+                Descendants::new(WORKER_NONCE, &encoded(journal.process_launch_nonce))
+            }
+            ProcessLaunchAuthority::Driver { clock, .. } => {
+                Descendants::new(DRIVER_NONCE, &encoded(clock.process_launch_nonce))
+            }
+        };
+        let (worker_retirement, driver_clock, finished_file) = match authority {
             ProcessLaunchAuthority::Worker {
                 bootstrap, journal, ..
             } => (
@@ -388,8 +432,13 @@ impl AllocationProcesses {
                     retired_at_unix_millis: 0,
                 }),
                 None,
+                None,
             ),
-            ProcessLaunchAuthority::Driver { clock } => (None, Some(clock)),
+            ProcessLaunchAuthority::Driver {
+                clock,
+                finished_file,
+                ..
+            } => (None, Some(clock), Some(finished_file)),
         };
         self.children.insert(
             allocation.id.clone(),
@@ -402,6 +451,10 @@ impl AllocationProcesses {
                 maximum_wall_millis: allocation.resources.maximum_wall_millis,
                 started_at_millis: chrono::Utc::now().timestamp_millis(),
                 stderr,
+                descendants,
+                stopped: false,
+                retry_at: None,
+                finished_file,
                 worker_retirement,
                 driver_clock,
                 retirement_prepared: false,
@@ -427,7 +480,15 @@ impl AllocationProcesses {
         prepare(allocation_id, process.worker_retirement.as_ref())?;
         // Keep the owner and its charge on every failure. A release is not a
         // retirement certificate until the owned process tree has retired.
+        if !process.stopped {
+            process
+                .descendants
+                .stop(&mut self.table, process.process_id);
+            process.stopped = true;
+        }
+        process.descendants.kill(&mut self.table);
         process.child.terminate_tree().await?;
+        process.descendants.end(&mut self.table).await?;
         if let Some(scope) = &mut process.worker_retirement {
             scope.retired_monotonic = Some(observe_monotonic()?);
             scope.retired_at_unix_millis = chrono::Utc::now()
@@ -439,17 +500,47 @@ impl AllocationProcesses {
         Ok(process.worker_retirement.clone())
     }
 
+    /// End several runs. One that does not end keeps its owner and its place on the node, is
+    /// tried again later, and does not affect the others.
+    async fn terminate_each(
+        &mut self,
+        allocation_ids: Vec<String>,
+        prepare: &mut impl FnMut(&str, Option<&WorkerRetirementScope>) -> AgentResult<()>,
+    ) -> AgentResult<Vec<(String, Option<WorkerRetirementScope>)>> {
+        let mut retired = Vec::new();
+        for allocation_id in allocation_ids {
+            match self.terminate(&allocation_id, prepare).await {
+                Ok(scope) => retired.push((allocation_id, scope)),
+                Err(error @ AgentError::OwnState(..)) => return Err(error),
+                Err(error) => {
+                    eprintln!(
+                        "allocation {allocation_id}: its processes have not ended yet, the next attempt follows in {} s: {error}",
+                        RETRY_PAUSE.as_secs()
+                    );
+                    if let Some(process) = self.children.get_mut(&allocation_id) {
+                        process.retry_at = Some(Instant::now() + RETRY_PAUSE);
+                    }
+                }
+            }
+        }
+        Ok(retired)
+    }
+
     pub async fn terminate_all(
         &mut self,
         prepare: &mut impl FnMut(&str, Option<&WorkerRetirementScope>) -> AgentResult<()>,
     ) -> AgentResult<Vec<(String, Option<WorkerRetirementScope>)>> {
         let ids = self.children.keys().cloned().collect::<Vec<_>>();
         let mut retired = Vec::new();
+        let mut failure = None;
         for id in ids {
-            let scope = self.terminate(&id, prepare).await?;
-            retired.push((id, scope));
+            // One run that does not end must not keep the others alive.
+            match self.terminate(&id, prepare).await {
+                Ok(scope) => retired.push((id, scope)),
+                Err(error) => failure = failure.or(Some(error)),
+            }
         }
-        Ok(retired)
+        failure.map_or(Ok(retired), Err)
     }
 
     pub async fn reap_finished(
@@ -464,11 +555,17 @@ impl AllocationProcesses {
             }
             // Observe without reaping the leader: wait_and_retire_tree still
             // owns the process group and certifies descendants.
-            if let Some(exit) = process.child.try_wait_unreaped()? {
-                if exit.reached_processor_time() {
-                    process.report(allocation_id, PROCESSOR_TIME_REACHED);
+            match process.child.try_wait_unreaped() {
+                Ok(Some(exit)) => {
+                    if exit.reached_processor_time() {
+                        process.report(allocation_id, PROCESSOR_TIME_REACHED);
+                    }
+                    completed.push(allocation_id.clone());
                 }
-                completed.push(allocation_id.clone());
+                Ok(None) => {}
+                Err(error) => {
+                    eprintln!("allocation {allocation_id}: its process cannot be observed: {error}")
+                }
             }
         }
         let mut retired = Vec::new();
@@ -482,7 +579,10 @@ impl AllocationProcesses {
                 continue;
             }
             prepare(&allocation_id, process.worker_retirement.as_ref())?;
-            if process.child.wait_and_retire_tree().await.is_err() {
+            process.descendants.kill(&mut self.table);
+            if process.child.wait_and_retire_tree().await.is_err()
+                || process.descendants.end(&mut self.table).await.is_err()
+            {
                 // Keep the owner and its allocation for a later retirement
                 // attempt; a leader exit alone cannot certify descendants.
                 continue;
@@ -509,6 +609,7 @@ impl AllocationProcesses {
         let stale = self
             .children
             .iter()
+            .filter(|(_, process)| process.may_be_ended_now())
             .filter_map(|(allocation_id, process)| {
                 let authorized = leases.iter().any(|lease| {
                     lease.id == *allocation_id
@@ -520,12 +621,7 @@ impl AllocationProcesses {
                 (!authorized).then(|| allocation_id.clone())
             })
             .collect::<Vec<_>>();
-        let mut retired = Vec::new();
-        for allocation_id in stale {
-            let scope = self.terminate(&allocation_id, prepare).await?;
-            retired.push((allocation_id, scope));
-        }
-        Ok(retired)
+        self.terminate_each(stale, prepare).await
     }
 
     pub async fn enforce_local_limits(
@@ -533,27 +629,49 @@ impl AllocationProcesses {
         now_millis: i64,
         prepare: &mut impl FnMut(&str, Option<&WorkerRetirementScope>) -> AgentResult<()>,
     ) -> AgentResult<Vec<(String, Option<WorkerRetirementScope>)>> {
-        let mut system = sysinfo::System::new();
-        system.refresh_processes();
-        let exceeded = self
-            .children
-            .iter()
-            .filter_map(|(allocation_id, process)| {
-                let wall_deadline = process
-                    .started_at_millis
-                    .saturating_add(i64::try_from(process.maximum_wall_millis).unwrap_or(i64::MAX));
-                let memory_exceeded = system
-                    .process(sysinfo::Pid::from_u32(process.process_id))
-                    .is_some_and(|value| value.memory() > process.maximum_memory_bytes);
-                (now_millis >= wall_deadline || memory_exceeded).then(|| allocation_id.clone())
-            })
-            .collect::<Vec<_>>();
-        let mut retired = Vec::new();
-        for allocation_id in exceeded {
-            let scope = self.terminate(&allocation_id, prepare).await?;
-            retired.push((allocation_id, scope));
+        if self.children.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(retired)
+        // The clock is checked each time, also when the processes are not looked at again.
+        let looked = self.table.refresh_if_due();
+        let mut exceeded = Vec::new();
+        for (allocation_id, process) in &mut self.children {
+            if process.retirement_prepared || !process.may_be_ended_now() {
+                continue;
+            }
+            if process.stopped {
+                // An earlier attempt to end this run did not reach all its processes.
+                exceeded.push(allocation_id.clone());
+                continue;
+            }
+            if looked {
+                process
+                    .descendants
+                    .observe(&self.table, Some(process.process_id));
+            }
+            let time_over = now_millis >= process.clock_end_millis();
+            let finished = time_over && process.has_finished();
+            let reason = if finished && now_millis >= process.upload_end_millis() {
+                "the run had finished, but its result was not stored before its allocation ended"
+                    .to_owned()
+            } else if time_over && !finished {
+                format!(
+                    "the run reached the end of its cluster time of {} s",
+                    process.maximum_wall_millis.div_ceil(1_000)
+                )
+            } else if self
+                .table
+                .memory_bytes(process.process_id)
+                .is_some_and(|bytes| bytes > process.maximum_memory_bytes)
+            {
+                "the process used more memory than its run asked for".to_owned()
+            } else {
+                continue;
+            };
+            process.report(allocation_id, &reason);
+            exceeded.push(allocation_id.clone());
+        }
+        self.terminate_each(exceeded, prepare).await
     }
 
     pub fn commit_retired(&mut self, allocation_ids: &[String]) -> AgentResult<()> {
@@ -593,7 +711,65 @@ impl AllocationProcesses {
 
 const PROCESSOR_TIME_REACHED: &str = "the system ended this process because it used up its processor time, which is more than all cores of this machine provide until the end of the cluster time; the clock of the node agent should have ended it before";
 
+const WORKER_NONCE: &str = "RUNMAT_EXECUTION_PROCESS_LAUNCH_NONCE";
+const DRIVER_NONCE: &str = "RUNMAT_EXECUTION_DRIVER_PROCESS_NONCE";
+
+/// How long the node agent waits before it tries again to end a run whose processes are still
+/// there, for example because one of them waits for a disk that does not answer.
+const RETRY_PAUSE: Duration = Duration::from_secs(10);
+
+/// The time a driver needs at most to tell the server that its cluster time is over.
+const REPORT_MILLIS: i64 = 10_000;
+
+fn report_millis(available_millis: i64) -> i64 {
+    (available_millis / 4).clamp(0, REPORT_MILLIS)
+}
+
+/// When a driver ends its run by itself: after the chosen time, or shortly before its lease
+/// expires if that comes first, because the server accepts no report after that.
+fn run_end_millis(started_at: i64, maximum_wall_millis: u64, lease_expires_at: i64) -> i64 {
+    let chosen = started_at.saturating_add_unsigned(maximum_wall_millis);
+    let lease = lease_expires_at.saturating_sub(started_at);
+    chosen.min(lease_expires_at.saturating_sub(report_millis(lease)))
+}
+
 impl ManagedProcess {
+    /// When the node agent ends the process: a worker after the chosen time, a driver a little
+    /// later, because it then reports the end of the run itself.
+    fn clock_end_millis(&self) -> i64 {
+        let wall = i64::try_from(self.maximum_wall_millis).unwrap_or(i64::MAX);
+        let report = if self.driver_clock.is_some() {
+            report_millis(wall)
+        } else {
+            0
+        };
+        self.started_at_millis
+            .saturating_add(wall)
+            .saturating_add(report)
+    }
+
+    fn may_be_ended_now(&self) -> bool {
+        self.retry_at.is_none_or(|at| Instant::now() >= at)
+    }
+
+    /// Whether the driver has said that its run finished. The program of the user can write that
+    /// file too. This is acceptable only because `upload_end_millis` stays the hard limit.
+    fn has_finished(&self) -> bool {
+        self.finished_file
+            .as_ref()
+            .is_some_and(|file| file.exists())
+    }
+
+    /// When a run that finished in time must have stored its result: at the end of its
+    /// allocation, which nothing on this node can move, and never later than the system would
+    /// end the driver. An allocation that ends with the chosen time leaves no more than the clock.
+    fn upload_end_millis(&self) -> i64 {
+        let guard = clock_guard_seconds(self.maximum_wall_millis).saturating_mul(1_000);
+        self.expires_at_millis
+            .min(self.started_at_millis.saturating_add_unsigned(guard))
+            .max(self.clock_end_millis())
+    }
+
     /// Say why the process ended, in its own log and in that of the node agent.
     fn report(&self, allocation_id: &str, reason: &str) {
         use std::io::Write as _;
@@ -620,20 +796,46 @@ fn allocation_limits(allocation: &NodeAllocation) -> ResourceLimits {
 /// next tick, and that tick can be late while the agent waits for the server.
 const CLOCK_ROOM_SECONDS: u64 = 120;
 
+/// The elapsed time after which the clock must have ended a process.
+fn clock_guard_seconds(maximum_wall_millis: u64) -> u64 {
+    maximum_wall_millis
+        .div_ceil(1_000)
+        .saturating_add(CLOCK_ROOM_SECONDS)
+}
+
 /// The processor time a process can use until shortly after its clock has ended it.
 ///
 /// Processor time adds up over cores, and nothing keeps a process on the cores its run asked
 /// for, so this counts every processor of the machine.
 fn processor_seconds(maximum_wall_millis: u64, processors: u64) -> u64 {
-    maximum_wall_millis
-        .div_ceil(1_000)
-        .saturating_add(CLOCK_ROOM_SECONDS)
-        .saturating_mul(processors.max(1))
+    clock_guard_seconds(maximum_wall_millis).saturating_mul(processors.max(1))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::processor_seconds;
+    use super::{processor_seconds, run_end_millis};
+
+    #[test]
+    fn a_driver_ends_after_the_chosen_time_or_before_its_lease() {
+        let hour = 3_600_000;
+        let start = 1_000_000;
+        // The lease leaves time to start and to report: the chosen time counts, not the lease.
+        assert_eq!(
+            run_end_millis(start, hour as u64, start + hour + 100_000),
+            start + hour
+        );
+        // The lease ends with the chosen time, or was granted some time before the start.
+        assert_eq!(
+            run_end_millis(start, hour as u64, start + hour),
+            start + hour - 10_000
+        );
+        assert_eq!(
+            run_end_millis(start, hour as u64, start + hour - 30_000),
+            start + hour - 40_000
+        );
+        assert_eq!(run_end_millis(start, 1_000, start + 1_000), start + 750);
+        assert_eq!(run_end_millis(start, u64::MAX, i64::MAX), i64::MAX - 10_000);
+    }
 
     #[test]
     fn processor_time_covers_every_core_until_after_the_clock() {

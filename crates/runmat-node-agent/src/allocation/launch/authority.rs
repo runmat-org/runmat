@@ -52,6 +52,8 @@ pub(super) enum ProcessLaunchAuthority<'a> {
         journal: WorkerJournalLaunch,
     },
     Driver {
+        spawn_evidence: &'a ProcessSpawnEvidence,
         clock: DriverClockScope,
+        finished_file: PathBuf,
     },
 }

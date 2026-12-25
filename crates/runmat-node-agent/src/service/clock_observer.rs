@@ -14,20 +14,26 @@ use runmat_process_host::clock::observe_monotonic;
 
 use crate::allocation::DriverClockScope;
 use crate::enrollment::{decode_secret, NodeCredential};
-use crate::{AgentError, AgentResult};
+use crate::{own_state, AgentError, AgentResult};
 use runmat_execution_transport_native::control::{ClockNodeDemandV1, MAX_CLOCK_HEARTBEAT_ITEMS};
 
 pub(super) fn pending_starts(state_directory: &Path) -> AgentResult<Vec<NodeClockStartV1>> {
-    pending::<NodeClockStartV1>(&state_directory.join("clock-observations"))
+    let directory = state_directory.join("clock-observations");
+    own_state(&directory, pending::<NodeClockStartV1>(&directory))
 }
 
 pub(super) fn pending_ends(state_directory: &Path) -> AgentResult<Vec<NodeClockEndV1>> {
-    pending::<NodeClockEndV1>(&state_directory.join("clock-ends"))
+    let directory = state_directory.join("clock-ends");
+    own_state(&directory, pending::<NodeClockEndV1>(&directory))
 }
 
 pub(super) fn pending_release_confirms(state_directory: &Path) -> AgentResult<Vec<[u8; 16]>> {
     let directory = state_directory.join("clock-ends");
-    std::fs::create_dir_all(&directory)?;
+    own_state(&directory, release_confirms(&directory))
+}
+
+fn release_confirms(directory: &Path) -> AgentResult<Vec<[u8; 16]>> {
+    std::fs::create_dir_all(directory)?;
     let mut files = std::fs::read_dir(directory)?
         .map(|entry| entry.map(|value| value.path()))
         .collect::<Result<Vec<_>, _>>()?;
@@ -234,19 +240,45 @@ pub(super) fn observe_ends(
     Ok(())
 }
 
+/// Answer the clock requests of the drivers. A driver whose requests cannot be read is returned
+/// with the reason; the others are answered all the same.
 pub(super) fn observe_starts(
     state_directory: &Path,
     credential: &NodeCredential,
     scopes: &[DriverClockScope],
-) -> AgentResult<()> {
+) -> AgentResult<Vec<(String, AgentError)>> {
     let retained = state_directory.join("clock-observations");
-    std::fs::create_dir_all(&retained)?;
+    let mut occupied = own_state(&retained, count_observations(&retained))?;
+    let signer = EndpointIdentitySigner::from_secret(decode_secret(&credential.identity_secret)?)
+        .map_err(|error| reject(error.to_string()))?;
+    let policy = trust_policy(credential);
+    let mut refused = Vec::new();
+    for scope in scopes {
+        let answered = answer_requests(
+            scope,
+            credential,
+            &retained,
+            &signer,
+            &policy,
+            &mut occupied,
+        );
+        match answered {
+            Ok(()) => {}
+            Err(error @ AgentError::OwnState(..)) => return Err(error),
+            Err(error) => refused.push((scope.allocation_lease_id.clone(), error)),
+        }
+    }
+    Ok(refused)
+}
+
+fn count_observations(retained: &Path) -> AgentResult<usize> {
+    std::fs::create_dir_all(retained)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&retained, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::set_permissions(retained, std::fs::Permissions::from_mode(0o700))?;
     }
-    let mut occupied = std::fs::read_dir(&retained)?
+    let occupied = std::fs::read_dir(retained)?
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .filter(|entry| entry.file_name() != ".pending")
@@ -256,106 +288,112 @@ pub(super) fn observe_starts(
             "node clock observation ownership exceeds checkpoint budget",
         ));
     }
-    let signer = EndpointIdentitySigner::from_secret(decode_secret(&credential.identity_secret)?)
-        .map_err(|error| reject(error.to_string()))?;
-    let policy = trust_policy(credential);
-    for scope in scopes {
-        for file in std::fs::read_dir(&scope.request_directory)? {
-            let file = file?;
-            if file.file_name() == ".pending" {
-                let metadata = std::fs::symlink_metadata(file.path())?;
-                if !metadata.file_type().is_file()
-                    || metadata.len() > MAX_CLOCK_OBSERVATION_WIRE_BYTES as u64
-                {
-                    return Err(reject("clock request has foreign or oversized staging"));
-                }
+    Ok(occupied)
+}
+
+fn answer_requests(
+    scope: &DriverClockScope,
+    credential: &NodeCredential,
+    retained: &Path,
+    signer: &EndpointIdentitySigner,
+    policy: &EndpointTrustPolicy,
+    occupied: &mut usize,
+) -> AgentResult<()> {
+    for file in std::fs::read_dir(&scope.request_directory)? {
+        let file = file?;
+        if file.file_name() == ".pending" {
+            let metadata = std::fs::symlink_metadata(file.path())?;
+            if !metadata.file_type().is_file()
+                || metadata.len() > MAX_CLOCK_OBSERVATION_WIRE_BYTES as u64
+            {
+                return Err(reject("clock request has foreign or oversized staging"));
+            }
+            continue;
+        }
+        if !file.file_type()?.is_file() {
+            return Err(reject("clock request is not an owned regular file"));
+        }
+        let mut bytes = Vec::with_capacity(MAX_CLOCK_OBSERVATION_WIRE_BYTES);
+        std::fs::File::open(file.path())?
+            .by_ref()
+            .take((MAX_CLOCK_OBSERVATION_WIRE_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_CLOCK_OBSERVATION_WIRE_BYTES {
+            return Err(reject("clock request exceeds its control budget"));
+        }
+        let request: NodeClockStartRequestV1 = serde_json::from_slice(&bytes)?;
+        request
+            .validate_shape()
+            .map_err(|error| reject(error.to_string()))?;
+        let encoded = URL_SAFE_NO_PAD.encode(request.observation_id);
+        if file.file_name().to_str() != Some(format!("{encoded}.json").as_str())
+            || request.run_id != scope.run_id
+            || request.driver_allocation_lease_id != scope.allocation_lease_id
+            || request.driver_allocation_fence != scope.allocation_fence
+            || request.driver_process_launch_nonce != scope.process_launch_nonce
+            || request.clock_domain_nonce != scope.clock_domain_nonce
+        {
+            return Err(reject("clock request differs from its live driver owner"));
+        }
+        let retained_path = retained.join(format!("{encoded}.json"));
+        let start = if retained_path.exists() {
+            let saved: NodeClockStartV1 = own_state(&retained_path, bounded_read(&retained_path))?;
+            policy
+                .verify_node_clock_start(&saved, &credential.identity_fingerprint)
+                .map_err(|error| reject(error.to_string()))?;
+            if saved.owner.org_id != credential.org_id
+                || saved.owner.cluster_id != credential.cluster_id
+                || saved.owner.node_id != credential.node_id
+                || saved.owner.identity_public_key != credential.identity_public_key
+                || saved.owner.identity_fingerprint != credential.identity_fingerprint
+                || saved.owner.run_id != scope.run_id
+                || saved.owner.driver_allocation_lease_id != scope.allocation_lease_id
+                || saved.owner.driver_allocation_fence != scope.allocation_fence
+                || saved.owner.observation_id != request.observation_id
+                || saved.owner.driver_process_launch_nonce != scope.process_launch_nonce
+                || saved.owner.clock_domain_nonce != scope.clock_domain_nonce
+            {
+                return Err(reject("clock observation ID was reused across owners"));
+            }
+            saved
+        } else {
+            if *occupied == MAX_CLOCK_OBSERVATIONS_PER_NODE {
+                // Leave the request in place: no work can begin without a
+                // signed reply and an acknowledged pre-dispatch checkpoint.
                 continue;
             }
-            if !file.file_type()?.is_file() {
-                return Err(reject("clock request is not an owned regular file"));
-            }
-            let mut bytes = Vec::with_capacity(MAX_CLOCK_OBSERVATION_WIRE_BYTES);
-            std::fs::File::open(file.path())?
-                .by_ref()
-                .take((MAX_CLOCK_OBSERVATION_WIRE_BYTES + 1) as u64)
-                .read_to_end(&mut bytes)?;
-            if bytes.len() > MAX_CLOCK_OBSERVATION_WIRE_BYTES {
-                return Err(reject("clock request exceeds its control budget"));
-            }
-            let request: NodeClockStartRequestV1 = serde_json::from_slice(&bytes)?;
-            request
-                .validate_shape()
-                .map_err(|error| reject(error.to_string()))?;
-            let encoded = URL_SAFE_NO_PAD.encode(request.observation_id);
-            if file.file_name().to_str() != Some(format!("{encoded}.json").as_str())
-                || request.run_id != scope.run_id
-                || request.driver_allocation_lease_id != scope.allocation_lease_id
-                || request.driver_allocation_fence != scope.allocation_fence
-                || request.driver_process_launch_nonce != scope.process_launch_nonce
-                || request.clock_domain_nonce != scope.clock_domain_nonce
-            {
-                return Err(reject("clock request differs from its live driver owner"));
-            }
-            let retained_path = retained.join(format!("{encoded}.json"));
-            let start = if retained_path.exists() {
-                let saved: NodeClockStartV1 = bounded_read(&retained_path)?;
-                policy
-                    .verify_node_clock_start(&saved, &credential.identity_fingerprint)
-                    .map_err(|error| reject(error.to_string()))?;
-                if saved.owner.org_id != credential.org_id
-                    || saved.owner.cluster_id != credential.cluster_id
-                    || saved.owner.node_id != credential.node_id
-                    || saved.owner.identity_public_key != credential.identity_public_key
-                    || saved.owner.identity_fingerprint != credential.identity_fingerprint
-                    || saved.owner.run_id != scope.run_id
-                    || saved.owner.driver_allocation_lease_id != scope.allocation_lease_id
-                    || saved.owner.driver_allocation_fence != scope.allocation_fence
-                    || saved.owner.observation_id != request.observation_id
-                    || saved.owner.driver_process_launch_nonce != scope.process_launch_nonce
-                    || saved.owner.clock_domain_nonce != scope.clock_domain_nonce
-                {
-                    return Err(reject("clock observation ID was reused across owners"));
-                }
-                saved
-            } else {
-                if occupied == MAX_CLOCK_OBSERVATIONS_PER_NODE {
-                    // Leave the request in place: no work can begin without a
-                    // signed reply and an acknowledged pre-dispatch checkpoint.
-                    continue;
-                }
-                let reading = observe_monotonic()?;
-                let mut start = NodeClockStartV1 {
-                    schema_version: 1,
-                    owner: NodeClockOwnerV1 {
-                        org_id: credential.org_id.clone(),
-                        cluster_id: credential.cluster_id.clone(),
-                        node_id: credential.node_id.clone(),
-                        run_id: scope.run_id.clone(),
-                        driver_allocation_lease_id: scope.allocation_lease_id.clone(),
-                        driver_allocation_fence: scope.allocation_fence,
-                        driver_process_launch_nonce: scope.process_launch_nonce,
-                        observation_id: request.observation_id,
-                        clock_domain_nonce: scope.clock_domain_nonce,
-                        ticks_per_second: reading.ticks_per_second,
-                        identity_public_key: credential.identity_public_key.clone(),
-                        identity_fingerprint: credential.identity_fingerprint.clone(),
-                    },
-                    started_monotonic_ticks: reading.ticks,
-                    signature: Vec::new(),
-                };
-                signer
-                    .sign_node_clock_start(&mut start)
-                    .map_err(|error| reject(error.to_string()))?;
-                publish_json(&retained_path, &start)?;
-                occupied += 1;
-                start
+            let reading = observe_monotonic()?;
+            let mut start = NodeClockStartV1 {
+                schema_version: 1,
+                owner: NodeClockOwnerV1 {
+                    org_id: credential.org_id.clone(),
+                    cluster_id: credential.cluster_id.clone(),
+                    node_id: credential.node_id.clone(),
+                    run_id: scope.run_id.clone(),
+                    driver_allocation_lease_id: scope.allocation_lease_id.clone(),
+                    driver_allocation_fence: scope.allocation_fence,
+                    driver_process_launch_nonce: scope.process_launch_nonce,
+                    observation_id: request.observation_id,
+                    clock_domain_nonce: scope.clock_domain_nonce,
+                    ticks_per_second: reading.ticks_per_second,
+                    identity_public_key: credential.identity_public_key.clone(),
+                    identity_fingerprint: credential.identity_fingerprint.clone(),
+                },
+                started_monotonic_ticks: reading.ticks,
+                signature: Vec::new(),
             };
-            publish_json(
-                &scope.receipt_directory.join(format!("{encoded}.json")),
-                &start,
-            )?;
-            std::fs::remove_file(file.path())?;
-        }
+            signer
+                .sign_node_clock_start(&mut start)
+                .map_err(|error| reject(error.to_string()))?;
+            own_state(&retained_path, publish_json(&retained_path, &start))?;
+            *occupied += 1;
+            start
+        };
+        publish_json(
+            &scope.receipt_directory.join(format!("{encoded}.json")),
+            &start,
+        )?;
+        std::fs::remove_file(file.path())?;
     }
     Ok(())
 }
