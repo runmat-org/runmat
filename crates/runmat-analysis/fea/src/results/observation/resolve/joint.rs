@@ -219,7 +219,9 @@ impl Joint<'_> {
                 self.touch_faces(&mut reach, second)?;
                 self.decide(&reach)
             }
-            // A probed node belongs to no body; one on the joint has no side.
+            // The mesh node at a point reads the first side, as a point on the joint does.
+            ObservationTarget::Point { .. } => Ok(Side::First),
+            // A selected node belongs to no body; one on the joint has no side.
             _ => {
                 self.refuse_joint_nodes(target)?;
                 Ok(Side::First)

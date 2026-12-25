@@ -261,6 +261,34 @@ fn steady_outputs_read_each_body_on_its_own_side_in_either_order() {
 }
 
 #[test]
+fn a_mesh_node_on_the_joint_reads_the_first_side() {
+    let transfer = ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H));
+    for order in [["lower", "upper"], ["upper", "lower"]] {
+        let (mesh, input) = stack(order, transfer);
+        let nodes = AnalysisProjection::derive(&mesh).unwrap().nodes;
+        let position = nodes
+            .iter()
+            .map(|node| node.coordinates_m)
+            .find(|position| (position.canonical_value()[1] - SPLIT).abs() < 1e-12)
+            .unwrap();
+        // Nodal output at the point, not an interpolation in the element that holds it.
+        let ObservationRequest::Field(mut spec) = temperature("node", body(order[0]), None) else {
+            unreachable!()
+        };
+        spec.target = ObservationTarget::Point { position };
+        let results = observe(&mesh, &input, vec![ObservationRequest::Probe(spec)]);
+        let [k_bottom, k_top] = order.map(conductivity);
+        let q = (HOT - COLD) / (SPLIT / k_bottom + 1.0 / H + (1.0 - SPLIT) / k_top);
+        let expected = if order[0] == "lower" {
+            HOT - q * SPLIT / k_bottom
+        } else {
+            COLD + q * (1.0 - SPLIT) / k_top
+        };
+        close(&results[0], expected, 1e-7 * HOT);
+    }
+}
+
+#[test]
 fn transient_outputs_follow_a_block_charging_through_the_joint() {
     // The bottom block is held at HOT and the top one is insulated, both nearly isothermal, so
     // the top block follows rho c L dT/dt = h (HOT - T). Backward Euler multiplies the remaining
