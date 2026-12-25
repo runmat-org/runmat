@@ -93,6 +93,7 @@ async fn mixed_recovery_uses_exact_encryption_purposes_and_reencrypts_alias_chan
         requested_outputs: 1,
     };
     let control = FakeControl {
+        worker: None,
         bootstrap: unused_bootstrap(),
         state: Mutex::new(FakeState::default()),
     };
@@ -217,6 +218,7 @@ async fn scheduler_and_physical_roots_survive_one_serialized_publication_sequenc
         requested_outputs: 1,
     };
     let control = FakeControl {
+        worker: None,
         bootstrap: unused_bootstrap(),
         state: Mutex::new(FakeState::default()),
     };

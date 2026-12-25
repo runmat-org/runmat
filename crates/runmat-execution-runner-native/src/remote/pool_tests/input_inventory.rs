@@ -10,6 +10,8 @@ struct InputWorker {
 
 #[async_trait]
 impl RemoteWorkerChannel for InputWorker {
+    no_worker_requests!();
+
     async fn authenticated_physical_retirement(
         &self,
         request: &runmat_execution_runner::AttemptRequest,
@@ -63,20 +65,31 @@ impl RemoteWorkerChannel for InputWorker {
             complete: true,
         })
     }
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
-        Ok(AttemptReport::Succeeded {
-            result: AttemptSuccess::new(
-                &attempt.scheduling,
-                vec![ValuePayload::Inline(Box::new(InlineValue::String(
-                    "scoped".into(),
-                )))],
-                Vec::new(),
-                1,
-                0,
-                0,
-            )
-            .unwrap(),
-        })
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        _console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
+        let request = attempt.scheduling.clone();
+        let report: NativeExecutionResult<AttemptReport> = async move {
+            Ok(AttemptReport::Succeeded {
+                result: AttemptSuccess::new(
+                    &attempt.scheduling,
+                    vec![ValuePayload::Inline(Box::new(InlineValue::String(
+                        "scoped".into(),
+                    )))],
+                    Vec::new(),
+                    1,
+                    0,
+                    0,
+                )
+                .unwrap(),
+            })
+        }
+        .await;
+        Ok(runmat_execution_runner::port::BackendReport::for_request(
+            &request, report?,
+        ))
     }
     async fn cancel(
         &self,

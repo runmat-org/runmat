@@ -8,6 +8,8 @@ struct DeliveryWorker {
 
 #[async_trait]
 impl RemoteWorkerChannel for DeliveryWorker {
+    no_worker_requests!();
+
     async fn authenticated_physical_retirement(
         &self,
         request: &runmat_execution_runner::AttemptRequest,
@@ -58,19 +60,30 @@ impl RemoteWorkerChannel for DeliveryWorker {
     async fn drain(&self) -> NativeExecutionResult<()> {
         self.original.drain().await
     }
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
-        let mut report = self.original.execute(attempt).await?;
-        if self.foreign_accounting {
-            let AttemptReport::Succeeded { result } = &mut report else {
-                unreachable!()
-            };
-            let AttemptSuccess::Values { resources, .. } = result else {
-                panic!("value accounting fixture")
-            };
-            resources.as_mut().unwrap().worker_id =
-                WorkerId::derive(&[b"foreign-delivery-accounting"]);
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        _console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
+        let request = attempt.scheduling.clone();
+        let report: NativeExecutionResult<AttemptReport> = async move {
+            let mut report = self.original.execute(attempt).await?;
+            if self.foreign_accounting {
+                let AttemptReport::Succeeded { result } = &mut report else {
+                    unreachable!()
+                };
+                let AttemptSuccess::Values { resources, .. } = result else {
+                    panic!("value accounting fixture")
+                };
+                resources.as_mut().unwrap().worker_id =
+                    WorkerId::derive(&[b"foreign-delivery-accounting"]);
+            }
+            Ok(report)
         }
-        Ok(report)
+        .await;
+        Ok(runmat_execution_runner::port::BackendReport::for_request(
+            &request, report?,
+        ))
     }
     async fn download_object(
         &self,

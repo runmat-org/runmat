@@ -24,7 +24,8 @@ use runmat_execution_artifact::{
 use runmat_execution_transport_native::control::{
     CheckpointDisposition, DriverArtifactDownload, DriverArtifactKind, DriverAuthority,
     DriverBootstrap, DriverControlPlane, DriverHeartbeat, DriverRunTarget, DriverRunTransition,
-    StoreDriverArtifact, StoredDriverArtifact,
+    DriverWorkerAllocation, DriverWorkerPool, ResourceRequest, StoreDriverArtifact,
+    StoredDriverArtifact,
 };
 use runmat_execution_transport_native::identity::EndpointIdentityMaterial;
 use runmat_execution_transport_native::{TransportError, TransportResult};
@@ -108,6 +109,7 @@ struct FakeStoredArtifact {
 
 struct FakeControl {
     bootstrap: DriverBootstrap,
+    worker: Option<DriverWorkerAllocation>,
     state: Mutex<FakeState>,
 }
 
@@ -257,6 +259,49 @@ impl DriverControlPlane for FakeControl {
         state
             .transitions
             .push((transition.target, transition.result_artifact_id));
+        Ok(())
+    }
+
+    async fn resize_workers(
+        &self,
+        _authority: &DriverAuthority,
+        expected_generation: u64,
+        desired_workers: u32,
+        resources: ResourceRequest,
+    ) -> TransportResult<DriverWorkerPool> {
+        Ok(DriverWorkerPool {
+            generation: expected_generation + 1,
+            desired_workers,
+            resources,
+            workers: self
+                .worker
+                .iter()
+                .take(desired_workers as usize)
+                .cloned()
+                .collect(),
+        })
+    }
+
+    async fn list_workers(
+        &self,
+        _authority: &DriverAuthority,
+    ) -> TransportResult<DriverWorkerPool> {
+        Ok(DriverWorkerPool {
+            generation: 1,
+            desired_workers: self.bootstrap.desired_worker_count,
+            resources: self.bootstrap.worker_resources.clone(),
+            workers: self.worker.iter().cloned().collect(),
+        })
+    }
+
+    async fn authorize_worker(
+        &self,
+        _authority: &DriverAuthority,
+        _allocation_lease_id: &str,
+        _endpoint_fingerprint: &str,
+        _run_key_envelope: &[u8],
+        _ready_v1: bool,
+    ) -> TransportResult<()> {
         Ok(())
     }
 }
@@ -550,9 +595,7 @@ async fn a_driver_reports_the_end_of_its_cluster_time() {
             finished_file: Some(finished.clone()),
             usage_fails,
             fail_store_at,
-            server: FakeServer::default(),
-            refused: false,
-            reported: false,
+            ..RunEnd::default()
         };
         let (control, run_key) =
             drive_encrypted_request(run_id, bundle, None, Some(program.callable), end).await;
@@ -670,6 +713,7 @@ async fn remote_driver_commits_verified_externalized_results() {
             desired_worker_count: 0,
             worker_resources: resource_request(),
         },
+        worker: None,
         state: Mutex::new(FakeState::default()),
     };
     let run_key = RunKeyMaterial::from_entropy([41; 32]).unwrap();
@@ -727,6 +771,7 @@ async fn driver_wraps_inline_graph_result_in_the_terminal_envelope() {
     let run_id = "run-inline-graph-result";
     let control = FakeControl {
         bootstrap: unused_bootstrap(),
+        worker: None,
         state: Mutex::new(FakeState::default()),
     };
     let config = RemoteDriverConfig {
@@ -826,6 +871,7 @@ async fn cancelled_console_free_completion_does_not_publish_a_result() {
                 desired_worker_count: 0,
                 worker_resources: resource_request(),
             },
+            worker: None,
             state: Mutex::new(FakeState::default()),
         };
         let mut result =
@@ -888,6 +934,7 @@ async fn replacement_restores_a_verified_run_scoped_object_closure() {
     .collect::<BTreeMap<_, _>>();
     let control = FakeControl {
         bootstrap: unused_bootstrap(),
+        worker: None,
         state: Mutex::new(FakeState {
             artifact_kinds: encrypted
                 .keys()
@@ -970,6 +1017,7 @@ async fn recovery_publication_commits_objects_then_catalog_then_checkpoint() {
     };
     let control = FakeControl {
         bootstrap: unused_bootstrap(),
+        worker: None,
         state: Mutex::new(FakeState::default()),
     };
     let first = result_object(run_id, b"first transaction object");
@@ -1489,7 +1537,8 @@ async fn run_encrypted_remote_request_with_prior_sequence(
     outputs.response
 }
 
-/// How the cluster time of a driven run ends, and which calls to the server then fail.
+/// What a driven run gets from the server, how its cluster time ends, and which calls to
+/// the server then fail.
 #[derive(Default)]
 struct RunEnd {
     millis: Option<u64>,
@@ -1501,6 +1550,9 @@ struct RunEnd {
     refused: bool,
     /// The driver fails and reports it.
     reported: bool,
+    /// The server's address and the one worker it gives the run.
+    worker: Option<(String, DriverWorkerAllocation)>,
+    console: Option<runmat_execution::console::ConsoleLimits>,
 }
 
 async fn drive_encrypted_request(
@@ -1523,7 +1575,7 @@ async fn drive_encrypted_request(
     let mut bundle_bytes = Vec::new();
     write_bundle(&bundle, &mut bundle_bytes, ArchiveLimits::default()).unwrap();
     let descriptor_contract = ProgramExecutionDescriptor {
-        console: None,
+        console: end.console,
         environment: runmat_execution::EnvironmentSnapshot::new(
             bundle.manifest.portable_environment.clone(),
         )
@@ -1582,7 +1634,10 @@ async fn drive_encrypted_request(
         1
     };
     let authority = DriverAuthority {
-        server_url: "https://control.invalid".into(),
+        server_url: end
+            .worker
+            .as_ref()
+            .map_or_else(|| "https://control.invalid".into(), |(url, _)| url.clone()),
         run_id: run_id.into(),
         org_id: test_org_id(),
         project_id: "project-1".into(),
@@ -1627,9 +1682,10 @@ async fn drive_encrypted_request(
             cancellation_requested: false,
             driver_resources: driver_resource_request(),
             driver_accelerator_devices: Vec::new(),
-            desired_worker_count: 0,
+            desired_worker_count: u32::from(end.worker.is_some()),
             worker_resources: resource_request(),
         },
+        worker: end.worker.map(|(_, worker)| worker),
         state: Mutex::new(FakeState {
             downloads: downloads
                 .iter()
@@ -1667,8 +1723,8 @@ async fn drive_encrypted_request(
     (control, run_key)
 }
 
-fn resource_request() -> runmat_execution_transport_native::control::ResourceRequest {
-    runmat_execution_transport_native::control::ResourceRequest {
+fn resource_request() -> ResourceRequest {
+    ResourceRequest {
         cpu_millicores: 1_000,
         memory_bytes: 1 << 30,
         scratch_bytes: 1 << 30,
@@ -1677,7 +1733,7 @@ fn resource_request() -> runmat_execution_transport_native::control::ResourceReq
     }
 }
 
-fn driver_resource_request() -> runmat_execution_transport_native::control::ResourceRequest {
+fn driver_resource_request() -> ResourceRequest {
     let mut resources = resource_request();
     resources.memory_bytes =
         runmat_execution::resource::remote_driver_memory_bytes(resources.memory_bytes).unwrap();
@@ -1815,3 +1871,4 @@ fn unused_bootstrap() -> DriverBootstrap {
 }
 
 mod environment;
+mod worker_console;

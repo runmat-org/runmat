@@ -73,13 +73,17 @@ impl RemoteWorkerChannel for ObservedRemoteChannel {
         self.inner.download_object(reference).await
     }
 
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
         self.executions.fetch_add(1, Ordering::AcqRel);
         self.attempt_ids
             .lock()
             .expect("observed attempt registry poisoned")
             .push(attempt.scheduling.id);
-        let report = self.inner.execute(attempt).await;
+        let report = self.inner.execute_observed(attempt, console_budget).await;
         if self.hold_report {
             self.report_ready.notify_one();
             self.release_report.notified().await;
@@ -104,11 +108,42 @@ impl RemoteWorkerChannel for ObservedRemoteChannel {
         self.inner.acknowledge_physical_retirement(request).await
     }
 
+    fn stop_restoring(&self) {
+        self.inner.stop_restoring();
+    }
+
     fn drain_progress(
         &self,
         attempt_id: AttemptId,
     ) -> Vec<runmat_execution_runner_native::ProgramProgress> {
         self.inner.drain_progress(attempt_id)
+    }
+
+    fn drain_collective_requests(
+        &self,
+        attempt_id: AttemptId,
+    ) -> Vec<runmat_execution::CollectiveRequest> {
+        self.inner.drain_collective_requests(attempt_id)
+    }
+
+    fn drain_fea_calls(
+        &self,
+        attempt_id: AttemptId,
+    ) -> Vec<runmat_execution_runner_native::fea_proxy::Call> {
+        self.inner.drain_fea_calls(attempt_id)
+    }
+
+    fn drain_secret_calls(
+        &self,
+        attempt_id: AttemptId,
+    ) -> Vec<runmat_execution_runner_native::SecretWire> {
+        self.inner.drain_secret_calls(attempt_id)
+    }
+
+    fn verified_software_capabilities(
+        &self,
+    ) -> Option<std::collections::BTreeSet<runmat_execution::resource::Capability>> {
+        self.inner.verified_software_capabilities()
     }
 
     async fn cancel(

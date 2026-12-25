@@ -106,6 +106,10 @@ impl AuthenticatedPhysicalRetirement {
 ///
 /// Implementations may use pinned QUIC or the opaque relay, but must preserve
 /// the same encrypted application protocol and fencing semantics.
+///
+/// A method has a default only if that default is an error. A default that
+/// dropped what it was given or returned nothing would let a channel that wraps
+/// another one lose data without a message, so those methods have none.
 #[async_trait]
 pub trait RemoteWorkerChannel: Send + Sync {
     fn node_identity(&self) -> &str;
@@ -119,9 +123,7 @@ pub trait RemoteWorkerChannel: Send + Sync {
     async fn describe_worker(&self) -> NativeExecutionResult<WorkerSpec>;
 
     /// Present only after exact encrypted ReadyV1 validation by this route.
-    fn verified_software_capabilities(&self) -> Option<BTreeSet<Capability>> {
-        None
-    }
+    fn verified_software_capabilities(&self) -> Option<BTreeSet<Capability>>;
 
     async fn install_bundle(
         &self,
@@ -171,29 +173,26 @@ pub trait RemoteWorkerChannel: Send + Sync {
         ))
     }
 
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport>;
-
+    /// Run one attempt and return its report with the console output it wrote.
+    /// `console_budget` is present exactly when the task asks for its console.
     /// Terminal evidence uses the scheduler's existing canonical report owner.
     async fn execute_observed(
         &self,
         attempt: RemoteAttempt,
-        _console_budget: Option<runmat_execution::console::ConsoleBudget>,
-    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
-        let request = attempt.scheduling.clone();
-        let report = self.execute(attempt).await?;
-        Ok(runmat_execution_runner::port::BackendReport::for_request(
-            &request, report,
-        ))
+        console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport>;
+
+    /// Run an attempt whose task doesn't ask for its console.
+    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
+        Ok(self.execute_observed(attempt, None).await?.report)
     }
 
-    /// A non-QUIC implementation has no authority to certify physical owner
+    /// `None` from a channel that has no authority to certify physical owner
     /// retirement. Control acknowledgements and ordinary reports are insufficient.
     async fn authenticated_physical_retirement(
         &self,
-        _request: &AttemptRequest,
-    ) -> NativeExecutionResult<Option<AuthenticatedPhysicalRetirement>> {
-        Ok(None)
-    }
+        request: &AttemptRequest,
+    ) -> NativeExecutionResult<Option<AuthenticatedPhysicalRetirement>>;
 
     /// Consume the original worker's retained reservation after exact proof;
     /// the loss-recovery path calls this after scheduler acceptance. Ordinary
@@ -219,24 +218,18 @@ pub trait RemoteWorkerChannel: Send + Sync {
 
     fn drain_progress(
         &self,
-        _attempt_id: runmat_execution::identity::AttemptId,
-    ) -> Vec<ProgramProgress> {
-        Vec::new()
-    }
+        attempt_id: runmat_execution::identity::AttemptId,
+    ) -> Vec<ProgramProgress>;
 
     fn drain_collective_requests(
         &self,
-        _attempt_id: runmat_execution::identity::AttemptId,
-    ) -> Vec<runmat_execution::CollectiveRequest> {
-        Vec::new()
-    }
+        attempt_id: runmat_execution::identity::AttemptId,
+    ) -> Vec<runmat_execution::CollectiveRequest>;
 
     fn drain_fea_calls(
         &self,
-        _attempt_id: runmat_execution::identity::AttemptId,
-    ) -> Vec<crate::fea_proxy::Call> {
-        Vec::new()
-    }
+        attempt_id: runmat_execution::identity::AttemptId,
+    ) -> Vec<crate::fea_proxy::Call>;
 
     async fn complete_fea_call(
         &self,
@@ -252,10 +245,8 @@ pub trait RemoteWorkerChannel: Send + Sync {
     /// Secret vault requests the attempt's worker has sent its driver.
     fn drain_secret_calls(
         &self,
-        _attempt_id: runmat_execution::identity::AttemptId,
-    ) -> Vec<crate::protocol::SecretWire> {
-        Vec::new()
-    }
+        attempt_id: runmat_execution::identity::AttemptId,
+    ) -> Vec<crate::protocol::SecretWire>;
 
     async fn complete_secret_call(
         &self,
@@ -288,7 +279,7 @@ pub trait RemoteWorkerChannel: Send + Sync {
 
     /// The worker is no longer needed, so a lost connection isn't restored.
     /// Requests that wait for that end at once.
-    fn stop_restoring(&self) {}
+    fn stop_restoring(&self);
 
     async fn drain(&self) -> NativeExecutionResult<()>;
 }

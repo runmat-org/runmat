@@ -1,11 +1,9 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use futures::{SinkExt as _, StreamExt as _};
 use runmat_analysis_execution::StructuralStudyWorkloads;
 use runmat_analysis_fea::execution::{
     AnalysisWorkKind, StructuralTransientBlockPlan, StructuralTransientWorkload,
@@ -15,7 +13,7 @@ use runmat_analysis_fea::solve::transient::StructuralTimeStepPolicy;
 use runmat_analysis_fea::ComputeBackend;
 use runmat_execution::resource::ResourceInventory;
 use runmat_execution::security::{
-    EndpointIdentityEvidence, EndpointIdentitySigner, EndpointRecipientKey, ExecutionTrustTier,
+    EndpointIdentityEvidence, EndpointRecipientKey, ExecutionTrustTier,
     WorkerTreeRetirementEvidenceV1,
 };
 use runmat_execution::{Digest, ProgramRevision};
@@ -45,6 +43,7 @@ use super::checkpoint::RemoteDriverCheckpoint;
 use super::config::RemoteDriverConfig;
 use super::crypto::{ciphertext_digest, open_object, project_revision_identity, seal_object};
 use super::test_ids::worker_allocation;
+use super::test_worker::RelayServer;
 use super::worker_attempt_journal::WorkerAttemptJournalOwner;
 use super::worker_entry::RemoteWorkerRelayRequest;
 use super::worker_env::session_id;

@@ -278,7 +278,7 @@ pub use program_object_source::NativeProgramObjectSource;
 pub use program_session::{
     NativeProgramCompletion, NativeProgramFailure, NativeProgramSession, NativeProgramTask,
 };
-pub use protocol::{ProgramProgress, WorkerProcessMessage, WorkerResponse};
+pub use protocol::{ProgramProgress, SecretWire, WorkerProcessMessage, WorkerResponse};
 pub use remote::structural_study::{execute_study_root_on_pool, RemoteStudyRootOutcome};
 pub use remote::{
     run_remote_driver_from_env, run_remote_meshing_worker_quic, run_remote_worker_from_env,

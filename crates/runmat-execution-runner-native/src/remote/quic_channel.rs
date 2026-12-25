@@ -535,10 +535,6 @@ impl RemoteWorkerChannel for QuicRemoteWorkerChannel {
         }
     }
 
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
-        Ok(self.execute_observed(attempt, None).await?.report)
-    }
-
     async fn execute_observed(
         &self,
         attempt: RemoteAttempt,

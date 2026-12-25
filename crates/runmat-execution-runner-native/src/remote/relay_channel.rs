@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use runmat_execution::Digest;
-use runmat_execution_runner::{AttemptReport, AttemptRequest, WorkerSpec};
+use runmat_execution_runner::{AttemptRequest, WorkerSpec};
 use runmat_execution_transport_native::frame::FrameLimits;
 
 use super::resumable_route::{
@@ -123,8 +123,14 @@ impl RemoteWorkerChannel for RelayRemoteWorkerChannel {
             .await
     }
 
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
-        self.protocol.execute(attempt).await
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
+        self.protocol
+            .execute_observed(attempt, console_budget)
+            .await
     }
 
     async fn authenticated_physical_retirement(

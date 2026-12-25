@@ -42,6 +42,48 @@ use super::{
 };
 use crate::{NativeExecutionResult, NativeProgramFailure};
 
+/// The part of a channel for test workers that never ask their driver for anything.
+macro_rules! no_worker_requests {
+    () => {
+        no_worker_requests!(except capabilities);
+
+        fn verified_software_capabilities(&self) -> Option<BTreeSet<Capability>> {
+            None
+        }
+    };
+    (except capabilities) => {
+        fn stop_restoring(&self) {}
+
+        fn drain_progress(
+            &self,
+            _: runmat_execution::identity::AttemptId,
+        ) -> Vec<crate::ProgramProgress> {
+            Vec::new()
+        }
+
+        fn drain_collective_requests(
+            &self,
+            _: runmat_execution::identity::AttemptId,
+        ) -> Vec<runmat_execution::CollectiveRequest> {
+            Vec::new()
+        }
+
+        fn drain_fea_calls(
+            &self,
+            _: runmat_execution::identity::AttemptId,
+        ) -> Vec<crate::fea_proxy::Call> {
+            Vec::new()
+        }
+
+        fn drain_secret_calls(
+            &self,
+            _: runmat_execution::identity::AttemptId,
+        ) -> Vec<crate::protocol::SecretWire> {
+            Vec::new()
+        }
+    };
+}
+
 #[path = "pool_tests/source_lifetime.rs"]
 mod source_lifetime;
 
@@ -128,6 +170,8 @@ struct CompiledSpmdProgram {
 
 #[async_trait]
 impl RemoteWorkerChannel for ExecutingWorker {
+    no_worker_requests!();
+
     async fn authenticated_physical_retirement(
         &self,
         request: &runmat_execution_runner::AttemptRequest,
@@ -180,38 +224,49 @@ impl RemoteWorkerChannel for ExecutingWorker {
         })
     }
 
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
-        let super::RemoteAttemptProgram::Direct(program) = attempt.program else {
-            return Err(crate::NativeExecutionError::Protocol(
-                "direct pool fixture received a graph attempt".into(),
-            ));
-        };
-        let assignment = program.assignment.clone().ok_or_else(|| {
-            crate::NativeExecutionError::Protocol(
-                "remote execution request is missing scheduler placement".into(),
-            )
-        })?;
-        self.assignments
-            .lock()
-            .expect("assignment observations poisoned")
-            .push(assignment);
-        let response = tokio::task::spawn_blocking(move || {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("isolated worker runtime")
-                .block_on(crate::execute_host_program_request(*program))
-        })
-        .await
-        .map_err(|error| {
-            crate::NativeExecutionError::Protocol(format!(
-                "isolated remote worker did not complete: {error}"
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        _console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
+        let request = attempt.scheduling.clone();
+        let report: NativeExecutionResult<AttemptReport> = async move {
+            let super::RemoteAttemptProgram::Direct(program) = attempt.program else {
+                return Err(crate::NativeExecutionError::Protocol(
+                    "direct pool fixture received a graph attempt".into(),
+                ));
+            };
+            let assignment = program.assignment.clone().ok_or_else(|| {
+                crate::NativeExecutionError::Protocol(
+                    "remote execution request is missing scheduler placement".into(),
+                )
+            })?;
+            self.assignments
+                .lock()
+                .expect("assignment observations poisoned")
+                .push(assignment);
+            let response = tokio::task::spawn_blocking(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("isolated worker runtime")
+                    .block_on(crate::execute_host_program_request(*program))
+            })
+            .await
+            .map_err(|error| {
+                crate::NativeExecutionError::Protocol(format!(
+                    "isolated remote worker did not complete: {error}"
+                ))
+            })?;
+            Ok(super::worker_execution::report(
+                &attempt.scheduling,
+                response,
+                1,
             ))
-        })?;
-        Ok(super::worker_execution::report(
-            &attempt.scheduling,
-            response,
-            1,
+        }
+        .await;
+        Ok(runmat_execution_runner::port::BackendReport::for_request(
+            &request, report?,
         ))
     }
 
@@ -230,6 +285,8 @@ impl RemoteWorkerChannel for ExecutingWorker {
 
 #[async_trait]
 impl RemoteWorkerChannel for FailingRouteWorker {
+    no_worker_requests!();
+
     async fn authenticated_physical_retirement(
         &self,
         request: &runmat_execution_runner::AttemptRequest,
@@ -290,26 +347,37 @@ impl RemoteWorkerChannel for FailingRouteWorker {
         })
     }
 
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
-        if self.fail_execute {
-            Err(crate::NativeExecutionError::Protocol(
-                "fixture route failed".into(),
-            ))
-        } else {
-            Ok(AttemptReport::Succeeded {
-                result: AttemptSuccess::new(
-                    &attempt.scheduling,
-                    vec![ValuePayload::Inline(Box::new(InlineValue::String(
-                        attempt.scheduling.worker_id.to_string().into(),
-                    )))],
-                    Vec::new(),
-                    1,
-                    0,
-                    0,
-                )
-                .unwrap(),
-            })
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        _console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
+        let request = attempt.scheduling.clone();
+        let report: NativeExecutionResult<AttemptReport> = async move {
+            if self.fail_execute {
+                Err(crate::NativeExecutionError::Protocol(
+                    "fixture route failed".into(),
+                ))
+            } else {
+                Ok(AttemptReport::Succeeded {
+                    result: AttemptSuccess::new(
+                        &attempt.scheduling,
+                        vec![ValuePayload::Inline(Box::new(InlineValue::String(
+                            attempt.scheduling.worker_id.to_string().into(),
+                        )))],
+                        Vec::new(),
+                        1,
+                        0,
+                        0,
+                    )
+                    .unwrap(),
+                })
+            }
         }
+        .await;
+        Ok(runmat_execution_runner::port::BackendReport::for_request(
+            &request, report?,
+        ))
     }
 
     async fn cancel(
@@ -333,6 +401,8 @@ impl RemoteWorkerChannel for FailingRouteWorker {
 
 #[async_trait]
 impl RemoteWorkerChannel for ResultObjectWorker {
+    no_worker_requests!();
+
     async fn authenticated_physical_retirement(
         &self,
         request: &runmat_execution_runner::AttemptRequest,
@@ -385,18 +455,29 @@ impl RemoteWorkerChannel for ResultObjectWorker {
         })
     }
 
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
-        Ok(AttemptReport::Succeeded {
-            result: AttemptSuccess::new(
-                &attempt.scheduling,
-                vec![ValuePayload::Object(Box::new(self.reference.clone()))],
-                vec![self.reference.clone()],
-                1,
-                self.reference.encoded_length,
-                0,
-            )
-            .unwrap(),
-        })
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        _console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
+        let request = attempt.scheduling.clone();
+        let report: NativeExecutionResult<AttemptReport> = async move {
+            Ok(AttemptReport::Succeeded {
+                result: AttemptSuccess::new(
+                    &attempt.scheduling,
+                    vec![ValuePayload::Object(Box::new(self.reference.clone()))],
+                    vec![self.reference.clone()],
+                    1,
+                    self.reference.encoded_length,
+                    0,
+                )
+                .unwrap(),
+            })
+        }
+        .await;
+        Ok(runmat_execution_runner::port::BackendReport::for_request(
+            &request, report?,
+        ))
     }
 
     async fn download_object(
@@ -430,6 +511,8 @@ impl RemoteWorkerChannel for ResultObjectWorker {
 
 #[async_trait]
 impl RemoteWorkerChannel for FakeWorker {
+    no_worker_requests!();
+
     async fn authenticated_physical_retirement(
         &self,
         request: &runmat_execution_runner::AttemptRequest,
@@ -464,29 +547,40 @@ impl RemoteWorkerChannel for FakeWorker {
         Ok(bundle_receipt(bundle_digest, bundle))
     }
 
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
-        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
-        self.maximum_active.fetch_max(active, Ordering::SeqCst);
-        if let Some(gate) = &self.start_gate {
-            gate.arrive_and_wait().await;
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        _console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
+        let request = attempt.scheduling.clone();
+        let report: NativeExecutionResult<AttemptReport> = async move {
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.maximum_active.fetch_max(active, Ordering::SeqCst);
+            if let Some(gate) = &self.start_gate {
+                gate.arrive_and_wait().await;
+            }
+            let report = tokio::select! {
+                () = tokio::time::sleep(self.delay) => AttemptReport::Succeeded {
+                    result: AttemptSuccess::new(
+                        &attempt.scheduling,
+                        vec![ValuePayload::Inline(Box::new(InlineValue::String(
+                            attempt.scheduling.worker_id.to_string().into(),
+                        )))],
+                        Vec::new(),
+                        1,
+                        0,
+                        0,
+                    ).unwrap(),
+                },
+                () = self.cancellation_signal.notified() => AttemptReport::Cancelled,
+            };
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Ok(report)
         }
-        let report = tokio::select! {
-            () = tokio::time::sleep(self.delay) => AttemptReport::Succeeded {
-                result: AttemptSuccess::new(
-                    &attempt.scheduling,
-                    vec![ValuePayload::Inline(Box::new(InlineValue::String(
-                        attempt.scheduling.worker_id.to_string().into(),
-                    )))],
-                    Vec::new(),
-                    1,
-                    0,
-                    0,
-                ).unwrap(),
-            },
-            () = self.cancellation_signal.notified() => AttemptReport::Cancelled,
-        };
-        self.active.fetch_sub(1, Ordering::SeqCst);
-        Ok(report)
+        .await;
+        Ok(runmat_execution_runner::port::BackendReport::for_request(
+            &request, report?,
+        ))
     }
 
     async fn activate_bundle(

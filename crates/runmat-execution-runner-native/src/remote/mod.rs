@@ -88,4 +88,6 @@ mod relay_cut_tests;
 #[cfg(test)]
 pub(crate) mod test_ids;
 #[cfg(test)]
+mod test_worker;
+#[cfg(test)]
 mod tests;

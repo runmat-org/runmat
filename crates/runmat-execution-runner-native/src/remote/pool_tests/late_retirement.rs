@@ -43,6 +43,8 @@ struct LateProofWorker {
 
 #[async_trait]
 impl RemoteWorkerChannel for LateProofWorker {
+    no_worker_requests!(except capabilities);
+
     async fn authenticated_physical_retirement(
         &self,
         request: &runmat_execution_runner::AttemptRequest,
@@ -133,27 +135,35 @@ impl RemoteWorkerChannel for LateProofWorker {
     ) -> NativeExecutionResult<Vec<u8>> {
         self.original.download_object(reference).await
     }
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        _: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
         self.executions.fetch_add(1, Ordering::AcqRel);
-        match self.answer {
-            Answer::Original => self.original.execute(attempt).await,
-            Answer::OwnError => Ok(AttemptReport::RuntimeFailed {
+        let request = attempt.scheduling.clone();
+        let report = match self.answer {
+            Answer::Original => self.original.execute(attempt).await?,
+            Answer::OwnError => AttemptReport::RuntimeFailed {
                 failure: own_error(),
-            }),
-            Answer::Infrastructure => Ok(AttemptReport::Failed {
+            },
+            Answer::Infrastructure => AttemptReport::Failed {
                 kind: runmat_execution_runner::AttemptFailureKind::Infrastructure,
                 message: "fixture infrastructure failed".into(),
-            }),
-            Answer::Ranks => Ok(AttemptReport::Succeeded {
+            },
+            Answer::Ranks => AttemptReport::Succeeded {
                 result: AttemptSuccess::Spmd {
                     outputs: vec![None],
                 },
-            }),
+            },
             Answer::UntilCancelled => {
                 self.cancelled.notified().await;
-                Ok(AttemptReport::Cancelled)
+                AttemptReport::Cancelled
             }
-        }
+        };
+        Ok(runmat_execution_runner::port::BackendReport::for_request(
+            &request, report,
+        ))
     }
 }
 

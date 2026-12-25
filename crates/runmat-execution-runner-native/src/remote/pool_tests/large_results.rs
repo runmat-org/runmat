@@ -16,6 +16,8 @@ struct ManyObjectsWorker {
 
 #[async_trait]
 impl RemoteWorkerChannel for ManyObjectsWorker {
+    no_worker_requests!();
+
     async fn authenticated_physical_retirement(
         &self,
         request: &runmat_execution_runner::AttemptRequest,
@@ -56,7 +58,11 @@ impl RemoteWorkerChannel for ManyObjectsWorker {
     ) -> NativeExecutionResult<super::super::RemoteValueReceipt> {
         panic!("the task has no input values")
     }
-    async fn execute(&self, attempt: RemoteAttempt) -> NativeExecutionResult<AttemptReport> {
+    async fn execute_observed(
+        &self,
+        attempt: RemoteAttempt,
+        _: Option<runmat_execution::console::ConsoleBudget>,
+    ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
         let references = self
             .objects
             .iter()
@@ -66,7 +72,7 @@ impl RemoteWorkerChannel for ManyObjectsWorker {
             .iter()
             .map(|reference| reference.encoded_length)
             .sum();
-        Ok(AttemptReport::Succeeded {
+        let report = AttemptReport::Succeeded {
             result: AttemptSuccess::new(
                 &attempt.scheduling,
                 vec![ValuePayload::Object(Box::new(references[0].clone()))],
@@ -76,7 +82,11 @@ impl RemoteWorkerChannel for ManyObjectsWorker {
                 0,
             )
             .unwrap(),
-        })
+        };
+        Ok(runmat_execution_runner::port::BackendReport::for_request(
+            &attempt.scheduling,
+            report,
+        ))
     }
     async fn download_object(&self, reference: ValueRef) -> NativeExecutionResult<Vec<u8>> {
         self.downloads.fetch_add(1, Ordering::AcqRel);
