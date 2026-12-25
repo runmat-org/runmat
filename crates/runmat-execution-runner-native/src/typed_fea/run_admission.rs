@@ -9,25 +9,58 @@ pub(super) struct StudyAllocation {
     pub threads: u32,
 }
 
+/// The plan of a study that runs on this machine.
 pub(super) fn study_allocation(
     study: &runmat_analysis_language::ResolvedAnalysisStudy,
     options: &LocalFeaExecutionOptions,
 ) -> Result<StudyAllocation, String> {
-    let policy = study.execution_policy.as_ref();
-    let workers = options
+    let workers = requested_workers(study, options);
+    let threads =
+        crate::machine_capacity::study_allocation(workers, requested_threads(study, options))?;
+    Ok(StudyAllocation { workers, threads })
+}
+
+/// The plan of a study that runs on a cluster: the threads the study or the caller asks for,
+/// otherwise one. The workers run on other machines, so this machine's cores never enter.
+pub(super) fn cluster_study_allocation(
+    study: &runmat_analysis_language::ResolvedAnalysisStudy,
+    options: &LocalFeaExecutionOptions,
+) -> StudyAllocation {
+    StudyAllocation {
+        workers: requested_workers(study, options),
+        threads: requested_threads(study, options).unwrap_or(1),
+    }
+}
+
+fn requested_workers(
+    study: &runmat_analysis_language::ResolvedAnalysisStudy,
+    options: &LocalFeaExecutionOptions,
+) -> u32 {
+    options
         .workers
         .or_else(|| {
-            policy
+            study
+                .execution_policy
+                .as_ref()
                 .and_then(|p| p.resources.workers)
                 .map(|r| r.maximum.max(1))
         })
-        .unwrap_or(1);
-    let explicit = options
+        .unwrap_or(1)
+}
+
+fn requested_threads(
+    study: &runmat_analysis_language::ResolvedAnalysisStudy,
+    options: &LocalFeaExecutionOptions,
+) -> Option<u32> {
+    options
         .cpu_threads_per_worker
         .map(|v| u32::from(v.get()))
-        .or_else(|| policy.and_then(|p| p.resources.cpu_threads_per_worker));
-    let threads = crate::machine_capacity::study_allocation(workers, explicit)?;
-    Ok(StudyAllocation { workers, threads })
+        .or_else(|| {
+            study
+                .execution_policy
+                .as_ref()
+                .and_then(|p| p.resources.cpu_threads_per_worker)
+        })
 }
 
 pub(super) fn admit_root(

@@ -312,8 +312,9 @@ pub use test_workload::{
 pub use typed_fea::{
     checked_fea_artifact_access, complete_frozen_fea_assessments, complete_local_fea_assessments,
     complete_remote_fea_assessments, freeze_fea_assessment_functions,
-    materialize_checked_fea_study_geometry, prepare_checked_fea_study, reassess_saved_fea_locally,
-    MaterializedFeaGeometry, PreparedFeaStudy,
+    materialize_checked_fea_study_geometry, prepare_checked_fea_study,
+    prepare_checked_fea_study_for_cluster, reassess_saved_fea_locally, MaterializedFeaGeometry,
+    PreparedFeaStudy,
 };
 pub use typed_fea::{
     execute_checked_fea_locally, execute_checked_fea_locally_with_timing,

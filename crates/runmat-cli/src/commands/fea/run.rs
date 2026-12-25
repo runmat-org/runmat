@@ -260,6 +260,7 @@ async fn execute_sweep_remotely(
     for study in &mut saved_expectation.studies {
         study.accelerator_placement = compute.placement.clone();
     }
+    let worker_cpu_millicores = worker_cpu_millicores(&saved_expectation.studies)?;
     let mut assessment_functions = Vec::with_capacity(saved_expectation.studies.len());
     for study in &saved_expectation.studies {
         assessment_functions.push(
@@ -321,6 +322,7 @@ async fn execute_sweep_remotely(
             trust_identity: target.trust_identity,
             idempotency_key: target.idempotency_key,
             workers: target.workers.max(1),
+            worker_cpu_millicores,
             accelerator: compute.accelerators.first().cloned(),
             on_run_created: None,
             output_intent: SavedOutputIntent::FeaSweep {
@@ -346,6 +348,19 @@ async fn execute_sweep_remotely(
         return Ok(());
     }
     crate::commands::job::attach::attach(&committed.id, false, json).await
+}
+
+/// The CPU each worker is requested with: what the prepared studies plan with. The main program
+/// compares its workers with the same plan, and the result is checked against it.
+fn worker_cpu_millicores(
+    studies: &[runmat_execution_runner_native::StructuralStudyResultExpectation],
+) -> Result<u32> {
+    let mut plans = studies.iter().map(|study| study.local_execution);
+    let plan = plans.next().context("the submission contains no study")?;
+    if plans.any(|other| other != plan) {
+        bail!("the cases of a sweep must plan with the same cpu_threads_per_worker");
+    }
+    Ok(plan.checked_cpu_millicores()?)
 }
 
 struct PreparedTypedSweep {

@@ -41,6 +41,10 @@ mod tests;
 #[path = "tests/prepared_execution.rs"]
 mod prepared_execution_tests;
 
+#[cfg(all(test, feature = "occt-native"))]
+#[path = "tests/cluster_allocation.rs"]
+mod cluster_allocation;
+
 #[cfg(test)]
 #[path = "tests/thermal_signals.rs"]
 mod thermal_signals;
@@ -89,6 +93,18 @@ pub async fn prepare_checked_fea_study(
     options: &LocalFeaExecutionOptions,
 ) -> Result<PreparedFeaStudy, String> {
     preparation::prepare_study(source, resolved, inputs, authority, options).await
+}
+
+/// Prepares a study whose workers run on a cluster. Its plan never depends on this machine:
+/// each worker gets the study's `cpu_threads_per_worker`, or one thread without it.
+pub async fn prepare_checked_fea_study_for_cluster(
+    source: &runmat_core::CheckedFeaSessionSource,
+    resolved: runmat_analysis_language::ResolvedAnalysisStudy,
+    inputs: &[AuthoredStudyInputBinding],
+    authority: &str,
+    options: &LocalFeaExecutionOptions,
+) -> Result<PreparedFeaStudy, String> {
+    preparation::prepare_cluster_study(source, resolved, inputs, authority, options).await
 }
 
 use futures::StreamExt as _;

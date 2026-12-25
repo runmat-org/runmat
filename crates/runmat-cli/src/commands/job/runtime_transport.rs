@@ -211,6 +211,7 @@ impl RemoteJobTransport for CliRemoteJobs {
             trust_identity: selection.trust.clone(),
             idempotency_key: None,
             workers: 0,
+            worker_cpu_millicores: super::submit::DEFAULT_WORKER_CPU_MILLICORES,
             accelerator: None,
             on_run_created: None,
             output_intent: super::secret::SavedOutputIntent::Generic,

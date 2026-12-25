@@ -318,7 +318,7 @@ struct Composition<'a, 'recovery> {
 /// The task envelope of one analysis worker inside the remote allocation. As in local
 /// placement, the execution policy's `memory_per_worker` bounds each worker's resident memory:
 /// the request is min(allocation, memory_per_worker), and the solve path is planned within it.
-pub(super) fn admit_analysis_task_resources(
+pub(crate) fn admit_analysis_task_resources(
     resources: &AllocationResources,
     expected_accelerators: &[runmat_execution::resource::AcceleratorRequest],
     local_execution: runmat_analysis_fea::planning::resource::LocalExecutionPlan,

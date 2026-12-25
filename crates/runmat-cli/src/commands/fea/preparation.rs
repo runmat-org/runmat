@@ -24,7 +24,7 @@ pub(super) async fn prepare_study(
     compute: &FeaComputeAllocation,
     _config: &RunMatRuntimeConfig,
 ) -> Result<PreparedTypedStudy> {
-    runmat_execution_runner_native::prepare_checked_fea_study(
+    runmat_execution_runner_native::prepare_checked_fea_study_for_cluster(
         &source.session_source,
         resolved,
         inputs,

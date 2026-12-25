@@ -31,6 +31,7 @@ pub(super) async fn execute_study_remotely(
     let prepared_root = portable_root(placeholder.root)?;
     let mut saved_expectation = prepared_root.result_expectation();
     saved_expectation.accelerator_placement = compute.placement.clone();
+    let worker_cpu_millicores = worker_cpu_millicores(std::slice::from_ref(&saved_expectation))?;
     let assessment_functions = runmat_execution_runner_native::freeze_fea_assessment_functions(
         &source.session_source,
         &saved_expectation.study.assessments,
@@ -81,6 +82,7 @@ pub(super) async fn execute_study_remotely(
             trust_identity: target.trust_identity,
             idempotency_key: target.idempotency_key,
             workers: target.workers.max(1),
+            worker_cpu_millicores,
             accelerator: compute.accelerators.first().cloned(),
             on_run_created: None,
             output_intent: SavedOutputIntent::FeaStudy {

@@ -65,6 +65,37 @@ pub async fn prepare_study_with_role(
     role: PreparationRole,
 ) -> Result<PreparedFeaStudy, String> {
     let allocation = super::run_admission::study_allocation(&resolved, options)?;
+    prepare_allocated_study(
+        source, resolved, inputs, authority, options, role, allocation,
+    )
+    .await
+}
+
+/// Prepares the authored study for a cluster ([`super::run_admission::cluster_study_allocation`]).
+pub async fn prepare_cluster_study(
+    source: &runmat_core::CheckedFeaSessionSource,
+    resolved: runmat_analysis_language::ResolvedAnalysisStudy,
+    inputs: &[AuthoredStudyInputBinding],
+    authority: &str,
+    options: &LocalFeaExecutionOptions,
+) -> Result<PreparedFeaStudy, String> {
+    let allocation = super::run_admission::cluster_study_allocation(&resolved, options);
+    let role = PreparationRole::Authored;
+    prepare_allocated_study(
+        source, resolved, inputs, authority, options, role, allocation,
+    )
+    .await
+}
+
+async fn prepare_allocated_study(
+    source: &runmat_core::CheckedFeaSessionSource,
+    resolved: runmat_analysis_language::ResolvedAnalysisStudy,
+    inputs: &[AuthoredStudyInputBinding],
+    authority: &str,
+    options: &LocalFeaExecutionOptions,
+    role: PreparationRole,
+    allocation: super::run_admission::StudyAllocation,
+) -> Result<PreparedFeaStudy, String> {
     let realized: RealizedStudy = resolved
         .study
         .realize_with_models(&resolved.models, &resolved.geometry, inputs)

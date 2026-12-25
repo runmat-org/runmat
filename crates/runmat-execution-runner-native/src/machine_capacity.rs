@@ -2,10 +2,20 @@
 use std::io;
 
 pub(crate) fn cpu_millicores() -> u32 {
+    #[cfg(test)]
+    if let Some(cores) = TEST_CORES.get() {
+        return cores * 1000;
+    }
     let threads = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(runmat_cpu_execution::MAX_THREADS);
     threads as u32 * 1000
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The core count a test gives this machine, on the test's own thread.
+    pub(crate) static TEST_CORES: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
 /// The memory this machine admits for work now (`runmat_cpu_execution::machine_memory`).

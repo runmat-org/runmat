@@ -88,6 +88,9 @@ pub(crate) struct PreparedRemoteExecution {
     pub objects: Vec<ProgramExecutionObject>,
 }
 
+/// The CPU of a worker whose program doesn't plan with more: one core.
+pub(crate) const DEFAULT_WORKER_CPU_MILLICORES: u32 = 1_000;
+
 pub(crate) struct RemoteSubmissionOptions {
     pub console: Option<runmat_execution::console::ConsoleLimits>,
     pub project: Option<Uuid>,
@@ -96,6 +99,8 @@ pub(crate) struct RemoteSubmissionOptions {
     pub trust_identity: RemoteEndpointTrust,
     pub idempotency_key: Option<String>,
     pub workers: u32,
+    /// CPU each worker is given, in thousandths of a core.
+    pub worker_cpu_millicores: u32,
     pub accelerator: Option<runmat_execution::resource::AcceleratorRequest>,
     pub on_run_created: Option<Arc<dyn Fn(String) + Send + Sync>>,
     pub output_intent: super::secret::SavedOutputIntent,
@@ -278,6 +283,7 @@ pub async fn submit(
             trust_identity,
             idempotency_key,
             workers,
+            worker_cpu_millicores: DEFAULT_WORKER_CPU_MILLICORES,
             accelerator: None,
             on_run_created: None,
             output_intent: secret::SavedOutputIntent::Generic,
@@ -508,13 +514,8 @@ where
                 worker_count: Some(
                     i32::try_from(options.workers).context("worker count exceeds API range")?,
                 ),
-                worker_resources: (options.workers > 0).then_some(types::ResourceRequestBody {
-                    cpu_millicores: 1_000,
-                    memory_bytes: 1024 * 1024 * 1024,
-                    scratch_bytes: 1024 * 1024 * 1024,
-                    accelerators: worker_accelerators,
-                    maximum_wall_millis: 60 * 60 * 1_000,
-                }),
+                worker_resources: (options.workers > 0)
+                    .then(|| worker_resources(options.worker_cpu_millicores, worker_accelerators)),
             },
         )
         .await
@@ -715,6 +716,20 @@ where
     Ok(committed)
 }
 
+/// What each worker of a run is given.
+pub(crate) fn worker_resources(
+    cpu_millicores: u32,
+    accelerators: Vec<types::AcceleratorRequestBody>,
+) -> types::ResourceRequestBody {
+    types::ResourceRequestBody {
+        cpu_millicores: i64::from(cpu_millicores),
+        memory_bytes: 1024 * 1024 * 1024,
+        scratch_bytes: 1024 * 1024 * 1024,
+        accelerators,
+        maximum_wall_millis: 60 * 60 * 1_000,
+    }
+}
+
 async fn wait_for_admission(
     client: &runmat_server_client::execution::ExecutionClient,
     project_id: &str,
@@ -860,6 +875,10 @@ fn request_digest(
         digest.update(
             serde_json::to_vec(accelerator).expect("accelerator requests serialize canonically"),
         );
+    }
+    if options.worker_cpu_millicores != DEFAULT_WORKER_CPU_MILLICORES {
+        digest.update(b"\0worker-cpu\0");
+        digest.update(options.worker_cpu_millicores.to_be_bytes());
     }
     if let Some(fingerprint) = recovery_recipient_fingerprint {
         digest.update(b"\0recovery-recipient\0");
