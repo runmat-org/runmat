@@ -1,16 +1,28 @@
 //! A worker's answer stays the answer when the proof that its attempt is over comes late.
-//! Until that proof arrives the worker gets no new work.
+//! Until that proof arrives the worker gets no new work. The wait has an end: a worker that
+//! doesn't prove it in time, or proves something else, is lost.
 use super::{RemotePoolDriver, WorkerRouteIdentity};
 use crate::remote::RemoteWorkerChannel;
-use crate::NativeExecutionResult;
+use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_execution::identity::{AttemptId, WorkerId};
 use runmat_execution_runner::pool::WorkerLifecycle;
 use runmat_execution_runner::{AttemptReport, AttemptRequest, DriverAction, DriverCommand};
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 const FIRST_QUERY_INTERVAL: Duration = Duration::from_millis(10);
 const LONGEST_QUERY_INTERVAL: Duration = Duration::from_secs(1);
+/// As long as one answer of a worker may take on the network.
+pub(super) const LATE_RETIREMENT_WAIT: Duration = Duration::from_secs(60);
+
+/// Answered attempts of one worker whose end isn't proven yet.
+#[derive(Default)]
+pub(super) struct HeldWorker {
+    attempts: BTreeSet<AttemptId>,
+    /// Why the wait ended without a proof. The worker is lost and can't come back.
+    given_up: Option<String>,
+}
 
 /// A finished result or the program's own error. Losses and cancellations answer nothing.
 pub(super) fn is_answer(report: &AttemptReport) -> bool {
@@ -61,6 +73,7 @@ impl RemotePoolDriver {
             };
             held.entry(request.worker_id)
                 .or_default()
+                .attempts
                 .insert(request.id);
             actions
         };
@@ -87,56 +100,108 @@ impl RemotePoolDriver {
         self.awaiting_retirement
             .lock()
             .expect("late retirement registry poisoned")
-            .contains_key(&worker_id)
+            .get(&worker_id)
+            .is_some_and(|held| held.given_up.is_none())
     }
 
-    /// Keep asking for the proof and give the worker new work once every held attempt has one.
+    /// Whether a lost worker may connect again: not yet while its proof is awaited, and never
+    /// once it was given up, because the attempt it answered may still run there.
+    pub(in crate::remote) fn may_reconnect(
+        &self,
+        worker_id: WorkerId,
+    ) -> NativeExecutionResult<bool> {
+        let registry = self
+            .awaiting_retirement
+            .lock()
+            .expect("late retirement registry poisoned");
+        match registry.get(&worker_id).map(|held| &held.given_up) {
+            None => Ok(true),
+            Some(None) => Ok(false),
+            Some(Some(reason)) => Err(NativeExecutionError::Protocol(format!(
+                "remote worker {worker_id} was lost: {reason}"
+            ))),
+        }
+    }
+
+    /// Ask for the proof for a limited time and give the worker new work once every held
+    /// attempt has one. Otherwise the worker is lost; the answer it gave stays.
     pub(super) fn release_worker_after_retirement(
         self: &Arc<Self>,
         channel: Arc<dyn RemoteWorkerChannel>,
         route: WorkerRouteIdentity,
         request: AttemptRequest,
     ) {
+        let wait = self.late_retirement_wait;
         let pool = Arc::downgrade(self);
         tokio::spawn(async move {
-            let mut interval = FIRST_QUERY_INTERVAL;
-            let mut proven = false;
-            loop {
-                tokio::time::sleep(interval).await;
-                interval = (interval * 2).min(LONGEST_QUERY_INTERVAL);
-                let Some(pool) = pool.upgrade() else { return };
-                if !pool.holds_attempt(request.worker_id, request.id) {
-                    return;
+            let mut last_error = None;
+            let ended = tokio::time::timeout(
+                wait,
+                await_late_retirement(&pool, channel.as_ref(), &request, &mut last_error),
+            )
+            .await;
+            let Some(pool) = pool.upgrade() else { return };
+            let reason = match ended {
+                Ok(LateRetirement::Proven) => return pool.finish_hold(route, &request).await,
+                Ok(LateRetirement::NoLongerHeld) => return,
+                Ok(LateRetirement::OtherAttempt) => {
+                    "its retirement proof belongs to another attempt".to_owned()
                 }
-                if !proven {
-                    match channel.authenticated_physical_retirement(&request).await {
-                        Ok(Some(evidence)) if evidence.matches(&request) => {
-                            proven = true;
-                            // A cancellation that overtook the answer still needs this proof.
-                            if pool.is_unresolved(&request) {
-                                pool.apply_authenticated_retirement(&request, evidence, None);
-                            }
-                        }
-                        Ok(Some(_)) => {
-                            tracing::error!(worker_id = %request.worker_id, "late retirement proof belongs to another attempt; the worker gets no new work");
-                            return;
-                        }
-                        Ok(None) => continue,
-                        Err(error) => {
-                            tracing::warn!(worker_id = %request.worker_id, %error, "late retirement query failed");
-                            continue;
-                        }
-                    }
-                }
-                // The worker frees the attempt's capacity on this acknowledgement.
-                match channel.acknowledge_physical_retirement(&request).await {
-                    Ok(()) => return pool.finish_hold(route, &request).await,
-                    Err(error) => {
-                        tracing::warn!(worker_id = %request.worker_id, %error, "late retirement acknowledgement failed");
-                    }
-                }
-            }
+                Err(_) => match last_error {
+                    Some(error) => format!("no confirmed retirement within {wait:?}: {error}"),
+                    None => format!("no retirement proof within {wait:?}"),
+                },
+            };
+            pool.give_up_held_worker(route, &request, reason).await;
         });
+    }
+
+    /// Handle the worker as lost, like one that never proved its attempt before the answer.
+    async fn give_up_held_worker(
+        self: &Arc<Self>,
+        route: WorkerRouteIdentity,
+        request: &AttemptRequest,
+        reason: String,
+    ) {
+        let worker_id = request.worker_id;
+        let mut channels = self.channels.write().await;
+        let actions = {
+            let mut registry = self
+                .awaiting_retirement
+                .lock()
+                .expect("late retirement registry poisoned");
+            // Settled another way meanwhile, or given up for another attempt.
+            let Some(held) = registry
+                .get_mut(&worker_id)
+                .filter(|held| held.given_up.is_none() && held.attempts.contains(&request.id))
+            else {
+                return;
+            };
+            tracing::error!(%worker_id, attempt_id = %request.id, %reason, "worker lost after its answer");
+            held.given_up = Some(reason);
+            if channels
+                .get(&worker_id)
+                .is_none_or(|current| current.identity != route)
+            {
+                // Its route is gone, so the worker is lost already.
+                return;
+            }
+            channels.remove(&worker_id);
+            self.worker_transition(DriverCommand::WorkerLost(worker_id))
+        };
+        drop(channels);
+        self.applied_software_readiness
+            .lock()
+            .expect("worker readiness registry poisoned")
+            .remove(&worker_id);
+        match actions {
+            Ok(actions) => self.dispatch(actions),
+            Err(error) => tracing::error!(%worker_id, %error, "worker not marked as lost"),
+        }
+        self.resolve_non_success_terminals();
+        if let Err(error) = self.refresh_pool_state() {
+            tracing::warn!(%worker_id, %error, "pool state not refreshed after a lost worker");
+        }
     }
 
     /// The attempt's end is settled another way: its worker is lost or already proved it.
@@ -145,9 +210,9 @@ impl RemotePoolDriver {
             .awaiting_retirement
             .lock()
             .expect("late retirement registry poisoned");
-        if let Some(attempts) = held.get_mut(&request.worker_id) {
-            attempts.remove(&request.id);
-            if attempts.is_empty() {
+        if let Some(worker) = held.get_mut(&request.worker_id) {
+            worker.attempts.remove(&request.id);
+            if worker.attempts.is_empty() {
                 held.remove(&request.worker_id);
             }
         }
@@ -158,7 +223,7 @@ impl RemotePoolDriver {
             .lock()
             .expect("late retirement registry poisoned")
             .get(&worker_id)
-            .is_some_and(|attempts| attempts.contains(&attempt_id))
+            .is_some_and(|held| held.given_up.is_none() && held.attempts.contains(&attempt_id))
     }
 
     fn is_unresolved(&self, request: &AttemptRequest) -> bool {
@@ -180,11 +245,14 @@ impl RemotePoolDriver {
                 .lock()
                 .expect("late retirement registry poisoned");
             // Absent when the worker is leaving the pool: it must not become ready again.
-            let Some(attempts) = held.get_mut(&worker_id) else {
+            let Some(worker) = held
+                .get_mut(&worker_id)
+                .filter(|worker| worker.given_up.is_none())
+            else {
                 return;
             };
-            attempts.remove(&request.id);
-            if !attempts.is_empty() {
+            worker.attempts.remove(&request.id);
+            if !worker.attempts.is_empty() {
                 return;
             }
             held.remove(&worker_id);
@@ -205,6 +273,59 @@ impl RemotePoolDriver {
         }
         if let Err(error) = self.refresh_pool_state() {
             tracing::warn!(%worker_id, %error, "pool state not refreshed after a late proof");
+        }
+    }
+}
+
+enum LateRetirement {
+    Proven,
+    NoLongerHeld,
+    OtherAttempt,
+}
+
+/// Ask until the worker proves the attempt's end and confirms that its capacity is free.
+async fn await_late_retirement(
+    pool: &Weak<RemotePoolDriver>,
+    channel: &dyn RemoteWorkerChannel,
+    request: &AttemptRequest,
+    last_error: &mut Option<String>,
+) -> LateRetirement {
+    let mut interval = FIRST_QUERY_INTERVAL;
+    let mut proven = false;
+    loop {
+        tokio::time::sleep(interval).await;
+        interval = (interval * 2).min(LONGEST_QUERY_INTERVAL);
+        let Some(pool) = pool.upgrade() else {
+            return LateRetirement::NoLongerHeld;
+        };
+        if !pool.holds_attempt(request.worker_id, request.id) {
+            return LateRetirement::NoLongerHeld;
+        }
+        if !proven {
+            match channel.authenticated_physical_retirement(request).await {
+                Ok(Some(evidence)) if evidence.matches(request) => {
+                    proven = true;
+                    *last_error = None;
+                    // A cancellation that overtook the answer still needs this proof.
+                    if pool.is_unresolved(request) {
+                        pool.apply_authenticated_retirement(request, evidence, None);
+                    }
+                }
+                Ok(Some(_)) => return LateRetirement::OtherAttempt,
+                Ok(None) => {
+                    *last_error = None;
+                    continue;
+                }
+                Err(error) => {
+                    *last_error = Some(format!("the query failed: {error}"));
+                    continue;
+                }
+            }
+        }
+        // The worker frees the attempt's capacity on this acknowledgement.
+        match channel.acknowledge_physical_retirement(request).await {
+            Ok(()) => return LateRetirement::Proven,
+            Err(error) => *last_error = Some(format!("the acknowledgement failed: {error}")),
         }
     }
 }

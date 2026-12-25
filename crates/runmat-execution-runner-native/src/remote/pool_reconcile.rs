@@ -104,8 +104,9 @@ pub(super) async fn reconcile_workers(
             registered.insert(worker.allocation_lease_id.clone(), worker_id);
             continue;
         }
-        // A lost worker joins again only after the end of its answered attempt is proven.
-        if pool.awaits_retirement(worker_id) {
+        // A lost worker joins again only after the end of its answered attempt is proven. One that
+        // was given up never comes back, and the other workers go on.
+        if !pool.may_reconnect(worker_id).unwrap_or(false) {
             continue;
         }
         // A fault of one allocation leaves the other workers alone. The next

@@ -21,6 +21,12 @@ enum Proof {
     Late,
     OtherAttempt,
     QueryFails,
+    /// Missing at first, then wrong from the moment the test sets `over`.
+    LateOtherAttempt,
+    /// Missing at first, then every query fails once the test sets `over`.
+    LateQueryFails,
+    /// Like `Late`, but the worker never confirms that its capacity is free.
+    LateUnconfirmed,
 }
 
 struct LateProofWorker {
@@ -40,22 +46,29 @@ impl RemoteWorkerChannel for LateProofWorker {
         request: &runmat_execution_runner::AttemptRequest,
     ) -> NativeExecutionResult<Option<super::super::AuthenticatedPhysicalRetirement>> {
         match self.proof {
-            Proof::Late if !self.over.load(Ordering::Acquire) => Ok(None),
-            Proof::Prompt | Proof::Late => {
+            Proof::Late
+            | Proof::LateOtherAttempt
+            | Proof::LateQueryFails
+            | Proof::LateUnconfirmed
+                if !self.over.load(Ordering::Acquire) =>
+            {
+                Ok(None)
+            }
+            Proof::Prompt | Proof::Late | Proof::LateUnconfirmed => {
                 self.original
                     .authenticated_physical_retirement(request)
                     .await
             }
-            Proof::OtherAttempt => {
+            Proof::OtherAttempt | Proof::LateOtherAttempt => {
                 let mut other = request.clone();
                 other.ordinal += 1;
                 Ok(Some(super::super::AuthenticatedPhysicalRetirement::issue(
                     other,
                 )))
             }
-            Proof::QueryFails => Err(crate::NativeExecutionError::Protocol(
-                "fixture query failed".into(),
-            )),
+            Proof::QueryFails | Proof::LateQueryFails => Err(
+                crate::NativeExecutionError::Protocol("fixture query failed".into()),
+            ),
         }
     }
     async fn acknowledge_physical_retirement(
@@ -63,6 +76,11 @@ impl RemoteWorkerChannel for LateProofWorker {
         request: &runmat_execution_runner::AttemptRequest,
     ) -> NativeExecutionResult<()> {
         self.acknowledgements.fetch_add(1, Ordering::AcqRel);
+        if matches!(self.proof, Proof::LateUnconfirmed) {
+            return Err(crate::NativeExecutionError::Protocol(
+                "fixture confirmation failed".into(),
+            ));
+        }
         self.original.acknowledge_physical_retirement(request).await
     }
     fn node_identity(&self) -> &str {
@@ -175,27 +193,25 @@ struct Bench {
 
 impl Bench {
     async fn new(name: &str, answer: Answer, proof: Proof) -> Self {
-        Self::with(name, answer, proof, |spec, bundle| {
-            Arc::new(FailingRouteWorker {
-                spec,
-                bundle,
-                fail_execute: false,
-                fail_drain: false,
-            })
-        })
-        .await
+        Self::with(name, answer, proof, None, plain_worker).await
+    }
+
+    /// The pool gives a worker up after `wait` instead of the usual time.
+    async fn waiting(name: &str, proof: Proof, wait: Duration) -> Self {
+        Self::with(name, Answer::Original, proof, Some(wait), plain_worker).await
     }
 
     async fn with(
         name: &str,
         answer: Answer,
         proof: Proof,
+        wait: Option<Duration>,
         original: impl FnOnce(WorkerSpec, Arc<Vec<u8>>) -> Arc<dyn RemoteWorkerChannel>,
     ) -> Self {
         let scope = ExecutionScopeId::derive(&[b"late-proof", name.as_bytes()]);
         let pool_id = PoolId::derive(&[scope.bytes()]);
         let bundle = Arc::new(executable_bundle().await.2);
-        let pool = RemotePoolDriver::new(
+        let mut pool = RemotePoolDriver::new(
             scope,
             PoolSpec {
                 id: pool_id,
@@ -208,12 +224,12 @@ impl Bench {
             bundle.as_ref().clone(),
         )
         .unwrap();
-        let spec = WorkerSpec {
-            host: crate::test_support::host_inventory(),
-            id: WorkerId::derive(&[scope.bytes(), b"worker"]),
-            pool_id,
-            resources: inventory(1_000),
-        };
+        if let Some(wait) = wait {
+            Arc::get_mut(&mut pool)
+                .expect("nothing uses the new pool yet")
+                .late_retirement_wait = wait;
+        }
+        let spec = worker_spec(scope, pool_id, b"worker");
         let worker = wrap(original(spec, bundle), answer, proof);
         pool.add_worker(worker.clone()).await.unwrap();
         Self {
@@ -225,11 +241,19 @@ impl Bench {
     }
 
     async fn submit(&self, task: &str, retry: RetryPolicy) -> super::super::RemoteTaskCompletion {
+        self.try_submit(task, retry).await.unwrap()
+    }
+
+    async fn try_submit(
+        &self,
+        task: &str,
+        retry: RetryPolicy,
+    ) -> NativeExecutionResult<super::super::RemoteTaskCompletion> {
         let (program, artifact_id) = program().await;
         let task_id = TaskId::derive(&[self.scope.bytes(), task.as_bytes()]);
         let mut submission = submission(self.scope, self.pool_id, task_id, artifact_id);
         submission.request.retry = retry;
-        self.pool.submit(submission, program).unwrap()
+        self.pool.submit(submission, program)
     }
 
     fn lifecycle(&self) -> WorkerLifecycle {
@@ -244,14 +268,60 @@ impl Bench {
         self.worker.over.store(true, Ordering::Release);
     }
 
-    async fn until_ready(&self) {
+    async fn until(&self, lifecycle: WorkerLifecycle) {
         tokio::time::timeout(Duration::from_secs(10), async {
-            while self.lifecycle() != WorkerLifecycle::Ready {
+            while self.lifecycle() != lifecycle {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         })
         .await
-        .expect("the worker takes work again after its proof");
+        .unwrap_or_else(|_| panic!("the worker becomes {lifecycle:?}"));
+    }
+
+    /// The worker is lost and can't come back. A new task is refused while no worker is left;
+    /// the one that waited runs on a new worker.
+    async fn is_replaced(&self, waiting: super::super::RemoteTaskCompletion, reason: &str) {
+        self.until(WorkerLifecycle::Lost).await;
+        let id = self.worker.worker().id;
+        assert!(!self.pool.keeps_worker(id).await);
+        let reconnect = self.pool.may_reconnect(id).unwrap_err().to_string();
+        assert!(reconnect.contains(reason), "{reconnect}");
+        let refused = self.pool.add_worker(self.worker.clone()).await;
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains(reason), "{refused}");
+
+        let Err(refused) = self.try_submit("too late", RetryPolicy::Never).await else {
+            panic!("a pool without a worker accepts no task");
+        };
+        assert!(
+            refused.to_string().contains("worker"),
+            "the error names the missing worker: {refused}"
+        );
+        let spec = worker_spec(self.scope, self.pool_id, b"new worker");
+        let bundle = Arc::new(executable_bundle().await.2);
+        let new = wrap(plain_worker(spec, bundle), Answer::Original, Proof::Prompt);
+        self.pool.add_worker(new.clone()).await.unwrap();
+        answer(waiting).await.unwrap();
+        assert_eq!(new.executions.load(Ordering::Acquire), 1);
+        assert_eq!(self.executions(), 1, "the lost worker gets nothing more");
+    }
+}
+
+fn plain_worker(spec: WorkerSpec, bundle: Arc<Vec<u8>>) -> Arc<dyn RemoteWorkerChannel> {
+    Arc::new(FailingRouteWorker {
+        spec,
+        bundle,
+        fail_execute: false,
+        fail_drain: false,
+    })
+}
+
+fn worker_spec(scope: ExecutionScopeId, pool_id: PoolId, name: &[u8]) -> WorkerSpec {
+    WorkerSpec {
+        host: crate::test_support::host_inventory(),
+        id: WorkerId::derive(&[scope.bytes(), name]),
+        pool_id,
+        resources: inventory(1_000),
     }
 }
 
@@ -279,7 +349,7 @@ async fn a_finished_result_and_an_own_error_survive_a_late_proof() {
                 assert_eq!(bench.worker.acknowledgements.load(Ordering::Acquire), 0);
                 bench.prove();
             }
-            bench.until_ready().await;
+            bench.until(WorkerLifecycle::Ready).await;
             assert_eq!(bench.worker.acknowledgements.load(Ordering::Acquire), 1);
         }
     }
@@ -337,17 +407,85 @@ async fn a_wrong_proof_and_a_failed_query_stay_strict() {
 }
 
 #[tokio::test]
+async fn a_worker_that_never_proves_its_end_is_lost_and_the_answer_stays() {
+    let bench = Bench::waiting("never", Proof::Late, Duration::from_secs(2)).await;
+    answer(bench.submit("task", RetryPolicy::Never).await)
+        .await
+        .unwrap();
+    let waiting = bench.submit("next", RetryPolicy::Never).await;
+    assert_eq!(bench.lifecycle(), WorkerLifecycle::Draining);
+    bench
+        .is_replaced(waiting, "no retirement proof within 2s")
+        .await;
+}
+
+#[tokio::test]
+async fn a_wrong_proof_after_the_answer_loses_the_worker_at_once() {
+    // The usual wait: only the wrong proof can end it within this test.
+    let bench = Bench::new("late-other", Answer::Original, Proof::LateOtherAttempt).await;
+    answer(bench.submit("task", RetryPolicy::Never).await)
+        .await
+        .unwrap();
+    let waiting = bench.submit("next", RetryPolicy::Never).await;
+    bench.prove();
+    bench
+        .is_replaced(waiting, "belongs to another attempt")
+        .await;
+}
+
+#[tokio::test]
+async fn failing_queries_and_confirmations_after_the_answer_come_to_an_end() {
+    for (name, proof, reason) in [
+        ("query", Proof::LateQueryFails, "fixture query failed"),
+        (
+            "confirmation",
+            Proof::LateUnconfirmed,
+            "fixture confirmation failed",
+        ),
+    ] {
+        let bench = Bench::waiting(name, proof, Duration::from_secs(2)).await;
+        answer(bench.submit("task", RetryPolicy::Never).await)
+            .await
+            .unwrap();
+        let waiting = bench.submit("next", RetryPolicy::Never).await;
+        bench.prove();
+        bench.is_replaced(waiting, reason).await;
+    }
+}
+
+#[tokio::test]
+async fn a_task_submitted_after_the_pool_was_refreshed_waits_for_the_proof() {
+    let bench = Bench::new("refresh", Answer::Original, Proof::Late).await;
+    answer(bench.submit("first", RetryPolicy::Never).await)
+        .await
+        .unwrap();
+    bench.pool.refresh_pool_state().unwrap();
+    let second = bench.submit("second", RetryPolicy::Never).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(bench.executions(), 1, "the second task waits for the proof");
+    bench.prove();
+    answer(second).await.unwrap();
+    assert_eq!(bench.executions(), 2);
+}
+
+#[tokio::test]
 async fn a_result_whose_data_cannot_be_fetched_stays_lost() {
     let bytes = Arc::new(b"original result bytes".to_vec());
-    let bench = Bench::with("fetch", Answer::Original, Proof::Late, |spec, bundle| {
-        Arc::new(ResultObjectWorker {
-            spec,
-            bundle,
-            reference: object_reference("late-proof", &bytes),
-            bytes,
-            corrupt_download: true,
-        })
-    })
+    let bench = Bench::with(
+        "fetch",
+        Answer::Original,
+        Proof::Late,
+        None,
+        |spec, bundle| {
+            Arc::new(ResultObjectWorker {
+                spec,
+                bundle,
+                reference: object_reference("late-proof", &bytes),
+                bytes,
+                corrupt_download: true,
+            })
+        },
+    )
     .await;
     let answer = answer(bench.submit("task", RetryPolicy::Never).await).await;
     assert!(

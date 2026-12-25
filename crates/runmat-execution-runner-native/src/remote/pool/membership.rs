@@ -13,7 +13,7 @@ impl RemotePoolDriver {
                 "remote worker belongs to a different pool".into(),
             ));
         }
-        let awaits_retirement = self.awaits_retirement(worker.id);
+        let may_reconnect = self.may_reconnect(worker.id)?;
         {
             let driver = self.driver.lock().expect("remote driver poisoned");
             let snapshot = driver.snapshot_ref();
@@ -25,7 +25,7 @@ impl RemotePoolDriver {
                 existing.lifecycle == runmat_execution_runner::pool::WorkerLifecycle::Lost
                     && existing.active_attempts == 0
                     && existing.spec == worker
-                    && !awaits_retirement
+                    && may_reconnect
             });
             if pool.workers.contains_key(&worker.id) && !recoverable_lost_worker {
                 return Err(NativeExecutionError::Configuration(format!(
@@ -311,7 +311,7 @@ impl RemotePoolDriver {
         Ok(actions)
     }
 
-    pub(super) fn refresh_pool_state(self: &Arc<Self>) -> NativeExecutionResult<()> {
+    pub(in crate::remote) fn refresh_pool_state(self: &Arc<Self>) -> NativeExecutionResult<()> {
         let mut driver = self.driver.lock().expect("remote driver poisoned");
         let pool = driver.pool_record(self.pool_id)?;
         let target = pool.worker_availability_state();

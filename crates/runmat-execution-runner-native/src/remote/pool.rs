@@ -113,12 +113,10 @@ pub struct RemotePoolDriver {
     admission_faults: Mutex<Vec<(runmat_execution::identity::WorkerId, String)>>,
     /// Answered attempts whose end isn't proven yet. Their worker gets no new work.
     /// Lock order: channels, this registry, driver.
-    awaiting_retirement: Mutex<
-        HashMap<
-            runmat_execution::identity::WorkerId,
-            BTreeSet<runmat_execution::identity::AttemptId>,
-        >,
-    >,
+    awaiting_retirement:
+        Mutex<HashMap<runmat_execution::identity::WorkerId, late_retirement::HeldWorker>>,
+    /// How long an answered attempt's worker may take to prove its end.
+    pub(in crate::remote) late_retirement_wait: std::time::Duration,
     next_route_generation: AtomicU64,
     installed_nodes: AsyncMutex<BTreeSet<String>>,
     value_scope: String,
@@ -289,6 +287,7 @@ impl RemotePoolDriver {
             admitted_workers: Mutex::new(HashSet::new()),
             admission_faults: Mutex::new(Vec::new()),
             awaiting_retirement: Mutex::new(HashMap::new()),
+            late_retirement_wait: late_retirement::LATE_RETIREMENT_WAIT,
             next_route_generation: AtomicU64::new(1),
             installed_nodes: AsyncMutex::new(BTreeSet::new()),
             value_scope: value_scope.into(),
