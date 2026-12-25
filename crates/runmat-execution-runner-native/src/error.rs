@@ -41,7 +41,7 @@ pub enum NativeExecutionError {
         #[source]
         source: std::io::Error,
     },
-    #[error("local supervisor startup failed: {cause}; exit={exit:?}; stderr={stderr}")]
+    #[error("local supervisor startup failed: {cause}; {}; stderr={stderr}", startup_exit(.exit))]
     SupervisorStartup {
         #[source]
         cause: Box<NativeExecutionError>,
@@ -140,5 +140,14 @@ pub type NativeExecutionResult<T> = Result<T, NativeExecutionError>;
 impl From<crate::RawOutputError> for NativeExecutionError {
     fn from(error: crate::RawOutputError) -> Self {
         Self::ProcessOutput(std::sync::Arc::new(error))
+    }
+}
+
+fn startup_exit(exit: &Option<runmat_process_host::ProcessExit>) -> String {
+    match exit {
+        Some(exit) => format!("exit={exit:?}"),
+        None => {
+            "no exit seen within one second after its output closed, it may still be running".into()
+        }
     }
 }

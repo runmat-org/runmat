@@ -1,8 +1,13 @@
 //! Original bounded startup diagnostics, before the existing authority serves readiness.
 use super::*;
 use runmat_process_host::{
-    ChildLifetime, HiddenMode, HostCommand, ProcessOutputCompletion, StdioPolicy,
+    ChildLifetime, ChildProcess, HiddenMode, HostCommand, ProcessExit, ProcessOutputCompletion,
+    StdioPolicy,
 };
+
+/// How long a failed start waits for the exit code after the startup output has closed.
+/// A process closes its output a moment before the system reports its exit.
+const EXIT_WAIT: Duration = Duration::from_secs(1);
 
 impl LocalSupervisorClient {
     pub(super) async fn start_original_supervisor(&self) -> NativeExecutionResult<()> {
@@ -22,7 +27,6 @@ impl LocalSupervisorClient {
         command.max_stderr_bytes = self.config.execution.max_stderr_bytes;
         let mut child = command.spawn().await?;
         let stderr = child.captured_stderr();
-        let mut exit = None;
         // Readiness is event-driven. The supervisor binds its endpoint and only
         // then releases this startup stream (`release_startup_diagnostics`), and
         // an exiting child closes it too. Its end of stream is therefore the
@@ -34,25 +38,32 @@ impl LocalSupervisorClient {
             Ok(()) => Err(NativeExecutionError::Protocol(
                 "original supervisor startup diagnostic stream did not close cleanly".into(),
             )),
-            Err(error) if endpoint_absent(&error) => {
-                exit = child.try_wait()?;
-                Err(NativeExecutionError::Protocol(
-                    "original supervisor exited before authenticated readiness".into(),
-                ))
-            }
+            Err(error) if endpoint_absent(&error) => Err(NativeExecutionError::Protocol(
+                "original supervisor closed its startup output before authenticated readiness"
+                    .into(),
+            )),
             Err(error) => Err(error),
         };
-        if result.is_err() && exit.is_none() {
-            if let Ok(observed) = child.try_wait() {
-                exit = observed;
-            }
-        }
+        let Err(cause) = result else { return Ok(()) };
         // Detached lifetime is unchanged. A failed start does not prove child/descendant
         // quiescence, and cannot authorize replacing an existing endpoint.
-        result.map_err(|cause| NativeExecutionError::SupervisorStartup {
+        Err(NativeExecutionError::SupervisorStartup {
             cause: Box::new(cause),
-            exit,
+            exit: exit_within(&mut child, EXIT_WAIT).await,
             stderr: Box::new(stderr.snapshot()),
         })
+    }
+}
+
+async fn exit_within(child: &mut ChildProcess, limit: Duration) -> Option<ProcessExit> {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        if let Ok(Some(exit)) = child.try_wait() {
+            return Some(exit);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }

@@ -218,6 +218,55 @@ async fn original_failed_startup_retains_exit_and_bounded_raw_stderr() {
     );
 }
 
+/// Starts a supervisor that closes its output first and lives on for `seconds`.
+async fn failed_startup_ending_after(seconds: &str) -> NativeExecutionError {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("original-supervisor");
+    std::fs::write(
+        &path,
+        format!("#!/bin/sh\nprintf 'startup error' >&2\nexec 2>&-\nsleep {seconds}\nexit 23\n"),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut execution = crate::NativeExecutionConfig::for_current_executable().unwrap();
+    execution.executable = path;
+    let config = LocalSupervisorConfig::new(
+        execution,
+        SupervisorPaths::new(temp.path().join("authority")).unwrap(),
+    )
+    .unwrap();
+    LocalSupervisorClient::new(config)
+        .connect_or_start()
+        .await
+        .unwrap_err()
+}
+
+#[tokio::test]
+async fn a_failed_startup_reports_an_exit_that_follows_its_output() {
+    let error = failed_startup_ending_after("0.3").await;
+    let NativeExecutionError::SupervisorStartup { exit, .. } = &error else {
+        panic!("lost original startup failure: {error}");
+    };
+    assert_eq!(exit.map(|status| status.code), Some(Some(23)), "{error}");
+}
+
+#[tokio::test]
+async fn a_failed_startup_that_keeps_running_says_so() {
+    let error = failed_startup_ending_after("4").await;
+    assert!(
+        matches!(
+            &error,
+            NativeExecutionError::SupervisorStartup { exit: None, .. }
+        ),
+        "{error}"
+    );
+    assert!(
+        error.to_string().contains("it may still be running"),
+        "{error}"
+    );
+}
+
 #[tokio::test]
 async fn a_busy_pipe_is_tried_again_until_it_takes_the_client() {
     let busy = || std::io::Error::from_raw_os_error(PIPE_BUSY);
