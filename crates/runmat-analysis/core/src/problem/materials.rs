@@ -1,4 +1,7 @@
 mod storage;
+mod temperature;
+
+pub use temperature::{TemperatureElasticity, TemperaturePropertyError};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

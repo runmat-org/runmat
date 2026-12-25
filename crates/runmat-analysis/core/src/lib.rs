@@ -181,7 +181,7 @@ pub use problem::materials::{
     MaterialCapability, MaterialElasticityModel, MaterialElectricalModel, MaterialFluidModel,
     MaterialMechanicalModel, MaterialModel, MaterialOrthotropicLaminaModel, MaterialPlasticModel,
     MaterialProvenance, MaterialThermalModel, MechanicalDampingModel, MissingMaterialCapability,
-    PorousMediumLaw, SolverMaterialModel,
+    PorousMediumLaw, SolverMaterialModel, TemperatureElasticity, TemperaturePropertyError,
 };
 pub use problem::model::{
     AnalysisModel, AnalysisModelId, SolverAnalysisModel, SolverAnalysisSequence,
