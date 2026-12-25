@@ -34,6 +34,8 @@ pub struct NodeAgentService {
     /// Until then this node agent takes no work and does not report to the server.
     earlier_runs_ended: bool,
     earlier_runs: Box<dyn EarlierRuns>,
+    /// How often the server has refused the release of an allocation.
+    refused_releases: BTreeMap<String, u32>,
     /// Allocations whose start failed in a way that may have left a process behind.
     uncertain_starts: BTreeSet<String>,
     /// The last fault reported for each allocation, so that a lasting one is logged once.
@@ -98,6 +100,7 @@ impl NodeAgentService {
             pending_release,
             launched_worker_leases,
             uncertain_starts: BTreeSet::new(),
+            refused_releases: BTreeMap::new(),
             faults: BTreeMap::new(),
             clock_domain_nonce: loop {
                 let nonce: [u8; 16] = rand::random();
@@ -401,10 +404,20 @@ impl NodeAgentService {
                 if concerns_the_node(&error) {
                     return Err(error);
                 }
-                // The record stays, and its release is tried again with the next heartbeat.
                 self.report_fault(&allocation_id, "its release was refused", &error);
-                continue;
+                let refusals = self.refused_releases.entry(allocation_id.clone());
+                let refusals = *refusals.and_modify(|count| *count += 1).or_insert(1);
+                if allocation.is_some() || refusals < MAXIMUM_REFUSED_RELEASES {
+                    // The record stays, and its release is tried again with the next heartbeat.
+                    continue;
+                }
+                // The server has taken the allocation back by itself and wants nothing more.
+                eprintln!(
+                    "allocation {allocation_id}: the server does not list it any more and has \
+                     refused its release {refusals} times, so the node agent forgets it"
+                );
             }
+            self.refused_releases.remove(&allocation_id);
             released_this_pass.insert(allocation_id.clone());
             if let Some(evidence) = &evidence {
                 if let Err(error) =
@@ -896,6 +909,10 @@ fn cleanup_retired_attempt_journal(
     std::fs::remove_dir(path)?;
     Ok(())
 }
+
+/// How often the release of an allocation that the server does not list any more is tried. An
+/// error of the server can pass, so the first refusal does not count as its answer.
+const MAXIMUM_REFUSED_RELEASES: u32 = 5;
 
 /// The workers this node has started, so that none is started twice.
 const LAUNCH_LEDGER: &str = "launched-worker-leases.json";

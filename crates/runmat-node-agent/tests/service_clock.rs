@@ -31,6 +31,8 @@ const FAULTY: u8 = 4;
 const REFUSED_BEFORE: u8 = 5;
 /// The server offers two drivers that fit together.
 const TWO: u8 = 6;
+/// The server lists a worker as well, until it takes its allocation back.
+const WITH_WORKER: u8 = 7;
 
 struct Control {
     state: AtomicU8,
@@ -38,6 +40,7 @@ struct Control {
     wall: Duration,
     released: std::sync::Mutex<Vec<String>>,
     accepted: std::sync::Mutex<Vec<String>>,
+    refuses_evidence: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
@@ -117,6 +120,7 @@ impl NodeControlPlane for Control {
             .into_iter()
             .filter(|allocation| !released.contains(&allocation.id))
             .collect(),
+            WITH_WORKER => vec![other("lease-7", AllocationRole::Worker), allocation],
             TWO => {
                 let accepted = self.accepted.lock().unwrap();
                 let mut listed = vec![allocation.clone(), other("lease-9", AllocationRole::Driver)];
@@ -205,6 +209,19 @@ impl NodeControlPlane for Control {
         Ok(())
     }
 
+    async fn release_retired_worker_evidence(
+        &self,
+        _: &NodeHeartbeat,
+        evidence: &runmat_execution::security::WorkerTreeRetirementEvidenceV1,
+    ) -> TransportResult<()> {
+        let lease = evidence.allocation_lease_id.clone();
+        self.released.lock().unwrap().push(lease);
+        if self.refuses_evidence.load(Ordering::SeqCst) {
+            return Err(TransportError::Refused("409 Conflict".into()));
+        }
+        Ok(())
+    }
+
     async fn complete_drain(&self, _: &NodeHeartbeat) -> TransportResult<()> {
         Ok(())
     }
@@ -255,7 +272,7 @@ fn node_with_limit(
     let executable = directory.path().join("run.sh");
     std::fs::write(
         &executable,
-        "#!/bin/bash\n[ -z \"$RUNMAT_EXECUTION_WORKER_REMOTE\" ] || { touch attempt-journal/foreign; exit; }\necho $$\nsleep 300 & echo $!\nset -m\nsleep 300 & echo $!\necho complete\nwait\n",
+        "#!/bin/bash\ncase $PWD in */lease-7) echo $$; exec sleep 300;; esac\n[ -z \"$RUNMAT_EXECUTION_WORKER_REMOTE\" ] || { touch attempt-journal/foreign; exit; }\necho $$\nsleep 300 & echo $!\nset -m\nsleep 300 & echo $!\necho complete\nwait\n",
     )
     .unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -299,6 +316,7 @@ fn node_with_limit(
         wall,
         released: Default::default(),
         accepted: Default::default(),
+        refuses_evidence: Default::default(),
     });
     Node {
         service: NodeAgentService::load(config.clone(), control.clone()).unwrap(),
@@ -473,6 +491,52 @@ async fn the_allocation_of_an_earlier_driver_is_returned_and_not_started_again()
     running.await.unwrap().unwrap();
 }
 
+/// The server closed the run and took the allocation of the worker back before the node agent
+/// could send the signed end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_end_of_a_worker_is_sent_until_it_is_accepted_or_refused_for_good() {
+    for (refuses, expected) in [(false, 1), (true, 5)] {
+        let Node {
+            service,
+            control,
+            directory,
+            ..
+        } = node(
+            WITH_WORKER,
+            Duration::from_secs(600),
+            Duration::from_secs(1),
+        );
+        control.state.store(WITH_WORKER, Ordering::SeqCst);
+        control.refuses_evidence.store(refuses, Ordering::SeqCst);
+        let shutdown = Shutdown::default();
+        let running = tokio::spawn(service.run(shutdown.subscribe()));
+        let processes = launched(directory.path()).await;
+        let log = directory
+            .path()
+            .join("state/allocations/lease-7/stdout.log");
+        let worker = loop {
+            let printed = std::fs::read_to_string(&log).unwrap_or_default();
+            if let Ok(worker) = printed.trim().parse::<u32>() {
+                break worker;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        control.state.store(ACTIVE, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(9)).await;
+        assert!(!is_process_alive(worker), "the worker goes on");
+        let sent = control.released.lock().unwrap().clone();
+        assert_eq!(sent, vec!["lease-7"; expected], "refuses: {refuses}");
+        let pending = directory
+            .path()
+            .join("state/pending-worker-retirements.json");
+        assert_eq!(std::fs::read_to_string(pending).unwrap(), "{}");
+        assert!(!running.is_finished(), "the service ended");
+        assert!(is_process_alive(processes[0]), "the driver was ended");
+        shutdown.trigger();
+        running.await.unwrap().unwrap();
+    }
+}
+
 /// The first two attempts leave a process of the earlier run.
 struct EndsAtLast(Arc<AtomicU8>);
 
@@ -572,6 +636,7 @@ async fn an_answer_about_one_allocation_differs_from_a_silent_server() {
         wall: Duration::from_secs(1),
         released: Default::default(),
         accepted: Default::default(),
+        refuses_evidence: Default::default(),
     };
     let heartbeat = any_heartbeat();
     let mut allocation = fixture.allocations(&heartbeat).await.unwrap().remove(0);
