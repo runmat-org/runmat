@@ -21,9 +21,20 @@ fn reason(step: &Step, rule: AssessmentRule) -> Option<String> {
     no_single_value(&assessment, step)
 }
 
-fn transient_advice(rule: AssessmentRule) -> String {
-    let reason = reason(&Step::structural_transient("s"), rule).unwrap();
-    let start = "gives one value there for every time. Sample it, `output history = sample(output.tip, over = time, at = [...])`, and ";
+fn function() -> AssessmentRule {
+    AssessmentRule::Function {
+        function: AssessmentFunctionReference {
+            module_path: "verify.m".into(),
+            symbol: "verify".into(),
+            source_digest: [1; 32],
+        },
+        parameters: Vec::new(),
+    }
+}
+
+fn modal_advice(rule: AssessmentRule) -> String {
+    let reason = reason(&Step::structural_modal("s"), rule).unwrap();
+    let start = "gives one value there for every mode. Sample it, `output history = sample(output.tip, over = mode, at = [...])`, and ";
     reason.strip_prefix(start).expect(&reason).to_owned()
 }
 
@@ -38,11 +49,7 @@ fn a_step_with_several_values_at_a_point_asks_which_to_judge() {
     assert_eq!(reason(&harmonic, maximum()), None);
     harmonic.family = PhysicsFamily::Acoustic;
     harmonic.independent_domain = IndependentDomain::FrequencyHertz(vec![100.0, 200.0]);
-    let mut drop = Step::structural_transient("s");
-    drop.procedure = AnalysisProcedure::Impact;
     for (step, source, place, over) in [
-        (drop, "output.tip", "", "time"),
-        (Step::structural_transient("s"), "output.tip", "", "time"),
         (
             Step::thermal_transient("s"),
             "interpolate(...)",
@@ -59,19 +66,35 @@ fn a_step_with_several_values_at_a_point_asks_which_to_judge() {
     }
 }
 
+/// The verdict judges a point at every computed time of a structural run. A function gets one
+/// value, so it still has to be told which.
+#[test]
+fn a_structural_run_through_time_is_judged_at_every_time() {
+    let mut drop = Step::structural_transient("s");
+    drop.procedure = AnalysisProcedure::Impact;
+    for step in [drop, Step::structural_transient("s")] {
+        assert_eq!(reason(&step, maximum()), None);
+        let refused = reason(&step, function()).unwrap();
+        assert!(
+            refused.starts_with("gives one value there for every time."),
+            "{refused}"
+        );
+    }
+}
+
 #[test]
 fn an_upper_limit_goes_on_the_largest_sample() {
     assert_eq!(
-        transient_advice(maximum()),
-        "put the limit on the largest sample, `output largest = max(output.history, over = time)`"
+        modal_advice(maximum()),
+        "put the limit on the largest sample, `output largest = max(output.history, over = mode)`"
     );
 }
 
 #[test]
 fn a_lower_limit_goes_on_the_smallest_sample() {
     assert_eq!(
-        transient_advice(AssessmentRule::Minimum { bound: meters(1.0) }),
-        "put the limit on the smallest sample, `output smallest = min(output.history, over = time)`"
+        modal_advice(AssessmentRule::Minimum { bound: meters(1.0) }),
+        "put the limit on the smallest sample, `output smallest = min(output.history, over = mode)`"
     );
 }
 
@@ -83,25 +106,17 @@ fn a_range_becomes_two_limits() {
         maximum: meters(2.0),
     };
     assert_eq!(
-        transient_advice(range),
-        "use two limits: the lower one on the smallest sample, `output smallest = min(output.history, over = time)`, and the upper one on the largest, `output largest = max(output.history, over = time)`"
+        modal_advice(range),
+        "use two limits: the lower one on the smallest sample, `output smallest = min(output.history, over = mode)`, and the upper one on the largest, `output largest = max(output.history, over = mode)`"
     );
 }
 
 /// The check doesn't know which sample a function needs, so it names both.
 #[test]
 fn a_function_gets_the_sample_its_rule_needs() {
-    let function = AssessmentRule::Function {
-        function: AssessmentFunctionReference {
-            module_path: "verify.m".into(),
-            symbol: "verify".into(),
-            source_digest: [1; 32],
-        },
-        parameters: Vec::new(),
-    };
     assert_eq!(
-        transient_advice(function),
-        "give the function the sample its rule needs, the largest, `output largest = max(output.history, over = time)`, or the smallest, `output smallest = min(output.history, over = time)`"
+        modal_advice(function()),
+        "give the function the sample its rule needs, the largest, `output largest = max(output.history, over = mode)`, or the smallest, `output smallest = min(output.history, over = mode)`"
     );
 }
 

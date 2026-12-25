@@ -162,5 +162,6 @@ pub(in crate::analysis::storage) fn assessment_evidence(
         numerically_acceptable: artifact.step.numerically_acceptable,
         observation_scalars: scalars,
         movement_warnings: Vec::new(),
+        saved_times_s: Vec::new(),
     })
 }

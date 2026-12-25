@@ -14,6 +14,8 @@ pub struct AssessmentRunEvidence {
         Vec<runmat_analysis_fea::results::assessment::ScalarObservationEvidence>,
     /// The run's movement warnings, as its diagnostics state them.
     pub movement_warnings: Vec<crate::analysis::assessment::MovementWarning>,
+    /// The times, in seconds, that a structural or a heat run through time saved its fields at.
+    pub saved_times_s: Vec<f64>,
 }
 
 impl From<&super::AnalysisRunResult> for AssessmentRunEvidence {
@@ -23,8 +25,22 @@ impl From<&super::AnalysisRunResult> for AssessmentRunEvidence {
             numerically_acceptable: run.numerically_acceptable,
             observation_scalars: run.observation_scalars.clone(),
             movement_warnings: crate::analysis::assessment::movement::of(&run.run.diagnostics),
+            saved_times_s: saved_times_s(run),
         }
     }
+}
+
+/// The times at which one saved field holds all that an output reads. A heat run with a joint that
+/// resists the heat has none: it saves the joint's second side in a field of its own.
+fn saved_times_s(run: &super::AnalysisRunResult) -> Vec<f64> {
+    if let Some(transient) = &run.transient_results {
+        return transient.time_points_s.clone();
+    }
+    run.thermal_results
+        .as_ref()
+        .filter(|thermal| thermal.interface_node_ids.is_empty())
+        .map(|thermal| thermal.time_points_s.clone())
+        .unwrap_or_default()
 }
 
 /// One value per mode of a run's per-mode scalar field (`field.mode.<quantity>`), in mode order.

@@ -9,7 +9,8 @@ use runmat_analysis_core::{
     AssessmentRule, AssessmentStatus, AuthoredOutputDisplay, DisplayUnitSource, FieldLocation,
     LoweredAuthoredObservation, ObservationSpec,
 };
-use runmat_types::physical::result_text::{assessment_line, AssessedResult};
+use runmat_analysis_fea::results::field::RecoveredFieldSample;
+use runmat_types::physical::result_text::{assessment_line, AssessedResult, JudgedMoment};
 use runmat_types::physical::{dimension_requirement, parse_unit_expression, UnitDefinition};
 use runmat_types::PhysicalDimension;
 
@@ -20,6 +21,8 @@ pub(crate) struct Bound<'a> {
     pub measured: Option<f64>,
     /// The result is only the last value of the run, not its largest or smallest.
     pub last_value: bool,
+    /// When the result occurred, for a verdict that covers every computed time.
+    pub judged: Option<JudgedMoment>,
     /// The run field the assessed result reads (G77 evidence), when it reads one. Only the
     /// field legend reads it, and the legend exists only with `plot-core`.
     #[cfg_attr(not(feature = "plot-core"), allow(dead_code))]
@@ -60,6 +63,14 @@ pub(crate) fn bounds_of(
         .measured
         .filter(|_| assessment.result.status != AssessmentStatus::Indeterminate)
         .map(|value| *value.canonical_values());
+    let judged = match (super::judged_moment(assessment), &assessment.judged_samples) {
+        (Some(RecoveredFieldSample::TimeSeconds(time_s)), Some(judged)) => Some(JudgedMoment {
+            time_s,
+            start: judged.at_start,
+            count: judged.count,
+        }),
+        _ => None,
+    };
     let warns = |code: &str| {
         assessment
             .movement_warnings
@@ -81,6 +92,7 @@ pub(crate) fn bounds_of(
                 maximum,
                 measured,
                 last_value: assessment.last_value_only.is_some(),
+                judged,
                 source_field_id,
                 unsettled_peak: assessment.unsettled_peak.is_some(),
                 moves_as_block,
@@ -124,6 +136,7 @@ pub(crate) fn bound_line(
     let line = assessment_line(&AssessedResult {
         maximum: bound.maximum,
         last_value: bound.last_value,
+        judged: bound.judged,
         measured: bound.measured.map(in_unit).transpose()?,
         limit,
         unit: symbol,

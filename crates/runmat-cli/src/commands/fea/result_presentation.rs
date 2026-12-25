@@ -409,6 +409,9 @@ fn print_summary(
         if let Some(peak) = &assessment.unsettled_peak {
             println!("    warning: {}", peak.message);
         }
+        if let Some(judged) = &assessment.judged_samples {
+            println!("    {}", judged.message);
+        }
         if let Some(reason) = &assessment.last_value_only {
             println!("    {reason}");
         } else if let Some(issue) = &assessment.result.issue {

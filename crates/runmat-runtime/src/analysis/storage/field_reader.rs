@@ -147,6 +147,23 @@ pub(in crate::analysis::storage) fn read_field_payload(
     read_numerical_payload(&field.manifest, read_chunk)
 }
 
+/// Every number of the stored field `field_id`; `None` when the run stores no field of that name.
+pub(super) fn field_values_from_artifact(
+    persisted: &PersistedRunArtifact,
+    field_id: &str,
+    mut read_chunk: impl FnMut(Digest) -> Result<Option<Vec<u8>>, String>,
+) -> Result<Option<Vec<f64>>, String> {
+    let Some(field) = persisted
+        .fields
+        .iter()
+        .find(|field| field.field_id == field_id)
+    else {
+        return Ok(None);
+    };
+    let payload = read_field_payload(field, &mut read_chunk)?;
+    decode_field_values(&payload).map(Some)
+}
+
 fn read_numerical_payload(
     manifest: &AnalysisObjectManifest,
     read_chunk: &mut impl FnMut(Digest) -> Result<Option<Vec<u8>>, String>,

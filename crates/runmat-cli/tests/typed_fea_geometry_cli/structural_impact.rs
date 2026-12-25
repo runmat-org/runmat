@@ -203,18 +203,22 @@ fn dropped_assembly_publishes_part_loads_and_a_closed_energy_balance() {
     // The declared `max` over the lid reaches the run record.
     let peak = published_scalar(project.path(), "peak_stress");
     assert!(peak.is_finite() && peak > 0.0, "peak stress {peak} Pa");
-    // It is the stress at the end time: a limit it breaks has failed, and one it is within has no
-    // verdict.
+    // A limit on it judges every output time, and the largest stress decides.
     let run: Value = serde_json::from_str(&text).unwrap();
     let verdict = |name: &str| {
         let assessments = run["assessments"].as_array().unwrap();
         let named = |entry: &&Value| entry["definition"]["assessment_id"] == name;
-        assessments.iter().find(named).unwrap()["result"].clone()
+        assessments.iter().find(named).unwrap().clone()
     };
-    assert_eq!(verdict("lid_broken")["status"], "failed");
+    assert_eq!(verdict("lid_broken")["result"]["status"], "failed");
     let verdict = verdict("lid_strength");
-    assert_eq!(verdict["status"], "indeterminate", "{verdict}");
-    assert_eq!(verdict["issue"], "incomplete_output", "{verdict}");
+    assert_eq!(verdict["result"]["status"], "passed", "{verdict}");
+    assert_eq!(verdict["judged_samples"]["count"], 41, "{verdict}");
+    let largest = verdict["evidence"]["value"].as_f64().unwrap();
+    assert!(
+        largest > peak,
+        "{largest} Pa over the run, {peak} Pa at its end"
+    );
 
     // Two blocks: 12 x 12 x 4 mm and 9 x 9 x 3 mm of 2,700 kg/m3, falling 2 m.
     let bodies = impact["bodies"].as_array().unwrap();

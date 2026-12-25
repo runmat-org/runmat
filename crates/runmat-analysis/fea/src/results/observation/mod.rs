@@ -34,7 +34,9 @@ pub use publication::{
 };
 mod resolve;
 mod sampled;
+mod saved_samples;
 pub(crate) use sampled::validate_sampled_requests;
+pub use saved_samples::{SavedSampleOutput, SavedSampleTopology};
 mod source;
 pub use sampled::{
     evaluate_sampled_observation_partition, evaluate_sampled_observations,

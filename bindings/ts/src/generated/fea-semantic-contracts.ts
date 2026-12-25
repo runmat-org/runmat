@@ -2412,6 +2412,12 @@ export interface JohnsonCookSoftening {
   heat_fraction: number;
 }
 
+export interface JudgedSamples {
+  count: WireU32;
+  at_start?: boolean;
+  message: string;
+}
+
 export interface Length {
   meters: number;
 }
@@ -3103,6 +3109,7 @@ export interface PublishedStudyAssessment {
   summary_line?: string;
   unsettled_peak?: UnsettledPeak;
   last_value_only?: string;
+  judged_samples?: JudgedSamples;
   movement_warnings?: MovementWarning[];
 }
 

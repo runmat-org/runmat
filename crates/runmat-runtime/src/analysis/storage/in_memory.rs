@@ -309,6 +309,24 @@ impl AnalysisArtifactStore for InMemoryAnalysisArtifactStore {
         }
     }
 
+    fn load_field_values(&self, run_id: &str, field_id: &str) -> Result<Option<Vec<f64>>, String> {
+        validate_run_id_token(run_id)?;
+        let runs = self
+            .runs
+            .read()
+            .map_err(|_| "analysis artifact store lock poisoned".to_string())?;
+        let Some(PersistedAnalysisArtifact::Standard(persisted)) = runs.get(run_id) else {
+            return Ok(None);
+        };
+        let chunks = self
+            .chunks
+            .read()
+            .map_err(|_| "analysis field chunk store lock poisoned".to_string())?;
+        field_values_from_artifact(persisted, field_id, |digest| {
+            Ok(chunks.get(&digest).map(|bytes| bytes.to_vec()))
+        })
+    }
+
     fn list_runs(&self) -> Result<Vec<AnalysisRunResult>, String> {
         let guard = self
             .runs

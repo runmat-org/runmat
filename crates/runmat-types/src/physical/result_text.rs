@@ -126,6 +126,26 @@ pub const OVERFLOW_ABOVE_MARK: char = '▲';
 /// Drawn before an overflow line below the range.
 pub const OVERFLOW_BELOW_MARK: char = '▼';
 
+/// The moment that decided a verdict on every computed time of a run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JudgedMoment {
+    pub time_s: f64,
+    /// The moment is the start of the run.
+    pub start: bool,
+    /// How many computed times the verdict covers.
+    pub count: u32,
+}
+
+/// A computed time in seconds, or in microseconds for the short times of an impact: `0.01 s`,
+/// `28 µs`.
+pub fn format_time(seconds: f64) -> String {
+    if (1e-6..1e-3).contains(&seconds) {
+        format!("{} µs", format_stated(seconds * 1e6))
+    } else {
+        format!("{} s", format_stated(seconds))
+    }
+}
+
 /// A study's acceptance criterion on the shown quantity and the run's result against it, in
 /// the legend's unit.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -134,6 +154,8 @@ pub struct AssessedResult<'a> {
     pub maximum: bool,
     /// The result is only the last value of the run, so the line says "Last value" and not "Peak".
     pub last_value: bool,
+    /// When the result occurred, for a verdict that covers every computed time of the run.
+    pub judged: Option<JudgedMoment>,
     /// The assessed result; `None` when the run has none.
     pub measured: Option<f64>,
     pub limit: f64,
@@ -162,7 +184,9 @@ pub struct AssessedResult<'a> {
 /// has not settled is marked before the limit: "Peak 14.9 MPa (element), not settled · limit
 /// 55 MPa · factor 3.68". The run's movement warnings are marked in the same place: "Peak
 /// 5.03 mm, moves as a block · limit 6 mm · factor 1.19". A result that is only the last value of
-/// the run leads with that: "Last value 200 MPa · limit 184 MPa · factor 0.920". Without a result, "Limit 184 MPa".
+/// the run leads with that: "Last value 200 MPa · limit 184 MPa · factor 0.920". A result from
+/// all computed times names its moment: "Peak 200 MPa at 0.01 s, of 11 times · limit 184 MPa ·
+/// factor 0.920". Without a result, "Limit 184 MPa".
 pub fn assessment_line(result: &AssessedResult<'_>) -> String {
     let limit = with_unit(format_stated(result.limit), result.unit);
     let Some(measured) = result.measured.filter(|value| value.is_finite()) else {
@@ -176,6 +200,11 @@ pub fn assessment_line(result: &AssessedResult<'_>) -> String {
     let mut shown = with_unit(format_significant(measured, result.digits), result.unit);
     if let Some(location) = result.location {
         shown = format!("{shown} ({location})");
+    }
+    if let Some(judged) = result.judged {
+        let start = if judged.start { "the start, " } else { "" };
+        let time = format_time(judged.time_s);
+        shown = format!("{shown} at {start}{time}, of {} times", judged.count);
     }
     // Before the factor, so a line cut short never shows the factor without it.
     for (applies, mark) in [
@@ -302,6 +331,7 @@ mod tests {
         let stress = AssessedResult {
             maximum: true,
             last_value: false,
+            judged: None,
             measured: Some(17.7),
             limit: 184.0,
             unit: "MPa",
@@ -361,6 +391,39 @@ mod tests {
             assessment_line(&last),
             "Last value 200 MPa · limit 184 MPa · factor 0.920"
         );
+        // Judged at every computed time: the line names the moment that decided.
+        let moment = JudgedMoment {
+            time_s: 0.01,
+            start: false,
+            count: 11,
+        };
+        for (judged, text) in [
+            (moment, "at 0.01 s, of 11 times"),
+            (
+                JudgedMoment {
+                    time_s: 28.0 * 1e-6,
+                    ..moment
+                },
+                "at 28 µs, of 11 times",
+            ),
+            (
+                JudgedMoment {
+                    time_s: 0.0,
+                    start: true,
+                    ..moment
+                },
+                "at the start, 0 s, of 11 times",
+            ),
+        ] {
+            let peak = AssessedResult {
+                judged: Some(judged),
+                ..broken
+            };
+            assert_eq!(
+                assessment_line(&peak),
+                format!("Peak 200 MPa {text} · limit 184 MPa · factor 0.920")
+            );
+        }
         let gap = AssessedResult {
             maximum: false,
             measured: Some(2.1),
@@ -375,6 +438,7 @@ mod tests {
         let busbar = AssessedResult {
             maximum: true,
             last_value: false,
+            judged: None,
             measured: Some(63.3973805835758),
             limit: 85.0,
             unit: "degC",

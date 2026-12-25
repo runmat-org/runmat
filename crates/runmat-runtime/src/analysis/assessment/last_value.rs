@@ -47,13 +47,26 @@ pub(super) fn evaluate(
     evaluate_assessment(definition, measurement)
 }
 
-/// What the last value says about the limit, `broken` or open, and how to cover the run.
+/// What the last value says about the limit, `broken` or open, and how to cover the run. When the
+/// saved run should have been judged but couldn't be, `unreadable` says why instead.
 pub(super) fn sentence(
     definition: &AuthoredAssessment,
     LastValue { last, axis }: LastValue,
     broken: bool,
+    unreadable: Option<&str>,
 ) -> String {
     let output = &definition.output_id;
+    let verdict = if broken {
+        "and it breaks the limit; the rest of the run can be further beyond it"
+    } else {
+        "so it can't show whether the limit held during the run"
+    };
+    if let Some(reason) = unreadable {
+        return format!(
+            "`{output}` is the value at the {last}, {verdict}. The rest of the run couldn't be \
+             judged: {reason}."
+        );
+    }
     let smallest = format!("`output smallest = min(output.history, over = {axis})`");
     let largest = format!("`output largest = max(output.history, over = {axis})`");
     let limits = match definition.rule {
@@ -69,11 +82,6 @@ pub(super) fn sentence(
             "give the function the sample its rule needs, the largest, {largest}, or the \
              smallest, {smallest}"
         ),
-    };
-    let verdict = if broken {
-        "and it breaks the limit; the rest of the run can be further beyond it"
-    } else {
-        "so it can't show whether the limit held during the run"
     };
     format!(
         "`{output}` is the value at the {last}, {verdict}. Sample it over {axis}, `output history = sample(output.{output}, over = {axis}, \
@@ -159,7 +167,7 @@ mod tests {
     fn a_broken_limit_names_the_value_it_was_broken_by() {
         let (_, _, definition) = super::super::tests::fixture();
         assert_eq!(
-            sentence(&definition, END, true),
+            sentence(&definition, END, true, None),
             "`peak` is the value at the end time, and it breaks the limit; the rest of the run \
              can be further beyond it. Sample it over time, `output history = sample(output.peak, \
              over = time, at = [...])`, and put the limit on the largest sample, \
@@ -171,7 +179,7 @@ mod tests {
     fn the_sentence_names_the_output_and_the_reduction_each_rule_needs() {
         let (_, _, mut definition) = super::super::tests::fixture();
         assert_eq!(
-            sentence(&definition, END, false),
+            sentence(&definition, END, false, None),
             "`peak` is the value at the end time, so it can't show whether the limit held during \
              the run. Sample it over time, `output history = sample(output.peak, over = time, \
              at = [...])`, and put the limit on the largest sample, \
@@ -210,7 +218,7 @@ mod tests {
             ),
         ] {
             definition.rule = rule;
-            let sentence = sentence(&definition, END, false);
+            let sentence = sentence(&definition, END, false, None);
             assert!(sentence.ends_with(advice), "{sentence}");
         }
     }
@@ -227,7 +235,7 @@ mod tests {
         let last = |domain: IndependentDomain| {
             let mut step = compiled.model.sequence.steps[0].clone();
             step.independent_domain = domain;
-            of(&producer, &step).map(|last| sentence(&definition, last, false))
+            of(&producer, &step).map(|last| sentence(&definition, last, false, None))
         };
         let time = IndependentDomain::TimeSeconds {
             origin: 0.0,

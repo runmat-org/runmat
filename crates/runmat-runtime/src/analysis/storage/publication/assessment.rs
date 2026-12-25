@@ -1,5 +1,6 @@
 //! Admit assessment copies beside original preparation and staged physical artifacts.
 use super::*;
+use crate::analysis::storage::field_reader::field_values_from_artifact;
 
 impl AnalysisPublicationBuilder {
     /// The staged run's per-mode scalar field of `quantity`, for an assessment on a per-mode
@@ -35,6 +36,25 @@ impl AnalysisPublicationBuilder {
             field_id: field.field_id.clone(),
             values: values.to_vec(),
         }))
+    }
+
+    /// Every number of the staged run's field `field_id`, read back from where staging wrote it.
+    pub(in crate::analysis) fn load_field_values(
+        &self,
+        run_id: &str,
+        field_id: &str,
+    ) -> Result<Option<Vec<f64>>, AssessmentStoreError> {
+        validate_run_id_token(run_id).map_err(AssessmentStoreError::Invalid)?;
+        let runs = self
+            .store
+            .runs
+            .read()
+            .map_err(|_| AssessmentStoreError::Invalid("staging lock poisoned".into()))?;
+        let Some(PersistedAnalysisArtifact::Standard(run)) = runs.get(run_id) else {
+            return Ok(None);
+        };
+        self.read_staged_chunks(|read| field_values_from_artifact(run, field_id, read))
+            .map_err(AssessmentStoreError::Invalid)
     }
 
     /// Hold the run's per-mode scalar fields with their values for assessment at publication,
@@ -142,6 +162,14 @@ impl AnalysisPublicationBuilder {
                         &run.metadata.run.identity,
                         run.metadata.numerically_acceptable,
                         &run.metadata.observation_scalars,
+                        run.metadata
+                            .transient_results
+                            .as_ref()
+                            .map(|transient| &transient.time_points_s),
+                        run.metadata
+                            .thermal_results
+                            .as_ref()
+                            .map(|thermal| &thermal.time_points_s),
                     ),
                     self.maximum_bytes,
                 )?;

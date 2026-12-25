@@ -117,6 +117,8 @@ pub trait AnalysisArtifactStore: Send + Sync {
         selection: &AnalysisFieldSelection,
         options: AnalysisFieldRequestOptions,
     ) -> Result<AnalysisFieldPageLookup, String>;
+    /// Every number of one field of a standard run; `None` when the run or the field is absent.
+    fn load_field_values(&self, run_id: &str, field_id: &str) -> Result<Option<Vec<f64>>, String>;
     fn list_run_metadata(&self) -> Result<Vec<AnalysisRunResult>, String>;
     fn list_runs(&self) -> Result<Vec<AnalysisRunResult>, String>;
     /// Run metadata with its origin, and the stored results this version cannot open.

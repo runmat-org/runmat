@@ -35,6 +35,7 @@ fn assessment(rule: AssessmentRule, measured: f64) -> PublishedStudyAssessment {
         summary_line: None,
         unsettled_peak: None,
         last_value_only: None,
+        judged_samples: None,
         movement_warnings: Vec::new(),
     }
 }

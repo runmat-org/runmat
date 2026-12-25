@@ -6,8 +6,9 @@ use crate::{
 };
 
 /// Refuses a limit on a point value of a step that gives several values there, one per time,
-/// frequency or mode. Judging one of them unnamed could pass a study whose largest value breaks
-/// the limit. A series reduction over named samples states which values it judges.
+/// frequency or mode, unless the verdict judges all of them. Judging one of them unnamed could pass
+/// a study whose largest value breaks the limit. A series reduction over named samples states which
+/// values it judges.
 pub(crate) fn validate_point_assessments(
     assessments: &[AuthoredAssessment],
     outputs: &[AuthoredOutput],
@@ -62,6 +63,12 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
     let every = match (&step.independent_domain, step.family, step.procedure) {
         (IndependentDomain::Static, ..) => return None,
         (IndependentDomain::FrequencyHertz(values), ..) if values.len() == 1 => return None,
+        // The verdict judges the point at every computed time.
+        (IndependentDomain::TimeSeconds { .. }, Structural, TransientResponse | Impact)
+            if !matches!(assessment.rule, AssessmentRule::Function { .. }) =>
+        {
+            return None
+        }
         (
             IndependentDomain::TimeSeconds { .. },
             Structural | Thermal,

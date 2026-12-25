@@ -24,6 +24,7 @@ const output = path.join(bindingsRoot, "src/generated/fea-semantic-contracts.ts"
 
 const assessmentSources = [
   "crates/runmat-runtime/src/analysis/assessment.rs",
+  "crates/runmat-runtime/src/analysis/assessment/judged_samples.rs",
   "crates/runmat-runtime/src/analysis/assessment/movement.rs",
   "crates/runmat-runtime/src/analysis/assessment/unsettled_peak.rs",
   "crates/runmat-analysis/fea/src/results/assessment.rs",

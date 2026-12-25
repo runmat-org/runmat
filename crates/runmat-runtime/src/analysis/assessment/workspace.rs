@@ -15,6 +15,10 @@ impl Workspace {
     pub(super) fn run_artifact_bytes(&self, standalone: u64) -> u64 {
         self.maximum.unwrap_or(standalone)
     }
+    /// Whether the captured allowance holds `bytes` in total.
+    pub(super) fn holds(&self, bytes: u64) -> bool {
+        self.maximum.is_none_or(|maximum| bytes <= maximum)
+    }
     pub(super) fn admit(&self, inventory: &impl serde::Serialize) -> Result<u64, Error> {
         let Some(maximum) = self.maximum else {
             return Ok(0);
@@ -33,7 +37,7 @@ impl Workspace {
         Ok(bytes)
     }
 }
-fn store_error(error: crate::analysis::storage::AssessmentStoreError) -> Error {
+pub(super) fn store_error(error: crate::analysis::storage::AssessmentStoreError) -> Error {
     match error {
         crate::analysis::storage::AssessmentStoreError::ResourceLimit => Error::ResourceLimit,
         crate::analysis::storage::AssessmentStoreError::Invalid(message) => {

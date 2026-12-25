@@ -398,6 +398,7 @@ fn only_a_maximum_above_the_threshold_is_reported_as_not_settled() {
         summary_line: None,
         unsettled_peak: None,
         last_value_only: None,
+        judged_samples: None,
         movement_warnings: Vec::new(),
     };
     let above = unsettled_peak::UNSETTLED_DIFFERENCE + 0.01;

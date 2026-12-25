@@ -39,6 +39,10 @@ pub struct PublishedStudyAssessment {
     /// that it held: what it says about the limit and the way to cover the run, in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_value_only: Option<String>,
+    /// Set when the verdict covers every computed time of the run and not only the output's own
+    /// value at the end. `result` and `evidence` then hold the value that decided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judged_samples: Option<JudgedSamples>,
     /// The run's movement warnings: a part moves as one block on soft supports
     /// (`FEA_STRUCTURAL_BLOCK_MOTION`), or the movement is too large for a linear study
     /// (`FEA_STRUCTURAL_LARGE_MOVEMENT`). They concern every result of the run, and `summary_line`
@@ -92,7 +96,9 @@ pub struct FeaReassessmentRequest {
 pub(in crate::analysis) mod movement;
 pub use movement::MovementWarning;
 pub(crate) mod summary_line;
+mod judged_samples;
 mod last_value;
+pub use judged_samples::{moment as judged_moment, JudgedSamples};
 mod unsettled_peak;
 pub use unsettled_peak::UnsettledPeak;
 mod reassessment;
@@ -206,6 +212,13 @@ pub(in crate::analysis) trait ScalarEvidenceSource {
         quantity: runmat_analysis_core::ObservationQuantity,
         maximum_values: usize,
     ) -> Result<Option<storage::ModeValues>, storage::AssessmentStoreError>;
+
+    /// Every number of the run's saved field `field_id`; `None` when the run saves no such field.
+    fn load_field_values(
+        &self,
+        run_id: &str,
+        field_id: &str,
+    ) -> Result<Option<Vec<f64>>, storage::AssessmentStoreError>;
 }
 impl<T: storage::AnalysisArtifactStore + ?Sized> ScalarEvidenceSource for T {
     fn load_scalar_evidence(
@@ -223,6 +236,14 @@ impl<T: storage::AnalysisArtifactStore + ?Sized> ScalarEvidenceSource for T {
         maximum_values: usize,
     ) -> Result<Option<storage::ModeValues>, storage::AssessmentStoreError> {
         storage::load_mode_values(self, run_id, quantity, maximum_values)
+    }
+    fn load_field_values(
+        &self,
+        run_id: &str,
+        field_id: &str,
+    ) -> Result<Option<Vec<f64>>, storage::AssessmentStoreError> {
+        storage::AnalysisArtifactStore::load_field_values(self, run_id, field_id)
+            .map_err(storage::AssessmentStoreError::Invalid)
     }
 }
 impl ScalarEvidenceSource for storage::AnalysisPublicationBuilder {
@@ -251,6 +272,13 @@ impl ScalarEvidenceSource for storage::AnalysisPublicationBuilder {
             quantity,
             maximum_values,
         )
+    }
+    fn load_field_values(
+        &self,
+        run_id: &str,
+        field_id: &str,
+    ) -> Result<Option<Vec<f64>>, storage::AssessmentStoreError> {
+        storage::AnalysisPublicationBuilder::load_field_values(self, run_id, field_id)
     }
 }
 
@@ -299,6 +327,7 @@ pub(in crate::analysis) fn evaluate_with_source(
             .map_err(|e| Error::InvalidStudy(e.to_string()))?;
     let mut reports = Vec::new();
     let mut metadata_by_run = std::collections::BTreeMap::new();
+    let mut judged_by_run = std::collections::BTreeMap::new();
     for definition in assessments {
         if is_cancelled() {
             return Err(Error::Cancelled);
@@ -316,6 +345,8 @@ pub(in crate::analysis) fn evaluate_with_source(
         let mut evidence = None;
         let mut measurement = None;
         let mut per_mode_result = None;
+        let mut over_run = None;
+        let mut unreadable = None;
         let last_value = step.and_then(|step| last_value::of(producer, &step.procedure_step));
         if let Some(step) = step {
             if !metadata_by_run.contains_key(step.run_id.as_str())
@@ -411,6 +442,55 @@ pub(in crate::analysis) fn evaluate_with_source(
                     ))?;
                     evidence = Some(candidate.clone());
                 }
+                if last_value.is_some() && judged_samples::applies(definition) {
+                    if !judged_by_run.contains_key(step.run_id.as_str()) {
+                        // Every such limit on this run, so that each saved field is read once.
+                        let producers = observations
+                            .iter()
+                            .filter(|output| {
+                                output.step_id == producer.step_id
+                                    && last_value::of(output, &step.procedure_step).is_some()
+                                    && assessments.iter().any(|assessment| {
+                                        assessment.output_id == output.request.observation_id().0
+                                            && judged_samples::applies(assessment)
+                                    })
+                            })
+                            .collect::<Vec<_>>();
+                        let judged = judged_samples::evaluate(
+                            compiled,
+                            published,
+                            step,
+                            &producers,
+                            metadata,
+                            source,
+                            &workspace,
+                            retained_workspace,
+                            &is_cancelled,
+                        )?;
+                        judged_by_run.insert(step.run_id.as_str(), judged);
+                    }
+                    match judged_by_run[step.run_id.as_str()].get(&definition.output_id) {
+                        Some(judged_samples::Judged::Extremes(extremes)) => {
+                            let dimension = runmat_analysis_core::assessment_output_descriptor(
+                                output_types.get(&definition.output_id),
+                            )
+                            .ok_or_else(|| {
+                                Error::InvalidCriteria(
+                                    "output has no scalar physical dimension".into(),
+                                )
+                            })?;
+                            over_run = extremes.assess(
+                                definition,
+                                dimension,
+                                step.numerically_acceptable && metadata.numerically_acceptable,
+                            )?;
+                        }
+                        Some(judged_samples::Judged::Unreadable(reason)) => {
+                            unreadable = Some(reason.as_str());
+                        }
+                        Some(judged_samples::Judged::NotSaved) | None => {}
+                    }
+                }
             }
         }
         let movement_warnings = step
@@ -429,13 +509,23 @@ pub(in crate::analysis) fn evaluate_with_source(
             step.map(|step| &step.run_id),
             movement_warnings,
         ))?;
-        let result = per_mode_result.unwrap_or_else(|| match last_value {
-            Some(_) => last_value::evaluate(definition, measurement),
-            None => evaluate_assessment(definition, measurement),
-        });
-        let last_value_only = last_value.map(|last| {
-            last_value::sentence(definition, last, result.status == AssessmentStatus::Failed)
-        });
+        let mut judged_samples = None;
+        let mut last_value_only = None;
+        let result = match (per_mode_result, over_run, last_value) {
+            (Some(result), ..) => result,
+            (None, Some((result, decided, judged)), _) => {
+                evidence = Some(decided);
+                judged_samples = Some(judged);
+                result
+            }
+            (None, None, Some(last)) => {
+                let result = last_value::evaluate(definition, measurement);
+                let broken = result.status == AssessmentStatus::Failed;
+                last_value_only = Some(last_value::sentence(definition, last, broken, unreadable));
+                result
+            }
+            (None, None, None) => evaluate_assessment(definition, measurement),
+        };
         let mut report = PublishedStudyAssessment {
             definition: definition.clone(),
             result,
@@ -447,6 +537,7 @@ pub(in crate::analysis) fn evaluate_with_source(
             summary_line: None,
             unsettled_peak: None,
             last_value_only,
+            judged_samples,
             movement_warnings: movement_warnings.cloned().unwrap_or_default(),
         };
         report.unsettled_peak = unsettled_peak::of(&report, producer);

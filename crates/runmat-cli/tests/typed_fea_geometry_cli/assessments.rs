@@ -1,7 +1,10 @@
 //! Authored observations, isolated imported criteria and immutable cold reassessment.
 use super::*;
 use runmat_analysis_core::{AssessmentIssue, AssessmentStatus};
-use runmat_runtime::analysis::assessment::{PublishedStudyAssessment, PublishedStudyReassessment};
+use runmat_analysis_fea::results::field::RecoveredFieldSample;
+use runmat_runtime::analysis::assessment::{
+    judged_moment, PublishedStudyAssessment, PublishedStudyReassessment,
+};
 
 fn invoke(project: &TempDir, args: &[&str]) -> Value {
     let output = runmat(project, args);
@@ -212,15 +215,44 @@ fn a_limit_on_the_last_frequency_of_a_sweep_has_no_verdict() {
 }
 
 /// An output without `sample` is the value at the end time: here, the last point of the history
-/// that reads the same reduction. The pulse has its peak long before that, so a limit on the
-/// end value has no verdict, however wide, unless the end value itself breaks it; the limit on the
-/// largest sample has one.
+/// that reads the same reduction. A limit on it judges every computed time, so the pulse's peak
+/// fails a limit that the end value is within, and the study's own history gives the same peak.
 #[test]
-fn a_transient_reduction_publishes_its_value_at_the_end_time() {
+fn a_limit_on_a_transient_output_judges_every_computed_time() {
     let project = TempDir::new().unwrap();
     fs::create_dir_all(project.path().join("src/geometry")).unwrap();
+    let limit = |name: &str, output: &str, rule: &str| {
+        format!(
+            "    assessment {name} {{\n        value = output.{output}\n        {rule}\n        \
+             evidence = authored_samples\n    }}\n"
+        )
+    };
+    // The deflection ends near 2e-10 m after a peak near 3.5e-9 m.
+    let (tight, wide) = ("maximum = 0.000000001 m", "maximum = 1 mm");
+    let point = "    output tip = interpolate(magnitude(analysis.response.field.node.displacement), at = [0.5 m, 0.5 m, 0.5 m])\n    output tip_history = sample(output.tip, over = time, at = [0 s, 0.01 s, 0.02 s, 0.03 s, 0.04 s, 0.05 s, 0.06 s, 0.07 s, 0.08 s, 0.09 s, 0.1 s])\n    output tip_peak = max(output.tip_history, over = time)\n";
+    let added = [
+        "    output last = sample(output.spatial_peak, over = time, at = [0.1 s])\n    output last_peak = max(output.last, over = time)\n    output least = min(output.peak_history, over = time)\n",
+        point,
+        &limit("within", "spatial_peak", wide),
+        &limit("hidden", "spatial_peak", tight),
+        &limit("lowest", "spatial_peak", "minimum = 0.00000000001 m"),
+        &limit("lowest_within", "spatial_peak", "minimum = -1 mm"),
+        &limit(
+            "between",
+            "spatial_peak",
+            "minimum = -0.00000001 m\n        maximum = 0.000000001 m",
+        ),
+        &limit("tip_limit", "tip", tight),
+        &limit(
+            "end_function",
+            "spatial_peak",
+            "function = verify_peak\n        parameters = [1 mm]",
+        ),
+    ]
+    .concat();
+    let peak = "    output peak = max(output.peak_history, over = time)\n";
     let source = include_str!("../fixtures/typed_box_transient_assessments.fea")
-        .replace("    output peak = max(output.peak_history, over = time)", "    output last = sample(output.spatial_peak, over = time, at = [0.1 s])\n    output last_peak = max(output.last, over = time)\n    output peak = max(output.peak_history, over = time)\n    assessment end_deflection {\n        value = output.spatial_peak\n        maximum = 1 mm\n        evidence = authored_samples\n    }\n    assessment end_broken {\n        value = output.spatial_peak\n        maximum = 0.000000000001 m\n        evidence = authored_samples\n    }\n    assessment end_function {\n        value = output.spatial_peak\n        function = verify_peak\n        parameters = [1 mm]\n        evidence = authored_samples\n    }");
+        .replace(peak, &format!("{peak}{added}"));
     for (path, contents) in [
         (
             "runmat.toml",
@@ -253,6 +285,7 @@ fn a_transient_reduction_publishes_its_value_at_the_end_time() {
             "--json",
         ],
     );
+    // The output keeps stating the value at the end.
     let value = |id| super::structural_impact::published_scalar(project.path(), id);
     let end = value("spatial_peak");
     assert!(end > 0.0);
@@ -260,39 +293,57 @@ fn a_transient_reduction_publishes_its_value_at_the_end_time() {
     assert!(end < value("peak"));
     let reports: Vec<PublishedStudyAssessment> =
         serde_json::from_value(run["assessments"].clone()).unwrap();
-    let result = |id: &str| {
-        let report = reports
+    let report = |id: &str| {
+        reports
             .iter()
             .find(|report| report.definition.assessment_id == id)
-            .unwrap();
-        (report.result.status, report.result.issue)
+            .unwrap()
     };
-    let end_only = (
-        AssessmentStatus::Indeterminate,
-        Some(AssessmentIssue::IncompleteOutput),
-    );
-    assert_eq!(result("end_deflection"), end_only);
-    assert_eq!(result("end_function"), end_only);
-    assert_eq!(result("end_broken"), (AssessmentStatus::Failed, None));
-    assert_eq!(result("deflection"), (AssessmentStatus::Passed, None));
-    for report in &reports {
+    use AssessmentStatus::{Failed, Passed};
+    for (id, status, decided, time) in [
+        ("within", Passed, "peak", 0.01),
+        ("hidden", Failed, "peak", 0.01),
+        ("lowest", Failed, "least", 0.0),
+        ("lowest_within", Passed, "least", 0.0),
+        ("between", Failed, "peak", 0.01),
+        ("tip_limit", Failed, "tip_peak", 0.01),
+    ] {
+        let report = report(id);
+        assert_eq!(report.result.status, status, "{report:?}");
+        assert_eq!(report.last_value_only, None);
+        assert_eq!(report.judged_samples.as_ref().unwrap().count, 11);
+        let evidence = report.evidence.as_ref().unwrap();
+        assert_eq!(evidence.value, value(decided), "{id}");
         assert_eq!(
-            report.last_value_only.is_some(),
-            report.definition.output_id == "spatial_peak"
+            judged_moment(report),
+            Some(RecoveredFieldSample::TimeSeconds(time)),
+            "{id}"
         );
     }
-    let broken = reports
-        .iter()
-        .find(|report| report.definition.assessment_id == "end_broken")
-        .unwrap();
-    let line = broken.summary_line.as_ref().unwrap();
-    assert!(line.starts_with("Last value "), "{line}");
-    let sentence = broken.last_value_only.as_ref().unwrap();
+    let line = report("hidden").summary_line.as_ref().unwrap();
     assert!(
-        sentence
-            .starts_with("`spatial_peak` is the value at the end time, and it breaks the limit"),
-        "{sentence}"
+        line.starts_with("Peak ") && line.contains(" at 0.01 s, of 11 times · limit "),
+        "{line}"
     );
+    let start = &report("lowest").judged_samples.as_ref().unwrap().message;
+    assert!(
+        start.contains("at the start, 0 s.")
+            && start.contains("sample(output.spatial_peak, over = time, at = [0.1 s])"),
+        "{start}"
+    );
+    // A function gets one value, and the end value can't stand for the run.
+    let function = report("end_function");
+    assert_eq!(
+        (function.result.status, function.result.issue),
+        (
+            AssessmentStatus::Indeterminate,
+            Some(AssessmentIssue::IncompleteOutput)
+        )
+    );
+    assert!(function.last_value_only.is_some());
+    assert_eq!(function.judged_samples, None);
+    // A limit on a written sample judges that sample alone.
+    assert_eq!(report("deflection").judged_samples, None);
 }
 
 /// Writing the lines that the message on an end value gives, with times for `[...]`, and moving
