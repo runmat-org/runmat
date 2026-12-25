@@ -133,7 +133,15 @@ impl ProjectReadProvider {
                             format!("{} goes through too many links", path.display()),
                         ));
                     }
-                    let target = self.inner.read_link(&next).await?;
+                    // Some providers know themselves that a link leads out, and don't say where.
+                    let target = self
+                        .inner
+                        .read_link(&next)
+                        .await
+                        .map_err(|error| match error.kind() {
+                            io::ErrorKind::PermissionDenied => outside(path),
+                            _ => error,
+                        })?;
                     steps.extend(self::steps(&self.within_root(&target)));
                 }
                 Ok(_) => at = next,
@@ -546,6 +554,34 @@ mod tests {
             .is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "1,2");
         assert!(!new.exists());
+    }
+
+    /// Desktop's provider refuses to say where a link out of the workspace leads.
+    #[test]
+    fn a_link_out_of_the_workspace_gets_the_message_of_any_path_outside() {
+        let place = tempfile::tempdir().unwrap();
+        let base = place.path().canonicalize().unwrap();
+        let project = base.join("project");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::write(project.join("lift.csv"), "1,2").unwrap();
+        std::fs::write(base.join("other.csv"), "3,4").unwrap();
+        let link = |to: PathBuf, at| std::os::unix::fs::symlink(to, project.join(at)).unwrap();
+        link(project.join("lift.csv"), "inside.csv");
+        link(base.join("other.csv"), "away.csv");
+        let files = block_on(ProjectReadProvider::open_project(
+            Arc::new(crate::SandboxFsProvider::new(project).unwrap()),
+            Path::new("/"),
+        ))
+        .unwrap();
+        assert_eq!(
+            block_on(files.read(Path::new("/inside.csv"))).unwrap(),
+            b"1,2"
+        );
+        let refused = block_on(files.read(Path::new("/away.csv"))).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "/away.csv is outside this project. Copy it into the project to read it here."
+        );
     }
 
     /// A library that opens the file itself gets the path of a file, never of a folder.
