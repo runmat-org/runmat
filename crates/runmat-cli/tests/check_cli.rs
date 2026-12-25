@@ -1333,6 +1333,34 @@ fn mode_located_output_checks_and_runs_with_one_frequency_per_mode() {
 }
 
 /// The measured value of a passed assessment.
+/// A value sampled at one point is assessed like a peak: the bending stress on the top face of
+/// the public cantilever, 100 mm from the support, against M c / I, and a verdict either way.
+#[test]
+fn a_point_sample_is_assessed_on_the_cantilever() {
+    let temp = TempDir::new().unwrap();
+    let extra = concat!(
+        "    output top_stress = interpolate(analysis.static.field.node.von_mises_stress, at = [100 mm, 50 mm, 100 mm])\n",
+        "    assessment stress_allowable { value = output.top_stress; maximum = 167 MPa; evidence = authored_samples }\n",
+        "    assessment stress_ceiling { value = output.top_stress; maximum = 1 MPa; evidence = authored_samples }\n",
+    );
+    let payload = run_example_witness(&temp, "cantilever-static", extra);
+    assert_fea_checks(
+        &temp,
+        "docs/simulation/examples/cantilever-static.witness.fea",
+    );
+    let stress = passed_assessment(&payload, "stress_allowable");
+    // 1 kN at 0.9 m on a 100 mm square section: 6 M / (b h^2) = 5.4 MPa.
+    assert!((stress / 5.4e6 - 1.0).abs() < 0.05, "{stress} Pa");
+    let ceiling = payload["assessments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["result"]["assessment_id"] == "stress_ceiling")
+        .unwrap();
+    let status = ceiling["result"]["status"].as_str().unwrap_or_default();
+    assert!(status.eq_ignore_ascii_case("failed"), "{ceiling}");
+}
+
 fn passed_assessment(payload: &Value, id: &str) -> f64 {
     let assessment = payload["assessments"]
         .as_array()

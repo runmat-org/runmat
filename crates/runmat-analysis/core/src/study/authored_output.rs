@@ -476,6 +476,7 @@ impl AuthoredOutputExpression {
                     value,
                     shape,
                     domain,
+                    points: positions.len(),
                 })
             }
             Self::Sampling {

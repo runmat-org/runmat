@@ -135,13 +135,17 @@ pub fn validate_assessments(
         if assessment.assessment_id.trim().is_empty() || !ids.insert(&assessment.assessment_id) {
             return Err("assessment ids must be nonempty and unique".into());
         }
-        let dimension = assessment_output_descriptor(outputs.get(&assessment.output_id))
-            .ok_or_else(|| {
-                format!(
-                    "assessment `{}` requires a declared real scalar output",
-                    assessment.assessment_id
-                )
-            })?;
+        let output = outputs.get(&assessment.output_id);
+        let dimension = assessment_output_descriptor(output).ok_or_else(|| {
+            let mut message = format!(
+                "assessment `{}` requires a declared real scalar output",
+                assessment.assessment_id
+            );
+            if let Some(reason) = output.and_then(not_one_real_number) {
+                message.push_str(&format!("; `{}` {reason}", assessment.output_id));
+            }
+            message
+        })?;
         if let AssessmentRule::Function {
             function,
             parameters,
@@ -205,6 +209,40 @@ pub fn assessment_output_is_per_mode(output: Option<&AuthoredOutputType>) -> boo
     )
 }
 
+/// Why an output is not one real number per run, and the form that is.
+fn not_one_real_number(output: &AuthoredOutputType) -> Option<String> {
+    use crate::{AuthoredFieldDomain as Domain, ObservationValueShape as Shape};
+    Some(match output {
+        AuthoredOutputType::Probe { points, .. } if *points != 1 => {
+            format!("samples {points} points along a path, so assess one point at a time")
+        }
+        AuthoredOutputType::Probe {
+            domain: Domain::Complex,
+            ..
+        }
+        | AuthoredOutputType::Field {
+            domain: Domain::Complex,
+            ..
+        } => "is complex, so assess its amplitude".into(),
+        AuthoredOutputType::Probe { shape, .. }
+        | AuthoredOutputType::Reduced { shape, .. }
+        | AuthoredOutputType::Envelope { shape, .. }
+            if *shape != Shape::Scalar =>
+        {
+            "has several components, so assess one component or the magnitude".into()
+        }
+        AuthoredOutputType::Field { .. } | AuthoredOutputType::Envelope { .. } => {
+            "is a whole field, so assess its maximum over a region or its value at a point".into()
+        }
+        AuthoredOutputType::History { .. } => {
+            "is a history, so assess its maximum over time".into()
+        }
+        _ => return None,
+    })
+}
+
+/// The dimension of an output an assessment can hold to bounds: one real number per run (a peak,
+/// a reduction, a value sampled at one point), or one per mode.
 pub fn assessment_output_descriptor(
     output: Option<&AuthoredOutputType>,
 ) -> Option<runmat_types::physical::DynamicDimension> {
@@ -214,6 +252,12 @@ pub fn assessment_output_descriptor(
         | AuthoredOutputType::Reduced {
             value,
             shape: crate::ObservationValueShape::Scalar,
+        }
+        | AuthoredOutputType::Probe {
+            value,
+            shape: crate::ObservationValueShape::Scalar,
+            domain: crate::AuthoredFieldDomain::Real | crate::AuthoredFieldDomain::Statistical,
+            points: 1,
         }
         | AuthoredOutputType::Field {
             value,

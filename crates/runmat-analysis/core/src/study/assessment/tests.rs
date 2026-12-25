@@ -174,6 +174,36 @@ fn incompatible_threshold_is_rejected() {
     assert!(validate_assessments(&[definition], &outputs).is_err());
 }
 
+/// One value sampled at a point is assessed like a peak; a path, a vector or a complex sample is
+/// not one real number, and the refusal says which form is.
+#[test]
+fn a_value_sampled_at_one_point_is_assessed() {
+    use crate::{AuthoredFieldDomain as Domain, ObservationValueShape as Shape};
+    let mut definition = assessment(AssessmentEvidenceRequirement::AuthoredSamples);
+    definition.output_id = "peak".into();
+    let check = |shape: Shape, domain: Domain, points: usize| {
+        let output = AuthoredOutputType::Probe {
+            value: AuthoredOutputValue::Physical(crate::ObservationQuantity::Displacement),
+            shape,
+            domain,
+            points,
+        };
+        validate_assessments(
+            &[definition.clone()],
+            &BTreeMap::from([("peak".into(), output)]),
+        )
+    };
+    check(Shape::Scalar, Domain::Real, 1).unwrap();
+    for (shape, domain, points, reason) in [
+        (Shape::Scalar, Domain::Real, 3, "samples 3 points"),
+        (Shape::Vector3, Domain::Real, 1, "several components"),
+        (Shape::Scalar, Domain::Complex, 1, "is complex"),
+    ] {
+        let message = check(shape, domain, points).unwrap_err();
+        assert!(message.contains(reason), "{message}");
+    }
+}
+
 #[test]
 fn a_per_mode_output_holds_every_mode_to_the_bounds() {
     let frequency = |hz: f64| AssessmentMeasurement {

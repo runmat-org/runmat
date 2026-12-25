@@ -203,10 +203,12 @@ pub enum AuthoredOutputType {
         value: AuthoredOutputValue,
         shape: ObservationValueShape,
     },
+    /// A field sampled at `points` positions: one for a point, more along a path.
     Probe {
         value: AuthoredOutputValue,
         shape: ObservationValueShape,
         domain: AuthoredFieldDomain,
+        points: usize,
     },
     History {
         sample: Box<AuthoredOutputType>,
