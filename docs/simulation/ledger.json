@@ -1170,6 +1170,21 @@
       ]
     },
     {
+      "id": "thermomechanical.modulus-temperature-nonlinear",
+      "title": "Elastic modulus that changes with temperature in thermal stress with yielding",
+      "kind": "material",
+      "area": "thermomechanical",
+      "status": "pending",
+      "acceptance": "A `thermomechanical nonlinear` study takes a material with a nonzero `modulus_temperature_coefficient`: below yield it matches the `thermomechanical steady` result, and a bar clamped at both ends and heated past yield matches the hand value of its axial stress with the modulus at temperature.",
+      "owner": "fea",
+      "requirements": [
+        "FEA-COUPLING-THERMOELASTIC-001"
+      ],
+      "docs": [
+        "language/reference/declarations.md"
+      ]
+    },
+    {
       "id": "thermomechanical.transient",
       "title": "Thermomechanical transient with two-way coupling",
       "kind": "procedure",
