@@ -1577,18 +1577,11 @@ fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
     let tip = "interpolate(magnitude(analysis.response.field.node.displacement), at = [1 m, 0.5 m, 0.5 m])";
     let mode = "interpolate(magnitude(analysis.modes.field.node.displacement), at = [1 m, 0.05 m, 0.05 m])";
     let pressure = "interpolate(magnitude(analysis.harmonic.field.node.acoustic_pressure), at = [0.4 m, 0.4 m, 0.4 m])";
-    let temperature =
-        "interpolate(analysis.heat.field.node.temperature, at = [10 mm, 10 mm, 5 mm])";
-    let warming = Some((
-        "thermal steady {}",
-        "thermal transient { start_time = 0 s; end_time = 100 s; time_step = 10 s }",
-    ));
     let peak = "function = verify_peak; parameters = [1 m]";
     let floor = "function = verify_floor; parameters = [0 m]";
-    for (example, change, value, samples, rule, on_smallest, on_largest) in [
+    for (example, value, samples, rule, on_smallest, on_largest) in [
         (
             "structural-transient",
-            None,
             tip,
             "0.01 s, 0.05 s, 0.1 s",
             peak,
@@ -1596,26 +1589,15 @@ fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
             Some(peak),
         ),
         (
-            "two-material-conduction",
-            warming,
-            temperature,
-            "50 s, 100 s",
-            "minimum = 200 K; maximum = 400 K",
-            Some("minimum = 200 K"),
-            Some("maximum = 400 K"),
-        ),
-        (
             "cantilever-modal",
-            None,
             mode,
             "1, 2",
-            "maximum = 1 m",
-            None,
+            "minimum = 0 m; maximum = 1 m",
+            Some("minimum = 0 m"),
             Some("maximum = 1 m"),
         ),
         (
             "acoustic-cavity-harmonic",
-            None,
             pressure,
             "100 Hz, 200 Hz",
             "maximum = 1 MPa",
@@ -1626,10 +1608,6 @@ fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
         let temp = TempDir::new().unwrap();
         let examples = repository_fixture(&temp).join("docs/simulation/examples");
         let mut source = fs::read_to_string(examples.join(format!("{example}.fea"))).unwrap();
-        if let Some((old, new)) = change {
-            assert!(source.contains(old), "{example}");
-            source = source.replace(old, new);
-        }
         // An imported function needs an enclosing project.
         fs::write(
             examples.join("../../../runmat.toml"),
@@ -1661,16 +1639,10 @@ fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
             .find(|message| message.contains("Sample it"))
             .unwrap_or_else(|| panic!("no advice in {report}"));
 
-        let mut extra = if message.contains("in place of `tip`") {
-            String::new()
-        } else {
-            plain
-        };
+        let mut extra = plain;
         let mut limited = Vec::new();
         for (before, line) in quoted(message).filter(|(_, code)| code.starts_with("output ")) {
-            let line = line
-                .replace("interpolate(...)", value)
-                .replace("[...]", &format!("[{samples}]"));
+            let line = line.replace("[...]", &format!("[{samples}]"));
             assert!(!line.contains("..."), "{line}");
             extra += &format!("    {line}\n");
             let rule = if before.contains("smallest") {

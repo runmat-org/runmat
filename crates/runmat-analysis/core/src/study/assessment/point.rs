@@ -80,18 +80,9 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
         _ => return Some(NONE_TO_NAME.into()),
     };
     let output = &assessment.output_id;
-    // The samples take the place of a thermal transient's plain output, which gives the last value.
-    let (source, place) = if step.family == Thermal {
-        (
-            "interpolate(...)".to_owned(),
-            format!(" in place of `{output}`"),
-        )
-    } else {
-        (format!("output.{output}"), String::new())
-    };
     let limit = limit_on_samples(&assessment.rule, "history", every);
     Some(format!(
-        "gives one value there for every {every}. Sample it, `output history = sample({source}, over = {every}, at = [...])`{place}, and {limit}"
+        "gives one value there for every {every}. Sample it, `output history = sample(output.{output}, over = {every}, at = [...])`, and {limit}"
     ))
 }
 
