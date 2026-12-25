@@ -128,7 +128,7 @@ const NDGRID_ERRORS: [BuiltinErrorDescriptor; 4] = [
 
 pub const NDGRID_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &NDGRID_SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::UpToInputsOrReplicate,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &NDGRID_ERRORS,
 };

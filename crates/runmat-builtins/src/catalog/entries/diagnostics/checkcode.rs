@@ -61,7 +61,18 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         entry,
         request,
         vec![ValueFact::unknown(DynamicReason::RuntimeValue), paths],
-        vec![],
+        if entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
+        {
+            vec![]
+        } else {
+            vec![crate::catalog::argument_error(
+                "RM-CHECKCODE-ARITY",
+                "checkcode requires at least one source filename",
+                0,
+            )]
+        },
     )
 }
 

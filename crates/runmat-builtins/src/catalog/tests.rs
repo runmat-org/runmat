@@ -1080,6 +1080,10 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "find",
+        "checkcode",
+        "getfield",
+        "ndgrid",
         "join",
         "imresize",
         "dlnetwork",
@@ -1160,6 +1164,10 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "find" => (1..=3).contains(&inputs) && outputs <= 3,
+                    "checkcode" => inputs >= 1 && outputs <= 2,
+                    "getfield" => inputs >= 2 && outputs <= 1,
+                    "ndgrid" => inputs == 1 || (inputs >= 2 && outputs <= inputs),
                     "geometry.union" | "geometry.intersect" | "geometry.subtract"
                     | "geometry.instance" => inputs >= 2 && outputs <= 1,
                     "geometry.load" | "meshing.generate" => {
@@ -1247,7 +1255,11 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                     outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
                 };
                 let result = infer_catalog_call(entry, &request);
-                assert_eq!(entry.descriptor.accepts_counts(inputs, outputs), expected);
+                assert_eq!(
+                    entry.descriptor.accepts_counts(inputs, outputs),
+                    expected,
+                    "{name}({inputs}) -> {outputs}"
+                );
                 assert_eq!(
                     !result
                         .diagnostics

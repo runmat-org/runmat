@@ -139,6 +139,7 @@ async fn find_builtin(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs(&runmat_builtins::FIND_CATALOG_ENTRY)?;
     evaluate(value, rest.view())
         .await?
         .into_publication(crate::output_count::current_output_count())

@@ -229,8 +229,7 @@ pub(super) fn infer_find(request: &CallRequest, entry: &BuiltinCatalogEntry) -> 
         }
     };
     let mut contract = CallContract::fixed(outputs);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::unknown(DynamicReason::RuntimeValue)));
+    contract.maximum_outputs = entry.descriptor.output_limit(None);
     finish(entry, request, contract, diagnostics)
 }
 

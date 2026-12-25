@@ -8,6 +8,8 @@ pub enum BuiltinOutputMode {
     MatchInputsOrDiscard,
     /// One output per input, or replicate one input to any output count.
     MatchInputsOrReplicate,
+    /// Request any prefix of the coordinate grids, or replicate a single axis.
+    UpToInputsOrReplicate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -140,6 +142,9 @@ impl BuiltinDescriptor {
     /// specific argument types, literal options or dimensions.
     pub fn accepts_counts(&self, inputs: usize, outputs: usize) -> bool {
         match self.output_mode {
+            BuiltinOutputMode::UpToInputsOrReplicate if inputs != 1 && outputs > inputs => {
+                return false
+            }
             BuiltinOutputMode::MatchInputsOrDiscard if outputs != 0 && outputs != inputs => {
                 return false
             }
@@ -200,6 +205,11 @@ impl BuiltinDescriptor {
     /// every form eligible. No matching form leaves input diagnostics to
     /// the argument parser. A variadic output leaves the bound open.
     pub fn output_limit(&self, inputs: Option<usize>) -> Option<usize> {
+        if self.output_mode == BuiltinOutputMode::UpToInputsOrReplicate {
+            if let Some(n) = inputs.filter(|&n| n > 1 && self.accepts_input_count(n)) {
+                return Some(n);
+            }
+        }
         let mut maximum = None;
         for form in self.signatures {
             if inputs.is_some_and(|n| !form.accepts_input_count(n)) {
