@@ -521,6 +521,59 @@ fn a_refusal_holds_however_the_function_is_called() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A missing file: the full path, where paths start, and what to write for the one beside the
+/// function. A file outside the project isn't looked for.
+#[test]
+fn a_missing_file_says_where_paths_start() {
+    let project = Project::new();
+    let parts = project.root().join("parts");
+    std::fs::create_dir(&parts).unwrap();
+    std::fs::write(project.outside().join("above.csv"), "9\n").unwrap();
+    let call = |body: &str| {
+        let text = format!("function v = size()\n{body}\nend\n");
+        let path = parts.join("size.m");
+        std::fs::write(&path, &text).unwrap();
+        SessionRunner::default().call(&[(path.display().to_string(), text)], "size", &[])
+    };
+    let mut wrong = Vec::new();
+    for (name, read) in [
+        ("beside.csv", "v = sum(readmatrix('beside.csv'));"),
+        ("beside.csv", "v = height(readtable('beside.csv'));"),
+        ("beside.csv", "v = numel(readcell('beside.csv'));"),
+        ("beside.csv", "v = sum(csvread('beside.csv'));"),
+        ("beside.csv", "v = sum(dlmread('beside.csv'));"),
+        ("beside.csv", "v = numel(fileread('beside.csv'));"),
+        ("beside.csv", "v = sum(importdata('beside.csv'));"),
+        ("beside.csv", "v = numel(readlines('beside.csv'));"),
+        ("beside.mat", "s = load('beside.mat'); v = s.a;"),
+        ("beside.h5", "v = h5read('beside.h5', '/a');"),
+        ("beside.png", "v = numel(imread('beside.png'));"),
+        ("beside.xml", "s = readstruct('beside.xml'); v = s.a;"),
+    ] {
+        let tried = project.root().join(name).display().to_string();
+        let says = "Paths start at the project's root folder.";
+        let write = format!("Write 'parts/{name}' for the file beside the function.");
+        let _ = std::fs::remove_file(parts.join(name));
+        let absent = call(read);
+        std::fs::write(parts.join(name), "5\n").unwrap();
+        let beside = call(read);
+        let right = matches!((&absent, &beside), (Err(absent), Err(beside))
+            if absent.contains(&tried) && absent.contains(says) && !absent.contains("Write '")
+                && beside.contains(&tried) && beside.contains(says) && beside.contains(&write));
+        if !right {
+            wrong.push(format!("{read}\n  {absent:?}\n  {beside:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(
+        call("v = sum(readmatrix('parts/beside.csv'));"),
+        Ok(vec![5.0])
+    );
+    let error = call("v = sum(readmatrix('../above.csv'));").unwrap_err();
+    assert!(error.contains("outside this project"), "{error}");
+    assert!(!error.contains("Write '"), "{error}");
+}
+
 /// Outside code by its name, which is not a builtin's.
 #[test]
 fn outside_code_is_refused_by_name() {

@@ -21,11 +21,14 @@ pub(super) fn capture(
     #[cfg(not(target_arch = "wasm32"))]
     {
         let captured = runmat_filesystem::capture_native_path(&path, intent).map_err(|source| {
-            build_runtime_error(format!("{builtin}: unable to capture native HDF5 path"))
-                .with_builtin(builtin)
-                .with_identifier(ERR_IO.identifier.expect("declared HDF5 I/O identifier"))
-                .with_source(source)
-                .build()
+            build_runtime_error(format!(
+                "{builtin}: unable to open '{}': {source}",
+                path.display()
+            ))
+            .with_builtin(builtin)
+            .with_identifier(ERR_IO.identifier.expect("declared HDF5 I/O identifier"))
+            .with_source(source)
+            .build()
         })?;
         captured.ok_or_else(|| hdf5_error(builtin, &ERR_PROVIDER, ERR_PROVIDER.message))
     }

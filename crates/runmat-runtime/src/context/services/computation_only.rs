@@ -79,6 +79,10 @@ impl ComputationFiles {
             Some(folder) => files.canonicalize(folder).await.ok(),
             None => None,
         };
+        let files = match &functions {
+            Some(folder) => files.read_by_functions_in(folder.clone()),
+            None => files,
+        };
         let root = files.root().to_path_buf();
         let python_modules = on_disk.and_then(|on_disk| {
             let inside = functions.as_ref()?.strip_prefix(&root).ok()?;

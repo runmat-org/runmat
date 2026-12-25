@@ -15,6 +15,7 @@ use crate::{
 use async_trait::async_trait;
 use futures::FutureExt;
 use std::{
+    future::Future,
     io,
     path::{Component, Path, PathBuf},
     sync::Arc,
@@ -26,6 +27,9 @@ pub struct ProjectReadProvider {
     named: PathBuf,
     /// The same folder with links resolved.
     root: PathBuf,
+    /// The folder of the function that reads the files. When a file is missing, one of the same
+    /// name there is what the person may have meant.
+    functions: Option<PathBuf>,
     /// Where `root` is on this computer, when programs may start in the project.
     #[cfg(not(target_arch = "wasm32"))]
     programs: Option<PathBuf>,
@@ -56,6 +60,7 @@ impl ProjectReadProvider {
             inner,
             named,
             root,
+            functions: None,
             #[cfg(not(target_arch = "wasm32"))]
             programs: None,
         })
@@ -66,6 +71,13 @@ impl ProjectReadProvider {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn starting_programs_in(mut self, on_disk: PathBuf) -> Self {
         self.programs = Some(on_disk);
+        self
+    }
+
+    /// The message about a missing file then names the one of that name in `functions`, the folder
+    /// of the function that reads it, with links resolved.
+    pub fn read_by_functions_in(mut self, functions: PathBuf) -> Self {
+        self.functions = Some(functions);
         self
     }
 
@@ -154,15 +166,35 @@ impl ProjectReadProvider {
         self.admit_resolved(path, resolved)
     }
 
-    /// [`Self::resolve`] for the synchronous operations. A provider that can't answer at once
-    /// can't be checked, so the operation is refused.
-    fn resolve_now(&self, path: &Path) -> io::Result<PathBuf> {
-        self.resolve(path).now_or_never().unwrap_or_else(|| {
-            Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "this project's files are read asynchronously",
-            ))
-        })
+    /// [`Self::resolve_file`] for a read. When the file is missing, the error says where paths
+    /// start, and what to write for a file of that name beside the function.
+    async fn file_to_read(&self, path: &Path) -> io::Result<PathBuf> {
+        let missing = match self.resolve_file(path).await {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => error,
+            answer => return answer,
+        };
+        let mut text = format!(
+            "{missing}. RunMat looked for {}. Paths start at the project's root folder.",
+            path.display()
+        );
+        if let Some(beside) = self.beside_the_function(path).await {
+            text += &format!(" Write '{beside}' for the file beside the function.");
+        }
+        Err(io::Error::new(io::ErrorKind::NotFound, text))
+    }
+
+    /// The path from the project's root of the file that `path` names when it starts at the
+    /// function's folder. It is looked up like any other file of the project.
+    async fn beside_the_function(&self, path: &Path) -> Option<String> {
+        let functions = self.functions.as_ref()?;
+        let asked = below(&self.within_root(path), &self.root)?;
+        let beside = functions.join(asked);
+        self.resolve_file(&beside).await.ok()?;
+        let steps: Vec<_> = below(&beside, &self.root)?
+            .components()
+            .map(|step| step.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        Some(steps.join("/"))
     }
 
     /// A folder, pipe or device in a project is not a file to read; opening a pipe would wait.
@@ -177,6 +209,16 @@ impl ProjectReadProvider {
             ))
         }
     }
+}
+
+/// The answer of a check that a synchronous operation can't wait for.
+fn at_once<T>(answer: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+    answer.now_or_never().unwrap_or_else(|| {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this project's files are read asynchronously",
+        ))
+    })
 }
 
 /// One step of a path.
@@ -259,18 +301,7 @@ impl FsProvider for ProjectReadProvider {
         if !only_reads(flags) {
             return Err(read_only());
         }
-        let resolved = self.resolve_now(path)?;
-        let metadata = self
-            .inner
-            .metadata(&resolved)
-            .now_or_never()
-            .unwrap_or_else(|| Err(io::ErrorKind::Unsupported.into()))?;
-        if !metadata.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("{} is not a regular file", path.display()),
-            ));
-        }
+        let resolved = at_once(self.file_to_read(path))?;
         self.inner.open(&resolved, flags)
     }
 
@@ -278,17 +309,17 @@ impl FsProvider for ProjectReadProvider {
         if !only_reads(flags) {
             return Err(read_only());
         }
-        let resolved = self.resolve_file(path).await?;
+        let resolved = self.file_to_read(path).await?;
         self.inner.open_async(&resolved, flags).await
     }
 
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        let resolved = self.resolve_file(path).await?;
+        let resolved = self.file_to_read(path).await?;
         self.inner.read(&resolved).await
     }
 
     async fn open_bounded_input(&self, path: &Path) -> io::Result<Option<FsBoundedInput>> {
-        let resolved = self.resolve_file(path).await?;
+        let resolved = self.file_to_read(path).await?;
         self.inner.open_bounded_input(&resolved).await
     }
 
@@ -309,7 +340,7 @@ impl FsProvider for ProjectReadProvider {
         if writable {
             return Err(read_only());
         }
-        let resolved = self.resolve_file(path).await?;
+        let resolved = self.file_to_read(path).await?;
         self.inner.open_mapped_backing(&resolved, false).await
     }
 
@@ -323,12 +354,12 @@ impl FsProvider for ProjectReadProvider {
             // Whoever takes the path opens the file itself. It has to check that the file names no
             // other one, as the HDF5 readers do.
             NativePathIntent::Read => {
-                let resolved = self.resolve_now(path)?;
+                let resolved = at_once(self.file_to_read(path))?;
                 self.inner.acquire_native_path(&resolved, intent)
             }
             NativePathIntent::ProcessWorkingDirectory => {
                 let on_disk = self.programs.as_ref().ok_or_else(read_only)?;
-                let resolved = self.resolve_now(path)?;
+                let resolved = at_once(self.resolve(path))?;
                 let inside = resolved
                     .strip_prefix(&self.root)
                     .map_err(|_| outside(path))?;
@@ -515,6 +546,59 @@ mod tests {
             .is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "1,2");
         assert!(!new.exists());
+    }
+
+    /// A library that opens the file itself gets the path of a file, never of a folder.
+    #[test]
+    fn a_library_gets_the_path_of_a_file_only() {
+        let place = tempfile::tempdir().unwrap();
+        let project = place.path().canonicalize().unwrap();
+        std::fs::create_dir(project.join("data")).unwrap();
+        std::fs::write(project.join("data/lift.h5"), "1").unwrap();
+        let files = block_on(ProjectReadProvider::open_project(
+            Arc::new(NativeFsProvider),
+            &project,
+        ))
+        .unwrap();
+        let path =
+            |name: &str| files.acquire_native_path(&project.join(name), NativePathIntent::Read);
+        assert!(path("data/lift.h5").unwrap().is_some());
+        let error = path("data").err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        let error = error.to_string();
+        assert!(error.contains(&project.join("data").display().to_string()));
+        assert!(error.contains("is not a regular file"), "{error}");
+        let error = path("gone.h5").err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(error.to_string().contains("Paths start at"), "{error}");
+    }
+
+    /// The hint beside a missing file names only what a design could read there.
+    #[test]
+    fn only_a_file_of_the_project_is_named_beside_the_function() {
+        let place = tempfile::tempdir().unwrap();
+        let base = place.path().canonicalize().unwrap();
+        let project = base.join("project");
+        std::fs::create_dir_all(project.join("parts/folder")).unwrap();
+        std::fs::write(project.join("parts/lift.csv"), "1,2").unwrap();
+        std::fs::write(base.join("other.csv"), "3,4").unwrap();
+        std::os::unix::fs::symlink("../../other.csv", project.join("parts/link.csv")).unwrap();
+        let files = block_on(ProjectReadProvider::open_project(
+            Arc::new(NativeFsProvider),
+            &project,
+        ))
+        .unwrap()
+        .read_by_functions_in(project.join("parts"));
+        let said = |name: &str| {
+            let error = block_on(files.read(&project.join(name))).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::NotFound);
+            error.to_string()
+        };
+        let hint = "Write 'parts/lift.csv' for the file beside the function.";
+        assert!(said("lift.csv").ends_with(hint));
+        for name in ["folder", "link.csv", "gone.csv"] {
+            assert!(said(name).ends_with("root folder."), "{name}");
+        }
     }
 
     #[test]

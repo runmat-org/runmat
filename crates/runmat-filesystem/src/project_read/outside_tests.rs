@@ -139,6 +139,43 @@ fn a_path_outside_the_project_is_refused_without_asking_the_disk() {
     );
 }
 
+/// Looking beside the function for a missing file follows the same rule: the path is decided from
+/// its text, and the disk is asked about files of the project only.
+#[test]
+fn a_missing_file_is_looked_for_only_in_the_project() {
+    let (root, elsewhere) = if cfg!(windows) {
+        (r"C:\work\project", r"\\server\share\lift.csv")
+    } else {
+        ("/work/project", "/net/server/lift.csv")
+    };
+    let root = PathBuf::from(root);
+    let disk = Arc::new(Recording {
+        root: root.clone(),
+        elsewhere: elsewhere.into(),
+        asked: Mutex::default(),
+    });
+    let files = block_on(ProjectReadProvider::open_project(disk.clone(), &root)).unwrap();
+    let files = files.read_by_functions_in(root.join("parts"));
+    disk.asked.lock().unwrap().clear();
+    for path in [
+        root.join("gone.csv"),
+        root.join("parts/../../gone.csv"),
+        root.join("../gone.csv"),
+        root.join("../../gone.csv"),
+        elsewhere.into(),
+    ] {
+        block_on(files.read(&path)).unwrap_err();
+        files.open(&path, &read_only_flags()).err().unwrap();
+    }
+    let asked = disk.asked.lock().unwrap();
+    assert!(asked.contains(&root.join("gone.csv")), "{asked:?}");
+    assert!(asked.contains(&root.join("parts")), "{asked:?}");
+    assert!(
+        asked.iter().all(|path| path.starts_with(&root)),
+        "{asked:?}"
+    );
+}
+
 fn read_only_flags() -> OpenFlags {
     OpenFlags {
         read: true,
