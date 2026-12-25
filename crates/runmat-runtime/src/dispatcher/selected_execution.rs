@@ -270,10 +270,54 @@ const SPARSE_NATIVE_BUILTINS: &[&str] = &[
     "uint32",
     "uint64",
     "builtin",
+    "cat",
     "feval",
+    "horzcat",
     "mustBeNonsparse",
+    "vertcat",
     "validateattributes",
 ];
+
+/// Whether a cancellation or a refused memory claim caused `error`; a full copy cannot repair either.
+fn stopped_by_execution_control(error: &RuntimeError) -> bool {
+    if crate::runtime_error::error_has_control_cancellation_origin(error) {
+        return true;
+    }
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(cause) = current {
+        if cause.is::<crate::context::host_allocation::HostAllocationError>()
+            || cause.is::<crate::execution::ExecutionServiceError>()
+        {
+            return true;
+        }
+        current = cause.source();
+    }
+    false
+}
+
+#[cfg(test)]
+mod sparse_fallback_control_tests {
+    use super::stopped_by_execution_control;
+    use crate::context::host_allocation::{host_allocation_runtime_error, HostAllocationError};
+    use crate::runtime_error::{semantic_error, semantic_error_with_source};
+
+    #[test]
+    fn refused_claims_and_cancellations_do_not_start_the_full_copy() {
+        for source in [
+            HostAllocationError::Overflow,
+            HostAllocationError::Cancelled,
+        ] {
+            let error = host_allocation_runtime_error(None, "RunMat:Test", "refused", source);
+            assert!(stopped_by_execution_control(&error));
+            let outer = semantic_error_with_source("RunMat:Outer", "outer", error);
+            assert!(stopped_by_execution_control(&outer));
+        }
+        assert!(!stopped_by_execution_control(&semantic_error(
+            "RunMat:Test",
+            "no sparse kernel"
+        )));
+    }
+}
 
 fn should_retry_with_sparse_densify(
     implementation: SelectedImplementation,
@@ -289,6 +333,7 @@ fn should_retry_with_sparse_densify(
         || error
             .identifier()
             .is_some_and(|identifier| identifier.starts_with("RunMat:compatibility:"))
+        || stopped_by_execution_control(error)
     {
         return false;
     }
