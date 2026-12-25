@@ -175,6 +175,7 @@ mod tests {
         let config = Arc::new(runmat_config::runtime::RunMatRuntimeConfig::default());
         publication.set_foreign_issuance_source(Some(ForeignIssuanceSource::Runtime {
             config: Arc::clone(&config),
+            calls_refused: false,
         }));
         (publication, config)
     }
@@ -256,7 +257,7 @@ mod tests {
                 };
                 let actual = evaluator.foreign_issuance_source.borrow();
                 match (actual.as_ref(), expected_source) {
-                    (Some(ForeignIssuanceSource::Runtime { config }), Some(expected)) => {
+                    (Some(ForeignIssuanceSource::Runtime { config, .. }), Some(expected)) => {
                         assert!(Arc::ptr_eq(config, expected));
                     }
                     (None, None) => {}

@@ -2,6 +2,25 @@ use super::*;
 use runmat_runtime::context::{ComputationFiles, RuntimeServicePorts, RuntimeStartupMode};
 mod child_settings;
 
+/// How a computation-only session that may run outside code runs it: Python, native
+/// libraries and MEX functions each in a process of their own, which ends with the session or
+/// when its value is stopped. Java runs in this process.
+#[cfg(not(target_arch = "wasm32"))]
+fn isolate_outside_code(
+    native: &runmat_runtime::foreign::NativeFfiAdapter,
+    python: &runmat_runtime::foreign::PythonAdapter,
+    mex: &runmat_runtime::foreign::MexRuntimeSession,
+) -> std::result::Result<(), runmat_runtime::RuntimeError> {
+    native.set_isolation_policy(runmat_runtime::foreign::NativeFfiIsolationPolicy::isolated(
+        None,
+    ))?;
+    mex.isolate_every_module();
+    python.configure(runmat_runtime::foreign::PythonRuntimeConfiguration {
+        execution_mode: runmat_python::PythonExecutionMode::OutOfProcess,
+        ..Default::default()
+    })
+}
+
 /// Settings and a user path that start at their defaults and end with the session.
 fn with_settings_in_memory(services: RuntimeServicePorts) -> RuntimeServicePorts {
     let settings =
@@ -164,6 +183,8 @@ impl RunMatSession {
                 runmat_runtime::builtins::common::path_state::SearchPath::new(String::new())
             }
         });
+        #[cfg(not(target_arch = "wasm32"))]
+        let isolated = matches!(&start, Start::Computation(files) if files.allows_outside_code());
         let execution = std::rc::Rc::new(runmat_runtime::execution::RuntimeExecutionService::new());
         let runtime_context = match start {
             Start::Computation(files) => runmat_runtime::context::RuntimeContext::for_computation(
@@ -346,6 +367,9 @@ impl RunMatSession {
                 None => runmat_runtime::foreign::MexRuntimeSession::new(),
             });
             foreign_runtime.register_adapter(mex.clone())?;
+            if isolated {
+                isolate_outside_code(&adapter, &python, &mex)?;
+            }
             (
                 runtime_services.with_foreign(foreign_runtime.clone()),
                 foreign_runtime,
@@ -423,8 +447,11 @@ impl RunMatSession {
                 let mut config = runmat_config::runtime::RunMatRuntimeConfig::default();
                 // Embedding sessions retain the native adapter's in-process
                 // default. Application configuration may choose isolation.
-                config.foreign.native.isolation =
-                    runmat_config::runtime::NativeFfiIsolation::InProcess;
+                config.foreign.native.isolation = if isolated {
+                    runmat_config::runtime::NativeFfiIsolation::Process
+                } else {
+                    runmat_config::runtime::NativeFfiIsolation::InProcess
+                };
                 config
             })),
             source_pool: SourcePool::default(),

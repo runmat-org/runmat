@@ -514,7 +514,9 @@ impl SessionSourceEvaluator {
             .map_err(|error| selected_error(error.to_string()))?
             .without_selected_graph_program()
             .with_selected_graph_program(SelectedGraphSnapshot::program(Rc::clone(&primary), self));
+        // Where outside code is refused the session gets no foreign host, so none is prepared.
         let installed = receipt
+            .filter(|_| !runtime.refuses_outside_code())
             .map(|receipt| {
                 self.selected_foreign_hosts.install(
                     receipt,
@@ -560,6 +562,7 @@ impl SessionSourceEvaluator {
         let runtime = basis.bind_runtime(runtime, self)?;
         let installed = product
             .interop_receipt()
+            .filter(|_| !runtime.refuses_outside_code())
             .map(|receipt| {
                 if !receipt.matches_selected_unit(product.canonical_bytes(), product.source_owner())
                 {

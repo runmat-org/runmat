@@ -119,10 +119,10 @@ fn builtins_that_reach_outside_are_refused() {
 fn a_refusal_says_what_is_not_allowed_and_what_to_do_instead() {
     for (names, says) in [
         (&["system", "perl"][..], "runs another program"),
-        (
-            &["pyrun", "javaObject", "calllib", "mex"],
-            "runs compiled or outside code",
-        ),
+        (&["pyrun", "pyrunfile"], "runs Python"),
+        (&["javaObject"], "runs Java"),
+        (&["calllib"], "runs a native library"),
+        (&["mex", "h5read"], "uses compiled code"),
         (&["getSecret", "isSecret"], "uses stored secrets"),
         (
             &["webread", "webwrite", "tcpclient", "sendmail"],
@@ -201,6 +201,35 @@ fn a_new_builtin_with_an_outside_purpose_has_to_be_classified() {
     admitted.sort_unstable();
     let known = include_str!("outside_purpose_admitted.txt");
     assert_eq!(admitted.join("\n"), known.trim_end());
+}
+
+/// Allowing outside code admits the builtins that run it, and no builtin that only writes files,
+/// uses the network or opens a window. A new builtin of these categories is classified by hand.
+#[test]
+fn every_builtin_about_outside_code_is_classified() {
+    for entry in catalog() {
+        let name = entry.identity.name;
+        let kind = outside_code_kind(name);
+        if entry.category.starts_with("interop/") {
+            assert!(
+                kind.is_some() || NOT_CALLS.contains(&name),
+                "{name} has no kind"
+            );
+        } else {
+            assert_eq!(kind.is_some(), PROGRAMS.contains(&name), "{name}");
+        }
+    }
+    for name in NOT_CALLS {
+        assert!(!admits_builtin(name), "{name}");
+    }
+    for (name, kind) in [
+        ("system", OutsideCodeKind::Program),
+        ("pyrun", OutsideCodeKind::Python),
+        ("javaMethod", OutsideCodeKind::Java),
+        ("calllib", OutsideCodeKind::NativeLibrary),
+    ] {
+        assert_eq!(outside_code_kind(name), Some(kind), "{name}");
+    }
 }
 
 /// Code that reaches the operating system by itself, past the session's files and services. Each

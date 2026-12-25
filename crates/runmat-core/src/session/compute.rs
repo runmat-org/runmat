@@ -3,7 +3,7 @@
 use super::*;
 use crate::abi::{DiagnosticSeverity, ExecutionRequest, HostExecutionPolicy, SourceInput};
 use runmat_execution::cancellation::CancellationSource;
-use runmat_runtime::context::computation_only::{Place, SCRIPT_NAME};
+use runmat_runtime::context::computation_only::{Place, RefusedOutsideCode, SCRIPT_NAME};
 use runmat_runtime::context::ComputationFiles;
 use runmat_value::Value;
 
@@ -22,6 +22,9 @@ pub struct ComputeError {
     pub at: Option<usize>,
     /// The functions the error came through, outermost first.
     pub callstack: Vec<String>,
+    /// The first call the session refused because it runs outside code, also when the script
+    /// caught that error and failed later.
+    pub outside_code: Option<RefusedOutsideCode>,
 }
 
 impl ComputeError {
@@ -30,6 +33,7 @@ impl ComputeError {
             message: message.to_string(),
             at: None,
             callstack: Vec::new(),
+            outside_code: None,
         }
     }
 
@@ -50,6 +54,7 @@ impl ComputeError {
                 message,
                 at,
                 callstack: Vec::new(),
+                outside_code: None,
             },
             None => Self::new(error),
         }
@@ -74,8 +79,13 @@ pub async fn compute_numbers(
     started: impl FnOnce(RunningComputation),
 ) -> std::result::Result<Vec<f64>, ComputeError> {
     let mut answer = std::pin::pin!(compute(files, script, started));
+    // Python, MEX functions and native libraries run in processes this driver waits for.
+    #[cfg(not(target_arch = "wasm32"))]
+    let driver = super::host_driver::host_driver().map_err(ComputeError::new)?;
     // Only while this call has the thread: another session may run between its steps.
     std::future::poll_fn(|cx| {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _entered = driver.enter();
         let _limited = runmat_types::limit_facts();
         answer.as_mut().poll(cx)
     })
@@ -88,11 +98,30 @@ async fn compute(
     started: impl FnOnce(RunningComputation),
 ) -> std::result::Result<Vec<f64>, ComputeError> {
     let _own = runmat_runtime::context::computation_only::OwnThreadValues::start();
+    #[cfg(not(target_arch = "wasm32"))]
+    let outside_code = files.allows_outside_code();
     let mut session = RunMatSession::for_computation(files).map_err(ComputeError::new)?;
     started(RunningComputation {
         interrupt: session.interrupt_handle(),
         place: session.runtime_context.computation_place(),
     });
+    let answer = run(&mut session, script).await;
+    #[cfg(not(target_arch = "wasm32"))]
+    if outside_code {
+        if let Err(error) = session.shutdown_foreign_runtime().await {
+            tracing::warn!(%error, "outside code of a computed value did not end in order");
+        }
+    }
+    answer.map_err(|error| ComputeError {
+        outside_code: session.runtime_context.refused_outside_code(),
+        ..error
+    })
+}
+
+async fn run(
+    session: &mut RunMatSession,
+    script: String,
+) -> std::result::Result<Vec<f64>, ComputeError> {
     let request = ExecutionRequest::for_source(
         SourceInput::Text {
             name: SCRIPT_NAME.into(),
@@ -115,6 +144,7 @@ async fn compute(
             message: d.message.clone(),
             at: d.span.map(|span| span.start),
             callstack: d.callstack.clone(),
+            outside_code: None,
         });
     }
     match outcome.flow.durable_workspace_value() {

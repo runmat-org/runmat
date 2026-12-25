@@ -338,3 +338,72 @@ fn a_call_is_given_the_functions_it_uses() {
         ["cam/first.m", "cam/second.m", "cam/third.m"]
     );
 }
+
+/// A runner whose function calls Python: it fails until that is allowed.
+struct Programs {
+    allowed: Cell<bool>,
+    calls: Cell<usize>,
+}
+
+impl MRunner for Programs {
+    fn call(&self, _: &[(String, String)], _: &str, args: &[f64]) -> Result<Vec<f64>, String> {
+        self.calls.set(self.calls.get() + 1);
+        if self.allowed.get() {
+            Ok(vec![args[0] * 2.0])
+        } else {
+            Err("Python isn't allowed".into())
+        }
+    }
+    fn runtime_version(&self) -> String {
+        "test".into()
+    }
+    fn outside_code_allowed(&self, file: &str) -> bool {
+        assert_eq!(file, "gear/gearPitch.m");
+        self.allowed.get()
+    }
+}
+
+/// A value computed with Python is used only while Python is allowed, and a refusal only while
+/// it isn't.
+#[test]
+fn allowing_python_and_taking_it_back_recompute_the_value() {
+    let files: BTreeMap<String, String> = [
+        ("runmat.toml", "[project]\n"),
+        (
+            "gear/gear.part",
+            "part gear {\n    let pitch = gearPitch(module = 0.002) as m\n}\n",
+        ),
+        (
+            "gear/gearPitch.m",
+            "function p = gearPitch(module)\np = double(py.gears.pitch(module));\nend\n",
+        ),
+    ]
+    .into_iter()
+    .map(|(p, t)| (p.to_string(), t.to_string()))
+    .collect();
+    let scope = scope(&files);
+    let runner = Programs {
+        allowed: Cell::new(false),
+        calls: Cell::new(0),
+    };
+    let m = MFunctions::new(&scope, &files, "gear/gear.part", &runner);
+    let doc = parse_part("gear/gear.part", &files["gear/gear.part"])
+        .document
+        .unwrap();
+    let ev = Evaluator {
+        units: &Units,
+        dynamic: &m,
+    };
+    let pitch = || {
+        let env = ev.evaluate_env(&doc.inputs, &doc.lets, &BTreeMap::new());
+        env.lets.get(&LetName::new("pitch")).map(|pitch| pitch.si)
+    };
+    assert_eq!(pitch(), None);
+    runner.allowed.set(true);
+    assert_eq!(pitch(), Some(0.004));
+    let ran = runner.calls.get();
+    assert_eq!(pitch(), Some(0.004));
+    assert_eq!(runner.calls.get(), ran);
+    runner.allowed.set(false);
+    assert_eq!(pitch(), None);
+}

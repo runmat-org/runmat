@@ -5,7 +5,14 @@
 //! workspace (`base = camBaseRadius(lift = input.lift, …) as m`) regenerates with the value the
 //! function returns. Each call runs in a fresh session, so no state carries between calls.
 
+mod outside_code;
+
 use crate::{call, Files, ToolError};
+use outside_code::{ask, for_the_person, scope_decision};
+pub use outside_code::{
+    with_outside_code_host, OutsideCode, OutsideCodeHost, OutsideCodeKind, OutsideCodeUse,
+    ValueError,
+};
 use runmat_cad::value::m_functions::MRunner;
 use runmat_cad_wasm::runtime::values_host::{with_value_host, ValueHost};
 use runmat_core::design_value::{explain, functions_folder};
@@ -13,22 +20,24 @@ pub use runmat_core::design_value::{source_line, value_script};
 use runmat_core::RunningComputation;
 use runmat_execution::CancellationReason;
 use runmat_filesystem::{FsProvider, NativeFsProvider};
-use runmat_runtime::context::ComputationFiles;
+use runmat_runtime::context::{ComputationFiles, ProjectAccess};
 use serde_json::Value as Json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Runs `.m` functions in a RunMat session that only computes: the call, then the function's file
 /// and its folder's other functions as local functions of one script. The session reads the files
 /// of the project the function is in and has no other effect on the machine
-/// ([`runmat_core::RunMatSession::for_computation`]).
+/// ([`runmat_core::RunMatSession::for_computation`]). Python, Java, MEX functions, native libraries
+/// and other programs run only where the person allowed them ([`OutsideCode`]).
 pub struct SessionRunner {
     files: ProjectFiles,
     time_limit: Duration,
     /// Whether the person can set [`TIME_LIMIT_VARIABLE`] for this program: on a command line,
     /// and not in an app.
     can_set_limit: bool,
+    outside_code: OutsideCode,
 }
 
 /// Where a value's function reads its project's files.
@@ -40,7 +49,16 @@ enum ProjectFiles {
     Host {
         provider: Arc<dyn FsProvider>,
         root: PathBuf,
+        on_disk: Option<HostFolder>,
     },
+}
+
+/// Where a host keeps its open project on this computer.
+#[derive(Clone)]
+struct HostFolder {
+    folder: PathBuf,
+    /// Whether every file of the project is there, so a session can read them from it.
+    complete: bool,
 }
 
 /// How long one value may run when nobody sets a limit.
@@ -75,6 +93,7 @@ impl Default for SessionRunner {
             files: ProjectFiles::OnDisk,
             time_limit,
             can_set_limit: true,
+            outside_code: OutsideCode::Never,
         }
     }
 }
@@ -90,7 +109,11 @@ impl SessionRunner {
     /// Reads the project at `root` through `provider`, the files a host has open.
     pub fn for_project(provider: Arc<dyn FsProvider>, root: PathBuf) -> Self {
         Self {
-            files: ProjectFiles::Host { provider, root },
+            files: ProjectFiles::Host {
+                provider,
+                root,
+                on_disk: None,
+            },
             ..Self::in_app()
         }
     }
@@ -103,21 +126,49 @@ impl SessionRunner {
         }
     }
 
+    /// Where the project of [`Self::for_project`] is on this computer: programs start there, and
+    /// Python modules beside a function are found there. `complete` says that the folder holds
+    /// every file of the project. MEX functions need that.
+    pub fn in_folder(mut self, folder: PathBuf, complete: bool) -> Self {
+        if let ProjectFiles::Host { on_disk, .. } = &mut self.files {
+            *on_disk = Some(HostFolder { folder, complete });
+        }
+        self
+    }
+
+    /// Whether the values may run outside code. [`MRunner::call`] asks the thread's
+    /// [`OutsideCodeHost`] instead, when there is one.
+    pub fn with_outside_code(mut self, decision: OutsideCode) -> Self {
+        self.outside_code = decision;
+        self
+    }
+
     pub fn with_time_limit(mut self, limit: Duration) -> Self {
         self.time_limit = limit;
         self
     }
 
-    /// [`MRunner::call`], stopped early when `stop` reports true.
+    /// Calls `function` as [`MRunner::call`] does, stopped early when `stop` reports true.
     pub fn call_until(
         &self,
         sources: &[(String, String)],
         function: &str,
         arguments: &[f64],
         stop: &dyn Fn() -> bool,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, ValueError> {
+        self.compute(sources, function, arguments, self.outside_code, stop)
+    }
+
+    fn compute(
+        &self,
+        sources: &[(String, String)],
+        function: &str,
+        arguments: &[f64],
+        outside_code: OutsideCode,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<f64>, ValueError> {
         if let Some(message) = stuck().first() {
-            return Err(message.clone());
+            return Err(message.clone().into());
         }
         let script = value_script(sources, function, arguments);
         let run = Run {
@@ -126,6 +177,7 @@ impl SessionRunner {
             sources: sources.to_vec(),
             file: sources.first().map(|(path, _)| PathBuf::from(path)),
             function: function.to_owned(),
+            outside_code: outside_code == OutsideCode::Allowed,
         };
         // The session runs on a thread of its own. Called from inside a host's async runtime
         // (the CLI's `runmat check`), `block_on` on that runtime's thread never let the
@@ -138,7 +190,7 @@ impl SessionRunner {
             .spawn(move || {
                 let _ = finished.send(run.run(&started));
             })
-            .map_err(|e| format!("cannot start the value thread: {e}"))?;
+            .map_err(|e| ValueError::from(format!("cannot start the value thread: {e}")))?;
         let deadline = Instant::now() + self.time_limit;
         let mut stopped: Option<(Instant, String)> = None;
         let mut running: Option<RunningComputation> = None;
@@ -157,8 +209,9 @@ impl SessionRunner {
             match result.recv_timeout(Duration::from_millis(20)) {
                 Ok(answer) => {
                     return match (answer, stopped) {
-                        (Err(_), Some((_, why))) => Err(why),
-                        (answer, _) => answer,
+                        (Err(_), Some((_, why))) => Err(why.into()),
+                        (Err(error), None) => Err(for_the_person(error, outside_code, function)),
+                        (Ok(numbers), _) => Ok(numbers),
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -181,7 +234,8 @@ impl SessionRunner {
                             stuck.remove(at);
                         }
                     });
-                    return Err(if why == STOPPED { why.clone() } else { message });
+                    let why = if why == STOPPED { why.clone() } else { message };
+                    return Err(why.into());
                 }
             } else if stop() {
                 stopped = Some((Instant::now(), STOPPED.into()));
@@ -218,7 +272,25 @@ impl MRunner for SessionRunner {
         function: &str,
         arguments: &[f64],
     ) -> Result<Vec<f64>, String> {
-        self.call_until(sources, function, arguments, &|| false)
+        let project = self.project_folder(sources);
+        let decision = scope_decision(project.as_deref()).unwrap_or(self.outside_code);
+        let run = |decision| self.compute(sources, function, arguments, decision, &|| false);
+        let answer = match (run(decision), &project) {
+            (
+                Err(ValueError {
+                    outside: Some(used),
+                    ..
+                }),
+                Some(project),
+            ) if decision == OutsideCode::Ask && ask(project, &used) => run(OutsideCode::Allowed),
+            (answer, _) => answer,
+        };
+        answer.map_err(|error| error.message)
+    }
+
+    fn outside_code_allowed(&self, file: &str) -> bool {
+        let project = self.project_of(Path::new(file));
+        scope_decision(project.as_deref()).unwrap_or(self.outside_code) == OutsideCode::Allowed
     }
 
     fn runtime_version(&self) -> String {
@@ -248,6 +320,23 @@ struct Run {
     /// The function's file.
     file: Option<PathBuf>,
     function: String,
+    /// Whether the session may run outside code.
+    outside_code: bool,
+}
+
+impl SessionRunner {
+    /// The project's real folder on this computer, with links resolved.
+    fn project_of(&self, file: &Path) -> Option<PathBuf> {
+        let folder = match &self.files {
+            ProjectFiles::OnDisk => crate::workspace::project_root(file),
+            ProjectFiles::Host { on_disk, .. } => on_disk.as_ref()?.folder.clone(),
+        };
+        folder.canonicalize().ok()
+    }
+
+    fn project_folder(&self, sources: &[(String, String)]) -> Option<PathBuf> {
+        self.project_of(Path::new(&sources.first()?.0))
+    }
 }
 
 impl Run {
@@ -255,29 +344,66 @@ impl Run {
         let Some(file) = &self.file else {
             return ComputationFiles::none();
         };
-        let (provider, root): (Arc<dyn FsProvider>, _) = match &self.files {
-            ProjectFiles::OnDisk => (
-                Arc::new(NativeFsProvider),
-                crate::workspace::project_root(file),
-            ),
-            ProjectFiles::Host { provider, root } => (provider.clone(), root.clone()),
+        let mut file = file.clone();
+        let (provider, root, on_disk): (Arc<dyn FsProvider>, _, _) = match &self.files {
+            ProjectFiles::OnDisk => {
+                let root = crate::workspace::project_root(&file);
+                (Arc::new(NativeFsProvider), root.clone(), Some(root))
+            }
+            ProjectFiles::Host {
+                provider,
+                root,
+                on_disk,
+            } => match (on_disk, file.strip_prefix(root)) {
+                // A MEX function is loaded by its path on this computer.
+                (Some(host), Ok(inside)) if self.outside_code && host.complete => {
+                    file = host.folder.join(inside);
+                    let folder = host.folder.clone();
+                    (Arc::new(NativeFsProvider), folder.clone(), Some(folder))
+                }
+                _ => {
+                    let folder = on_disk.as_ref().map(|host| host.folder.clone());
+                    (provider.clone(), root.clone(), folder)
+                }
+            },
         };
-        let folder = functions_folder(file, &self.function);
         // A design read from memory has no folder: its functions read no files.
-        ComputationFiles::project(provider, &root, folder)
-            .await
-            .unwrap_or_else(|_| ComputationFiles::none())
+        ComputationFiles::open(
+            provider,
+            ProjectAccess {
+                root: &root,
+                functions: functions_folder(&file, &self.function),
+                outside_code: self.outside_code,
+                on_disk: on_disk.as_deref(),
+            },
+        )
+        .await
+        .unwrap_or_else(|_| ComputationFiles::none())
     }
 
     /// Runs the script in a fresh session and returns the numbers its call produced.
-    fn run(self, started: &mpsc::Sender<RunningComputation>) -> Result<Vec<f64>, String> {
+    fn run(self, started: &mpsc::Sender<RunningComputation>) -> Result<Vec<f64>, ValueError> {
         futures::executor::block_on(async {
             let files = self.project().await;
             runmat_core::compute_numbers(files, self.script.clone(), |running| {
                 let _ = started.send(running);
             })
             .await
-            .map_err(|error| explain(&self.script, &self.sources, &error))
+            .map_err(|error| {
+                let message = explain(&self.script, &self.sources, &error);
+                let outside = error.outside_code.map(|refused| {
+                    let place = refused
+                        .at
+                        .and_then(|at| source_line(&self.script, &self.sources, at));
+                    OutsideCodeUse {
+                        kind: refused.kind,
+                        function: refused.name,
+                        line: place.as_ref().map(|(_, line)| *line),
+                        file: place.map(|(file, _)| file),
+                    }
+                });
+                ValueError { message, outside }
+            })
         })
     }
 }

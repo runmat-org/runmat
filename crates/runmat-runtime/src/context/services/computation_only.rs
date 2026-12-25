@@ -12,12 +12,28 @@ use std::{
     sync::Arc,
 };
 
-/// The files a computation-only session reads: one project's, or none.
+/// The files a computation-only session reads: one project's, or none. They also say whether the
+/// session may run outside code.
 #[derive(Clone)]
 pub struct ComputationFiles {
     services: RuntimeSelectedLocalServices,
     /// The folder functions are also looked up in.
     functions: Option<PathBuf>,
+}
+
+/// What a computation-only session gets of one project.
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectAccess<'a> {
+    /// The project's folder.
+    pub root: &'a Path,
+    /// The folder functions are also looked up in, when it is in the project: the one the called
+    /// function is in. MEX functions and Python modules beside it are found there.
+    pub functions: Option<&'a Path>,
+    /// Whether the session may run Python, Java, MEX functions, native libraries and other
+    /// programs ([`crate::context::computation_only`]).
+    pub outside_code: bool,
+    /// Where `root` is on this computer, for outside code. Without it no program can be started.
+    pub on_disk: Option<&'a Path>,
 }
 
 impl ComputationFiles {
@@ -26,6 +42,7 @@ impl ComputationFiles {
         Self::over(
             Arc::new(runmat_filesystem::UnavailableFsProvider),
             PathBuf::from("/"),
+            false,
         )
         .expect("the root folder is absolute")
     }
@@ -37,15 +54,42 @@ impl ComputationFiles {
         root: &Path,
         functions: Option<&Path>,
     ) -> std::io::Result<Self> {
-        let files = ProjectReadProvider::open_project(provider, root).await?;
-        let functions = match functions {
+        let access = ProjectAccess {
+            root,
+            functions,
+            outside_code: false,
+            on_disk: None,
+        };
+        Self::open(provider, access).await
+    }
+
+    /// The project `access` names, read through `provider`.
+    pub async fn open(
+        provider: Arc<dyn FsProvider>,
+        access: ProjectAccess<'_>,
+    ) -> std::io::Result<Self> {
+        let files = ProjectReadProvider::open_project(provider, access.root).await?;
+        let on_disk = access.on_disk.filter(|_| access.outside_code);
+        #[cfg(not(target_arch = "wasm32"))]
+        let files = match on_disk {
+            Some(on_disk) => files.starting_programs_in(on_disk.to_path_buf()),
+            None => files,
+        };
+        let functions = match access.functions {
             Some(folder) => files.canonicalize(folder).await.ok(),
             None => None,
         };
         let root = files.root().to_path_buf();
-        let mut project = Self::over(Arc::new(files), root)?;
-        project.functions = functions;
-        Ok(project)
+        let python_modules = on_disk.and_then(|on_disk| {
+            let inside = functions.as_ref()?.strip_prefix(&root).ok()?;
+            Some(on_disk.join(inside))
+        });
+        let mut services = Self::over(Arc::new(files), root, access.outside_code)?.services;
+        services.set_python_modules(python_modules);
+        Ok(Self {
+            services,
+            functions,
+        })
     }
 
     /// The search path of a session that reads these files.
@@ -53,12 +97,24 @@ impl ComputationFiles {
         crate::builtins::common::path_state::SearchPath::of_folder(self.functions.as_deref())
     }
 
-    fn over(provider: Arc<dyn FsProvider>, folder: PathBuf) -> std::io::Result<Self> {
+    pub fn allows_outside_code(&self) -> bool {
+        self.services.allows_outside_code()
+    }
+
+    fn over(
+        provider: Arc<dyn FsProvider>,
+        folder: PathBuf,
+        outside_code: bool,
+    ) -> std::io::Result<Self> {
         // The session's environment is empty and its folder belongs to this invocation, so
         // reading them shows nothing of the machine.
         let filesystem = InvocationFilesystem::new(provider, folder.clone(), true, false)?;
         Ok(Self {
-            services: RuntimeSelectedLocalServices::for_computation_only(filesystem, folder),
+            services: RuntimeSelectedLocalServices::for_computation_only(
+                filesystem,
+                folder,
+                outside_code,
+            ),
             functions: None,
         })
     }
@@ -69,15 +125,35 @@ impl RuntimeServicePorts {
         self.with_selected_local_services(files.services)
     }
 
+    /// Whether this is a computation-only session's ports, and its host allows outside code.
+    pub(crate) fn allows_outside_code(&self) -> bool {
+        self.shared
+            .selected_local
+            .as_ref()
+            .is_some_and(|files| files.allows_outside_code())
+    }
+
+    /// The folder on this computer that Python imports modules from first, in a computation-only
+    /// session that may run outside code.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn python_modules(&self) -> Option<&Path> {
+        self.shared.selected_local.as_ref()?.python_modules()
+    }
+
     /// Drops every port that reaches outside the session. The files installed first stay:
     /// `installed` is what the context already holds, and only [`ComputationFiles`] are accepted.
+    /// They also say whether the session may run outside code, which needs two ports: the one for
+    /// Python, Java and native libraries, and the one that starts programs.
     pub(in crate::context) fn for_computation_only(mut self, installed: Option<&Self>) -> Self {
-        self.foreign = None;
         let files = installed
             .and_then(|ports| ports.shared.selected_local.clone())
             .or_else(|| self.shared.selected_local.clone())
             .filter(|files| files.is_computation_only())
             .unwrap_or_else(|| Rc::new(ComputationFiles::none().services));
+        let outside_code = files.allows_outside_code();
+        if !outside_code {
+            self.foreign = None;
+        }
         let ports = &self.shared;
         // Every field is named: a new port does not compile until it is decided here.
         let kept = super::ServicePortSnapshot {
@@ -115,7 +191,7 @@ impl RuntimeServicePorts {
             secret_vault: None,
             installation_settings: None,
             #[cfg(not(target_arch = "wasm32"))]
-            process: None,
+            process: ports.process.clone().filter(|_| outside_code),
             tcp: None,
             native: None,
             parallel: None,

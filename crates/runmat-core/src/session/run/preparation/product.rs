@@ -95,6 +95,7 @@ impl RunMatSession {
             self.project_handoff.as_ref(),
             self.selected_foreign_config.as_ref(),
             self.prepared_selected_foreign_input.as_ref(),
+            self.runtime_context.refuses_outside_code(),
         )
         .map_err(|error| {
             RunError::Runtime(

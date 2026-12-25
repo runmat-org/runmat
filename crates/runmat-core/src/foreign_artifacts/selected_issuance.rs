@@ -39,6 +39,8 @@ pub(crate) enum ForeignIssuanceSource {
     },
     Runtime {
         config: Arc<runmat_config::runtime::RunMatRuntimeConfig>,
+        /// Whether the session refuses outside code, so that nothing looks for Python.
+        calls_refused: bool,
     },
 }
 
@@ -47,6 +49,7 @@ impl ForeignIssuanceSource {
         handoff: Option<&runmat_package::FrozenProjectHandoff>,
         config: Option<&Arc<runmat_config::runtime::RunMatRuntimeConfig>>,
         admitted: Option<&Arc<PreparedSelectedForeignInput>>,
+        calls_refused: bool,
     ) -> Result<Option<Self>> {
         if let Some(admitted) = admitted {
             let handoff = handoff.ok_or_else(|| {
@@ -68,6 +71,7 @@ impl ForeignIssuanceSource {
             },
             None => Self::Runtime {
                 config: Arc::clone(config),
+                calls_refused,
             },
         }))
     }
@@ -97,14 +101,21 @@ impl ForeignIssuanceSource {
                     inferred,
                 )?),
             )),
-            Self::Runtime { config } => {
+            Self::Runtime {
+                config,
+                calls_refused,
+            } => {
                 anyhow::ensure!(
                     *inferred != InteropManifest::empty(),
                     "runtime-only source has no selected foreign adapter"
                 );
                 SelectedForeignPreparation::runtime_only(
                     Arc::clone(config),
-                    Arc::new(prepare_runtime_only_for_selection(config, inferred)?),
+                    Arc::new(prepare_runtime_only_for_selection(
+                        config,
+                        inferred,
+                        *calls_refused,
+                    )?),
                 )
             }
         }

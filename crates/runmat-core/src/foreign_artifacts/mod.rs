@@ -402,10 +402,12 @@ fn assemble_prepared_foreign_artifacts(
 
 /// Issue only host-runtime grants proven reachable from a projectless unit.
 /// Raw native loads retain host-local path semantics; no local path becomes an
-/// immutable native-interface identity or ambient selected grant.
+/// immutable native-interface identity or ambient selected grant. Where the session refuses
+/// outside code (`calls_refused`), Python isn't looked for.
 pub(crate) fn prepare_runtime_only_for_selection(
     config: &runmat_config::runtime::RunMatRuntimeConfig,
     inferred: &InteropManifest,
+    calls_refused: bool,
 ) -> Result<PreparedForeignArtifacts> {
     inferred
         .validate()
@@ -429,7 +431,9 @@ pub(crate) fn prepare_runtime_only_for_selection(
     }
     let python_required = inferred.adapters.iter().any(|item| item.adapter == python);
     let java_required = inferred.adapters.iter().any(|item| item.adapter == java);
-    let mut artifacts = if python_required {
+    let mut artifacts = if python_required && calls_refused {
+        python_runtime(python_artifacts::prepare_for_refused_calls()?)
+    } else if python_required {
         prepare_python_runtime(config)?
     } else {
         PreparedForeignArtifacts::empty()
@@ -450,8 +454,11 @@ pub(crate) fn prepare_runtime_only_for_selection(
 pub fn prepare_python_runtime(
     config: &runmat_config::runtime::RunMatRuntimeConfig,
 ) -> Result<PreparedForeignArtifacts> {
-    let python = python_artifacts::prepare(None, &config.foreign.python, true)?;
-    Ok(PreparedForeignArtifacts {
+    python_artifacts::prepare(None, &config.foreign.python, true).map(python_runtime)
+}
+
+fn python_runtime(python: python_artifacts::PreparedPythonArtifacts) -> PreparedForeignArtifacts {
+    PreparedForeignArtifacts {
         interop: python.interop,
         accelerators: Vec::new(),
         objects: python.objects,
@@ -460,5 +467,5 @@ pub fn prepare_python_runtime(
         mex_artifacts: runmat_mex::MexArtifactBundle::empty(),
         java_artifacts: runmat_java::JavaArtifactBundle::empty(),
         python_artifacts: python.bundle,
-    })
+    }
 }

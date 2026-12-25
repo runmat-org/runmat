@@ -426,7 +426,7 @@ pub use services::RuntimeProcessService;
 pub use services::{
     ComputationFiles, ForeignCall, ForeignCallCompletion, HostInteraction, NativeCapability,
     NativeLinkedCallbackPort, NativeLinkedDynamicPort, NativeLinkedHostPorts, ParallelCapability,
-    RuntimeAccelerationService, RuntimeAnalysisService, RuntimeBaseWorkspaceService,
+    ProjectAccess, RuntimeAccelerationService, RuntimeAnalysisService, RuntimeBaseWorkspaceService,
     RuntimeBuiltinService, RuntimeCallRequest, RuntimeCallRouter, RuntimeCallService,
     RuntimeCollectiveService, RuntimeDistributedCallRequest, RuntimeDistributedInvocation,
     RuntimeDistributedRetirement, RuntimeDistributedService, RuntimeDistributedSnapshot,

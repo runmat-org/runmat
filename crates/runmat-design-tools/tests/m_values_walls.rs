@@ -73,7 +73,7 @@ impl Project {
 /// One statement of each kind that a design value can't use, and what its refusal says.
 const REFUSED: &[(&str, &str)] = &[
     ("system('true');", "runs another program"),
-    ("x = pyrun('x = 1');", "runs compiled or outside code"),
+    ("x = pyrun('x = 1');", "runs Python"),
     ("x = getSecret('x');", "uses stored secrets"),
     ("x = webread('http://127.0.0.1:9/');", "uses the network"),
     ("writematrix(1, 'out.csv');", "can change files"),
@@ -201,7 +201,7 @@ fn a_value_that_runs_too_long_is_stopped() {
     let error = SessionRunner::default()
         .call_until(&[(path, text.into())], "value", &[], &|| true)
         .expect_err("stopped");
-    assert_eq!(error, "stopped");
+    assert_eq!(error.message, "stopped");
 }
 
 /// Functions, scripts and classes that call themselves without an end.
@@ -525,16 +525,13 @@ fn a_refusal_holds_however_the_function_is_called() {
 #[test]
 fn outside_code_is_refused_by_name() {
     let project = Project::new();
-    for body in [
-        "v = py.len({1});",
-        "v = java.lang.Math.abs(-1);",
-        "v = clib.lib.f(1);",
+    for (body, says) in [
+        ("v = py.len({1});", "runs Python"),
+        ("v = java.lang.Math.abs(-1);", "runs Java"),
+        ("v = clib.lib.f(1);", "runs a native library"),
     ] {
         let error = project.value(body, "").expect_err(body);
-        assert!(
-            error.contains("compiled or outside code"),
-            "{body} -> {error}"
-        );
+        assert!(error.contains(says), "{body} -> {error}");
         assert!(error.contains("value.m:2: "), "{body} -> {error}");
     }
     // A MEX file beside the function, under this system's name for it. It is refused before
@@ -543,7 +540,7 @@ fn outside_code_is_refused_by_name() {
         std::fs::write(project.root().join(format!("twice.{system}")), "").unwrap();
     }
     let error = project.value("v = twice(1);", "").expect_err("MEX");
-    assert!(error.contains("compiled or outside code"), "{error}");
+    assert!(error.contains("runs a compiled MEX file"), "{error}");
 }
 
 /// An address is not a file of the project.

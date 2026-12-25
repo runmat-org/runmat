@@ -26,6 +26,9 @@ pub struct ProjectReadProvider {
     named: PathBuf,
     /// The same folder with links resolved.
     root: PathBuf,
+    /// Where `root` is on this computer, when programs may start in the project.
+    #[cfg(not(target_arch = "wasm32"))]
+    programs: Option<PathBuf>,
 }
 
 /// How many links one path may go through.
@@ -49,7 +52,21 @@ impl ProjectReadProvider {
                 "a project folder must be a folder",
             ));
         }
-        Ok(Self { inner, named, root })
+        Ok(Self {
+            inner,
+            named,
+            root,
+            #[cfg(not(target_arch = "wasm32"))]
+            programs: None,
+        })
+    }
+
+    /// Lets programs start in the project's folders. `on_disk` is the project's folder on this
+    /// computer. A program that runs there isn't held to this provider's rules.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn starting_programs_in(mut self, on_disk: PathBuf) -> Self {
+        self.programs = Some(on_disk);
+        self
     }
 
     /// The project's folder with links resolved.
@@ -309,9 +326,17 @@ impl FsProvider for ProjectReadProvider {
                 let resolved = self.resolve_now(path)?;
                 self.inner.acquire_native_path(&resolved, intent)
             }
-            NativePathIntent::ProcessWorkingDirectory | NativePathIntent::ReadWriteCreate => {
-                Err(read_only())
+            NativePathIntent::ProcessWorkingDirectory => {
+                let on_disk = self.programs.as_ref().ok_or_else(read_only)?;
+                let resolved = self.resolve_now(path)?;
+                let inside = resolved
+                    .strip_prefix(&self.root)
+                    .map_err(|_| outside(path))?;
+                // `join` with an empty path would end the folder with a slash.
+                let folder: PathBuf = on_disk.components().chain(inside.components()).collect();
+                crate::NativeFsProvider.acquire_native_path(&folder, intent)
             }
+            NativePathIntent::ReadWriteCreate => Err(read_only()),
         }
     }
 

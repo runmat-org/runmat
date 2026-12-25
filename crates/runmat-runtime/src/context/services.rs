@@ -23,7 +23,7 @@ mod selected_local;
 mod selected_network;
 mod selected_timing;
 pub use call::{RuntimeCallRequest, RuntimeCallRouter, RuntimeCallService};
-pub use computation_only::ComputationFiles;
+pub use computation_only::{ComputationFiles, ProjectAccess};
 pub use selected_external::{
     NativeLinkedCallbackPort, NativeLinkedDynamicPort, NativeLinkedHostPorts,
 };

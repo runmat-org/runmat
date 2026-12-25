@@ -10,6 +10,11 @@
 //!
 //! The mode is fixed when the context is made ([`RuntimeStartupMode::ComputationOnly`]) and
 //! passes to every forked and child session.
+//!
+//! A host may let one session run code from outside RunMat: Python, Java, MEX functions, native
+//! libraries and other programs ([`ComputationFiles::open`]). Everything
+//! else stays as above for the `.m` code itself. A session without that keeps the first call it
+//! refused ([`RuntimeContext::refused_outside_code`]).
 
 use super::{ComputationFiles, RuntimeContext, RuntimeServicePorts, RuntimeStartupMode};
 use crate::RuntimeError;
@@ -134,7 +139,58 @@ const REVIEWED: &[&str] = &[
     "hdf5info",
 ];
 
+/// The code from outside RunMat that a call runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OutsideCodeKind {
+    Python,
+    Java,
+    Mex,
+    NativeLibrary,
+    Program,
+}
+
+/// A call a computation-only session refused because it runs outside code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusedOutsideCode {
+    pub kind: OutsideCodeKind,
+    /// The function called, as the code names it.
+    pub name: String,
+    /// The byte of the session's script it is at.
+    pub at: Option<usize>,
+}
+
 impl RuntimeContext {
+    /// The first call this session refused because it runs outside code, also when the code
+    /// caught the error.
+    pub fn refused_outside_code(&self) -> Option<RefusedOutsideCode> {
+        self.state().refused_outside_code.borrow().clone()
+    }
+
+    /// Whether this is a computation-only session whose host doesn't allow outside code.
+    pub fn refuses_outside_code(&self) -> bool {
+        self.is_computation_only() && !self.service_ports().allows_outside_code()
+    }
+
+    /// Admits a call that runs outside code where the host allows it. Else refuses and keeps it.
+    fn admit_outside_code(&self, kind: OutsideCodeKind, name: &str) -> Result<(), RuntimeError> {
+        if self.service_ports().allows_outside_code() {
+            return Ok(());
+        }
+        self.state()
+            .refused_outside_code
+            .borrow_mut()
+            .get_or_insert_with(|| RefusedOutsideCode {
+                kind,
+                name: name.to_owned(),
+                at: self.state().place.at(),
+            });
+        Err(crate::runtime_error::semantic_error(
+            REFUSED,
+            outside_code_refusal(kind, name),
+        ))
+    }
+
     pub fn is_computation_only(&self) -> bool {
         self.startup_mode() == RuntimeStartupMode::ComputationOnly
     }
@@ -245,14 +301,23 @@ pub(crate) fn admit_builtin(
     context: Option<&RuntimeContext>,
     name: impl FnOnce() -> &'static str,
 ) -> Result<(), RuntimeError> {
-    if !context.is_some_and(RuntimeContext::is_computation_only) && !active() {
-        return Ok(());
-    }
-    let name = name();
-    if admits_builtin(name) {
-        Ok(())
-    } else {
-        Err(refused(name))
+    let check = |session: &RuntimeContext| {
+        let name = name();
+        if admits_builtin(name) {
+            return Ok(());
+        }
+        match outside_code_kind(name) {
+            Some(kind) => session.admit_outside_code(kind, name),
+            None => Err(refused(name)),
+        }
+    };
+    match context.filter(|context| context.is_computation_only()) {
+        Some(session) => check(session),
+        None => super::scope::with_active_runtime_context(|active| {
+            active
+                .filter(|active| active.is_computation_only())
+                .map_or(Ok(()), check)
+        }),
     }
 }
 
@@ -355,6 +420,32 @@ const INSTEAD: &[(&str, &str)] = &[
 /// Builtins that start another program on this computer.
 const PROGRAMS: &[&str] = &["system", "unix", "dos", "perl"];
 
+/// Builtins about outside code that do something else as well: they write the compiled files, or
+/// open a window. Allowing outside code doesn't admit them.
+const NOT_CALLS: &[&str] = &[
+    "mex",
+    "mexcuda",
+    "clibgen.buildInterface",
+    "libfunctionsview",
+];
+
+/// The outside code the builtin `name` runs, or None when it runs none.
+pub fn outside_code_kind(name: &str) -> Option<OutsideCodeKind> {
+    if PROGRAMS.contains(&name) {
+        return Some(OutsideCodeKind::Program);
+    }
+    if NOT_CALLS.contains(&name) {
+        return None;
+    }
+    match runmat_builtins::builtin_catalog_entry_by_name(name)?.category {
+        "interop/python" => Some(OutsideCodeKind::Python),
+        "interop/java" => Some(OutsideCodeKind::Java),
+        "interop/mex" => Some(OutsideCodeKind::Mex),
+        "interop/native" => Some(OutsideCodeKind::NativeLibrary),
+        _ => None,
+    }
+}
+
 /// What the person reads: what isn't allowed, and what to do instead.
 fn refusal(name: &str) -> String {
     let entry = runmat_builtins::builtin_catalog_entry_by_name(name);
@@ -364,12 +455,12 @@ fn refusal(name: &str) -> String {
         format!("'{name}' isn't known to only calculate, so design values can't use it. {instead}")
     } else if SHARED_RESULTS.contains(&name) {
         format!("'{name}' reads saved simulation results, which design values can't do. Save the number in a file in this project and read that file, or enter the number here.")
-    } else if PROGRAMS.contains(&name) {
-        format!("'{name}' runs another program, which design values can't do. Write the calculation in a .m function, or enter the number here.")
+    } else if let Some(kind) = outside_code_kind(name) {
+        outside_code_refusal(kind, name)
     } else if needs(CapabilityRequirement::ForeignRuntime)
         || needs(CapabilityRequirement::NativeCode)
     {
-        foreign_refusal(name)
+        format!("'{name}' uses compiled code, which design values can't do. Write the calculation in a .m function, or enter the number here.")
     } else if has(EffectKind::SecretRead) {
         format!("'{name}' uses stored secrets, which design values can't do. Remove this call, or enter the number here.")
     } else if has(EffectKind::Network) {
@@ -389,8 +480,15 @@ fn writing_refusal(name: &str) -> String {
     format!("'{name}' can change files, which design values can't do. Return the number from the function, and write files from a script you run.")
 }
 
-fn foreign_refusal(name: &str) -> String {
-    format!("'{name}' runs compiled or outside code, which design values can't use. Write the calculation in a .m function, or enter the number here.")
+fn outside_code_refusal(kind: OutsideCodeKind, name: &str) -> String {
+    let runs = match kind {
+        OutsideCodeKind::Python => "runs Python",
+        OutsideCodeKind::Java => "runs Java",
+        OutsideCodeKind::Mex => "runs a compiled MEX file",
+        OutsideCodeKind::NativeLibrary => "runs a native library",
+        OutsideCodeKind::Program => "runs another program",
+    };
+    format!("'{name}' {runs}, which design values can't do here. Write the calculation in a .m function, or enter the number.")
 }
 
 fn refused(name: &str) -> RuntimeError {
@@ -462,15 +560,16 @@ impl RuntimeContext {
     }
 }
 
-/// The refusal for code RunMat can't check: a MEX function, Python, Java or a native library.
-pub(crate) fn refuse_foreign(context: &RuntimeContext, name: &str) -> Result<(), RuntimeError> {
+/// The check for a call of outside code that no builtin makes: `py.math.pow`, a MEX function.
+pub(crate) fn admit_foreign(
+    context: &RuntimeContext,
+    kind: OutsideCodeKind,
+    name: &str,
+) -> Result<(), RuntimeError> {
     if !context.is_computation_only() {
         return Ok(());
     }
-    Err(crate::runtime_error::semantic_error(
-        REFUSED,
-        foreign_refusal(name),
-    ))
+    context.admit_outside_code(kind, name)
 }
 
 #[cfg(test)]

@@ -95,9 +95,12 @@ impl RunMatSession {
                 .selected_foreign_config
                 .as_ref()
                 .ok_or("selected runtime-only foreign execution requires captured configuration")?;
-            let artifacts =
-                crate::foreign_artifacts::prepare_runtime_only_for_selection(config, inferred)
-                    .map_err(|error| error.to_string())?;
+            let artifacts = crate::foreign_artifacts::prepare_runtime_only_for_selection(
+                config,
+                inferred,
+                self.runtime_context.refuses_outside_code(),
+            )
+            .map_err(|error| error.to_string())?;
             return Ok(Some(
                 crate::foreign_artifacts::SelectedForeignPreparation::runtime_only(
                     config.clone(),

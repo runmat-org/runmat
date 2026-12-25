@@ -18,6 +18,7 @@ use super::{
     IsolatedMexClient, MexBinaryTier, MexIsolationPolicy, MexLifecycleOutcome, MexWireError,
     RuntimeMexHostServices, UnmanifestedMexPolicy,
 };
+use crate::context::computation_only::OutsideCodeKind;
 use crate::context::ForeignCall;
 use crate::context::{LocalTaskCommandOrigin, RuntimeContext};
 use crate::user_functions::DynamicFunctionClearRequest;
@@ -85,6 +86,8 @@ pub struct MexRuntimeSession {
     active_isolated: RefCell<HashSet<PathBuf>>,
     isolated_ready: Arc<tokio::sync::Notify>,
     isolation_policy: RefCell<MexIsolationPolicy>,
+    /// Whether modules with a manifest run in a process of their own too.
+    isolate_every_module: std::cell::Cell<bool>,
     installed_byte_lease: RefCell<Option<runmat_process_host::private_bytes::PrivateByteLease>>,
     ordinary_modules: RefCell<Vec<ordinary_admission::AdmittedOrdinaryMexArtifact>>,
     shutdown_in_progress: Rc<Cell<bool>>,
@@ -339,6 +342,12 @@ impl MexRuntimeSession {
         .map(|candidate| candidate.map(MexNameSelection::SearchPath))
     }
 
+    /// Runs every module in a process of its own, one with a manifest too, so that a call can be
+    /// stopped while it runs.
+    pub fn isolate_every_module(&self) {
+        self.isolate_every_module.set(true);
+    }
+
     pub fn set_isolation_policy(&self, policy: MexIsolationPolicy) {
         *self.isolation_policy.borrow_mut() = policy;
     }
@@ -591,9 +600,11 @@ impl MexRuntimeSession {
         runtime: RuntimeContext,
     ) -> Option<Result<crate::execution::RootedValueSequence, RuntimeError>> {
         let name = canonical.file_stem().unwrap_or_default().to_string_lossy();
-        if let Err(error) =
-            crate::context::computation_only::refuse_foreign(&runtime, name.as_ref())
-        {
+        if let Err(error) = crate::context::computation_only::admit_foreign(
+            &runtime,
+            OutsideCodeKind::Mex,
+            name.as_ref(),
+        ) {
             return Some(Err(error));
         }
         let Some(tasks) = runtime.service_ports().local_tasks().cloned() else {
@@ -695,6 +706,21 @@ impl MexRuntimeSession {
                     MexBinaryTier::RunMatCompatibleIsolated,
                     runtime,
                     policy.invocation_timeout,
+                )
+                .await,
+            );
+        }
+        if self.isolate_every_module.get() {
+            let timeout = self.isolation_policy.borrow().invocation_timeout;
+            return Some(
+                self.invoke_isolated(
+                    &canonical,
+                    &arguments,
+                    requested_outputs,
+                    None,
+                    MexBinaryTier::RunMatExact,
+                    runtime,
+                    timeout,
                 )
                 .await,
             );

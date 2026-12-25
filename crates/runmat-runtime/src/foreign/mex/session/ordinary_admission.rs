@@ -13,6 +13,7 @@ use runmat_process_host::private_bytes::PrivateByteLease;
 
 use super::{artifact_catalog, runtime_error, MexNameSelection, MexRuntimeSession};
 use crate::builtins::common::path_search::{FileCandidate, FileCandidateOrigin};
+use crate::context::computation_only::OutsideCodeKind;
 use crate::context::{RuntimeContext, RuntimeExecutionStack};
 use crate::foreign::{admit_interop_manifest, ForeignAdapter, ForeignPlatform};
 use crate::source_context::SelectedProgramSourceOwner;
@@ -222,7 +223,9 @@ impl MexRuntimeSession {
         source_owner: &SelectedProgramSourceOwner,
         expected_selection: FileCandidate,
     ) -> Option<Result<crate::execution::RootedValueSequence, RuntimeError>> {
-        if let Err(error) = crate::context::computation_only::refuse_foreign(&runtime, name) {
+        if let Err(error) =
+            crate::context::computation_only::admit_foreign(&runtime, OutsideCodeKind::Mex, name)
+        {
             return Some(Err(error));
         }
         if !source_owner.is_bound_in(&runtime) {

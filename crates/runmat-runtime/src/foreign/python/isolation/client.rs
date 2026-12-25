@@ -162,6 +162,9 @@ impl IsolatedPythonClient {
         byte_leases: Vec<PrivateByteLease>,
     ) -> Result<Self, PythonWireError> {
         let mut host_configuration = configuration.clone();
+        if let Some(folder) = runtime.and_then(|runtime| runtime.service_ports().python_modules()) {
+            host_configuration.module_paths.insert(0, folder.into());
+        }
         if host_configuration.executable.is_none() {
             let installation = discover_python(&PythonDiscoveryRequest {
                 executable: None,

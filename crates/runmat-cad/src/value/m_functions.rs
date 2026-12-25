@@ -18,7 +18,8 @@
 //! - **Cache:** results are kept by the cache key ([`dynamic_cache_key`]): the function file's
 //!   digest, the digests of the folder functions it calls (directly or through each other), the
 //!   digests of the interop files they reach (MEX binaries, shared libraries, Python modules;
-//!   [`MRunner::file_digest`]), the SI arguments bit for bit and the runtime version.
+//!   [`MRunner::file_digest`]), the SI arguments bit for bit, the runtime version, and whether
+//!   the function may run Python and external programs ([`MRunner::outside_code_allowed`]).
 //!
 //! The host runs the code through an [`MRunner`]: the native tools run it in a RunMat session,
 //! and the Desktop in its runtime.
@@ -56,6 +57,13 @@ pub trait MRunner {
     /// interop code (the browser) reads none.
     fn file_digest(&self, _path: &str) -> Option<String> {
         None
+    }
+
+    /// Whether the function in workspace file `file` may run Python and external programs now.
+    /// It is part of the cache key: a value computed with them is used only while they are
+    /// allowed.
+    fn outside_code_allowed(&self, _file: &str) -> bool {
+        false
     }
 }
 
@@ -268,11 +276,15 @@ impl DynamicValueEvaluator for MFunctions<'_> {
                 None,
             ),
         };
+        let mut runtime_version = self.runner.runtime_version();
+        if resolved.is_ok_and(|f| self.runner.outside_code_allowed(&f.file)) {
+            runtime_version.push_str("+outside-code");
+        }
         DynamicContract {
             function_digest,
             callees,
             reads,
-            runtime_version: self.runner.runtime_version(),
+            runtime_version,
             effect,
             randomness: Randomness::None,
         }
@@ -315,6 +327,9 @@ impl DynamicValueEvaluator for MFunctions<'_> {
             }
         });
         if !call.volatile {
+            // The person may have allowed or refused outside code while the function ran: the
+            // result is kept under the answer that holds now.
+            let key = dynamic_cache_key(call, args, &self.contract(call));
             self.cache.borrow_mut().insert(key, result.clone());
         }
         result.map(|value| DynamicOutput::Double { value })

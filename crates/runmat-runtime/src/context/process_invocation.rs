@@ -247,8 +247,13 @@ fn select_environment(runtime: &RuntimeContext, command: &mut HostCommand) {
     if command.environment_policy == EnvironmentPolicy::Clear {
         return;
     }
-    let mut selected = runtime
-        .environment_snapshot()
+    // A computation-only session has no environment of its own to give.
+    let environment = if runtime.is_computation_only() {
+        super::environment::EnvironmentState::from_host().vars()
+    } else {
+        runtime.environment_snapshot()
+    };
+    let mut selected = environment
         .into_iter()
         .filter(|(name, _)| match &command.environment_policy {
             EnvironmentPolicy::Inherit => true,

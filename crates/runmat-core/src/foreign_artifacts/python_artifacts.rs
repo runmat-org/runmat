@@ -113,6 +113,32 @@ pub(super) fn prepare(
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let interop = python_interop(adapter, artifact_identities, required)?;
+    Ok(PreparedPythonArtifacts {
+        interop,
+        objects,
+        closures,
+        bundle,
+    })
+}
+
+/// A unit whose Python calls are all refused: it says that it uses Python, and names no
+/// interpreter. So none is started to ask for its version.
+pub(super) fn prepare_for_refused_calls() -> Result<PreparedPythonArtifacts> {
+    let adapter = runmat_types::ForeignAdapterId::new(PYTHON_ADAPTER_ID)?;
+    Ok(PreparedPythonArtifacts {
+        interop: python_interop(adapter, Vec::new(), true)?,
+        objects: Vec::new(),
+        closures: Vec::new(),
+        bundle: PythonArtifactBundle::empty(),
+    })
+}
+
+fn python_interop(
+    adapter: runmat_types::ForeignAdapterId,
+    artifact_identities: Vec<runmat_types::ForeignArtifactIdentity>,
+    required: bool,
+) -> Result<InteropManifest> {
     let interop = InteropManifest {
         schema_version: INTEROP_MANIFEST_SCHEMA_VERSION,
         foreign_types: required
@@ -131,12 +157,7 @@ pub(super) fn prepare(
     interop
         .validate()
         .map_err(|error| anyhow::anyhow!("{}: {}", error.path, error.message))?;
-    Ok(PreparedPythonArtifacts {
-        interop,
-        objects,
-        closures,
-        bundle,
-    })
+    Ok(interop)
 }
 
 fn discovery_request(

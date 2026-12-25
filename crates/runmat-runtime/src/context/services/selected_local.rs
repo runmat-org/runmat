@@ -45,6 +45,10 @@ pub struct RuntimeSelectedLocalServices {
     temporary_directory: Option<PathBuf>,
     /// The files of a computation-only session ([`super::ComputationFiles`]).
     computation_only: bool,
+    /// Whether a computation-only session may run outside code.
+    outside_code: bool,
+    /// Where that code finds the Python modules beside the function called.
+    python_modules: Option<PathBuf>,
 }
 
 impl RuntimeSelectedLocalServices {
@@ -233,6 +237,8 @@ impl RuntimeSelectedLocalServices {
             directory,
             temporary_directory,
             computation_only: false,
+            outside_code: false,
+            python_modules: None,
         })
     }
 
@@ -336,6 +342,8 @@ impl RuntimeSelectedLocalServices {
             directory: Some(current_folder),
             temporary_directory: Some(std::env::temp_dir()),
             computation_only: false,
+            outside_code: false,
+            python_modules: None,
         })
     }
 
@@ -344,6 +352,7 @@ impl RuntimeSelectedLocalServices {
     pub(super) fn for_computation_only(
         filesystem: InvocationFilesystem,
         directory: PathBuf,
+        outside_code: bool,
     ) -> Self {
         let identity = Digest::sha256_parts([b"runmat-computation-only-v1\0".as_slice()]);
         Self {
@@ -362,11 +371,27 @@ impl RuntimeSelectedLocalServices {
             directory: Some(directory),
             temporary_directory: None,
             computation_only: true,
+            outside_code,
+            python_modules: None,
         }
     }
 
     pub(super) fn is_computation_only(&self) -> bool {
         self.computation_only
+    }
+
+    pub(super) fn set_python_modules(&mut self, folder: Option<PathBuf>) {
+        self.python_modules = folder;
+    }
+
+    pub(super) fn python_modules(&self) -> Option<&Path> {
+        self.python_modules
+            .as_deref()
+            .filter(|_| self.allows_outside_code())
+    }
+
+    pub(super) fn allows_outside_code(&self) -> bool {
+        self.computation_only && self.outside_code
     }
 
     pub(crate) fn matches_product_invocation(&self, product: Digest, invocation: Digest) -> bool {

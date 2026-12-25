@@ -125,6 +125,8 @@ pub struct RuntimeContextState {
     pub(crate) call_depth: Rc<Cell<usize>>,
     /// Where a computation-only session is in its script ([`super::computation_only::Place`]).
     pub(crate) place: super::computation_only::Place,
+    /// The first call of outside code a computation-only session refused.
+    pub(crate) refused_outside_code: RefCell<Option<super::computation_only::RefusedOutsideCode>>,
     pub(crate) error_namespace: RefCell<String>,
     pub(crate) random: RefCell<crate::builtins::common::random::RuntimeRng>,
     pub(crate) random_turn: Arc<crate::builtins::common::random::RandomTurnGate>,
@@ -206,6 +208,7 @@ impl RuntimeContextState {
             callstack_limit: Cell::new(super::DEFAULT_CALLSTACK_LIMIT),
             call_depth: Rc::default(),
             place: Default::default(),
+            refused_outside_code: RefCell::default(),
             error_namespace: RefCell::new(super::DEFAULT_ERROR_NAMESPACE.to_string()),
             random: RefCell::new(crate::builtins::common::random::RuntimeRng::new()),
             random_turn: Arc::new(crate::builtins::common::random::RandomTurnGate::default()),
