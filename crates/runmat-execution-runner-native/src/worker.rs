@@ -224,6 +224,20 @@ async fn run_program_worker(
     Ok(payload)
 }
 
+/// The function may be waiting for a program that never answers. When the run that started this
+/// worker is gone, the worker ends, and its programs end with it. Work that is done by then keeps
+/// its result.
+async fn while_run_lasts<T>(
+    work: impl std::future::Future<Output = NativeExecutionResult<T>>,
+    run_ended: impl std::future::Future<Output = NativeExecutionError>,
+) -> NativeExecutionResult<T> {
+    tokio::select! {
+        biased;
+        done = work => done,
+        ended = run_ended => Err(ended),
+    }
+}
+
 async fn execute_launch(
     request: WorkerLaunchRequest,
     channel: collective::WorkerControlChannel,
@@ -264,14 +278,27 @@ async fn execute_launch(
             )),
         },
         WorkerLaunchRequest::Reserved(reserved) => {
-            let (response, captured) = console::execute_reserved(
+            let runs_programs = reserved.outside_code().is_some();
+            let execute = console::execute_reserved(
                 *reserved,
                 None,
                 channel.writer().clone(),
                 collective,
                 pool_attachments,
-            )
-            .await?;
+            );
+            let (response, captured) = if runs_programs {
+                while_run_lasts(execute, async {
+                    match channel.read_payload().await {
+                        Err(error) => error.into(),
+                        Ok(_) => NativeExecutionError::Protocol(
+                            "a calculation takes no message while it runs".into(),
+                        ),
+                    }
+                })
+                .await?
+            } else {
+                execute.await?
+            };
             let console = captured
                 .as_ref()
                 .map(|capture| capture.transcript.receipt())
@@ -680,6 +707,24 @@ mod tests {
     use runmat_execution_artifact::{ExecutableForm, ProgramArtifact, ProgramBuildRecipe};
 
     use super::*;
+
+    #[tokio::test]
+    async fn work_that_is_done_as_the_run_ends_keeps_its_result() {
+        let ended = || async { NativeExecutionError::Protocol("the run ended".into()) };
+        for _ in 0..100 {
+            let done = while_run_lasts(async { Ok(412.5) }, ended()).await;
+            assert_eq!(done.unwrap(), 412.5);
+        }
+        let waiting = while_run_lasts(
+            std::future::pending::<NativeExecutionResult<f64>>(),
+            ended(),
+        );
+        assert!(waiting
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("the run ended"));
+    }
 
     #[tokio::test]
     async fn worker_rejects_a_tampered_materialized_program_before_decoding() {

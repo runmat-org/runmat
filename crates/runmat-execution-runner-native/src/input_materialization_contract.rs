@@ -205,7 +205,10 @@ fn prepared_program(
                     .map(|requests| requests[index].clone())
                     .unwrap_or_else(|| {
                         WorkerProgramRequest::direct(ProgramExecutionRequest {
-                            controls: runmat_execution::ProgramInvocationControls::full(),
+                            controls: runmat_execution::ProgramInvocationControls {
+                                num_threads: None,
+                                session: descriptor.session,
+                            },
                             console: descriptor.console,
                             environment: descriptor.environment.clone(),
                             schema_version:

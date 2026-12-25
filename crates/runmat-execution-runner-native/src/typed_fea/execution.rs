@@ -80,8 +80,14 @@ pub(super) async fn execute_prepared_with_source(
     };
     let workers = options.workers.unwrap_or(prepared.workers).max(1);
     let root = crate::prepare_structural_study_root(prepared.root).map_err(|e| e.to_string())?;
+    let mut config =
+        crate::NativeExecutionConfig::for_current_executable().map_err(|e| e.to_string())?;
+    if let Some(source) = source {
+        config.outside_code =
+            crate::OutsideCodeAccess::for_study(&options.outside_code, &source.source_root);
+    }
     let completed = crate::execute_prepared_study_locally_with_observers(
-        crate::NativeExecutionConfig::for_current_executable().map_err(|e| e.to_string())?,
+        config,
         root,
         workers,
         crate::LocalStructuralStudyObservers {

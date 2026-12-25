@@ -155,7 +155,8 @@ pub fn assembly_meshes_with(
                             );
                             continue;
                         };
-                        let (result, kernel) = regenerate_configured(&file, document, &node.configuration);
+                        let (result, kernel) =
+                            regenerate_configured(&file, document, &node.configuration);
                         let name = node.configuration.name.as_ref().map(|n| n.as_str());
                         let text = files.get(&file).map(String::as_str);
                         if let Some(said) = super::notes::part_note(&file, text, name, &result) {

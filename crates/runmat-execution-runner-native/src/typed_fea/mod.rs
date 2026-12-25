@@ -52,6 +52,9 @@ mod cluster_allocation;
 #[path = "tests/thermal_signals.rs"]
 mod thermal_signals;
 
+#[cfg(all(test, feature = "occt-native"))]
+#[path = "tests/outside_code.rs"]
+mod outside_code_tests;
 #[cfg(test)]
 #[path = "tests/spatial_signals.rs"]
 mod spatial_signals;
@@ -142,6 +145,9 @@ pub struct LocalFeaExecutionOptions {
     pub mesh_observer: Option<LocalFeaMeshObserver>,
     /// Stops the run when it takes longer. `None` places no limit.
     pub time_limit: Option<RunTimeLimit>,
+    /// Whether the study's load signals may run Python and external programs. The host reads it
+    /// from the person's own decision, never from the project.
+    pub outside_code: crate::StudyOutsideCode,
 }
 
 impl Default for LocalFeaExecutionOptions {
@@ -157,6 +163,7 @@ impl Default for LocalFeaExecutionOptions {
             progress_observer: None,
             mesh_observer: None,
             time_limit: None,
+            outside_code: Default::default(),
         }
     }
 }
@@ -319,6 +326,10 @@ async fn execute_checked_fea_in_study_span(
     study: &tracing::Span,
 ) -> Result<LocalFeaExecution, FeaExecutionError> {
     use runmat_analysis_fea::progress::trace;
+    // Before the run is admitted, so a refused study counts nothing and starts no work.
+    if let Ok(root) = source.resolve_root(options.root.as_ref()) {
+        crate::outside_code::admit_study(source, &root, &options.outside_code).await?;
+    }
     // The source was checked when it was loaded; this step admits the checked root for this
     // run and reports the check's errors.
     let check = trace::StudyStep::Check.span();

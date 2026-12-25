@@ -10,10 +10,10 @@ mod outside_code;
 use crate::{call, Files, ToolError};
 use outside_code::{ask, for_the_person, scope_decision};
 pub use outside_code::{
-    with_outside_code_host, OutsideCode, OutsideCodeHost, OutsideCodeKind, OutsideCodeUse,
-    ValueError,
+    ask_outside_code, outside_code_for, with_outside_code_host, with_outside_code_host_in,
+    OutsideCode, OutsideCodeHost, OutsideCodeKind, OutsideCodeUse, ValueError,
 };
-use runmat_cad::value::m_functions::MRunner;
+pub use runmat_cad::value::m_functions::MRunner;
 use runmat_cad_wasm::runtime::values_host::{with_value_host, ValueHost};
 use runmat_core::design_value::{explain, functions_folder, DesignCall};
 use runmat_core::RunningComputation;

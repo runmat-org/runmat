@@ -166,7 +166,10 @@ pub struct ProgramExecutionDescriptor {
     #[serde(deserialize_with = "runmat_execution::console::deserialize_controls")]
     pub console: Option<runmat_execution::console::ConsoleLimits>,
     /// The session the program runs in.
-    #[serde(default, skip_serializing_if = "runmat_execution::InvocationSession::is_unstated")]
+    #[serde(
+        default,
+        skip_serializing_if = "runmat_execution::InvocationSession::is_unstated"
+    )]
     pub session: runmat_execution::InvocationSession,
 }
 

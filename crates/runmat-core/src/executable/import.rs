@@ -182,6 +182,31 @@ impl ExecutableUnit {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl ExecutableUnit {
+    /// This imported program with the outside runtimes `prepared` found, where its own record
+    /// needs one and names none.
+    pub(crate) fn with_prepared_interop(
+        mut self,
+        prepared: &crate::foreign_artifacts::SelectedForeignPreparation,
+    ) -> Result<Self, String> {
+        let Some(imported) = self.imported_contract.as_deref() else {
+            return Ok(self);
+        };
+        let interop = prepared
+            .enrich_inferred_child(&imported.interop)
+            .map_err(|error| error.to_string())?;
+        self.imported_contract = Some(std::rc::Rc::new(super::unit::ImportedPortableContract {
+            interop,
+            instruction_revision: imported.instruction_revision,
+            parallel: imported.parallel.clone(),
+            optional_sections: imported.optional_sections.clone(),
+        }));
+        self.reset_direct_code_cache();
+        Ok(self)
+    }
+}
+
 fn original_code(
     unit: &ExecutableUnit,
 ) -> Result<std::rc::Rc<runmat_vm::SelectedExecutableCode>, String> {

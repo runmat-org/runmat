@@ -1,0 +1,259 @@
+//! Load signals that Python or a MEX file computes, on the command line: refused before any
+//! geometry is prepared unless the person allows the project, and equal to a plain signal's
+//! when they do.
+#![cfg(all(feature = "occt-native", unix))]
+
+use runmat_runtime::analysis::storage::{AnalysisArtifactStore, FilesystemAnalysisArtifactStore};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+#[path = "support/fea_admission.rs"]
+mod fea_admission;
+#[path = "support/local_offline.rs"]
+mod local_offline;
+
+const OPTION: &str = "--allow-programs";
+const SETTING: &str = "Allow running Python and external programs";
+const CONTINUE: &str = "Allow Python and external programs for this project to continue.";
+
+/// Heats a unit box, insulated all around, from the temperature its signal starts at. The
+/// temperature stays where the signal puts it.
+const STUDY: &str = include_str!("fixtures/oven.fea");
+
+const PLAIN: &str = "412.5";
+const PYTHON: &str = "double(py.oven.level())";
+const MEX: &str = "times_two(206.25)";
+
+struct Project(tempfile::TempDir);
+
+impl Project {
+    /// A study whose signal is `level` at every time.
+    fn new(level: &str) -> Self {
+        let project = Self(tempfile::tempdir().unwrap());
+        std::fs::create_dir_all(project.loads()).unwrap();
+        project.write(
+            "runmat.toml",
+            "[package]\nname = \"oven\"\n[sources]\nroots = [\"loads\"]\n",
+        );
+        project.write("loads/oven.fea", STUDY);
+        project.write(
+            "loads/materials.module",
+            include_str!("fixtures/materials.module"),
+        );
+        project.write(
+            "loads/startTemperature.m",
+            &format!(
+                "function y = startTemperature(t)\narguments\n    t (:,1) double\nend\ny = t * 0 + {level};\nend\n"
+            ),
+        );
+        project
+    }
+
+    fn python(body: &str) -> Self {
+        let project = Self::new(PYTHON);
+        project.write("loads/oven.py", &format!("def level():\n{body}\n"));
+        project
+    }
+
+    fn mex() -> Self {
+        let project = Self::new(MEX);
+        project.write(
+            "loads/times_two.c",
+            "#include \"mex.h\"\n\
+             void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {\n\
+             plhs[0] = mxCreateDoubleScalar(2.0 * mxGetScalar(prhs[0]));\n}\n",
+        );
+        let built = project
+            .command(&["mex", "times_two.c"])
+            .current_dir(project.loads())
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{}", text(&built));
+        project
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.folder().join(name), text).unwrap();
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.0.path().canonicalize().unwrap()
+    }
+
+    fn loads(&self) -> PathBuf {
+        self.folder().join("loads")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
+        local_offline::configure(&mut command, &self.folder());
+        command
+            .current_dir(self.folder())
+            .args(args)
+            .stdin(Stdio::null())
+            .env_remove("RUNMAT_CONFIG")
+            .env("RUNMAT_PACKAGE_CACHE_DIR", self.folder().join("packages"))
+            .env("RUNMAT_EXECUTION_STATE_DIR", self.state());
+        command
+    }
+
+    /// Where a run keeps its workers' files, meshes included.
+    fn state(&self) -> PathBuf {
+        self.folder().join("state")
+    }
+
+    fn run(&self, options: &[&str]) -> Output {
+        let mut command = self.command(&["run", "loads/oven.fea", "--json"]);
+        command.args(options);
+        let _admission = fea_admission::AdmissionServer::for_command(&mut command, &self.folder());
+        command.output().unwrap()
+    }
+
+    fn allowed(&self) -> Output {
+        self.run(&[OPTION, self.folder().to_str().unwrap()])
+    }
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// The study's temperatures at every node and time, read from its saved results.
+fn temperatures(project: &Project, output: &Output) -> Vec<f64> {
+    assert!(output.status.success(), "{}", text(output));
+    assert!(project.state().join("sessions/whole-studies").exists());
+    let shown = String::from_utf8_lossy(&output.stdout);
+    // The geometry engine may print a line before the summary.
+    let summary = shown.find("\n{").map_or(0, |at| at + 1);
+    let summary: serde_json::Value = serde_json::from_str(&shown[summary..]).unwrap();
+    let store = FilesystemAnalysisArtifactStore::new(project.folder().join(".artifacts"));
+    let saved = store
+        .load_run(summary["step_run_ids"][0].as_str().unwrap())
+        .unwrap()
+        .unwrap();
+    let fields = saved.thermal_results.unwrap().temperature_snapshots;
+    let values = fields
+        .iter()
+        .flat_map(|field| field.as_host_f64().unwrap().to_vec())
+        .collect::<Vec<_>>();
+    assert!(!values.is_empty());
+    values
+}
+
+/// A run keeps its workers' files here from the moment it starts to prepare the geometry.
+fn starts_no_work(project: &Project) {
+    assert!(!project.state().join("sessions/whole-studies").exists());
+}
+
+#[test]
+fn a_python_signal_gives_the_same_study_as_a_plain_one() {
+    let plain = Project::new(PLAIN);
+    let expected = temperatures(&plain, &plain.run(&[]));
+    assert!(expected.iter().all(|kelvin| (kelvin - 412.5).abs() < 1e-6));
+    let python = Project::python("    return 412.5");
+    assert_eq!(temperatures(&python, &python.allowed()), expected);
+}
+
+#[test]
+fn a_mex_signal_gives_the_same_study_as_a_plain_one() {
+    let plain = Project::new(PLAIN);
+    let expected = temperatures(&plain, &plain.run(&[]));
+    let mex = Project::mex();
+    assert_eq!(temperatures(&mex, &mex.allowed()), expected);
+}
+
+#[test]
+fn a_study_that_is_not_allowed_stops_before_meshing() {
+    for (project, uses, line) in [
+        (Project::python("    return 412.5"), "Python", 5),
+        (Project::mex(), "a compiled MEX file", 5),
+    ] {
+        let refused = project.run(&[]);
+        let shown = text(&refused);
+        assert!(!refused.status.success(), "{shown}");
+        for part in [
+            &format!("startTemperature.m:{line}: the load signal 'start' uses {uses}."),
+            SETTING,
+            CONTINUE,
+            &format!("{OPTION} {}", project.folder().display()),
+        ] {
+            assert!(shown.contains(part), "{part}: {shown}");
+        }
+        starts_no_work(&project);
+        // Another project's permission doesn't cover this one.
+        let other = tempfile::tempdir().unwrap();
+        let refused = project.run(&[OPTION, other.path().to_str().unwrap()]);
+        assert!(!refused.status.success(), "{}", text(&refused));
+        starts_no_work(&project);
+    }
+}
+
+#[test]
+fn a_study_without_such_signals_raises_no_question() {
+    let plain = Project::new(PLAIN);
+    let output = plain.run(&[]);
+    let shown = text(&output);
+    assert!(output.status.success(), "{shown}");
+    assert!(
+        !shown.contains(SETTING) && !shown.contains(OPTION),
+        "{shown}"
+    );
+}
+
+#[test]
+fn stopping_a_study_ends_the_program_its_signal_runs() {
+    let project = Project::python(
+        "    import os, time\n    open(os.path.join(os.path.dirname(__file__), 'running'), 'w').write(str(os.getpid()))\n    time.sleep(120)\n    return 412.5",
+    );
+    let folder = project.folder();
+    let mut command = project.command(&["run", "loads/oven.fea", OPTION, folder.to_str().unwrap()]);
+    let _admission = fea_admission::AdmissionServer::for_command(&mut command, &folder);
+    let mut run = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let noted = project.loads().join("running");
+    let program = wait_for(Duration::from_secs(90), || {
+        std::fs::read_to_string(&noted).ok()?.parse::<i32>().ok()
+    })
+    .expect("the signal's Python runs");
+    assert!(alive(program));
+    // What Ctrl+C sends.
+    let stopped = Command::new("kill")
+        .args(["-INT", &run.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(stopped.success());
+    wait_for(Duration::from_secs(20), || (!alive(program)).then_some(()))
+        .expect("the program ends with the study");
+    wait_for(Duration::from_secs(20), || run.try_wait().unwrap()).expect("the command ends");
+}
+
+fn alive(process: i32) -> bool {
+    Path::new(&format!("/proc/{process}")).exists()
+        || Command::new("kill")
+            .args(["-0", &process.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+}
+
+fn wait_for<T>(limit: Duration, mut found: impl FnMut() -> Option<T>) -> Option<T> {
+    let started = Instant::now();
+    loop {
+        if let Some(found) = found() {
+            return Some(found);
+        }
+        if started.elapsed() > limit {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

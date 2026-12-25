@@ -90,6 +90,20 @@ pub(super) async fn execute_reserved(
             .validate_transport(u64::from(limits.max_message_bytes))
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
     }
+    if let Some(grant) = request.outside_code().cloned() {
+        let (program, _) = request.into_parts();
+        if controls.is_some()
+            || collective.is_some()
+            || pool_attachments.is_some()
+            || program.job_id.is_some()
+        {
+            return Err(NativeExecutionError::Protocol(
+                "a program that may run outside code is a plain calculation".into(),
+            ));
+        }
+        let response = crate::program_workload::execute_allowed_unit(&program, &grant).await;
+        return Ok((response, None));
+    }
     let (program, resources) = request.into_parts();
     let attachments = pool_attachments
         .map(|snapshot| {

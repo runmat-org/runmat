@@ -126,6 +126,27 @@ pub(crate) async fn execute_unit_with_transcript(
     (response, console)
 }
 
+/// Runs a program that only calculates and may run outside code, because the person allowed the
+/// project in `grant`. It reads the files of that project, from its folder.
+pub(crate) async fn execute_allowed_unit(
+    request: &ProgramExecutionRequest,
+    grant: &runmat_execution_artifact::OutsideCodeGrant,
+) -> ProgramExecutionResponse {
+    let result = async {
+        let mut session = prepare_session(request, None, None, Some(grant)).await?;
+        let outputs = invoke_in_session(&mut session, request, None, None, None).await;
+        // The programs the function started end with its session.
+        let ended = session.shutdown_foreign_runtime().await;
+        let outputs = outputs?;
+        ended.map_err(|error| error.to_string())?;
+        Ok(outputs)
+    };
+    match result.await {
+        Ok(outputs) => ProgramExecutionResponse::from_success_outputs(outputs, vec![]),
+        Err(message) => ProgramExecutionResponse::Failure { message },
+    }
+}
+
 async fn invoke_unit(
     request: &ProgramExecutionRequest,
     project: Option<&runmat_package::FrozenProjectHandoff>,
@@ -134,7 +155,17 @@ async fn invoke_unit(
     host: Option<&std::rc::Rc<runmat_runtime::context::PortableConsoleHost>>,
     attachments: Option<std::rc::Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
 ) -> Result<Vec<runmat_execution::value::ValuePayload>, String> {
-    let mut session = prepare_session(request, project, environment).await?;
+    let mut session = prepare_session(request, project, environment, None).await?;
+    invoke_in_session(&mut session, request, cancellation, host, attachments).await
+}
+
+async fn invoke_in_session(
+    session: &mut runmat_core::RunMatSession,
+    request: &ProgramExecutionRequest,
+    cancellation: Option<Arc<AtomicBool>>,
+    host: Option<&std::rc::Rc<runmat_runtime::context::PortableConsoleHost>>,
+    attachments: Option<std::rc::Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
+) -> Result<Vec<runmat_execution::value::ValuePayload>, String> {
     if let Some(host) = host {
         session.install_host_service(host.clone());
     } else {
@@ -207,10 +238,45 @@ pub(crate) fn open_session(
     session.map_err(|error| format!("failed to initialize portable execution session: {error}"))
 }
 
+async fn open_allowed_session(
+    request: &ProgramExecutionRequest,
+    grant: &runmat_execution_artifact::OutsideCodeGrant,
+) -> Result<runmat_core::RunMatSession, String> {
+    use runmat_runtime::context::{ComputationFiles, ProjectAccess};
+    if request.controls.session != runmat_execution::InvocationSession::Computation
+        || !request.environment.entries().is_empty()
+    {
+        return Err("only a program that calculates takes a permission for outside code".into());
+    }
+    if let Some(stated) = &request.recipe.foreign_policy {
+        let own = runmat_analysis_execution::named_callable::callable_foreign_policy()
+            .map_err(|error| error.to_string())?;
+        if *stated != own {
+            return Err("the program asks for other interop settings than this session has".into());
+        }
+    }
+    let project = std::path::Path::new(&grant.project);
+    let files = ComputationFiles::open(
+        Arc::new(runmat_filesystem::NativeFsProvider),
+        ProjectAccess {
+            root: project,
+            functions: Some(std::path::Path::new(&grant.folder)),
+            outside_code: true,
+            on_disk: Some(project),
+            reads: None,
+        },
+    )
+    .await
+    .map_err(|error| format!("cannot open the project {}: {error}", grant.project))?;
+    runmat_core::RunMatSession::for_computation(files)
+        .map_err(|error| format!("failed to initialize portable execution session: {error}"))
+}
+
 async fn prepare_session(
     request: &ProgramExecutionRequest,
     project: Option<&runmat_package::FrozenProjectHandoff>,
     environment: Option<&[(String, String)]>,
+    outside_code: Option<&runmat_execution_artifact::OutsideCodeGrant>,
 ) -> Result<runmat_core::RunMatSession, String> {
     request
         .validate_for_portable_host()
@@ -228,11 +294,14 @@ async fn prepare_session(
     if environment.is_some_and(|entries| entries != request.environment.entries()) {
         return Err("portable invocation environment differs from admitted bundle context".into());
     }
-    let mut session = open_session(
-        request.controls.session,
-        false,
-        request.environment.entries().to_vec(),
-    )?;
+    let mut session = match outside_code {
+        Some(grant) => open_allowed_session(request, grant).await?,
+        None => open_session(
+            request.controls.session,
+            false,
+            request.environment.entries().to_vec(),
+        )?,
+    };
     session.set_compat_mode(mode);
     if let Some(project) = project {
         session

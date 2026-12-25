@@ -17,6 +17,8 @@ pub enum FeaExecutionError {
     TimeLimit(Box<super::RunTimeLimitReached>),
     /// The host cancelled the run.
     Cancelled,
+    /// Nothing ran: a load signal uses outside code that isn't allowed for the project.
+    OutsideCode(Box<crate::OutsideCodeNotAllowed>),
     Message(String),
 }
 
@@ -36,6 +38,14 @@ impl FeaExecutionError {
             _ => None,
         }
     }
+
+    /// The load signal that needs the person's permission, when that is why nothing ran.
+    pub fn outside_code(&self) -> Option<&crate::OutsideCodeNotAllowed> {
+        match self {
+            Self::OutsideCode(error) => Some(error),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Display for FeaExecutionError {
@@ -45,6 +55,7 @@ impl std::fmt::Display for FeaExecutionError {
             Self::Publication(error) => write!(formatter, "{error}"),
             Self::TimeLimit(reached) => write!(formatter, "{reached}"),
             Self::Cancelled => formatter.write_str("the run was cancelled; no result was saved"),
+            Self::OutsideCode(error) => write!(formatter, "{error}"),
             Self::Message(message) => formatter.write_str(message),
         }
     }
@@ -61,6 +72,12 @@ impl From<OperationErrorEnvelope> for FeaExecutionError {
 impl From<AnalysisPublicationError> for FeaExecutionError {
     fn from(error: AnalysisPublicationError) -> Self {
         Self::Publication(Box::new(error))
+    }
+}
+
+impl From<crate::OutsideCodeNotAllowed> for FeaExecutionError {
+    fn from(error: crate::OutsideCodeNotAllowed) -> Self {
+        Self::OutsideCode(Box::new(error))
     }
 }
 

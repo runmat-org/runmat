@@ -30,6 +30,8 @@ impl RunMatSession {
                 );
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let unit = self.with_programs_of_this_computer(unit)?;
         let target = match envelope.manifest.identity.entrypoint_kind {
             ExecutableEntrypointKind::Script => ProcedureTarget::Entrypoint,
             ExecutableEntrypointKind::DeclarationOnly => {
@@ -66,6 +68,26 @@ impl RunMatSession {
             .map_err(|error| error.into_runtime_error().to_string());
         }
         Ok(result)
+    }
+
+    /// A program without a project bundle says that it needs Python, and not which one. In a
+    /// computation-only session whose host allows outside code, that is this computer's.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn with_programs_of_this_computer(
+        &mut self,
+        unit: ExecutableUnit,
+    ) -> Result<ExecutableUnit, String> {
+        let needed = unit.inferred_interop_manifest();
+        if needed == runmat_types::InteropManifest::empty()
+            || self.project_handoff.is_some()
+            || !self.runtime_context.service_ports().allows_outside_code()
+        {
+            return Ok(unit);
+        }
+        match self.prepare_selected_project_foreign(&needed)? {
+            Some(prepared) => unit.with_prepared_interop(&prepared),
+            None => Ok(unit),
+        }
     }
 }
 

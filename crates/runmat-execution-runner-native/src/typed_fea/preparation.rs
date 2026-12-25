@@ -100,6 +100,17 @@ async fn prepare_allocated_study(
         .study
         .realize_with_models(&resolved.models, &resolved.geometry, inputs)
         .map_err(|error| error.to_string())?;
+    crate::outside_code::admit_signals(
+        source,
+        realized
+            .included_models
+            .iter()
+            .chain(std::iter::once(&realized.model))
+            .flat_map(|model| &model.signals),
+        &options.outside_code,
+    )
+    .await
+    .map_err(|error| error.to_string())?;
     let family = match &role {
         PreparationRole::ElectrothermalConduction { .. } => {
             if !admission::is_electrothermal(&realized.sequence) {

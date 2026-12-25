@@ -104,6 +104,48 @@ pub fn with_outside_code_host<R>(host: Rc<dyn OutsideCodeHost>, f: impl FnOnce()
     f()
 }
 
+/// [`with_outside_code_host`] for a command that waits: `host` decides whenever `command` runs.
+pub async fn with_outside_code_host_in<F: std::future::Future>(
+    host: Rc<dyn OutsideCodeHost>,
+    command: F,
+) -> F::Output {
+    struct Shared(Rc<dyn OutsideCodeHost>, RefCell<BTreeSet<PathBuf>>);
+    impl OutsideCodeHost for Shared {
+        fn decision(&self, project: &Path) -> OutsideCode {
+            self.0.decision(project)
+        }
+        fn refused(&self, project: &Path, used: &OutsideCodeUse) -> OutsideCode {
+            if self.1.borrow_mut().insert(project.to_owned()) {
+                self.0.refused(project, used)
+            } else {
+                self.0.decision(project)
+            }
+        }
+    }
+    // One question for each project in the whole command, however often it waits.
+    let host: Rc<dyn OutsideCodeHost> = Rc::new(Shared(host, RefCell::default()));
+    let mut command = Box::pin(command);
+    std::future::poll_fn(move |context| {
+        with_outside_code_host(host.clone(), || command.as_mut().poll(context))
+    })
+    .await
+}
+
+/// The project on disk that holds the study `file`, and what the thread's host says about it.
+/// None without a host or a folder, which means that its load signals may not run outside code.
+pub fn outside_code_for(file: &Path) -> Option<(PathBuf, OutsideCode)> {
+    let scope = scope()?;
+    let project = crate::workspace::project_root(file).canonicalize().ok()?;
+    let decision = scope.host.decision(&project);
+    Some((project, decision))
+}
+
+/// Tells the thread's host that a study was refused for `used` before it did any work. True when
+/// the project's studies may run outside code now.
+pub fn ask_outside_code(project: &Path, used: &OutsideCodeUse) -> bool {
+    ask(project, used)
+}
+
 fn scope() -> Option<Rc<Scope>> {
     SCOPE.with(|scope| scope.borrow().clone())
 }

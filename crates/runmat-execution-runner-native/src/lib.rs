@@ -83,6 +83,7 @@ mod exact_structural_sweep_root;
 mod geometry_materialization;
 mod geometry_meshing_root;
 mod input_materialization;
+mod outside_code;
 mod input_materialization_contract;
 mod local_store;
 mod local_progress;
@@ -274,6 +275,10 @@ pub use meshing_host::{
     execute_meshing_program_request, run_meshing_worker_stdio, NativeMeshingHostLimits,
 };
 pub use meshing_platform::native_meshing_capability_cohort;
+pub use outside_code::{
+    refuse_audited_signal, AllowedProject, OutsideCodeAccess, OutsideCodeNotAllowed,
+    OutsideCodeRefusal, SignalOutsideCode, StudyOutsideCode,
+};
 pub use process_provider::NATIVE_OBJECT_STORE_ROOT_ENV;
 pub use program_object_source::NativeProgramObjectSource;
 pub use program_session::{

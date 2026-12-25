@@ -256,7 +256,7 @@ pub(super) async fn capture(
             );
         }
     }
-    let result = runmat_execution_runner_native::execute_checked_fea_locally(
+    let result = super::outside_code::solve(
         &source.session_source,
         runmat_execution_runner_native::LocalFeaExecutionOptions {
             root: Some(FeaRootSelector::Study {
@@ -265,8 +265,7 @@ pub(super) async fn capture(
             ..Default::default()
         },
     )
-    .await
-    .map_err(anyhow::Error::msg)?;
+    .await?;
     log::info!(
         "snapshot solve finished; peak resident {}",
         views::peak_resident_memory()

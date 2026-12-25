@@ -8,7 +8,8 @@
 
 use anyhow::{bail, Context, Result};
 use runmat_design_tools::inspect::m_values::{
-    with_outside_code_host, OutsideCode, OutsideCodeHost, OutsideCodeKind, OutsideCodeUse,
+    with_outside_code_host, with_outside_code_host_in, OutsideCode, OutsideCodeHost,
+    OutsideCodeKind, OutsideCodeUse,
 };
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -29,6 +30,19 @@ const ANSWER_DELAY: Duration = Duration::from_millis(500);
 
 /// Runs `f`, whose design values may run outside code in the project folder `allowed` names.
 pub fn with_permission<R>(allowed: Option<&Path>, f: impl FnOnce() -> R) -> Result<R> {
+    Ok(with_outside_code_host(command_line(allowed)?, f))
+}
+
+/// [`with_permission`] for a command that waits, such as a study's run: its load signals and its
+/// parts' values may run outside code in the project folder `allowed` names.
+pub async fn with_permission_in<R>(
+    allowed: Option<&Path>,
+    command: impl std::future::Future<Output = Result<R>>,
+) -> Result<R> {
+    with_outside_code_host_in(command_line(allowed)?, command).await
+}
+
+fn command_line(allowed: Option<&Path>) -> Result<Rc<dyn OutsideCodeHost>> {
     let allowed = allowed
         .map(|folder| {
             let folder = std::fs::canonicalize(folder)
@@ -43,7 +57,7 @@ pub fn with_permission<R>(allowed: Option<&Path>, f: impl FnOnce() -> R) -> Resu
         allowed,
         answers: RefCell::default(),
     };
-    Ok(with_outside_code_host(Rc::new(host), f))
+    Ok(Rc::new(host))
 }
 
 /// Takes `--allow-programs <folder>` out of arguments another parser reads.

@@ -183,6 +183,16 @@ pub struct NamedCallableAdmissionRef<'a> {
     pub function: ProgramFunctionId,
     pub required_capabilities: &'a BTreeSet<CapabilityRequirement>,
 }
+/// The settings a simulation function's Python, Java and native libraries run with: RunMat's own
+/// defaults. A project's settings don't change them.
+pub fn callable_foreign_policy() -> AnalysisBridgeResult<runmat_execution_artifact::ObjectDescriptor>
+{
+    Ok(runmat_execution_artifact::capture_typed_foreign_policy(
+        &runmat_config::runtime::ForeignConfig::default(),
+    )?
+    .descriptor)
+}
+
 pub fn prepare_named_callable_descriptor(
     admission: NamedCallableAdmissionRef<'_>,
     executable: ExecutableUnitEnvelope,
@@ -210,6 +220,9 @@ pub fn prepare_named_callable_descriptor(
     }
     let entrypoint = identity.entrypoint.clone();
     let interop = executable.manifest.interop.clone();
+    let foreign_policy = (interop != runmat_types::InteropManifest::empty())
+        .then(callable_foreign_policy)
+        .transpose()?;
     let accelerators = runmat_execution::resource::accelerator_requirements_for_capabilities(
         &executable.manifest.capabilities,
     )?;
@@ -229,7 +242,7 @@ pub fn prepare_named_callable_descriptor(
         features: BTreeSet::new(),
         compile_options: BTreeSet::new(),
         source_objects: Vec::new(),
-        foreign_policy: None,
+        foreign_policy,
         expected_artifact_id: None,
     };
     let artifact =

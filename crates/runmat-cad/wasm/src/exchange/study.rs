@@ -97,7 +97,10 @@ fn value_functions(path: &str, text: &str, files: &Files) -> Vec<String> {
     files
         .keys()
         .filter(|file| {
-            file.ends_with(".m") && folders.iter().any(|f| f.strip_suffix('/') == Some(folder(file)))
+            file.ends_with(".m")
+                && folders
+                    .iter()
+                    .any(|f| f.strip_suffix('/') == Some(folder(file)))
         })
         .cloned()
         .collect()

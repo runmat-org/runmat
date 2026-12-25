@@ -99,7 +99,7 @@ model shaker_test {
 }
 ```
 
-The wrapper calls a compiled MEX file, so the project needs the [same permission](/docs/eml/calling-matlab#python-and-external-programs) as the shaft above. Allow it once and it covers every design file in the project.
+The wrapper calls a compiled MEX file, so the project needs the [same permission](/docs/eml/calling-matlab#python-and-external-programs) as the shaft above. Allow it once and it covers every design file in the project. On the command line, add `--allow-programs` with the project folder to `runmat run`.
 
 RunMat samples the wrapper at the times the signal declares, in SI units. [Calling MATLAB from EML: In a .fea file](/docs/eml/calling-matlab#in-a-fea-file) describes generated signals, spectra and geometry.
 

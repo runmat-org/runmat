@@ -260,6 +260,7 @@ mod tests {
         let session = NativeProgramSession::new(NativeExecutionConfig {
             local_fea_organization: Default::default(),
             progress_observer: Default::default(),
+            outside_code: Default::default(),
             executable: std::env::current_exe().unwrap(),
             worker_arguments: vec!["--execution-worker".into()],
             max_workers: 1,

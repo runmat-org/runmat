@@ -122,7 +122,7 @@ impl RuntimeServicePorts {
     }
 
     /// Whether this is a computation-only session's ports, and its host allows outside code.
-    pub(crate) fn allows_outside_code(&self) -> bool {
+    pub fn allows_outside_code(&self) -> bool {
         self.shared
             .selected_local
             .as_ref()

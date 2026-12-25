@@ -21,6 +21,7 @@ mod input_materialization;
 mod plan;
 mod preparation;
 mod progress;
+mod outside_code;
 pub(crate) mod remote;
 pub(crate) mod result_presentation;
 mod run;

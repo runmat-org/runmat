@@ -158,7 +158,10 @@ async fn a_request_runs_in_the_session_it_states() {
 
     request.controls = ProgramInvocationControls::computation();
     let refusal = number(&request).await.unwrap_err();
-    assert!(refusal.contains("'system' runs another program"), "{refusal}");
+    assert!(
+        refusal.contains("'system' runs another program"),
+        "{refusal}"
+    );
     assert!(!marker.exists());
 
     // A request that states no session doesn't start.
@@ -172,12 +175,18 @@ async fn a_request_runs_in_the_session_it_states() {
     // A calculation gives the same number in both.
     let mut request =
         request_for_source("function y = environment(); y = sum(sqrt([4 9])) + local(2); end\nfunction z = local(x); z = feval(@(a) a * 10, x); end").await;
-    for controls in [ProgramInvocationControls::full(), ProgramInvocationControls::computation()] {
+    for controls in [
+        ProgramInvocationControls::full(),
+        ProgramInvocationControls::computation(),
+    ] {
         request.controls = controls;
         assert_eq!(number(&request).await, Ok(25.0));
     }
     // It has no environment, so a request that carries one is a mistake.
     request.environment =
         runmat_execution::EnvironmentSnapshot::new(vec![("NAME".into(), "value".into())]).unwrap();
-    assert!(number(&request).await.unwrap_err().contains("no environment"));
+    assert!(number(&request)
+        .await
+        .unwrap_err()
+        .contains("no environment"));
 }

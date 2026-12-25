@@ -55,6 +55,10 @@ pub(crate) async fn execute_locally(
     for prepared in materializations {
         validate_materialization_mesh(prepared, Some(mesh))?;
     }
+    config
+        .outside_code
+        .admit_signals(materializations)
+        .map_err(protocol)?;
     config.max_workers = workers.max(1);
     config
         .worker_capabilities
@@ -159,6 +163,11 @@ pub(crate) async fn execute_locally(
     let started = Instant::now();
     let mut remaining = task_handles.len();
     while remaining > 0 {
+        // Ending the workers ends the programs they started.
+        if runmat_runtime::interrupt::is_cancelled() {
+            session.cancel(CancellationReason::User);
+            return Err(protocol("the study was stopped"));
+        }
         for (task, (materialization_index, chunk_index, chunk_identity, audit)) in
             task_handles.iter().zip(&task_locations)
         {

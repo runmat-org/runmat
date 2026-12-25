@@ -20,6 +20,8 @@ fn part(radius: &str) -> String {
 
 /// `sizer(w = input.w)` computes the radius.
 const COMPUTED: &str = "sizer(w = input.w) as m";
+/// The same function when it uses more than its arguments.
+const VOLATILE: &str = "volatile sizer(w = input.w) as m";
 
 fn write(folder: &Path, name: &str, text: &str) {
     std::fs::write(folder.join(name), text).unwrap();
@@ -52,13 +54,21 @@ fn a_study_has_the_dimensions_the_function_computes() {
     let ten = geometry(&literal, "beam.part").unwrap();
     assert_ne!(twenty.1, ten.1);
 
-    write(&folder, "sizer.m", "function r = sizer(w)\nr = w / 2;\nend\n");
+    write(
+        &folder,
+        "sizer.m",
+        "function r = sizer(w)\nr = w / 2;\nend\n",
+    );
     let first = geometry(&folder, "beam.part").unwrap();
     assert_eq!(first.1, twenty.1);
     assert_eq!(geometry(&folder, "beam.part").unwrap(), first);
 
     // Only the function changes: the study has the new shape, and another identity.
-    write(&folder, "sizer.m", "function r = sizer(w)\nr = w / 4;\nend\n");
+    write(
+        &folder,
+        "sizer.m",
+        "function r = sizer(w)\nr = w / 4;\nend\n",
+    );
     let second = geometry(&folder, "beam.part").unwrap();
     assert_eq!(second.1, ten.1);
     assert_ne!(second.0, first.0);
@@ -72,6 +82,7 @@ fn a_study_follows_the_data_its_function_reads() {
         folder.join("ratio.csv").display()
     );
     write(&folder, "sizer.m", &sizer);
+    write(&folder, "beam.part", &part(VOLATILE));
     write(&folder, "ratio.csv", "2\n");
     let first = geometry(&folder, "beam.part").unwrap();
     write(&folder, "ratio.csv", "4\n");
@@ -82,13 +93,18 @@ fn a_study_follows_the_data_its_function_reads() {
 
 #[test]
 fn an_assembly_places_a_configuration_with_its_computed_dimensions() {
-    let assembly = "assembly rig {
-    occurrence a = beam { configuration = { select = inputs, values = { w = 80 mm } } }
-    ground a
+    let assembly = "import { beam } from \"./beam.part\"
+
+assembly rig {
+    instance a : beam = { inputs = { w = 80 mm } }
 }
 ";
     let (_place, folder) = project();
-    write(&folder, "sizer.m", "function r = sizer(w)\nr = w / 4;\nend\n");
+    write(
+        &folder,
+        "sizer.m",
+        "function r = sizer(w)\nr = w / 4;\nend\n",
+    );
     write(&folder, "rig.assembly", assembly);
     let computed = geometry(&folder, "rig.assembly").unwrap();
     let (_plain, literal) = project();
@@ -100,6 +116,7 @@ fn an_assembly_places_a_configuration_with_its_computed_dimensions() {
 #[test]
 fn a_function_that_runs_a_program_is_refused_in_a_study() {
     let (_place, folder) = project();
+    write(&folder, "beam.part", &part(VOLATILE));
     write(
         &folder,
         "sizer.m",

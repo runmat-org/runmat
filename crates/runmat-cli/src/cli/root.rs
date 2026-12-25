@@ -215,6 +215,9 @@ pub struct Cli {
     #[arg(long = "json", requires = "script")]
     pub script_json: bool,
 
+    #[arg(long = outside_code::OPTION_NAME, value_name = "PROJECT", requires = "script", help = outside_code::HELP)]
+    pub script_allow_outside_code: Option<PathBuf>,
+
     /// Select a declared function for remote execution using the filename shorthand
     #[arg(long = "function", requires_all = ["script", "cluster"])]
     pub script_function: Option<String>,
@@ -282,6 +285,8 @@ pub enum Commands {
         /// Emit structured JSON for studies, sweeps and remote runs
         #[arg(long)]
         json: bool,
+        #[arg(long = outside_code::OPTION_NAME, value_name = "PROJECT", help = outside_code::HELP)]
+        allow_outside_code: Option<PathBuf>,
         /// Positional inputs; scripts currently reject them rather than inventing argv semantics
         #[arg(last = true)]
         args: Vec<String>,
@@ -471,6 +476,8 @@ pub enum Commands {
         /// Snapshot metadata output; scenes and previews are written beside it
         #[arg(long)]
         out: PathBuf,
+        #[arg(long = outside_code::OPTION_NAME, value_name = "PROJECT", help = outside_code::HELP)]
+        allow_outside_code: Option<PathBuf>,
         #[command(flatten)]
         presentation: SnapshotPresentationArgs,
     },

@@ -114,7 +114,7 @@ pub(super) async fn execute(
     });
     let result = runmat_runtime::interrupt::with_interrupt(
         interrupted.clone(),
-        runmat_execution_runner_native::execute_checked_fea_locally(
+        super::super::outside_code::solve(
             &source.session_source,
             LocalFeaExecutionOptions {
                 root: Some(root),

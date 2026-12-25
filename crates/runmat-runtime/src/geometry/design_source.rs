@@ -362,6 +362,10 @@ mod kernel {
         fn file_digest(&self, path: &str) -> Option<String> {
             self.inner.file_digest(path)
         }
+
+        fn outside_code_allowed(&self, file: &str) -> bool {
+            self.inner.outside_code_allowed(file)
+        }
     }
 
     fn still_holds(calls: &[ValueCall]) -> bool {

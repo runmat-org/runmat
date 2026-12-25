@@ -18,7 +18,7 @@ use runmat_execution_artifact::{
 use runmat_meshing_core::{fixtures::canonical_tetrahedron_solver_mesh, ElementOrder};
 use runmat_runtime::analysis::{FeaRootSelector, ResolvedFeaRoot};
 
-const SOURCE: &str = r#"
+pub(super) const SOURCE: &str = r#"
 import { heating } from "./heating.m"
 import { initialTemperature } from "./initialTemperature.m"
 geometry part {

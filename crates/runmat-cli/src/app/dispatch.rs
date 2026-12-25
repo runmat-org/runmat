@@ -31,6 +31,7 @@ pub(crate) async fn dispatch_with_graphics(
     if command.is_some()
         && (cli.execution != crate::cli::ExecutionTargetArgs::default()
             || cli.script_json
+            || cli.script_allow_outside_code.is_some()
             || cli.script_function.is_some()
             || !cli.script_args.is_empty())
     {
@@ -66,7 +67,9 @@ pub(crate) async fn dispatch_with_graphics(
             boxed_command(|| execute_command(command, cli, config, graphics)).await
         }
         (None, Some(script_path)) => {
-            boxed_command(|| {
+            let allowed = cli.script_allow_outside_code.as_deref();
+            require_study(allowed, &script_path)?;
+            let command = boxed_command(|| {
                 script::execute_script_with_graphics(
                     script::ScriptInvocation {
                         script: script_path,
@@ -82,8 +85,8 @@ pub(crate) async fn dispatch_with_graphics(
                     config,
                     graphics,
                 )
-            })
-            .await
+            });
+            outside_code::with_permission_in(allowed, command).await
         }
         (None, None) if !atty::is(atty::Stream::Stdin) => {
             boxed_command(|| {
@@ -99,6 +102,17 @@ pub(crate) async fn dispatch_with_graphics(
             std::process::exit(1);
         }
     }
+}
+
+/// `--allow-programs` is for a study. A `.m` script that a person runs isn't limited.
+fn require_study(allowed: Option<&std::path::Path>, file: &std::path::Path) -> Result<()> {
+    if allowed.is_some() && !crate::commands::fea::source::is_fea_source_path(file) {
+        anyhow::bail!(
+            "{} applies to .fea files; a .m script can always run other programs",
+            outside_code::OPTION
+        );
+    }
+    Ok(())
 }
 
 async fn execute_command(
@@ -121,9 +135,11 @@ async fn execute_command(
             function,
             time_limit,
             json,
+            allow_outside_code,
             args,
         } => {
-            boxed_command(|| {
+            require_study(allow_outside_code.as_deref(), &file)?;
+            let command = boxed_command(|| {
                 script::execute_script_with_graphics(
                     script::ScriptInvocation {
                         script: file,
@@ -139,8 +155,8 @@ async fn execute_command(
                     config,
                     graphics,
                 )
-            })
-            .await
+            });
+            outside_code::with_permission_in(allow_outside_code.as_deref(), command).await
         }
         Commands::Mesh {
             source,
@@ -291,9 +307,10 @@ async fn execute_command(
             case,
             views,
             out,
+            allow_outside_code,
             presentation,
         } => {
-            boxed_command(|| {
+            let command = boxed_command(|| {
                 fea::snapshot(
                     fea::SnapshotRequest {
                         file,
@@ -307,8 +324,8 @@ async fn execute_command(
                     cli,
                     config,
                 )
-            })
-            .await
+            });
+            outside_code::with_permission_in(allow_outside_code.as_deref(), command).await
         }
         Commands::RenderSnapshot {
             snapshot,

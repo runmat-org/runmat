@@ -57,6 +57,10 @@ pub struct NativeExecutionConfig {
     /// never enters serialization, equality or a study identity.
     #[serde(skip)]
     pub progress_observer: crate::local_progress::ProgressObserverSlot,
+    /// The outside code a person allowed for the study run under this configuration. It is never
+    /// serialized: each run takes it from its own host.
+    #[serde(skip)]
+    pub outside_code: crate::OutsideCodeAccess,
 }
 
 impl NativeExecutionConfig {
@@ -123,6 +127,7 @@ impl NativeExecutionConfig {
             host_inventory,
             accelerator_devices,
             progress_observer: Default::default(),
+            outside_code: Default::default(),
         })
     }
 

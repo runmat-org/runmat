@@ -886,7 +886,8 @@ fn the_session_is_part_of_the_request_identity() {
     computation.controls = runmat_execution::ProgramInvocationControls::computation();
     let mut unstated = full.clone();
     unstated.controls = Default::default();
-    let digests = [&full, &computation, &unstated].map(|request| request.canonical_digest().unwrap());
+    let digests =
+        [&full, &computation, &unstated].map(|request| request.canonical_digest().unwrap());
     assert_ne!(digests[0], digests[1]);
     assert_ne!(digests[0], digests[2]);
     assert_ne!(digests[1], digests[2]);

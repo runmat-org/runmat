@@ -571,12 +571,11 @@ impl LocalDriver {
                 "local program descriptor failed validation: {error}"
             ))
         })?;
-        let stored_program =
-            StoredProgram::Direct(Box::new(StoredDirectProgram {
-                session: submission.request.controls.session,
-                recipe,
-                artifact,
-            }));
+        let stored_program = StoredProgram::Direct(Box::new(StoredDirectProgram {
+            session: submission.request.controls.session,
+            recipe,
+            artifact,
+        }));
         let encoded = serde_json::to_vec(&stored_program)
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
         self.stage_stored_task(&submission, &stored_program, &encoded)?;
@@ -1630,6 +1629,7 @@ mod task_completion_tests {
             crate::NativeExecutionConfig {
                 local_fea_organization: Default::default(),
                 progress_observer: Default::default(),
+                outside_code: Default::default(),
                 executable: std::env::current_exe().unwrap(),
                 worker_arguments: vec!["--execution-worker".into()],
                 max_workers: 3,

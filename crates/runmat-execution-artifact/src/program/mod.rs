@@ -61,4 +61,6 @@ pub use transport::{
     PROGRAM_EXECUTION_OUTPUTS_SCHEMA_VERSION,
 };
 
-pub use reservation::{ReservedProgramExecutionRequest, RESERVED_PROGRAM_REQUEST_SCHEMA_VERSION};
+pub use reservation::{
+    OutsideCodeGrant, ReservedProgramExecutionRequest, RESERVED_PROGRAM_REQUEST_SCHEMA_VERSION,
+};

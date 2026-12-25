@@ -437,10 +437,19 @@ fn launch_attempt(
             ));
         }
         // The worker receives its exact reservation and admits CPU parallelism within it.
-        let reserved = Box::new(
+        let outside_code = driver
+            .config
+            .outside_code
+            .of_program(program.artifact.id)
+            .cloned();
+        let reserved =
             ReservedProgramExecutionRequest::new(program, request.task.resources.clone())
-                .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?,
-        );
+                .and_then(|reserved| match outside_code {
+                    Some(grant) => reserved.with_outside_code(grant),
+                    None => Ok(reserved),
+                })
+                .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
+        let reserved = Box::new(reserved);
         match console_budget {
             Some(console_budget) => WorkerLaunchRequest::ReservedConsole {
                 request: reserved,

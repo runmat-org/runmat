@@ -83,6 +83,7 @@ fn shell_driver(script: &str) -> (tempfile::TempDir, Arc<LocalDriver>) {
         crate::NativeExecutionConfig {
             local_fea_organization: Default::default(),
             progress_observer: Default::default(),
+            outside_code: Default::default(),
             executable: if script == "private-control-exit" {
                 std::env::current_exe().expect("test executable")
             } else {

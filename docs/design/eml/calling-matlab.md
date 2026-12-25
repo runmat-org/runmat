@@ -269,6 +269,21 @@ Rebuilding the MEX function or editing the Python module starts a new realizatio
 loaded under a computed name (`loadlibrary(name)`) is not found; name it in the wrapper as a
 quoted string. Generated spectra and geometry admit pure functions only.
 
+A signal like this runs only in a project where you allow
+[Python and external programs](#python-and-external-programs). RunMat checks this before it
+prepares the geometry or the mesh. In the desktop app, the run stops with the name of the
+signal, and the app asks; after you allow the project, run the study again. On the command
+line, name the project folder:
+
+```sh
+runmat run shaker/test.fea --allow-programs shaker
+```
+
+The permission belongs to the run on your computer. A study sent to a cluster doesn't carry
+it, so a study with such a signal is refused before it is sent. To solve one on a cluster,
+sample the wrapper on your computer and write the values in the signal's `samples`. A study whose
+functions are plain `.m` code needs no permission anywhere.
+
 This shaker force comes from `times_two`, a Fortran MEX function:
 
 ```matlab
