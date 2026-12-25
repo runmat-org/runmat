@@ -39,7 +39,10 @@ impl BayesoptOptions {
     pub(super) fn headers(
         args: crate::call::BuiltinArguments,
     ) -> BuiltinResult<Vec<(BayesoptOption, Value)>> {
-        if !args.len().is_multiple_of(2) {
+        if runmat_builtins::BAYESOPT_DESCRIPTOR
+            .option_offsets(2, args.len())
+            .is_none()
+        {
             return Err(bayesopt_error(
                 "bayesopt: name-value options must be paired",
                 &ERROR_INVALID_ARGUMENT,

@@ -1082,6 +1082,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
     for name in [
         "join",
         "imresize",
+        "dlnetwork",
+        "pivot",
+        "optimproblem",
+        "eqnproblem",
+        "integerConstraint",
+        "accept",
+        "bayesopt",
         "linsolve",
         "geometry.union",
         "geometry.intersect",
@@ -1162,6 +1169,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                         (matches!(inputs, 1..=3) && outputs <= 1)
                             || (inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 2)
                     }
+                    "pivot" => inputs >= 4 && inputs.is_multiple_of(2) && outputs <= 1,
+                    "optimproblem" | "eqnproblem" | "integerConstraint" => {
+                        inputs.is_multiple_of(2) && outputs <= 1
+                    }
+                    "accept" => !inputs.is_multiple_of(2) && outputs <= 1,
+                    "bayesopt" => inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 1,
+                    "dlnetwork" => outputs <= 1,
                     "imresize" => inputs >= 2 && outputs <= 1,
                     "linsolve" => matches!(inputs, 2 | 3) && outputs <= 2,
                     "xlsread" => (1..=4).contains(&inputs) && outputs <= 3,

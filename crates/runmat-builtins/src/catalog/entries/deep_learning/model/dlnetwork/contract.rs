@@ -80,7 +80,24 @@ const EXAMPLE_INPUTS: [BuiltinParamDescriptor; 2] = [
             "One example dlarray per unconnected network input, followed by optional OutputNames.",
     },
 ];
-const SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
+pub(super) const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Initialize and OutputNames name-value pairs.",
+};
+const SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
+    BuiltinSignatureDescriptor {
+        label: "net = dlnetwork()",
+        inputs: &[],
+        outputs: &OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "net = dlnetwork(layers, Name=Value)",
+        inputs: &[LAYERS[0], OPTIONS],
+        outputs: &OUTPUTS,
+    },
     BuiltinSignatureDescriptor {
         label: "net = dlnetwork(layers)",
         inputs: &LAYERS,

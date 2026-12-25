@@ -78,7 +78,10 @@ async fn integer_constraint_builtin_registered(
         &runmat_builtins::INTEGER_CONSTRAINT_ERROR_INVALID_INPUT,
         NAME,
     )?;
-    if !args.len().is_multiple_of(2) {
+    if runmat_builtins::INTEGER_CONSTRAINT_DESCRIPTOR
+        .option_offsets(0, args.len())
+        .is_none()
+    {
         return Err(invalid("expected name/value pairs and at most one output"));
     }
     let runtime = runtime.as_ref();

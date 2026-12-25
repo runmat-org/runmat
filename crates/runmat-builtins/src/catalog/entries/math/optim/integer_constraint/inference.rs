@@ -7,7 +7,10 @@ use runmat_types::{
 };
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !request.arguments.len().is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-INTEGER-CONSTRAINT-ARITY",
             "expected property name/value pairs",

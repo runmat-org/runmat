@@ -46,7 +46,7 @@ const ACCEPT_INPUTS_SERVER_NAME_VALUE: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "name_value_pairs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name/Value option pairs (currently Timeout only).",

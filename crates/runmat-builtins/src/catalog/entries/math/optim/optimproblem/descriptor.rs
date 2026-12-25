@@ -34,7 +34,10 @@ pub(super) const fn descriptor(
 }
 pub const OPTIMPROBLEM_DESCRIPTOR: BuiltinDescriptor = descriptor(&[BuiltinSignatureDescriptor {
     label: "problem = optimproblem(Name,Value,...)",
-    inputs: &[parameter("properties", BuiltinParamArity::Variadic)],
+    inputs: &[BuiltinParamDescriptor {
+        ty: BuiltinParamType::NameValuePairs,
+        ..parameter("properties", BuiltinParamArity::Variadic)
+    }],
     outputs: OUTPUTS,
 }]);
 pub(super) const READ: BuiltinDescriptor = descriptor(&[BuiltinSignatureDescriptor {

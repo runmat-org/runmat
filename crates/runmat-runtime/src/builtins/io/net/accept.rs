@@ -91,7 +91,10 @@ struct AcceptOptions {
 fn preflight_accept_options(
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Vec<Option<NetConstructorOption>>> {
-    if !rest.len().is_multiple_of(2) {
+    if runmat_builtins::ACCEPT_DESCRIPTOR
+        .option_offsets(1, rest.len())
+        .is_none()
+    {
         return Err(accept_flow(
             &ACCEPT_ERROR_INVALID_NAME_VALUE,
             "accept: name-value arguments must appear in pairs",
@@ -136,7 +139,10 @@ async fn parse_accept_options(
     if rest.is_empty() {
         return Ok(AcceptOptions::default());
     }
-    if !rest.len().is_multiple_of(2) {
+    if runmat_builtins::ACCEPT_DESCRIPTOR
+        .option_offsets(1, rest.len())
+        .is_none()
+    {
         return Err(accept_flow(
             &ACCEPT_ERROR_INVALID_NAME_VALUE,
             "accept: name-value arguments must appear in pairs",

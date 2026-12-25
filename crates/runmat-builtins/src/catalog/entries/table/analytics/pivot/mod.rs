@@ -40,7 +40,7 @@ const INPUTS: [BuiltinParamDescriptor; 5] = [
     },
     BuiltinParamDescriptor {
         name: "Name,Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Optional Method name-value pair.",

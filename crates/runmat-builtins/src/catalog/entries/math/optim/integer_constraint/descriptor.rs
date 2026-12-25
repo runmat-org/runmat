@@ -11,7 +11,7 @@ pub const INTEGER_CONSTRAINT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         label: "intcon = integerConstraint(Name,Value,...)",
         inputs: &[BuiltinParamDescriptor {
             name: "Name,Value",
-            ty: BuiltinParamType::Any,
+            ty: BuiltinParamType::NameValuePairs,
             arity: BuiltinParamArity::Variadic,
             default: None,
             description:

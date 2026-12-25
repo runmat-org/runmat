@@ -7,6 +7,9 @@ pub enum DeepLearningNetworkOption {
 }
 
 impl DeepLearningNetworkOption {
+    pub fn valid_tail(count: usize) -> bool {
+        super::contract::OPTIONS.pair_offsets(count).is_some()
+    }
     pub const fn name(self) -> &'static str {
         match self {
             Self::Initialize => "Initialize",

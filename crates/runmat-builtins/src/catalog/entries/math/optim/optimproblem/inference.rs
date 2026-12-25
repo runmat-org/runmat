@@ -27,7 +27,10 @@ pub(super) fn read(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallIn
 
 pub(super) fn constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut out = problem(request, entry);
-    if !request.arguments.len().is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         out.diagnostics.push(argument_error(
             "RM-CATALOG-OPTIMPROBLEM-PAIRS",
             "optimproblem expects property name/value pairs",

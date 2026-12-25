@@ -435,7 +435,7 @@ impl NetworkOptions {
 pub(super) fn parse_network_options(
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<NetworkOptions> {
-    if !rest.len().is_multiple_of(2) {
+    if !DeepLearningNetworkOption::valid_tail(rest.len()) {
         return Err(deep_learning_error(
             "dlnetwork",
             "dlnetwork: name-value options must be paired",

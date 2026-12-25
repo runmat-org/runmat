@@ -27,7 +27,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
-    if request.arguments.is_empty() || !(request.arguments.len() - 1).is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-NET-ACCEPT-ARITY",
             "accept requires a server and complete Timeout Name/Value pairs",

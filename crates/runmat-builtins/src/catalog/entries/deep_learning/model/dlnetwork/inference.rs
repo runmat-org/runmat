@@ -229,22 +229,33 @@ pub(in crate::catalog::entries::deep_learning::model) fn state_rows_table_fact(
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    let option_start = 1 + request
-        .arguments
-        .iter()
-        .skip(1)
-        .take_while(|value| {
-            matches!(&value.kind, ValueKindFact::Object(object)
-            if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::DL_ARRAY)))
-        })
-        .count();
-    if request.arguments.is_empty()
-        || !request
-            .arguments
-            .len()
-            .saturating_sub(option_start)
-            .is_multiple_of(2)
-    {
+    // A value with unresolved class may still be an example dlarray.
+    // Only the suffix after the last possible example has definite key positions.
+    let n = request.arguments.len();
+    let mut option_start = usize::from(n > 0);
+    let mut optional_example = false;
+    for (i, value) in request.arguments.iter().enumerate().skip(1) {
+        if request.literals.literal_string_at(i).is_some() {
+            break;
+        }
+        match &value.kind {
+            ValueKindFact::Object(o)
+                if o.runtime_class
+                    .as_ref()
+                    .is_some_and(|c| c.is(standard::DL_ARRAY)) =>
+            {
+                optional_example = false
+            }
+            ValueKindFact::Unknown => optional_example = true,
+            ValueKindFact::Object(o) if o.runtime_class.is_none() => optional_example = true,
+            _ => break,
+        }
+        option_start = i + 1;
+    }
+    if optional_example && !DeepLearningNetworkOption::valid_tail(n - option_start) {
+        option_start -= 1;
+    }
+    if !DeepLearningNetworkOption::valid_tail(n - option_start) {
         diagnostics.push(argument_error(
             "RM-DL-DLNETWORK-ARITY",
             "dlnetwork requires a layer collection, optional example dlarrays, and complete name-value pairs",
@@ -330,6 +341,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
         }
     }
+    let count = if n == 0 { Some(0) } else { count };
     let source_layers = source_layer_facts(request.arguments.first(), count);
     let mut properties: BTreeMap<String, ValueFact> = BTreeMap::from([
         ("Layers".into(), stored_layers(&source_layers, count)),

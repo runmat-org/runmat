@@ -42,6 +42,14 @@ pub(crate) async fn pivot_builtin(
     datavar: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    if runmat_builtins::PIVOT_DESCRIPTOR
+        .option_offsets(4, rest.len())
+        .is_none()
+    {
+        return Err(invalid_argument(
+            "pivot: name-value options must be provided in pairs",
+        ));
+    }
     let table = gather_retained_value(&table, runtime.as_ref()).await?;
     let rowvars = gather_retained_value(&rowvars, runtime.as_ref()).await?;
     let colvars = gather_retained_value(&colvars, runtime.as_ref()).await?;

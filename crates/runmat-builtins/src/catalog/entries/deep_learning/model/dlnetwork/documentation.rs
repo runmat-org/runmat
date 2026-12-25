@@ -25,7 +25,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("dlnetwork"),
     slug: Some("dlnetwork"),
     summary: "Create, initialize, or defer a supported deep-learning network.",
-    description: "`dlnetwork(layers)` creates a network from a layer vector. `dlnetwork(graph)` also accepts a LayerGraph with supported connections. The constructor initializes missing learnables unless you set `Initialize=false`.",
+    description: "`dlnetwork()` creates an empty, uninitialized network. `dlnetwork(layers)` creates a network from a layer vector. `dlnetwork(graph)` also accepts a LayerGraph with supported connections. The constructor initializes missing learnables unless you set `Initialize=false`.",
     keywords: &["dlnetwork", "deep learning", "network", "learnables", "forward"],
     related: &["forward", "dlfeval", "dlgradient", "layerGraph", "fullyConnectedLayer"],
     sections: &[

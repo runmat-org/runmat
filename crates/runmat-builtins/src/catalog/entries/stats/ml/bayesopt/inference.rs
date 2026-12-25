@@ -9,7 +9,10 @@ use std::collections::BTreeMap;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() < 2 || !(request.arguments.len() - 2).is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-BAYESOPT-ARITY",
             "bayesopt requires an objective, variables and paired name-value options",

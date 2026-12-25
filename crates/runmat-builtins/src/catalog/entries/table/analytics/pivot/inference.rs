@@ -11,7 +11,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             "expected a table and row, column, and data variable selectors",
             0,
         ));
-    } else if !(request.arguments.len() - 4).is_multiple_of(2) {
+    } else if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-PIVOT-OPTIONS",
             "name-value options require complete pairs",

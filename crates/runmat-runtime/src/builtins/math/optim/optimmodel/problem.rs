@@ -39,7 +39,10 @@ pub(super) async fn create(
     cooperation: &mut ScalarCooperation,
 ) -> BuiltinResult<RootedValue> {
     let _inputs = policy.roots(args.iter(), cooperation.runtime())?;
-    if !args.len().is_multiple_of(2) {
+    if runmat_builtins::OPTIMPROBLEM_DESCRIPTOR
+        .option_offsets(0, args.len())
+        .is_none()
+    {
         return Err(policy.invalid("optimproblem expects property name/value pairs"));
     }
     let objective = owner::publish(
