@@ -89,33 +89,23 @@ fn wrong_units_and_duplicate_settings_are_rejected() {
     }
 }
 
-/// The end time alone can miss the largest value, so a limit on a point of a transient names the
-/// times it judges.
+/// The verdict judges a point of a transient at every computed time, so a limit on the plain
+/// output is as valid as one on written samples.
 #[test]
-fn a_limit_on_a_point_of_a_transient_names_its_times() {
-    let errors = |source: &str| {
-        check(source)
-            .diagnostics
-            .into_iter()
-            .filter(|d| d.severity == FeaDiagnosticSeverity::Error)
-            .map(|d| d.message)
-            .collect::<Vec<_>>()
-    };
+fn a_limit_on_a_point_of_a_transient_needs_no_samples() {
     let point =
         "interpolate(magnitude(analysis.response.field.node.displacement), at = [1, 0.5, 0.5] m)";
     let sampled = BASE.replace(
         "max(magnitude(analysis.response.field.node.displacement), over = geometry.part.region.body)",
         point,
     );
-    assert_eq!(errors(&sampled), Vec::<String>::new());
-    let end_only = sampled.replace("value = output.peak", "value = output.spatial_peak");
-    let messages = errors(&end_only).join("\n");
-    assert!(
-        messages.contains("step `response` gives one value there for every time")
-            && messages
-                .contains("output history = sample(output.spatial_peak, over = time, at = ["),
-        "{messages}"
-    );
+    assert_ne!(sampled, BASE);
+    let plain = sampled.replace("value = output.peak", "value = output.spatial_peak");
+    assert_ne!(plain, sampled);
+    for source in [sampled, plain] {
+        let checked = check(&source);
+        assert!(checked.is_valid(), "{:?}", checked.diagnostics);
+    }
 }
 
 fn errors(source: &str) -> Vec<(String, String)> {
