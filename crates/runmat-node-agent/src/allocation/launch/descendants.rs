@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, Signal, System, UpdateKind};
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessStatus, Signal, System, UpdateKind};
 
 use crate::{AgentError, AgentResult};
 
@@ -52,12 +52,54 @@ impl ProcessTable {
         Some(self.system.process(Pid::from_u32(process_id))?.memory())
     }
 
-    fn signal(&self, process: Pid, signal: Signal) {
-        // A process that ended by itself since the last look needs no signal.
+    /// Read the table with everything that identifies a process.
+    pub(super) fn refresh_with(&mut self, identity: UpdateKind) {
+        self.system.refresh_processes_specifics(
+            ProcessRefreshKind::new()
+                .with_exe(identity)
+                .with_user(identity)
+                .with_environ(identity),
+        );
+    }
+
+    /// Read what identifies this one process.
+    pub(super) fn look_at(&mut self, process: Pid) {
+        let kind = ProcessRefreshKind::new().with_exe(UpdateKind::Always);
+        self.system.refresh_process_specifics(process, kind);
+    }
+
+    pub(super) fn process(&self, process: Pid) -> Option<&Process> {
+        self.system.process(process)
+    }
+
+    pub(super) fn living(&self) -> impl Iterator<Item = (Pid, &Process)> {
+        let processes = self.system.processes().iter();
+        processes
+            .filter(|(_, process)| living(process))
+            .map(|(id, process)| (*id, process))
+    }
+
+    /// Send `signal` to the process that started at `started`. The number is looked up again
+    /// right before, because the system may have given it to another process since.
+    fn signal(&mut self, process: Pid, started: u64, signal: Signal) {
+        let kind = ProcessRefreshKind::new();
+        if !self.system.refresh_process_specifics(process, kind) {
+            return;
+        }
         if let Some(process) = self.system.process(process) {
-            process.kill_with(signal);
+            if process.start_time() == started {
+                process.kill_with(signal);
+            }
         }
     }
+}
+
+pub(super) fn living(process: &Process) -> bool {
+    process.thread_kind().is_none()
+        && !matches!(
+            process.status(),
+            ProcessStatus::Zombie | ProcessStatus::Dead
+        )
 }
 
 pub(super) struct Descendants {
@@ -69,10 +111,31 @@ pub(super) struct Descendants {
 
 impl Descendants {
     pub(super) fn new(nonce_variable: &str, nonce: &str) -> Self {
+        Self::with_marker(format!("{nonce_variable}={nonce}"))
+    }
+
+    pub(super) fn with_marker(marker: String) -> Self {
         Self {
-            marker: format!("{nonce_variable}={nonce}"),
+            marker,
             members: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn marker(&self) -> &str {
+        &self.marker
+    }
+
+    pub(super) fn insert(&mut self, process: Pid, started: u64) {
+        self.members.insert(process, started);
+    }
+
+    /// The numbers and names of the members, for the log.
+    pub(super) fn names(&self, table: &ProcessTable) -> String {
+        let names = self.members.keys().map(|id| {
+            let name = table.process(*id).map_or("ended", Process::name);
+            format!("{id} ({name})")
+        });
+        names.collect::<Vec<_>>().join(", ")
     }
 
     /// Bring the members up to date and return the new ones. `leader` is the process the agent
@@ -83,13 +146,6 @@ impl Descendants {
         }
         let leader = leader.map(Pid::from_u32);
         let agent = Pid::from_u32(std::process::id());
-        let living = |process: &sysinfo::Process| {
-            process.thread_kind().is_none()
-                && !matches!(
-                    process.status(),
-                    ProcessStatus::Zombie | ProcessStatus::Dead
-                )
-        };
         let processes = table.system.processes();
         self.members.retain(|id, started| {
             processes
@@ -133,9 +189,13 @@ impl Descendants {
         }
         table.refresh();
         self.observe(table, Some(leader));
-        table.signal(Pid::from_u32(leader), Signal::Stop);
-        for member in self.members.keys() {
-            table.signal(*member, Signal::Stop);
+        let leader_id = Pid::from_u32(leader);
+        // The leader is a child that has not been reaped, so its number cannot be another's.
+        if let Some(started) = table.process(leader_id).map(Process::start_time) {
+            table.signal(leader_id, started, Signal::Stop);
+        }
+        for (member, started) in &self.members {
+            table.signal(*member, *started, Signal::Stop);
         }
         for _ in 0..MAXIMUM_LOOKS {
             table.refresh();
@@ -144,7 +204,7 @@ impl Descendants {
                 return;
             }
             for member in added {
-                table.signal(member, Signal::Stop);
+                table.signal(member, self.members[&member], Signal::Stop);
             }
         }
     }
@@ -159,8 +219,8 @@ impl Descendants {
         }
         table.refresh();
         self.observe(table, None);
-        for member in self.members.keys() {
-            table.signal(*member, Signal::Kill);
+        for (member, started) in &self.members {
+            table.signal(*member, *started, Signal::Kill);
         }
     }
 
@@ -179,8 +239,8 @@ impl Descendants {
                     self.members.len()
                 )));
             }
-            for member in self.members.keys() {
-                table.signal(*member, Signal::Kill);
+            for (member, started) in &self.members {
+                table.signal(*member, *started, Signal::Kill);
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

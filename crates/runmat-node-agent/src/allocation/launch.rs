@@ -18,14 +18,20 @@ use crate::{AgentError, AgentResult};
 mod authority;
 #[path = "launch/descendants.rs"]
 mod descendants;
+#[path = "launch/earlier.rs"]
+mod earlier;
 use authority::ProcessLaunchAuthority;
 pub use authority::{AllocationLaunchContext, DriverClockScope, WorkerRetirementScope};
 use descendants::{Descendants, ProcessTable};
+pub use earlier::{
+    end_earlier_runs, forget_earlier_runs, EarlierRun, EarlierRuns, SystemProcesses,
+};
 
 #[derive(Default)]
 pub struct AllocationProcesses {
     children: BTreeMap<String, ManagedProcess>,
     table: ProcessTable,
+    records: Option<earlier::Records>,
 }
 
 struct ManagedProcess {
@@ -59,6 +65,14 @@ struct WorkerJournalLaunch {
 }
 
 impl AllocationProcesses {
+    /// Write down each run in `state_directory`, for `end_earlier_runs`.
+    pub fn recorded_in(state_directory: &std::path::Path) -> Self {
+        Self {
+            records: Some(earlier::Records::new(state_directory)),
+            ..Self::default()
+        }
+    }
+
     pub async fn launch_worker(
         &mut self,
         context: AllocationLaunchContext<'_>,
@@ -162,7 +176,7 @@ impl AllocationProcesses {
                 )?,
             ),
             (
-                "RUNMAT_EXECUTION_ENDPOINT_IDENTITY_FILE",
+                IDENTITY_FILE,
                 sandbox
                     .root
                     .join("endpoint-identity.json")
@@ -342,7 +356,7 @@ impl AllocationProcesses {
             );
         }
         command.environment.insert(
-            "RUNMAT_EXECUTION_ENDPOINT_IDENTITY_FILE".to_string(),
+            IDENTITY_FILE.to_string(),
             sandbox
                 .root
                 .join("endpoint-identity.json")
@@ -416,6 +430,13 @@ impl AllocationProcesses {
                 Descendants::new(DRIVER_NONCE, &encoded(clock.process_launch_nonce))
             }
         };
+        if let Some(records) = &self.records {
+            let run = EarlierRun {
+                allocation_id: allocation.id.clone(),
+                driver: matches!(authority, ProcessLaunchAuthority::Driver { .. }),
+            };
+            records.write(&mut self.table, run, process_id, descendants.marker())?;
+        }
         let (worker_retirement, driver_clock, finished_file) = match authority {
             ProcessLaunchAuthority::Worker {
                 bootstrap, journal, ..
@@ -698,6 +719,9 @@ impl AllocationProcesses {
         }
         for allocation_id in allocation_ids {
             self.children.remove(allocation_id);
+            if let Some(records) = &self.records {
+                records.remove(allocation_id)?;
+            }
         }
         Ok(())
     }
@@ -720,6 +744,8 @@ impl AllocationProcesses {
 
 const PROCESSOR_TIME_REACHED: &str = "the system ended this process because it used up its processor time, which is more than all cores of this machine provide until the end of the cluster time; the clock of the node agent should have ended it before";
 
+/// Every run gets the path of this file, which is in its sandbox.
+const IDENTITY_FILE: &str = "RUNMAT_EXECUTION_ENDPOINT_IDENTITY_FILE";
 const WORKER_NONCE: &str = "RUNMAT_EXECUTION_PROCESS_LAUNCH_NONCE";
 const DRIVER_NONCE: &str = "RUNMAT_EXECUTION_DRIVER_PROCESS_NONCE";
 

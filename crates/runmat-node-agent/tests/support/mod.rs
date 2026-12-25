@@ -7,6 +7,7 @@ use runmat_execution_transport_native::control::{
 };
 use runmat_node_agent::allocation::{AllocationLaunchContext, AllocationProcesses, Sandbox};
 
+#[allow(dead_code)]
 pub struct Run {
     pub processes: AllocationProcesses,
     pub sandbox: Sandbox,
@@ -15,6 +16,7 @@ pub struct Run {
 }
 
 /// Start `script` as the driver or worker of a run with the cluster time `wall`.
+#[allow(dead_code)]
 pub async fn launch(role: AllocationRole, wall: Duration, script: &str) -> Run {
     let mut processes = AllocationProcesses::default();
     let started = Instant::now();

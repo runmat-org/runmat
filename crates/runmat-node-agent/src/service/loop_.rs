@@ -16,9 +16,9 @@ use super::clock_observer::{
 };
 use super::retirement::{self, PendingRetirementRecord};
 use crate::allocation::{
-    fitting, prepare as prepare_sandbox, prepare_endpoint_identity, retired_encrypted_receipts,
-    validate_active, validate_offer, AllocationLaunchContext, AllocationProcesses, DrainState,
-    WorkerRetirementScope,
+    fitting, forget_earlier_runs, prepare as prepare_sandbox, prepare_endpoint_identity,
+    retired_encrypted_receipts, validate_active, validate_offer, AllocationLaunchContext,
+    AllocationProcesses, DrainState, EarlierRuns, SystemProcesses, WorkerRetirementScope,
 };
 use crate::enrollment::{decode_secret, CredentialStore, NodeCredential, OwnedCredentialStore};
 use crate::{inventory, own_state, AgentConfig, AgentError, AgentResult};
@@ -31,6 +31,9 @@ pub struct NodeAgentService {
     drain: DrainState,
     pending_release: BTreeMap<String, PendingRetirementRecord>,
     launched_worker_leases: BTreeMap<String, LaunchLedgerRecord>,
+    /// Until then this node agent takes no work and does not report to the server.
+    earlier_runs_ended: bool,
+    earlier_runs: Box<dyn EarlierRuns>,
     /// Allocations whose start failed in a way that may have left a process behind.
     uncertain_starts: BTreeSet<String>,
     /// The last fault reported for each allocation, so that a lasting one is logged once.
@@ -84,11 +87,13 @@ impl NodeAgentService {
             );
         }
         Ok(Self {
-            config,
             control,
             store,
             credential,
-            processes: AllocationProcesses::default(),
+            processes: AllocationProcesses::recorded_in(&config.state_directory),
+            earlier_runs_ended: false,
+            earlier_runs: Box::new(SystemProcesses),
+            config,
             drain: DrainState::Accepting,
             pending_release,
             launched_worker_leases,
@@ -101,6 +106,12 @@ impl NodeAgentService {
                 }
             },
         })
+    }
+
+    /// Use `earlier_runs` to end what an earlier node agent left behind.
+    pub fn with_earlier_runs(mut self, earlier_runs: Box<dyn EarlierRuns>) -> Self {
+        self.earlier_runs = earlier_runs;
+        self
     }
 
     pub async fn run(mut self, shutdown: tokio::sync::watch::Receiver<bool>) -> AgentResult<()> {
@@ -135,6 +146,9 @@ impl NodeAgentService {
                     }
                 }
                 _ = heartbeat_tick.tick() => {
+                    if !self.earlier_runs_ended && !self.end_earlier_runs().await? {
+                        continue;
+                    }
                     match self.reconcile_once().await {
                         Ok(()) => reconnect.reset(),
                         Err(AgentError::Transport(_)) => {
@@ -154,6 +168,45 @@ impl NodeAgentService {
             }
         }
         Ok(())
+    }
+
+    /// End what an earlier node agent left behind and return its allocations to the server, which
+    /// could otherwise give their place away while they still run. Returns whether nothing is
+    /// left; if something is, the next heartbeat tries again.
+    async fn end_earlier_runs(&mut self) -> AgentResult<bool> {
+        let state = &self.config.state_directory;
+        let program = &self.config.runmat_executable;
+        let (ended, failure) = self.earlier_runs.end(state, program).await?;
+        let mut workers = false;
+        for run in &ended {
+            if run.driver {
+                self.pending_release.insert(
+                    run.allocation_id.clone(),
+                    PendingRetirementRecord::Certified { evidence: None },
+                );
+            } else if let Some(record) = self.launched_worker_leases.get_mut(&run.allocation_id) {
+                // The clock that a signed end needs was lost with the earlier node agent. So the
+                // server keeps this worker until its time is over, but it is not started again.
+                record.certified_acknowledged = true;
+                workers = true;
+                self.pending_release.remove(&run.allocation_id);
+            }
+        }
+        if !ended.is_empty() {
+            self.persist_pending_release()?;
+        }
+        if workers {
+            self.persist_launch_ledger()?;
+        }
+        forget_earlier_runs(&self.config.state_directory, &ended)?;
+        if let Some(error) = &failure {
+            eprintln!(
+                "this node takes no work, because a run of an earlier node agent does not end: \
+                 {error}; the next attempt follows"
+            );
+        }
+        self.earlier_runs_ended = failure.is_none();
+        Ok(self.earlier_runs_ended)
     }
 
     /// Log a fault that concerns one allocation. The other runs of the node go on.

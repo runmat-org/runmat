@@ -1,0 +1,308 @@
+//! What a node agent writes down about its runs, so that the next one can end them.
+//!
+//! If the node agent is killed, its runs may go on: nobody counts what they use or ends them at
+//! their time, and the server may give their place away. The next node agent ends them first.
+//!
+//! A process number alone never decides, because the system uses numbers again. The start time,
+//! the program and the process group must be the same as well. What cannot be recognized with
+//! certainty is left alone and logged.
+use std::path::{Path, PathBuf};
+
+use sysinfo::{Pid, Process, UpdateKind};
+
+use super::descendants::{living, Descendants, ProcessTable};
+use super::{DRIVER_NONCE, IDENTITY_FILE, WORKER_NONCE};
+use crate::{own_state, AgentError, AgentResult};
+
+/// The system computes the start of a process from its own start, which can move by a second.
+const START_TOLERANCE_SECONDS: u64 = 2;
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    #[serde(flatten)]
+    run: EarlierRun,
+    process_id: u32,
+    started_at_seconds: u64,
+    program: PathBuf,
+    process_group: Option<u32>,
+    /// The environment entry that only the processes of this launch have.
+    marker: String,
+}
+
+/// A run of an earlier node agent, of which no process is left.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarlierRun {
+    pub allocation_id: String,
+    pub driver: bool,
+}
+
+/// The directory with one file for each run that has not been retired.
+#[derive(Clone)]
+pub(super) struct Records(PathBuf);
+
+impl Records {
+    pub(super) fn new(state_directory: &Path) -> Self {
+        Self(state_directory.join("run-processes"))
+    }
+
+    fn path(&self, allocation_id: &str) -> PathBuf {
+        self.0.join(format!("{allocation_id}.json"))
+    }
+
+    /// Write down the leader that was just started. One that has ended already needs no record.
+    pub(super) fn write(
+        &self,
+        table: &mut ProcessTable,
+        run: EarlierRun,
+        process_id: u32,
+        marker: &str,
+    ) -> AgentResult<()> {
+        let pid = Pid::from_u32(process_id);
+        table.look_at(pid);
+        let Some((process, program)) = table
+            .process(pid)
+            .and_then(|process| Some((process, process.exe()?.to_owned())))
+        else {
+            return Ok(());
+        };
+        let record = Record {
+            process_id,
+            started_at_seconds: process.start_time(),
+            program,
+            process_group: runmat_process_host::process_group(process_id),
+            marker: marker.to_owned(),
+            run,
+        };
+        let path = self.path(&record.run.allocation_id);
+        own_state(&path, self.publish(&path, &record))
+    }
+
+    fn publish(&self, path: &Path, record: &Record) -> AgentResult<()> {
+        std::fs::create_dir_all(&self.0)?;
+        let staged = path.with_extension("pending");
+        let mut file = std::fs::File::create(&staged)?;
+        std::io::Write::write_all(&mut file, &serde_json::to_vec(record)?)?;
+        file.sync_all()?;
+        runmat_process_host::durable_file::publish_synced_file(&staged, path)?;
+        Ok(())
+    }
+
+    pub(super) fn remove(&self, allocation_id: &str) -> AgentResult<()> {
+        let path = self.path(allocation_id);
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                own_state(path, Err(error.into()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn read(&self) -> AgentResult<Vec<Record>> {
+        let entries = match std::fs::read_dir(&self.0) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries?,
+        };
+        let mut records = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().is_none_or(|extension| extension != "json") {
+                continue;
+            }
+            match std::fs::read(&path)
+                .map_err(AgentError::from)
+                .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
+            {
+                Ok(record) => records.push(record),
+                Err(error) => eprintln!(
+                    "the record {} of an earlier run cannot be read, so its processes are left \
+                     alone: {error}",
+                    path.display()
+                ),
+            }
+        }
+        Ok(records)
+    }
+}
+
+/// How a node agent ends the runs of an earlier one.
+#[async_trait::async_trait]
+pub trait EarlierRuns: Send + Sync {
+    /// See `end_earlier_runs`.
+    async fn end(
+        &mut self,
+        state_directory: &Path,
+        runmat_executable: &Path,
+    ) -> AgentResult<(Vec<EarlierRun>, Option<AgentError>)>;
+}
+
+pub struct SystemProcesses;
+
+#[async_trait::async_trait]
+impl EarlierRuns for SystemProcesses {
+    async fn end(
+        &mut self,
+        state_directory: &Path,
+        runmat_executable: &Path,
+    ) -> AgentResult<(Vec<EarlierRun>, Option<AgentError>)> {
+        end_earlier_runs(state_directory, runmat_executable).await
+    }
+}
+
+/// End the runs of an earlier node agent. Returns those that have no process any more, and the
+/// error if others still have one. The caller must own the state directory, so that no other node agent has runs in it.
+///
+/// On Windows the system ends the runs together with the node agent.
+pub async fn end_earlier_runs(
+    state_directory: &Path,
+    runmat_executable: &Path,
+) -> AgentResult<(Vec<EarlierRun>, Option<AgentError>)> {
+    let mut table = ProcessTable::default();
+    table.refresh_with(UpdateKind::OnlyIfNotSet);
+    let mut ended = Vec::new();
+    let mut failure = None;
+    let records = Records::new(state_directory);
+    for record in own_state(&records.0, records.read())? {
+        let mut processes = Descendants::with_marker(record.marker.clone());
+        let pid = Pid::from_u32(record.process_id);
+        if let Some(process) = table.process(pid).filter(|process| living(process)) {
+            if is_recorded(&record, process) {
+                processes.insert(pid, process.start_time());
+            } else {
+                eprintln!(
+                    "process {pid} is left alone: it is not the one that run {} was started as",
+                    record.run.allocation_id
+                );
+            }
+        }
+        match end(&mut table, processes, &record.run.allocation_id).await {
+            Ok(()) => ended.push(record.run),
+            Err(error) => failure = Some(error),
+        }
+    }
+    // A node agent before this record existed left nothing but the environment of its runs.
+    for (run, pid, started, marker) in unrecorded(&table, state_directory, runmat_executable) {
+        let mut processes = Descendants::with_marker(marker);
+        processes.insert(pid, started);
+        match end(&mut table, processes, &run.allocation_id).await {
+            Ok(()) => ended.push(run),
+            Err(error) => failure = Some(error),
+        }
+    }
+    if failure.is_none() {
+        report_uncertain(&mut table, state_directory, runmat_executable);
+    }
+    Ok((ended, failure))
+}
+
+/// Forget runs that no node agent has to end any more.
+pub fn forget_earlier_runs(state_directory: &Path, runs: &[EarlierRun]) -> AgentResult<()> {
+    let records = Records::new(state_directory);
+    runs.iter()
+        .try_for_each(|run| records.remove(&run.allocation_id))
+}
+
+async fn end(
+    table: &mut ProcessTable,
+    mut processes: Descendants,
+    allocation_id: &str,
+) -> AgentResult<()> {
+    processes.observe(table, None);
+    let names = processes.names(table);
+    if names.is_empty() {
+        return Ok(());
+    }
+    processes.end(table).await?;
+    eprintln!("allocation {allocation_id}: ended what an earlier node agent left behind: {names}");
+    Ok(())
+}
+
+fn is_recorded(record: &Record, process: &Process) -> bool {
+    process.start_time().abs_diff(record.started_at_seconds) <= START_TOLERANCE_SECONDS
+        && runs_program(process, &record.program)
+        && runmat_process_host::process_group(record.process_id) == record.process_group
+}
+
+/// Whether `process` runs `program`, also when the file has been replaced since by an update.
+fn runs_program(process: &Process, program: &Path) -> bool {
+    process.exe().is_some_and(|running| {
+        let running = running.to_string_lossy();
+        Path::new(running.trim_end_matches(" (deleted)")) == program
+    })
+}
+
+fn is_of_this_user(table: &ProcessTable, process: &Process) -> bool {
+    let own = table.process(Pid::from_u32(std::process::id()));
+    own.is_some_and(|own| own.user_id().is_some() && own.user_id() == process.user_id())
+}
+
+/// The part of `environment` after `prefix`, up to the next `/`.
+fn allocation_of<'a>(environment: &'a [String], prefix: &str) -> Option<&'a str> {
+    let sandbox = environment
+        .iter()
+        .find_map(|entry| entry.strip_prefix(prefix))?;
+    sandbox.split('/').next().filter(|id| !id.is_empty())
+}
+
+fn sandbox_prefix(state_directory: &Path) -> String {
+    let allocations = state_directory.join("allocations");
+    format!("{IDENTITY_FILE}={}/", allocations.display())
+}
+
+/// The leaders without a record: programs of this user that run the RunMat executable with a
+/// sandbox in this state directory and a launch nonce.
+fn unrecorded(
+    table: &ProcessTable,
+    state_directory: &Path,
+    runmat_executable: &Path,
+) -> Vec<(EarlierRun, Pid, u64, String)> {
+    let prefix = sandbox_prefix(state_directory);
+    let agent = std::process::id();
+    table
+        .living()
+        .filter(|(pid, process)| {
+            pid.as_u32() != agent
+                && is_of_this_user(table, process)
+                && runs_program(process, runmat_executable)
+        })
+        .filter_map(|(pid, process)| {
+            let allocation_id = allocation_of(process.environ(), &prefix)?.to_owned();
+            let marker = process.environ().iter().find(|entry| {
+                [DRIVER_NONCE, WORKER_NONCE]
+                    .iter()
+                    .any(|name| entry.split('=').next() == Some(name))
+            })?;
+            let driver = marker.starts_with(DRIVER_NONCE);
+            let run = EarlierRun {
+                allocation_id,
+                driver,
+            };
+            Some((run, pid, process.start_time(), marker.clone()))
+        })
+        .collect()
+}
+
+/// Log what may belong to an earlier run, but not certainly.
+fn report_uncertain(table: &mut ProcessTable, state_directory: &Path, runmat_executable: &Path) {
+    table.refresh_with(UpdateKind::OnlyIfNotSet);
+    let prefix = sandbox_prefix(state_directory);
+    for (pid, process) in table.living() {
+        if pid.as_u32() == std::process::id() || !is_of_this_user(table, process) {
+            continue;
+        }
+        if let Some(allocation_id) = allocation_of(process.environ(), &prefix) {
+            eprintln!(
+                "process {pid} ({}) may belong to allocation {allocation_id} of an earlier node \
+                 agent, but this is not certain, so it is left alone",
+                process.name()
+            );
+        } else if process.environ().is_empty() && runs_program(process, runmat_executable) {
+            eprintln!(
+                "process {pid} ({}) may belong to an earlier node agent, but the system does not \
+                 show its environment, so it is left alone",
+                process.name()
+            );
+        }
+    }
+}

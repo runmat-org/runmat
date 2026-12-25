@@ -13,9 +13,10 @@ use runmat_execution_transport_native::control::{
     WorkerBootstrapCredential,
 };
 use runmat_execution_transport_native::{TransportError, TransportResult};
+use runmat_node_agent::allocation::{EarlierRun, EarlierRuns};
 use runmat_node_agent::enrollment::{CredentialStore, NodeCredential};
 use runmat_node_agent::service::{HttpNodeControlPlane, NodeAgentService, Shutdown};
-use runmat_node_agent::AgentConfig;
+use runmat_node_agent::{AgentConfig, AgentError};
 use runmat_process_host::is_process_alive;
 
 const OFFERED: u8 = 0;
@@ -236,6 +237,7 @@ struct Node {
     service: NodeAgentService,
     control: Arc<Control>,
     directory: tempfile::TempDir,
+    config: AgentConfig,
 }
 
 /// A node whose runs start one child in the group of the run and one in its own group.
@@ -299,9 +301,10 @@ fn node_with_limit(
         accepted: Default::default(),
     });
     Node {
-        service: NodeAgentService::load(config, control.clone()).unwrap(),
+        service: NodeAgentService::load(config.clone(), control.clone()).unwrap(),
         control,
         directory,
+        config,
     }
 }
 
@@ -355,6 +358,7 @@ async fn an_allocation_that_does_not_fit_is_returned_and_the_running_one_stays()
         service,
         control,
         directory,
+        ..
     } = node(TOO_MUCH, Duration::from_secs(600), Duration::from_secs(1));
     let shutdown = Shutdown::default();
     let running = tokio::spawn(service.run(shutdown.subscribe()));
@@ -396,6 +400,7 @@ async fn a_refused_allocation_does_not_keep_the_next_from_starting() {
         service,
         control,
         directory,
+        ..
     } = node(ACTIVE, Duration::from_secs(600), Duration::from_secs(1));
     control.state.store(REFUSED_BEFORE, Ordering::SeqCst);
     let shutdown = Shutdown::default();
@@ -417,6 +422,7 @@ async fn a_node_takes_what_fits_unless_a_limit_was_set() {
             service,
             control,
             directory,
+            ..
         } = node_with_limit(TWO, Duration::from_secs(600), Duration::from_secs(1), limit);
         control.state.store(TWO, Ordering::SeqCst);
         let shutdown = Shutdown::default();
@@ -435,6 +441,99 @@ async fn a_node_takes_what_fits_unless_a_limit_was_set() {
         shutdown.trigger();
         running.await.unwrap().unwrap();
     }
+}
+
+/// The record names a driver that has ended, and the server still lists its allocation.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_allocation_of_an_earlier_driver_is_returned_and_not_started_again() {
+    let Node {
+        service,
+        control,
+        directory,
+        ..
+    } = node(TWO, Duration::from_secs(600), Duration::from_secs(1));
+    control.state.store(TWO, Ordering::SeqCst);
+    control.accepted.lock().unwrap().push("lease-9".into());
+    let records = directory.path().join("state/run-processes");
+    std::fs::create_dir(&records).unwrap();
+    let record = r#"{"allocationId":"lease-9","driver":true,"processId":2147483646,
+        "startedAtSeconds":1,"program":"/runmat","processGroup":1,"marker":"nothing=nothing"}"#;
+    std::fs::write(records.join("lease-9.json"), record).unwrap();
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    launched(directory.path()).await;
+    assert_eq!(*control.released.lock().unwrap(), ["lease-9"]);
+    let allocations = directory.path().join("state/allocations");
+    assert!(!allocations.join("lease-9").exists());
+    let records = std::fs::read_dir(&records).unwrap();
+    let records = records.map(|record| record.unwrap().file_name());
+    let mut records = records.filter_map(|name| name.into_string().ok());
+    assert!(!records.any(|name| name.starts_with("lease-9")));
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+}
+
+/// The first two attempts leave a process of the earlier run.
+struct EndsAtLast(Arc<AtomicU8>);
+
+#[async_trait]
+impl EarlierRuns for EndsAtLast {
+    async fn end(
+        &mut self,
+        _: &std::path::Path,
+        _: &std::path::Path,
+    ) -> runmat_node_agent::AgentResult<(Vec<EarlierRun>, Option<AgentError>)> {
+        let earlier = self.0.fetch_add(1, Ordering::SeqCst);
+        let remains = || AgentError::AllocationRejected("1 process is still there".into());
+        Ok((Vec::new(), (earlier < 2).then(remains)))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_takes_no_work_while_an_earlier_run_goes_on() {
+    let Node {
+        service,
+        control,
+        directory,
+        ..
+    } = node(ACTIVE, Duration::from_secs(600), Duration::from_secs(2));
+    let attempts = Arc::new(AtomicU8::new(0));
+    let service = service.with_earlier_runs(Box::new(EndsAtLast(attempts.clone())));
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    // The attempts come with the heartbeats, at 0, 2 and 4 s.
+    for (second, expected) in [(1, 1), (3, 2)] {
+        while attempts.load(Ordering::SeqCst) < expected {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(attempts.load(Ordering::SeqCst), expected, "second {second}");
+        assert!(control.accepted.lock().unwrap().is_empty());
+        assert!(!directory.path().join("state/allocations").exists());
+    }
+    launched(directory.path()).await;
+    assert_eq!(attempts.load(Ordering::SeqCst), 3);
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_node_agent_on_the_same_state_ends_nothing() {
+    let Node {
+        service,
+        control,
+        directory,
+        config,
+    } = node(ACTIVE, Duration::from_secs(600), Duration::from_secs(1));
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let processes = launched(directory.path()).await;
+    assert!(NodeAgentService::load(config, control).is_err());
+    for process in &processes {
+        assert!(is_process_alive(*process), "a run of the first was ended");
+    }
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
 }
 
 /// The node agent cannot go on without its own state.

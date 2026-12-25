@@ -17,7 +17,9 @@ pub use output_capture::{
     CapturedProcessOutput, ProcessOutputCaptureWriter, ProcessOutputCompletion,
     ProcessOutputSnapshot,
 };
-pub use process_tree::{is_alive as is_process_alive, terminate_id as terminate_process_tree};
+pub use process_tree::{
+    is_alive as is_process_alive, process_group, terminate_id as terminate_process_tree,
+};
 pub use retirement::{
     BootstrapBoundChild, ContainedChildRetirement, MemberRetirementBoundChild,
     ProcessRetirementLease, ProcessSpawnEvidence, RetirementBoundChild,

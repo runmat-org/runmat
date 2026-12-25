@@ -472,6 +472,21 @@ pub async fn terminate_id(process_id: u32) -> std::io::Result<()> {
     }
 }
 
+/// The process group of a process, where the system has process groups.
+pub fn process_group(process_id: u32) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        let process_id = libc::pid_t::try_from(process_id).ok()?;
+        // SAFETY: getpgid only takes a number and reports an unknown one with an error.
+        u32::try_from(unsafe { libc::getpgid(process_id) }).ok()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = process_id;
+        None
+    }
+}
+
 pub fn is_alive(process_id: u32) -> bool {
     if process_id == 0 {
         return false;
