@@ -178,7 +178,7 @@ fn baseline_nonlinear_options() -> NonlinearSolveOptions {
     }
 }
 
-fn nodal_history_observation(
+pub(crate) fn nodal_history_observation(
     id: &str,
     quantity: runmat_analysis_core::ObservationQuantity,
     sampling: runmat_analysis_core::SamplingPolicy,

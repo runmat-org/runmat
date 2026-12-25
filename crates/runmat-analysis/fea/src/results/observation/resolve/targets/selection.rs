@@ -101,7 +101,7 @@ pub(super) fn matching_elements<'a>(
         None
     };
     require_workspace(
-        element_selection_resident_bytes(target, topology, projection, target_bytes)?,
+        element_selection_resident_bytes(target, target_bytes)?,
         limits,
     )?;
     if let Some(projection) = projection {
@@ -114,34 +114,12 @@ pub(super) fn matching_elements<'a>(
             )?;
         }
     }
-    let source_indices =
-        if let (Some(layout), Some(projection)) = (&topology.finite_volume, projection) {
-            let by_identity = crate::topology::storage::SortedValues::derive(
-                projection
-                    .elements
-                    .iter()
-                    .enumerate()
-                    .map(|(i, e)| (e.stable_identity, i)),
-                projection.elements.len(),
-            )
-            .map_err(storage_error)?;
-            let mut indices = reserved(layout.cell_identities().len())?;
-            for identity in layout.cell_identities() {
-                indices.push(*by_identity.get(identity).ok_or(ObservationError::Identity(
-                    "native cell identity absent from source projection",
-                ))?);
-            }
-            Some(std::sync::Arc::new(indices))
-        } else {
-            None
-        };
     let count = elements.len();
     Ok((0..count).filter(move |&index| match projection {
+        // Volume elements and the fields on them keep the mesh's element order. A finite-volume
+        // layout orders its cells by identity, for the faces between them only.
         Some(projection) => {
-            let source_index = source_indices
-                .as_ref()
-                .map_or(index, |indices| indices[index]);
-            let element = &projection.elements[source_index];
+            let element = &projection.elements[index];
             target.selects_volume_element(&element.region_id, &element.provenance)
         }
         None => elements[index].region_id == target.region_id,

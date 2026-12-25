@@ -12,13 +12,13 @@ use runmat_meshing_core::{
     fixtures::layered_box_mesh, PersistentEntityId, PersistentEntityKind, SolverMeshArtifact,
 };
 
-const PLATE: f64 = 0.2;
-const HEIGHT: f64 = 1.0;
+pub(crate) const PLATE: f64 = 0.2;
+pub(crate) const HEIGHT: f64 = 1.0;
 const K_SOLID: f64 = 40.0;
 const K_FLUID: f64 = 0.6;
 const RHO_C_FLUID: f64 = 1000.0 * 4000.0;
-const FLUX: f64 = 5000.0;
-const TOP: f64 = 300.0;
+pub(crate) const FLUX: f64 = 5000.0;
+pub(crate) const TOP: f64 = 300.0;
 
 fn material(id: &str, k: f64, density: f64, specific_heat: f64, fluid: bool) -> MaterialModel {
     let mut m = fixture_model(FixtureId::CantileverLinearStatic).materials[0].clone();
@@ -57,7 +57,7 @@ fn bind(mesh: &SolverMeshArtifact, target: &mut RegionTarget) {
     target.bind_resolved_entities(entities).unwrap();
 }
 
-fn boundary(mesh: &SolverMeshArtifact, name: &str) -> RegionTarget {
+pub(crate) fn boundary(mesh: &SolverMeshArtifact, name: &str) -> RegionTarget {
     let mut target = RegionTarget::boundary(
         runmat_meshing_core::fixtures::fixture_boundary_selection(&(name)),
     );
@@ -65,12 +65,12 @@ fn boundary(mesh: &SolverMeshArtifact, name: &str) -> RegionTarget {
     target
 }
 
-struct Case {
-    model: AnalysisModel,
-    mesh: SolverMeshArtifact,
+pub(crate) struct Case {
+    pub(crate) model: AnalysisModel,
+    pub(crate) mesh: SolverMeshArtifact,
 }
 
-fn case(cells: [usize; 3], transfer: ThermalInterfaceTransfer) -> Case {
+pub(crate) fn case(cells: [usize; 3], transfer: ThermalInterfaceTransfer) -> Case {
     let mesh = layered_box_mesh(
         cells,
         [2.0, HEIGHT, 0.5],
@@ -142,7 +142,7 @@ fn case(cells: [usize; 3], transfer: ThermalInterfaceTransfer) -> Case {
     Case { model, mesh }
 }
 
-fn prescribe(case: &mut Case, name: &str, value: f64) {
+pub(crate) fn prescribe(case: &mut Case, name: &str, value: f64) {
     let target = boundary(&case.mesh, name);
     case.model
         .constraints
@@ -155,13 +155,13 @@ fn prescribe(case: &mut Case, name: &str, value: f64) {
         }));
 }
 
-struct Prepared {
-    projection: AnalysisProjection,
-    topology: FiniteVolumeTopology,
+pub(crate) struct Prepared {
+    pub(crate) projection: AnalysisProjection,
+    pub(crate) topology: FiniteVolumeTopology,
     properties: CompiledPropertyMap,
 }
 
-fn prepare(case: &Case) -> Prepared {
+pub(crate) fn prepare(case: &Case) -> Prepared {
     let projection = AnalysisProjection::derive(&case.mesh).unwrap();
     let topology = FiniteVolumeTopology::derive_selected(
         &projection,
@@ -182,7 +182,11 @@ fn prepare(case: &Case) -> Prepared {
     }
 }
 
-fn input<'a>(case: &'a Case, p: &'a Prepared, flux: &'a [f64]) -> ConjugateHeatInput<'a> {
+pub(crate) fn input<'a>(
+    case: &'a Case,
+    p: &'a Prepared,
+    flux: &'a [f64],
+) -> ConjugateHeatInput<'a> {
     ConjugateHeatInput {
         model: &case.model,
         step: &case.model.sequence.steps[0],
@@ -197,7 +201,7 @@ fn input<'a>(case: &'a Case, p: &'a Prepared, flux: &'a [f64]) -> ConjugateHeatI
 
 /// Series conduction: T = TOP + q (H − y) / k_f in the fluid and continues with slope q / k_s
 /// through the plate, plus the contact jump q R at the interface.
-fn exact(y: f64, resistance: f64) -> f64 {
+pub(crate) fn exact(y: f64, resistance: f64) -> f64 {
     let interface = TOP + FLUX * (HEIGHT - PLATE) / K_FLUID;
     if y >= PLATE {
         TOP + FLUX * (HEIGHT - y) / K_FLUID

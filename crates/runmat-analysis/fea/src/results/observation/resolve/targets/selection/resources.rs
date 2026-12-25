@@ -39,27 +39,10 @@ pub(in crate::results::observation::resolve::targets) fn node_union_resident_byt
 }
 pub(in crate::results::observation::resolve::targets) fn element_selection_resident_bytes(
     target: &runmat_analysis_core::RegionTarget,
-    topology: &ObservationTopology,
-    projection: Option<&AnalysisProjection>,
     target_bytes: u64,
 ) -> Result<u64, ObservationError> {
     let coverage = slots::<bool>(target.resolved_entities().len()).map_err(storage_error)?;
-    let mut source = 0;
-    if let (Some(layout), Some(projection)) = (&topology.finite_volume, projection) {
-        // Sorted source identity map + retained canonical cell-to-source indices + Arc header.
-        source = add(
-            slots::<(StableDigest, usize)>(projection.elements.len()).map_err(storage_error)?,
-            slots::<usize>(layout.cell_identities().len()).map_err(storage_error)?,
-        )
-        .map_err(storage_error)?;
-        source = add(
-            source,
-            (std::mem::size_of::<Vec<usize>>() + 2 * std::mem::size_of::<usize>()) as u64,
-        )
-        .map_err(storage_error)?;
-    }
-    // Coverage is dropped before the source map; summing these bounds is conservative.
-    add(add(coverage, source).map_err(storage_error)?, target_bytes).map_err(storage_error)
+    add(coverage, target_bytes).map_err(storage_error)
 }
 pub(in crate::results::observation::resolve::targets) fn face_selection_resident_bytes(
     target: &runmat_analysis_core::RegionTarget,

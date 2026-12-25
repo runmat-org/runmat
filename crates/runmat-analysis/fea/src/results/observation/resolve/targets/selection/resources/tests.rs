@@ -30,8 +30,7 @@ fn original_native_cell_and_face_selection_fit_counted_scratch_and_reject_short_
             .bind_resolved_entities(vec![projection.elements[0].region_id.clone()])
             .unwrap();
         let output = selection_output_bytes(layout.cell_identities().len(), usize::MAX).unwrap();
-        let bytes = element_selection_resident_bytes(&target, &topology, Some(&projection), output)
-            .unwrap();
+        let bytes = element_selection_resident_bytes(&target, output).unwrap();
         let run = |cap| {
             let limits = ObservationLimits {
                 maximum_peak_resident_bytes: cap,

@@ -22,6 +22,8 @@ use runmat_analysis_core::{AnalysisField, FieldLocation, ObservationQuantity, Re
 use runmat_meshing_core::SolverMeshArtifact;
 mod profile;
 #[cfg(test)]
+mod body_output_tests;
+#[cfg(test)]
 mod tests;
 
 pub fn fluid_native_field_definition_inventory(

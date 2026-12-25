@@ -19,7 +19,7 @@ mod assembly;
 mod evidence;
 mod velocity;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     algebra::{spmv, RealSparseMatrix},
