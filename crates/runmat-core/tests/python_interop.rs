@@ -36,6 +36,7 @@ fn main() {
     }
     python_namespace_keywords_and_persistent_code_execute_from_source();
     typed_arrays_and_object_attributes_cross_the_shared_foreign_boundary();
+    an_idle_python_process_keeps_its_variables();
     started_project_fixture::run_started_python_project(
         runmat_python::PythonExecutionMode::OutOfProcess,
         |session, runtime| {
@@ -192,4 +193,44 @@ end
         answer.try_to_i32().expect("small exact metadata answer"),
         73
     );
+}
+
+/// A Python process keeps its variables while the script does other work, and ends when the
+/// session is closed.
+#[cfg(not(target_arch = "wasm32"))]
+fn an_idle_python_process_keeps_its_variables() {
+    let Some(mut session) = session() else {
+        return;
+    };
+    // The host's program runs one: the channel to the Python process needs it.
+    let host = tokio::runtime::Runtime::new().expect("host runtime");
+    let _entered = host.enter();
+    let mut run = |source: &str| {
+        let result = execute_text_request_for_testing(&mut session, source).expect(source);
+        assert!(result.error.is_none(), "{source}: {:?}", result.error);
+        result.value.as_ref().map(|value| value.to_string())
+    };
+    run(r#"
+pyenv("ExecutionMode", "OutOfProcess");
+pyrun("import os; kept = 41");
+first = double(pyrun("p = os.getpid()", "p"));
+pause(5);
+second = double(pyrun("p = os.getpid()", "p"));
+answer = double(pyrun("n = kept + 1", "n"));
+"#);
+    let process = run("first").unwrap();
+    assert_eq!(run("second"), Some(process.clone()));
+    assert_eq!(run("answer"), Some("42".into()));
+    let process = process.parse::<f64>().expect("a process number") as u32;
+    assert_ne!(process, std::process::id());
+    host.block_on(session.close_gracefully())
+        .expect("close the session");
+    let started = std::time::Instant::now();
+    while runmat_process_host::is_process_alive(process) {
+        assert!(
+            started.elapsed().as_secs() < 20,
+            "Python ends when its session is closed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }

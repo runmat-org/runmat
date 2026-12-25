@@ -63,6 +63,8 @@ pub async fn run_native_ffi_extension_host() -> Result<(), String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| "clang".into());
     std::env::remove_var(NATIVE_FFI_HOST_FRONTEND_ENV);
+    // Ends this process when the program that started it is gone.
+    let reader = super::super::super::isolation_input::EndsWithChannel(reader);
     run_host(reader, writer, limits, snapshots, frontend).await
 }
 
@@ -196,6 +198,7 @@ async fn run_host(
                         request_id,
                         outcome,
                     }))?;
+                super::super::super::isolation_input::work_reported();
                 return Ok(());
             }
             NativeDriverMessage::CallbackResult(_) => {

@@ -62,6 +62,8 @@ pub async fn run_mex_extension_host() -> Result<(), String> {
         writer,
         limits: session.limits,
     }));
+    // Ends this process when the program that started it is gone.
+    let reader = super::super::super::isolation_input::EndsWithChannel(reader);
     let callback_waiters = Arc::new(Mutex::new(HashMap::new()));
     let (driver_tx, mut driver_rx) = async_mpsc::unbounded();
     spawn_driver_reader(
@@ -151,6 +153,7 @@ pub async fn run_mex_extension_host() -> Result<(), String> {
                         },
                     ))?;
                     if retirement.complete {
+                        super::super::super::isolation_input::work_reported();
                         return Ok(());
                     }
                 }

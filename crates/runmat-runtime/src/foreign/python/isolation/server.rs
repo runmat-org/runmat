@@ -70,6 +70,8 @@ pub async fn run_python_extension_host() -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     let limits = session.limits;
+    // Ends this process when the program that started it is gone.
+    let reader = super::super::super::isolation_input::EndsWithChannel(reader);
     let inbox = super::super::super::isolation_input::spawn_input_reader(
         reader,
         "runmat-python-input",
@@ -163,6 +165,7 @@ pub async fn run_python_extension_host() -> Result<(), String> {
                         request_id,
                         outcome,
                     }))?;
+                super::super::super::isolation_input::work_reported();
                 break Ok(());
             }
             PythonDriverMessage::CallbackResult(_) => {

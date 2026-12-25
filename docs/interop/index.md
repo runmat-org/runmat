@@ -27,6 +27,8 @@ flowchart TB
 
 Interop runs on native hosts: RunMat Desktop and the `runmat` command line, and remote workers that host native code. Each page describes its limits for compiled programs, remote runs and the browser.
 
+When Python, a MEX file or a native library runs in its own process, that process ends with the RunMat program that started it. If RunMat is closed or killed during a call, the call has one second to end by itself, and then its process ends. A file that the call was writing at that moment can be incomplete, so write to a temporary file and rename it when it is complete.
+
 ## Read next
 
 - [Using interop from EML](/docs/interop/from-eml): a part and a study that call libraries through `.m` wrappers.

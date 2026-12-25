@@ -181,5 +181,61 @@ where
     Ok(mailbox)
 }
 
+/// How long a host has to end by itself, and then how long its exit handlers have.
+const HOST_END_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether this host has reported the end of its work. From then on its exit code is a success,
+/// however the channel closes.
+static WORK_REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn work_reported() {
+    WORK_REPORTED.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// The channel of a host process. The program that started the host keeps the channel open until
+/// the host has ended, so a closed channel means that program is gone. The host then ends too,
+/// also while Python, a MEX file or a native library is still running in it. A message that can't
+/// be read is not a closed channel: the host reports it and ends as it does for any error.
+///
+/// The channel must not have a read timeout or be non-blocking: a read that only runs out of time
+/// would count as a closed channel.
+///
+/// Use this only in a process that is a host: a host on a thread shares its process with the
+/// program.
+pub(super) struct EndsWithChannel<R>(pub(super) R);
+
+impl<R: Read> Read for EndsWithChannel<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.0.read(buffer);
+        let closed = match &read {
+            Ok(count) => *count == 0 && !buffer.is_empty(),
+            Err(error) => error.kind() != std::io::ErrorKind::Interrupted,
+        };
+        if closed {
+            end_host();
+        }
+        read
+    }
+}
+
+fn end_host() {
+    let ending = std::thread::Builder::new().spawn(|| {
+        std::thread::sleep(HOST_END_GRACE);
+        // An exit handler can wait for a lock that the running call holds.
+        let watch = std::thread::Builder::new().spawn(|| {
+            std::thread::sleep(HOST_END_GRACE);
+            std::process::abort();
+        });
+        if watch.is_err() {
+            std::process::abort();
+        }
+        let reported = WORK_REPORTED.load(std::sync::atomic::Ordering::Acquire);
+        std::process::exit(if reported { 0 } else { 2 });
+    });
+    if ending.is_err() {
+        std::process::abort();
+    }
+}
+
 #[cfg(test)]
 mod tests;
