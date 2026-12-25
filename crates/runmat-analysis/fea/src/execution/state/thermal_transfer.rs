@@ -112,10 +112,10 @@ impl BoundThermalStateTransfer {
         let source_payload = source.payload.thermal().ok_or_else(|| {
             AnalysisExecutionError::Invalid("thermal source has no typed temperature field".into())
         })?;
-        if reference_temperature_k != source_payload.reference_temperature_k.canonical_value() {
+        let thermal_reference_k = source_payload.reference_temperature_k.canonical_value();
+        if thermal_reference_k != reference_temperature_k {
             return Err(AnalysisExecutionError::Invalid(
-                "thermal producer and thermoelastic consumer use different reference temperatures"
-                    .into(),
+                crate::admission::different_blocks(thermal_reference_k, reference_temperature_k),
             ));
         }
         let target_topology_digest = Digest::from_bytes(*target_mesh.canonical_digest.bytes());

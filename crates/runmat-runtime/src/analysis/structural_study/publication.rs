@@ -5,7 +5,10 @@ use runmat_analysis_fea::execution::{
     CanonicalSemanticState, SequenceIdentity, SolverResultIdentity, StepIdentity, StudyIdentity,
 };
 
-use runmat_analysis_fea::diagnostics::{FeaDiagnosticSeverity, THERMAL_JOINT_SIDE_CODE};
+use runmat_analysis_fea::{
+    admission::{THERMAL_INPUT_NOT_USED_CODE, THERMAL_STRAIN_REFERENCE_CODE},
+    diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity, THERMAL_JOINT_SIDE_CODE},
+};
 
 use crate::operations::{
     operation_error, OperationContext, OperationEnvelope, OperationErrorEnvelope,
@@ -352,6 +355,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
         ));
     }
     let mut joint_sides = Vec::new();
+    let mut thermal_stress = Vec::<FeaDiagnostic>::new();
     for run in &runs_to_persist {
         joint_sides.extend(
             run.run
@@ -363,6 +367,15 @@ pub(in crate::analysis) fn complete_study_run_prepared(
                 })
                 .cloned(),
         );
+        for warning in run.run.diagnostics.iter().filter(|diagnostic| {
+            [THERMAL_INPUT_NOT_USED_CODE, THERMAL_STRAIN_REFERENCE_CODE]
+                .contains(&diagnostic.code.as_str())
+        }) {
+            // Steps of one model repeat the statement about its materials.
+            if !thermal_stress.contains(warning) {
+                thermal_stress.push(warning.clone());
+            }
+        }
         run_persistence::stage(&context, &staging, run)?;
         original_fields::stage(
             &context,
@@ -492,7 +505,11 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             result_quality,
             evidence_artifact_path,
             result_manifest_artifact_path: None,
-            diagnostics: movement_warnings.into_iter().chain(joint_sides).collect(),
+            diagnostics: movement_warnings
+                .into_iter()
+                .chain(joint_sides)
+                .chain(thermal_stress)
+                .collect(),
         },
     );
     Ok(DeferredStudyRun {

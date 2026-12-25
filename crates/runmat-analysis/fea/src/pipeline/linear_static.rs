@@ -818,6 +818,12 @@ where
         crate::contracts::StructuralStaticConvergence::from_solve(&solve_result, operator_proof);
     diagnostics.extend(solve_result.diagnostics);
     diagnostics.extend(admission.fallback);
+    diagnostics.extend(crate::admission::thermal_stress_warnings(
+        model,
+        execution_step,
+        &excitations,
+        options.solver_mesh.as_ref(),
+    ));
     diagnostics.extend(motion::diagnostics(
         model,
         options.solver_mesh.as_ref(),

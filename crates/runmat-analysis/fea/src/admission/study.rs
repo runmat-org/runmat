@@ -188,6 +188,7 @@ pub fn admit_study(
     if family == AdmittedFamily::Impact {
         super::impact::admit_impact(realized, materials, &mut issues);
     }
+    super::thermal_stress::admit_thermal_stress(realized, materials, &mut issues);
     admit_constraints(realized, family, &mut issues);
     admit_initial_conditions(realized, family, &mut issues);
     admit_interfaces(realized, family, &mut issues);

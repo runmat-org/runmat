@@ -1930,9 +1930,12 @@ pub struct AnalysisStudyRunData {
     /// Study-level diagnostics: the one `FEA_ACCELERATOR_ADMISSION_FALLBACK` warning of a study
     /// planned on `cpu_reference` although the accelerator was requested, the movement warnings
     /// of its linear static steps (`FEA_STRUCTURAL_BLOCK_MOTION`,
-    /// `FEA_STRUCTURAL_LARGE_MOVEMENT`), and the `FEA_THERMAL_JOINT_SIDE` warnings of a conjugate
-    /// study, which name the body whose temperature its outputs over a joint give. With several
-    /// steps a movement warning names its step.
+    /// `FEA_STRUCTURAL_LARGE_MOVEMENT`), the `FEA_THERMAL_JOINT_SIDE` warnings of a conjugate
+    /// study, which name the body whose temperature its outputs over a joint give, and what the
+    /// thermal stress of a step does not use: thermal inputs of the model
+    /// (`FEA_THERMAL_INPUT_NOT_USED`) and a model reference temperature that differs from a
+    /// material's (`FEA_THERMAL_STRAIN_REFERENCE`). With several steps a movement warning names
+    /// its step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<FeaDiagnostic>,
 }

@@ -13,6 +13,7 @@ mod registry;
 mod static_structure;
 mod structural;
 mod study;
+mod thermal_stress;
 
 use std::fmt;
 
@@ -63,6 +64,11 @@ pub use study::{
 };
 pub(crate) use study::{
     conjugate_radiation_on_fluid, fluid_boundary_refusal, fluid_step_initial_selection_supported,
+};
+pub(crate) use thermal_stress::{different_blocks, thermal_stress_warnings};
+pub use thermal_stress::{
+    REFERENCE_TEMPERATURE_CODE, THERMAL_INPUT_NOT_USED_CODE, THERMAL_STRAIN_REFERENCE_CODE,
+    UNREAD_THERMAL_INPUT_CODE,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
