@@ -514,3 +514,103 @@ fn random_edits_with_every_kind_of_change_pending_equal_the_whole_check() {
     let (mut files, layout) = with_all_pending();
     run(&mut files, &layout, 19, 12);
 }
+
+/// `opened`, then `from` as `to`, then back: at each step the session's pours are those of the
+/// board filled afresh and of the fabrication export, and the last are the first. Returns the
+/// number of clearance findings at each step; they too are those of the board checked afresh.
+fn pours_follow(files: &mut Files, layout: &str, what: &str, from: &str, to: &str) -> Vec<usize> {
+    let options = CompileOptions::default();
+    let opened = files[layout].clone();
+    assert!(opened.contains(from), "{what}: {from}");
+    let mut session = Session::new();
+    let (mut seen, mut near) = (Vec::new(), Vec::new());
+    for text in [opened.clone(), opened.replace(from, to), opened] {
+        files.insert(layout.to_owned(), text);
+        session.compile(layout, &files[layout], files, &options);
+        let state = session.board.as_ref().expect("a board");
+        let now = fills(state.parsed.board.as_ref().expect("read"));
+        let request = crate::fab::set::FabRequest {
+            gerber: false,
+            drawing: false,
+            ipc2581: false,
+            odb: false,
+            assembly_drawing: false,
+            ..Default::default()
+        };
+        let set = export_fabrication(layout, &files[layout], files, &options, &request, None);
+        let exported = fills(&set.expect("exports").filled);
+        assert!(
+            now == exported,
+            "{what}: the pours differ from the export's"
+        );
+        check(&session, what);
+        let found = state.drc.findings();
+        near.push(found.iter().filter(|f| f.code == "clearance").count());
+        seen.push(now);
+    }
+    assert!(seen[0] != seen[1], "{what}: the pours change");
+    assert!(seen[0] == seen[2], "{what}: taken back, they are the first");
+    near
+}
+
+const OUTLINE: &str = "    outline = [[0, 0], [107, 0], [107, 49], [0, 49]] mm\n";
+
+#[test]
+fn pours_follow_the_board_outline_and_its_cutouts() {
+    let (mut files, layout) = read("tests/projects/io", "io");
+    let narrower = "    outline = [[0, 0], [100, 0], [100, 49], [0, 49]] mm\n";
+    pours_follow(&mut files, &layout, "a narrower board", OUTLINE, narrower);
+    let hole = "    cutout = [[70, 34], [70, 44], [80, 44], [80, 34]] mm\n";
+    let with_hole = format!("{OUTLINE}{hole}");
+    pours_follow(&mut files, &layout, "a cutout", OUTLINE, &with_hole);
+}
+
+/// A rule that keeps pours `of` 2 mm from the board's edge.
+fn far_from_the_edge(of: &str) -> String {
+    format!("    rule far = {{ between = [\"{of}\", \"edge\"], edge_clearance = 2 mm }}\n")
+}
+
+#[test]
+fn pours_follow_the_boards_clearance_to_its_edge() {
+    let (mut files, layout) = read("tests/projects/io", "io");
+    let (from, to) = ("copper_to_edge = 0.3 mm", "copper_to_edge = 3 mm");
+    pours_follow(&mut files, &layout, "the limit", from, to);
+}
+
+#[test]
+fn pours_follow_the_clearance_to_the_edge_in_a_nets_rule() {
+    let (mut files, layout) = read("tests/projects/io", "io");
+    with_rules(&mut files, &layout, &far_from_the_edge("zone:net(GND)"));
+    let (from, to) = ("edge_clearance = 2 mm", "edge_clearance = 4 mm");
+    pours_follow(&mut files, &layout, "a net's rule", from, to);
+}
+
+#[test]
+fn pours_follow_the_clearance_to_the_edge_in_a_regions_rule() {
+    let (mut files, layout) = read("tests/projects/io", "io");
+    let text = &files[&layout];
+    let start = text.find("    stackup rigid {").expect("a stack-up");
+    let end = start + text[start..].find("\n    }\n").expect("its end") + 7;
+    let stack = text[start..end].replace("stackup rigid", "stackup other");
+    let area = "[[80, 0], [107, 0], [107, 49], [80, 49]] mm";
+    let region = format!("    region part = {{ stackup = other, outline = {area} }}\n");
+    let text = format!("{}{stack}{region}{}", &text[..end], &text[end..]);
+    files.insert(layout.clone(), text);
+    let rule = far_from_the_edge("zone:in-region(part)");
+    with_rules(&mut files, &layout, &rule);
+    let (from, to) = ("edge_clearance = 2 mm", "edge_clearance = 4 mm");
+    pours_follow(&mut files, &layout, "a region's rule", from, to);
+}
+
+#[test]
+fn pours_and_findings_follow_a_net_renamed_out_of_its_rules() {
+    let (mut files, layout) = read("tests/projects/io", "io");
+    with_rules(&mut files, &layout, &far_from_the_edge("zone:net(GN*)"));
+    let own = "    rule own = { between = [\":net(GN*)\", \"copper\"], clearance = 0.6 mm }\n";
+    with_rules(&mut files, &layout, own);
+    // The pour keeps its own name, and with it everything it says itself.
+    let text = files[&layout].replace("name = GND", "name = plane");
+    files.insert(layout.clone(), text);
+    let near = pours_follow(&mut files, &layout, "a net renamed", "GND", "EARTH");
+    assert!(near[1] < near[0] && near[2] == near[0], "{near:?}");
+}

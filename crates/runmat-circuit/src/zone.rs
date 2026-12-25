@@ -19,7 +19,7 @@
 //! check reads it.
 
 use crate::board_rules::{props, BItem, BoardGraph, BoardRules, RuleValue};
-use crate::geom::poly::{boolean, deflate, open, rect_ring, BoolOp, PolySet, Ring};
+use crate::geom::poly::{boolean, deflate, open, rect_ring, BoolOp, PolySet, Polygon, Ring};
 use crate::geom::shape::Prim;
 use crate::geom::{Coord, Point, Rect, Transform};
 use crate::layer_set::CopperIndex;
@@ -89,6 +89,10 @@ struct LayerCache {
     /// fill) and the area it may fill.
     zone: crate::layout::Zone,
     area: PolySet,
+    /// What the area was made from besides the zone: the board's outline and the clearance
+    /// the zone keeps to it.
+    outline: Polygon,
+    edge: Coord,
     /// Where the board has no such layer: the part of the outline the pour stays out of.
     missing: Option<PolySet>,
     tiles: BTreeMap<(i64, i64), PolySet>,
@@ -261,10 +265,12 @@ pub fn fill_zones_cached(
                 let spoke = spoke_reach(z, extent.get(&layer).copied().unwrap_or(0));
                 let ck = (zid, layer);
                 let missing = foils.and_then(|c| c.missing.get(&layer));
-                let stale = cache
-                    .layers
-                    .get(&ck)
-                    .is_none_or(|c| c.zone != bare || c.missing.as_ref() != missing);
+                let stale = cache.layers.get(&ck).is_none_or(|c| {
+                    c.zone != bare
+                        || c.outline != board.outline
+                        || c.edge != edge
+                        || c.missing.as_ref() != missing
+                });
                 if stale {
                     let mut area = deflate(&board_area, edge, FILL_TOL).intersection(&PolySet {
                         polys: vec![z.outline.clone()],
@@ -277,6 +283,8 @@ pub fn fill_zones_cached(
                         LayerCache {
                             zone: bare.clone(),
                             area,
+                            outline: board.outline.clone(),
+                            edge,
                             missing: missing.cloned(),
                             tiles: BTreeMap::new(),
                             merged: PolySet::default(),
