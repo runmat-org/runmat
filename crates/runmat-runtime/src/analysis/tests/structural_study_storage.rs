@@ -389,6 +389,26 @@ fn filesystem_run_fields_are_chunked_and_pages_read_only_intersecting_chunks() {
         _ => panic!("field page must exist"),
     };
     assert_eq!(capped_page.count, super::ANALYSIS_FIELD_DEFAULT_PAGE_SIZE);
+    // A drawn view reads whole stored blocks: the same request without the page limit returns
+    // every value, over the block boundary.
+    let whole_field = match storage::AnalysisArtifactStore::load_field_values(
+        &store,
+        &run.run_id,
+        &AnalysisFieldSelection::new(&field_id, None),
+        AnalysisFieldRequestOptions {
+            offset: Some(32),
+            limit: Some(usize::MAX),
+        },
+    )
+    .unwrap()
+    {
+        storage::AnalysisFieldPageLookup::Page(page) => *page,
+        _ => panic!("field values must exist"),
+    };
+    assert_eq!(
+        whole_field.values,
+        AnalysisFieldPageValues::Real(expected_values[32..].to_vec())
+    );
 
     let first_digest = field_manifest["chunks"][0]["digest"]
         .as_str()

@@ -118,6 +118,16 @@ impl AdmittedFrequencySamplePublication<'_> {
         options: AnalysisFieldRequestOptions,
         read: impl FnMut(Digest) -> Result<Option<Vec<u8>>, String>,
     ) -> Result<AnalysisFieldPageLookup, String> {
+        self.load_field_values(run_id, selection, options.one_page(), read)
+    }
+
+    pub(in crate::analysis) fn load_field_values(
+        &self,
+        run_id: &str,
+        selection: &AnalysisFieldSelection,
+        options: AnalysisFieldRequestOptions,
+        read: impl FnMut(Digest) -> Result<Option<Vec<u8>>, String>,
+    ) -> Result<AnalysisFieldPageLookup, String> {
         crate::analysis::storage::frequency_page::load_sample_page(
             run_id,
             &self.inventory.samples,

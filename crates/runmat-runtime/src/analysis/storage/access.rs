@@ -393,7 +393,7 @@ impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {
                 .map_err(|error| error.to_string())
         })
     }
-    fn load_field_page(
+    fn load_field_values(
         &self,
         run_id: &str,
         selection: &AnalysisFieldSelection,
@@ -401,7 +401,7 @@ impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {
     ) -> Result<AnalysisFieldPageLookup, String> {
         self.access(false).and_then(|scope| {
             scope
-                .load_field_page(run_id, selection, options)
+                .load_field_values(run_id, selection, options)
                 .map_err(|error| error.to_string())
         })
     }

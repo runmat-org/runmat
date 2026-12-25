@@ -38,6 +38,15 @@ impl SurfaceApproximation {
         let Some(mesh) = topology.meshes.first() else {
             return Ok(approximation);
         };
+        // The scene holds the drawn corners only: read the dropped nodes in stored order too.
+        let colors = field.filter(|field| field.location == AnalysisFieldLocation::Node);
+        let mut nodes = Vec::new();
+        for &[a, b, midside] in dropped {
+            nodes.extend([a, b, midside].map(|node| node as usize));
+        }
+        for read in [deformation, colors].into_iter().flatten() {
+            read.hold(nodes.clone())?;
+        }
         for (edge, &[a, b, midside]) in dropped.iter().enumerate() {
             let drawn = |node: u32| {
                 deform_position(
@@ -54,8 +63,7 @@ impl SurfaceApproximation {
                 .sum::<f64>()
                 .sqrt();
             approximation.position_error_m = approximation.position_error_m.max(gap);
-            if let Some(field) = field.filter(|field| field.location == AnalysisFieldLocation::Node)
-            {
+            if let Some(field) = colors {
                 // A quadratic face drops the midsides of its three edges and is drawn as one
                 // triangle, in the same order.
                 let on_second_side = mesh

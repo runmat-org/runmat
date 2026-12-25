@@ -15,6 +15,7 @@ mod trends;
 use super::{diagnostic_metric, AnalysisRunResult};
 
 pub use compare::analysis_results_compare_op;
+pub(in crate::analysis) use query::analysis_field_values_by_run_id_op;
 pub use query::{
     analysis_field_page_by_run_id_op, analysis_results_by_run_id_op, analysis_results_op,
     bounded_default_results_query, RESULTS_INLINE_FIELD_BYTES,

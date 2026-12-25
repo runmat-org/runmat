@@ -130,6 +130,28 @@ pub(super) fn triangle_samples(
     })
 }
 
+/// The node or element whose value of `field` a triangle's corner `vertex` is drawn with.
+pub(super) fn corner_entity(
+    mesh: &AnalysisRenderMesh,
+    field: &FieldData,
+    triangle_index: usize,
+    vertex: u32,
+) -> Option<usize> {
+    match field.location {
+        AnalysisFieldLocation::Node => mesh
+            .vertex_volume_node_indices
+            .get(vertex as usize)
+            .copied()
+            .flatten(),
+        AnalysisFieldLocation::Element => mesh
+            .triangle_volume_element_indices
+            .get(triangle_index)
+            .copied()
+            .flatten(),
+        _ => None,
+    }
+}
+
 /// The field magnitude drawn at each corner of a triangle.
 pub(super) fn triangle_corner_samples(
     mesh: &AnalysisRenderMesh,
@@ -145,20 +167,7 @@ pub(super) fn triangle_corner_samples(
     let field = seen_by(field, field.second_side.as_deref(), on_second_side);
     let mut samples = [None; 3];
     for corner in 0..3 {
-        let entity = match field.location {
-            AnalysisFieldLocation::Node => mesh
-                .vertex_volume_node_indices
-                .get(triangle[corner] as usize)
-                .copied()
-                .flatten(),
-            AnalysisFieldLocation::Element => mesh
-                .triangle_volume_element_indices
-                .get(triangle_index)
-                .copied()
-                .flatten(),
-            _ => None,
-        };
-        samples[corner] = entity
+        samples[corner] = corner_entity(mesh, field, triangle_index, triangle[corner])
             .map(|index| field_magnitude(field, index, element_stride))
             .transpose()?;
     }

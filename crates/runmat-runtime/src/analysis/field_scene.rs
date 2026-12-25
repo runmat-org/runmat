@@ -3,7 +3,7 @@
 
 use super::render_tiles::{RenderViewSelection, MAX_TRIANGLES_PER_TILE};
 use super::{
-    analysis_field_page_by_run_id_op, second_side, storage, AnalysisFieldLocation,
+    operations::analysis_field_values_by_run_id_op, second_side, storage, AnalysisFieldLocation,
     AnalysisFieldPageValues, AnalysisFieldRequestOptions, AnalysisFieldSelection,
     AnalysisRenderTopology,
 };
@@ -17,15 +17,23 @@ use runmat_plot::{GeometryScene, GeometrySceneChunk};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
-const FIELD_PAGE_VALUES: usize = 4096;
-// 256 × 4,096 f64 values cap each view's decoded field cache at 8 MiB.
-const FIELD_CACHE_PAGES: usize = 256;
+// Any read of a field loads and checks the whole stored blocks it lies in, so the view reads one
+// block (4 MiB, 524,288 values) at a time.
+const FIELD_PAGE_VALUES: usize =
+    runmat_analysis_fea::execution::DEFAULT_ANALYSIS_CHUNK_BYTES / std::mem::size_of::<f64>();
+// 2 × 524,288 f64 values cap each view's decoded field cache at 8 MiB.
+const FIELD_CACHE_PAGES: usize = 2;
 
 struct FieldData {
     location: AnalysisFieldLocation,
     components: usize,
     value_count: usize,
     values: FieldValues,
+    /// The value sets the drawn surface reads, by their first value: see [`FieldData::hold`].
+    held: RefCell<HashMap<usize, Vec<f64>>>,
+    /// The first value of each read that wasn't held, in order.
+    #[cfg(test)]
+    reads: RefCell<Vec<usize>>,
     label: String,
     unit: String,
     /// A mode shape's zero-based `Mode` ordinal; its amplitude is a normalization, not metres.
@@ -53,7 +61,32 @@ struct FieldPageCache {
 }
 
 impl FieldData {
+    /// Read the value sets numbered `sets` once, in stored order, and keep them. The surface
+    /// visits its elements and nodes in drawing order, which jumps between the pages of a fine
+    /// mesh: a field with more pages than the cache keeps would read them again and again.
+    fn hold(&self, mut sets: Vec<usize>) -> Result<(), String> {
+        sets.sort_unstable();
+        sets.dedup();
+        for set in sets {
+            let start = set
+                .checked_mul(self.components)
+                .ok_or("field index overflow")?;
+            if !self.held.borrow().contains_key(&start) {
+                let values = self.range(start, self.components)?;
+                self.held.borrow_mut().insert(start, values);
+            }
+        }
+        Ok(())
+    }
+
     fn range(&self, start: usize, len: usize) -> Result<Vec<f64>, String> {
+        if len == self.components {
+            if let Some(values) = self.held.borrow().get(&start) {
+                return Ok(values.clone());
+            }
+        }
+        #[cfg(test)]
+        self.reads.borrow_mut().push(start);
         let end = start.checked_add(len).ok_or("field range overflow")?;
         if end > self.value_count {
             return Err(format!(
@@ -119,6 +152,8 @@ impl FieldData {
             location,
             components,
             value_count: values.len(),
+            held: RefCell::default(),
+            reads: RefCell::default(),
             values: FieldValues::Inline(values),
             label: label.into(),
             unit: unit.into(),
@@ -141,7 +176,7 @@ fn load_field_page(
     selection: &AnalysisFieldSelection,
     offset: usize,
 ) -> Result<super::AnalysisFieldPageResult, String> {
-    analysis_field_page_by_run_id_op(
+    analysis_field_values_by_run_id_op(
         run_id,
         selection.clone(),
         AnalysisFieldRequestOptions {
@@ -378,6 +413,9 @@ fn load_one_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<Fi
         location: descriptor.location,
         components,
         value_count: page.total_count,
+        held: RefCell::default(),
+        #[cfg(test)]
+        reads: RefCell::default(),
         values: FieldValues::Paged {
             run_id: run_id.into(),
             selection: selection.clone(),
@@ -396,6 +434,8 @@ use geometry::*;
 
 #[cfg(test)]
 mod region_tests;
+#[cfg(test)]
+mod stored_block_tests;
 #[cfg(test)]
 mod tests;
 

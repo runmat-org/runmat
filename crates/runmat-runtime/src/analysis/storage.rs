@@ -853,6 +853,16 @@ pub fn load_field_page(
     guard.load_field_page(run_id, selection, options)
 }
 
+/// Load any number of a field's values: see [`AnalysisArtifactStore::load_field_values`].
+pub(in crate::analysis) fn load_field_values(
+    run_id: &str,
+    selection: &AnalysisFieldSelection,
+    options: AnalysisFieldRequestOptions,
+) -> Result<AnalysisFieldPageLookup, String> {
+    let guard = capture_artifact_store()?;
+    guard.load_field_values(run_id, selection, options)
+}
+
 pub fn list_run_results() -> Result<Vec<AnalysisRunResult>, String> {
     let guard = capture_artifact_store()?;
     guard.list_runs()

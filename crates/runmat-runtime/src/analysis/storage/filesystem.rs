@@ -283,7 +283,7 @@ impl access::FilesystemAccess<'_> {
         .map_err(Into::into)
     }
 
-    pub(in crate::analysis::storage) fn load_field_page(
+    pub(in crate::analysis::storage) fn load_field_values(
         &self,
         run_id: &str,
         selection: &AnalysisFieldSelection,

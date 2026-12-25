@@ -15,6 +15,7 @@ mod structural_frequency;
 mod inline_budget;
 pub use inline_budget::{bounded_default_results_query, RESULTS_INLINE_FIELD_BYTES};
 mod result_snapshot;
+pub(in crate::analysis) use result_snapshot::analysis_field_values_by_run_id_op;
 pub use result_snapshot::{analysis_field_page_by_run_id_op, analysis_results_by_run_id_op};
 
 pub fn analysis_results_op(
@@ -1241,14 +1242,20 @@ fn frequency_field_descriptor(
     AnalysisFieldDescriptor::from_recovered_entry(entry)
 }
 
+/// The field values `load` reads, or the error the results operation reports for them.
 fn field_page_by_run_id(
     run_id: &str,
     selection: AnalysisFieldSelection,
     options: AnalysisFieldRequestOptions,
     context: OperationContext,
+    load: impl FnOnce(
+        &str,
+        &AnalysisFieldSelection,
+        AnalysisFieldRequestOptions,
+    ) -> Result<storage::AnalysisFieldPageLookup, String>,
 ) -> Result<OperationEnvelope<AnalysisFieldPageResult>, OperationErrorEnvelope> {
     let field_id = selection.field_id.clone();
-    let lookup = storage::load_field_page(run_id, &selection, options).map_err(|err| {
+    let lookup = load(run_id, &selection, options).map_err(|err| {
         operation_error(
             ANALYSIS_RESULTS_OPERATION,
             ANALYSIS_RESULTS_OP_VERSION,

@@ -492,3 +492,85 @@ fn field_scene_chunks_name_each_triangles_element_and_reference_corners() {
     // The drawn vertex moved; its reference did not.
     assert_eq!(chunk.vertices[1].position, [1.1, 0.0, 0.0]);
 }
+
+/// The triangles of a fine mesh come in any order, and its fields are stored in many blocks. Each
+/// drawn value set is read once and in stored order, whatever the order of the triangles.
+#[test]
+fn a_view_reads_each_drawn_value_once_in_stored_order() {
+    let topology = AnalysisRenderTopology {
+        schema_version: "test".into(),
+        source: AnalysisRenderTopologySource::AnalysisMesh,
+        volume_element_count: 4,
+        meshes: vec![AnalysisRenderMesh {
+            mesh_id: "mesh".into(),
+            vertices: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            triangles: vec![[0, 1, 2]; 6],
+            regions: vec![],
+            second_side: None,
+            vertex_volume_node_indices: vec![Some(2), Some(0), Some(1)],
+            triangle_volume_element_indices: [3, 0, 2, 0, 1, 3].map(Some).to_vec(),
+        }],
+    };
+    let stress = FieldData::inline(
+        AnalysisFieldLocation::Element,
+        6,
+        vec![1.0; 24],
+        "structural.stress",
+        "Pa",
+    );
+    let displacement = FieldData::inline(
+        AnalysisFieldLocation::Node,
+        3,
+        vec![0.1; 9],
+        "structural.displacement",
+        "m",
+    );
+    for (field, shape, stress_reads, displacement_reads) in [
+        (&stress, "undeformed", vec![0, 6, 12, 18], vec![0, 3, 6]),
+        (&displacement, "exaggerated", vec![], vec![0, 3, 6]),
+    ] {
+        stress.reads.borrow_mut().clear();
+        let moved = Some(&displacement);
+        scene_from_topology("run", &topology, Some(field), moved, shape, 1.0, false).unwrap();
+        assert_eq!(*stress.reads.borrow(), stress_reads, "{shape}");
+        assert_eq!(*displacement.reads.borrow(), displacement_reads, "{shape}");
+    }
+}
+
+/// A view that draws each quadratic face by its corners compares them with the midside nodes it
+/// leaves out. Those nodes come in any order too: each value set is read once, in stored order.
+#[test]
+fn a_view_of_corners_reads_each_dropped_node_once_in_stored_order() {
+    let topology = AnalysisRenderTopology {
+        schema_version: "test".into(),
+        source: AnalysisRenderTopologySource::AnalysisMesh,
+        volume_element_count: 1,
+        meshes: vec![AnalysisRenderMesh {
+            mesh_id: "mesh".into(),
+            vertices: vec![[0.0; 3]; 6],
+            triangles: vec![[0, 1, 2]],
+            regions: vec![],
+            second_side: None,
+            vertex_volume_node_indices: (0..6).map(Some).collect(),
+            triangle_volume_element_indices: vec![Some(0)],
+        }],
+    };
+    let values = |components: usize| (0..6 * components).map(|i| i as f64).collect();
+    let node = AnalysisFieldLocation::Node;
+    let stress = FieldData::inline(node, 6, values(6), "structural.nodal_stress", "Pa");
+    let displacement = FieldData::inline(node, 3, values(3), "structural.displacement", "m");
+    let dropped = [[2, 0, 5], [0, 1, 3], [1, 2, 4], [2, 0, 5]];
+    let approximation = SurfaceApproximation::of_dropped(
+        crate::analysis::SurfaceDetail::Corners,
+        &topology,
+        &dropped,
+        Some(&stress),
+        Some(&displacement),
+        1.0,
+    )
+    .unwrap();
+    assert!(approximation.position_error_m > 0.0);
+    assert!(approximation.value_error.unwrap() > 0.0);
+    assert_eq!(*stress.reads.borrow(), [0, 6, 12, 18, 24, 30]);
+    assert_eq!(*displacement.reads.borrow(), [0, 3, 6, 9, 12, 15]);
+}

@@ -141,8 +141,7 @@ impl LogicalPage {
         let offset = options.offset.unwrap_or(0).min(total_count);
         let limit = options
             .limit
-            .unwrap_or(crate::analysis::ANALYSIS_FIELD_DEFAULT_MATERIALIZE_LIMIT)
-            .min(crate::analysis::ANALYSIS_FIELD_DEFAULT_PAGE_SIZE);
+            .unwrap_or(crate::analysis::ANALYSIS_FIELD_DEFAULT_MATERIALIZE_LIMIT);
         let count = limit.min(total_count.saturating_sub(offset));
         offset
             .checked_add(count)

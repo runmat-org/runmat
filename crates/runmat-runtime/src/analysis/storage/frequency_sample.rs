@@ -390,7 +390,7 @@ pub(super) fn field_page(
         },
         &mut read,
     )?;
-    admitted.load_field_page(&artifact.step.run_id, selection, options, read)
+    admitted.load_field_values(&artifact.step.run_id, selection, options, read)
 }
 
 pub(super) fn artifact_record(

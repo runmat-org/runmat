@@ -271,7 +271,7 @@ impl AnalysisArtifactStore for InMemoryAnalysisArtifactStore {
         .map(Some)
     }
 
-    fn load_field_page(
+    fn load_field_values(
         &self,
         run_id: &str,
         selection: &AnalysisFieldSelection,

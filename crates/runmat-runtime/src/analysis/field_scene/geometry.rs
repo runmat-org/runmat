@@ -1,6 +1,6 @@
 //! Build disposable scene geometry from exact persisted topology and paged fields.
 use super::bodies::{
-    body_groups, triangle_corner_samples, triangle_samples, CONTEXT_COLOR, UNCOLORED,
+    body_groups, corner_entity, triangle_corner_samples, triangle_samples, CONTEXT_COLOR, UNCOLORED,
 };
 use super::regions::RegionDraw;
 use super::*;
@@ -41,6 +41,11 @@ pub(super) fn scene_from_topology_with_stats(
         element_count: topology.volume_element_count,
         ..SceneStats::default()
     });
+    if let Some(field) = deformation {
+        let meshes = topology.meshes.iter();
+        let nodes = meshes.flat_map(|mesh| mesh.vertex_volume_node_indices.iter().flatten());
+        field.hold(nodes.copied().collect())?;
+    }
     let deformation_scale = match (shape_mode, deformation) {
         ("true", Some(_)) => 1.0,
         ("exaggerated", Some(field)) => match stats.exaggerated_scale(exaggeration) {
@@ -89,6 +94,20 @@ pub(super) fn scene_from_topology_with_stats(
         .map_or(f64::NEG_INFINITY, |range| range.1);
     let mut sample_count = 0_usize;
     if let Some(field) = field {
+        let mut sets = Vec::new();
+        for (mesh, draws) in topology.meshes.iter().zip(&draws) {
+            for (index, triangle) in mesh.triangles.iter().enumerate() {
+                if draws[index] == RegionDraw::Field {
+                    for vertex in triangle {
+                        if let Some(entity) = corner_entity(mesh, field, index, *vertex) {
+                            let first = entity * element_stride;
+                            sets.extend(first..first + element_stride);
+                        }
+                    }
+                }
+            }
+        }
+        field.hold(sets)?;
         for (mesh, draws) in topology.meshes.iter().zip(&draws) {
             for (index, triangle) in mesh.triangles.iter().enumerate() {
                 if draws[index] != RegionDraw::Field {

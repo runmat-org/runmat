@@ -932,6 +932,18 @@ pub struct AnalysisFieldRequestOptions {
     pub limit: Option<usize>,
 }
 
+impl AnalysisFieldRequestOptions {
+    /// The same request with at most one page of values.
+    pub(in crate::analysis) fn one_page(self) -> Self {
+        Self {
+            limit: self
+                .limit
+                .map(|limit| limit.min(ANALYSIS_FIELD_DEFAULT_PAGE_SIZE)),
+            ..self
+        }
+    }
+}
+
 /// Strongly typed selection of one result-field sample.
 ///
 /// `field_id` names the produced quantity. `sample` selects its independent-domain coordinate;

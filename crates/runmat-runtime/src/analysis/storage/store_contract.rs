@@ -98,7 +98,18 @@ pub trait AnalysisArtifactStore: Send + Sync {
         &self,
         run_id: &str,
     ) -> Result<Option<crate::analysis::AnalysisRenderTopology>, String>;
+    /// Load at most one page of a field's values.
     fn load_field_page(
+        &self,
+        run_id: &str,
+        selection: &AnalysisFieldSelection,
+        options: AnalysisFieldRequestOptions,
+    ) -> Result<AnalysisFieldPageLookup, String> {
+        self.load_field_values(run_id, selection, options.one_page())
+    }
+    /// Load any number of a field's values. Each call reads and checks every stored block the
+    /// values lie in, so a caller that needs a whole block asks for it in one call.
+    fn load_field_values(
         &self,
         run_id: &str,
         selection: &AnalysisFieldSelection,

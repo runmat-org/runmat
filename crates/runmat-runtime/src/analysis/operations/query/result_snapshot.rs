@@ -21,7 +21,33 @@ pub fn analysis_field_page_by_run_id_op(
 ) -> Result<OperationEnvelope<AnalysisFieldPageResult>, OperationErrorEnvelope> {
     let snapshot_context = context.clone();
     with_result_snapshot(&snapshot_context, run_id, || {
-        field_page_by_run_id(run_id, selection, options, context)
+        field_page_by_run_id(
+            run_id,
+            selection,
+            options,
+            context,
+            storage::load_field_page,
+        )
+    })
+}
+
+/// [`analysis_field_page_by_run_id_op`] without its page limit, for a reader inside the runtime
+/// that needs whole stored blocks of a field.
+pub(in crate::analysis) fn analysis_field_values_by_run_id_op(
+    run_id: &str,
+    selection: AnalysisFieldSelection,
+    options: AnalysisFieldRequestOptions,
+    context: OperationContext,
+) -> Result<OperationEnvelope<AnalysisFieldPageResult>, OperationErrorEnvelope> {
+    let snapshot_context = context.clone();
+    with_result_snapshot(&snapshot_context, run_id, || {
+        field_page_by_run_id(
+            run_id,
+            selection,
+            options,
+            context,
+            storage::load_field_values,
+        )
     })
 }
 
