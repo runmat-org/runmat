@@ -574,3 +574,83 @@ fn a_view_of_corners_reads_each_dropped_node_once_in_stored_order() {
     assert_eq!(*stress.reads.borrow(), [0, 6, 12, 18, 24, 30]);
     assert_eq!(*displacement.reads.borrow(), [0, 3, 6, 9, 12, 15]);
 }
+
+/// The surface of a joint whose triangles `second` are drawn as the body on its second side.
+fn joint_surface(
+    triangles: Vec<[u32; 3]>,
+    nodes: Vec<usize>,
+    second: std::ops::Range<u32>,
+) -> AnalysisRenderTopology {
+    let drawn = crate::analysis::AnalysisRenderTriangleRange {
+        start: second.start,
+        count: second.end - second.start,
+    };
+    AnalysisRenderTopology {
+        schema_version: "test".into(),
+        source: AnalysisRenderTopologySource::AnalysisMesh,
+        volume_element_count: triangles.len(),
+        meshes: vec![AnalysisRenderMesh {
+            mesh_id: "mesh".into(),
+            vertices: vec![[0.0; 3]; nodes.len()],
+            regions: vec![],
+            second_side: Some(crate::analysis::AnalysisSecondSide {
+                bodies: Vec::new(),
+                fields: Vec::new(),
+                triangles: vec![drawn],
+            }),
+            vertex_volume_node_indices: nodes.into_iter().map(Some).collect(),
+            triangle_volume_element_indices: (0..triangles.len()).map(Some).collect(),
+            triangles,
+        }],
+    }
+}
+
+/// A temperature with a value on each side of a joint at each of its six nodes.
+fn joint_temperature() -> FieldData {
+    let side = |first: f64| {
+        let values = (0..6).map(|node| first + f64::from(node * node)).collect();
+        FieldData::inline(AnalysisFieldLocation::Node, 1, values, "temperature", "K")
+    };
+    let mut field = side(300.0);
+    field.second_side = Some(Box::new(side(400.0)));
+    field
+}
+
+/// Each side of a joint has its own stored field. The nodes drawn on a side are read from that
+/// side's field, once and in stored order, and from no other.
+#[test]
+fn a_view_reads_each_side_of_a_joint_once_in_stored_order() {
+    let triangles = vec![[0, 1, 2], [2, 1, 0], [3, 2, 1], [1, 2, 3]];
+    let topology = joint_surface(triangles, vec![5, 3, 1, 0], 2..4);
+    let field = joint_temperature();
+    let shape = "undeformed";
+    scene_from_topology("run", &topology, Some(&field), None, shape, 1.0, false).unwrap();
+    assert_eq!(*field.reads.borrow(), [1, 3, 5]);
+    let second = field.second_side.as_ref().unwrap();
+    assert_eq!(*second.reads.borrow(), [0, 1, 3]);
+}
+
+/// The same for the midside nodes that a view of corners leaves out.
+#[test]
+fn a_view_of_corners_reads_each_side_of_a_joint_once_in_stored_order() {
+    let topology = joint_surface(vec![[0, 1, 2], [2, 1, 0]], (0..6).collect(), 1..2);
+    let field = joint_temperature();
+    let values = (0..18).map(f64::from).collect();
+    let node = AnalysisFieldLocation::Node;
+    let displacement = FieldData::inline(node, 3, values, "structural.displacement", "m");
+    let first = [[2, 0, 4], [0, 1, 3], [1, 2, 4]];
+    let second = [[5, 1, 3], [1, 2, 3], [2, 5, 3]];
+    SurfaceApproximation::of_dropped(
+        crate::analysis::SurfaceDetail::Corners,
+        &topology,
+        &[first, second].concat(),
+        Some(&field),
+        Some(&displacement),
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(*field.reads.borrow(), [0, 1, 2, 3, 4]);
+    let side = field.second_side.as_ref().unwrap();
+    assert_eq!(*side.reads.borrow(), [1, 2, 3, 5]);
+    assert_eq!(*displacement.reads.borrow(), [0, 3, 6, 9, 12, 15]);
+}

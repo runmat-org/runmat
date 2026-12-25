@@ -1,6 +1,7 @@
 //! Build disposable scene geometry from exact persisted topology and paged fields.
 use super::bodies::{
-    body_groups, corner_entity, triangle_corner_samples, triangle_samples, CONTEXT_COLOR, UNCOLORED,
+    body_groups, corner_entity, on_second_side, triangle_corner_samples, triangle_samples,
+    CONTEXT_COLOR, UNCOLORED,
 };
 use super::regions::RegionDraw;
 use super::*;
@@ -94,10 +95,11 @@ pub(super) fn scene_from_topology_with_stats(
         .map_or(f64::NEG_INFINITY, |range| range.1);
     let mut sample_count = 0_usize;
     if let Some(field) = field {
-        let mut sets = Vec::new();
+        let mut sides = [Vec::new(), Vec::new()];
         for (mesh, draws) in topology.meshes.iter().zip(&draws) {
             for (index, triangle) in mesh.triangles.iter().enumerate() {
                 if draws[index] == RegionDraw::Field {
+                    let sets = &mut sides[usize::from(on_second_side(mesh, field, index))];
                     for vertex in triangle {
                         if let Some(entity) = corner_entity(mesh, field, index, *vertex) {
                             let first = entity * element_stride;
@@ -107,7 +109,7 @@ pub(super) fn scene_from_topology_with_stats(
                 }
             }
         }
-        field.hold(sets)?;
+        field.hold_sides(sides)?;
         for (mesh, draws) in topology.meshes.iter().zip(&draws) {
             for (index, triangle) in mesh.triangles.iter().enumerate() {
                 if draws[index] != RegionDraw::Field {

@@ -79,6 +79,15 @@ impl FieldData {
         Ok(())
     }
 
+    /// [`FieldData::hold`] for the first and the second side of a joint, each with its own sets.
+    fn hold_sides(&self, [first, second]: [Vec<usize>; 2]) -> Result<(), String> {
+        self.hold(first)?;
+        match &self.second_side {
+            Some(side) => side.hold(second),
+            None => Ok(()),
+        }
+    }
+
     fn range(&self, start: usize, len: usize) -> Result<Vec<f64>, String> {
         if len == self.components {
             if let Some(values) = self.held.borrow().get(&start) {

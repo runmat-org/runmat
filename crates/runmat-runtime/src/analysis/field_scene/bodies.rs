@@ -130,6 +130,26 @@ pub(super) fn triangle_samples(
     })
 }
 
+/// Whether a triangle is drawn with the values of the second side of a joint.
+pub(super) fn on_second_side(
+    mesh: &AnalysisRenderMesh,
+    field: &FieldData,
+    triangle_index: usize,
+) -> bool {
+    let side = mesh.second_side.as_ref();
+    field.second_side.is_some() && side.is_some_and(|side| side.holds_triangle(triangle_index))
+}
+
+/// The values a triangle is drawn with: `field`, or its second side's.
+pub(super) fn side_drawn<'a>(
+    mesh: &AnalysisRenderMesh,
+    field: &'a FieldData,
+    triangle_index: usize,
+) -> &'a FieldData {
+    let second = on_second_side(mesh, field, triangle_index);
+    seen_by(field, field.second_side.as_deref(), second)
+}
+
 /// The node or element whose value of `field` a triangle's corner `vertex` is drawn with.
 pub(super) fn corner_entity(
     mesh: &AnalysisRenderMesh,
@@ -160,11 +180,7 @@ pub(super) fn triangle_corner_samples(
     triangle: &[u32; 3],
     element_stride: usize,
 ) -> Result<[Option<f64>; 3], String> {
-    let on_second_side = mesh
-        .second_side
-        .as_ref()
-        .is_some_and(|side| side.holds_triangle(triangle_index));
-    let field = seen_by(field, field.second_side.as_deref(), on_second_side);
+    let field = side_drawn(mesh, field, triangle_index);
     let mut samples = [None; 3];
     for corner in 0..3 {
         samples[corner] = corner_entity(mesh, field, triangle_index, triangle[corner])

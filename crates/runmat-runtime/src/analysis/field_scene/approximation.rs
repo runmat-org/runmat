@@ -1,6 +1,6 @@
 //! What a drawn boundary surface leaves out of the solution.
+use super::bodies::{on_second_side, side_drawn};
 use super::{cast_position, deform_position, field_magnitude, FieldData};
-use crate::analysis::second_side::seen_by;
 use crate::analysis::{AnalysisFieldLocation, AnalysisRenderTopology};
 
 /// What a drawn surface leaves out of the solution on the boundary.
@@ -40,12 +40,20 @@ impl SurfaceApproximation {
         };
         // The scene holds the drawn corners only: read the dropped nodes in stored order too.
         let colors = field.filter(|field| field.location == AnalysisFieldLocation::Node);
-        let mut nodes = Vec::new();
-        for &[a, b, midside] in dropped {
-            nodes.extend([a, b, midside].map(|node| node as usize));
+        let nodes = |edge: &[u32; 3]| edge.map(|node| node as usize);
+        if let Some(deformation) = deformation {
+            deformation.hold(dropped.iter().flat_map(nodes).collect())?;
         }
-        for read in [deformation, colors].into_iter().flatten() {
-            read.hold(nodes.clone())?;
+        // A quadratic face drops the midsides of its three edges and is drawn as one triangle, in
+        // the same order.
+        let triangle_of = |edge: usize| edge / 3;
+        if let Some(field) = colors {
+            let mut sides = [Vec::new(), Vec::new()];
+            for (edge, dropped) in dropped.iter().enumerate() {
+                let second = on_second_side(mesh, field, triangle_of(edge));
+                sides[usize::from(second)].extend(nodes(dropped));
+            }
+            field.hold_sides(sides)?;
         }
         for (edge, &[a, b, midside]) in dropped.iter().enumerate() {
             let drawn = |node: u32| {
@@ -64,13 +72,7 @@ impl SurfaceApproximation {
                 .sqrt();
             approximation.position_error_m = approximation.position_error_m.max(gap);
             if let Some(field) = colors {
-                // A quadratic face drops the midsides of its three edges and is drawn as one
-                // triangle, in the same order.
-                let on_second_side = mesh
-                    .second_side
-                    .as_ref()
-                    .is_some_and(|side| side.holds_triangle(edge / 3));
-                let field = seen_by(field, field.second_side.as_deref(), on_second_side);
+                let field = side_drawn(mesh, field, triangle_of(edge));
                 let value = |node: u32| field_magnitude(field, node as usize, 1);
                 let error = (value(midside)? - 0.5 * (value(a)? + value(b)?)).abs();
                 if let Some(worst) = approximation.value_error.as_mut() {
