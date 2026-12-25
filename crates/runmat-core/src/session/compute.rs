@@ -82,11 +82,13 @@ pub async fn compute_numbers(
     // Python, MEX functions and native libraries run in processes this driver waits for.
     #[cfg(not(target_arch = "wasm32"))]
     let driver = super::host_driver::host_driver().map_err(ComputeError::new)?;
+    let mut own = runmat_runtime::context::computation_only::OwnThreadValues::default();
     // Only while this call has the thread: another session may run between its steps.
     std::future::poll_fn(|cx| {
         #[cfg(not(target_arch = "wasm32"))]
         let _entered = driver.enter();
         let _limited = runmat_types::limit_facts();
+        let _own = own.enter();
         answer.as_mut().poll(cx)
     })
     .await
@@ -97,7 +99,6 @@ async fn compute(
     script: String,
     started: impl FnOnce(RunningComputation),
 ) -> std::result::Result<Vec<f64>, ComputeError> {
-    let _own = runmat_runtime::context::computation_only::OwnThreadValues::start();
     #[cfg(not(target_arch = "wasm32"))]
     let outside_code = files.allows_outside_code();
     let mut session = RunMatSession::for_computation(files).map_err(ComputeError::new)?;

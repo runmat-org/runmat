@@ -1,5 +1,6 @@
 use super::*;
 use runmat_runtime::context::RuntimeServicePorts;
+use std::future::Future;
 
 /// Services a computation-only session may hold: its own state, its files and where it computes.
 const KEPT: &[&str] = &[
@@ -72,4 +73,30 @@ fn a_fork_of_a_computation_only_session_only_computes() {
         assert!(fork.admit_interpreted_builtin("sin").is_ok());
     }
     assert!(!person.runtime_context.is_computation_only());
+}
+
+/// Two values one thread calculates in turns, as a browser worker does.
+#[test]
+fn each_of_two_overlapping_values_keeps_its_own_precision() {
+    let value = |digits: u32| {
+        let script = format!("digits({digits}); pause(0.05); digits");
+        Box::pin(compute_numbers(ComputationFiles::none(), script, |_| {}))
+    };
+    let mut values = [value(20), value(40)];
+    let mut answers = [None, None];
+    let mut waited = [false, false];
+    let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
+    while answers.iter().any(Option::is_none) {
+        for (at, value) in values.iter_mut().enumerate() {
+            if answers[at].is_none() {
+                match value.as_mut().poll(&mut cx) {
+                    std::task::Poll::Ready(answer) => answers[at] = Some(answer.unwrap()),
+                    std::task::Poll::Pending => waited[at] = true,
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(waited, [true, true], "the values overlap");
+    assert_eq!(answers, [Some(vec![20.0]), Some(vec![40.0])]);
 }

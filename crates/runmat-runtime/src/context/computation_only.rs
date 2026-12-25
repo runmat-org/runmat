@@ -380,27 +380,39 @@ pub(crate) fn refuse_waiting() -> Result<(), RuntimeError> {
 }
 
 /// What some builtins keep per thread and not per session: the precision `digits` sets and the
-/// functions `memoize` knows. A computation starts without them, and the thread gets its own
-/// back when this is dropped.
+/// functions `memoize` knows. A computation starts without them. The thread has them only during
+/// a step of the computation ([`Self::enter`]), and its own ones between the steps.
 #[must_use]
+#[derive(Default)]
 pub struct OwnThreadValues {
-    digits: usize,
+    /// None is the default precision.
+    digits: Option<usize>,
     memoized: crate::builtins::introspection::memoize::KnownFunctions,
 }
 
+/// One step of a computation, which ends when this is dropped.
+#[must_use]
+pub struct OwnThreadValuesStep<'a>(&'a mut OwnThreadValues);
+
 impl OwnThreadValues {
-    pub fn start() -> Self {
-        Self {
-            digits: crate::builtins::math::symbolic::digits::replace_digits(None),
-            memoized: crate::builtins::introspection::memoize::replace_known(Default::default()),
-        }
+    pub fn enter(&mut self) -> OwnThreadValuesStep<'_> {
+        self.swap();
+        OwnThreadValuesStep(self)
+    }
+
+    fn swap(&mut self) {
+        self.digits = Some(crate::builtins::math::symbolic::digits::replace_digits(
+            self.digits,
+        ));
+        self.memoized = crate::builtins::introspection::memoize::replace_known(std::mem::take(
+            &mut self.memoized,
+        ));
     }
 }
 
-impl Drop for OwnThreadValues {
+impl Drop for OwnThreadValuesStep<'_> {
     fn drop(&mut self) {
-        crate::builtins::math::symbolic::digits::replace_digits(Some(self.digits));
-        crate::builtins::introspection::memoize::replace_known(std::mem::take(&mut self.memoized));
+        self.0.swap();
     }
 }
 
