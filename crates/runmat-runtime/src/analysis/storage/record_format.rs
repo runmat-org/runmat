@@ -25,10 +25,15 @@ struct RecordFormats {
     viewable: &'static [(&'static str, &'static str)],
 }
 
+/// A format only builds between releases wrote. Those builds carry the version number of the
+/// release before or after them, so the name listed for the format replaces the writer's.
+const PREVIEW_FORMAT: &str = "analysis_run_artifact/2026-12-004";
+
 const FORMATS: [RecordFormats; 3] = [
     RecordFormats {
         current: super::ARTIFACT_SCHEMA_VERSION,
         viewable: &[
+            (PREVIEW_FORMAT, "0.7.9 preview"),
             ("analysis_run_artifact/2026-12-003", "0.7.8"),
             ("analysis_run_artifact/2026-12-002", "0.7.5 to 0.7.7"),
         ],
@@ -78,7 +83,7 @@ pub(in crate::analysis::storage) fn writer_version() -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResultOrigin {
     /// The version that saved the result, or the versions that wrote its format when the record
-    /// does not name one.
+    /// does not name a released one.
     pub runmat_version: String,
     /// The format of the stored record.
     pub record_format: String,
@@ -103,6 +108,7 @@ impl ResultOrigin {
                     .find(|(viewable, _)| *viewable == record_format)?;
                 (true, *versions)
             };
+            let writer = writer.filter(|_| record_format != PREVIEW_FORMAT);
             Some(Self {
                 runmat_version: writer.unwrap_or(versions).to_owned(),
                 record_format: record_format.to_owned(),
@@ -284,6 +290,22 @@ pub struct StoredRunList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_result_is_named_a_preview_whatever_version_its_build_carried() {
+        for writer in [None, Some("0.7.8"), Some("0.7.9")] {
+            let origin = ResultOrigin::of(PREVIEW_FORMAT, writer).unwrap();
+            assert!(origin.view_only);
+            assert_eq!(
+                origin.admit("run", ResultUse::Compare).unwrap_err(),
+                "result `run` was saved by RunMat 0.7.9 preview and can be viewed, plotted and \
+                 exported, but it cannot be compared with another result; run the study again \
+                 with this version to do that"
+            );
+        }
+        let released = ResultOrigin::of("analysis_run_artifact/2026-12-002", Some("0.7.6"));
+        assert_eq!(released.unwrap().runmat_version, "0.7.6");
+    }
 
     #[test]
     fn a_refusal_says_what_the_format_tells() {

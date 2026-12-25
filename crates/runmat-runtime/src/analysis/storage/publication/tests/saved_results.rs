@@ -76,7 +76,8 @@ fn studies() -> Vec<Study> {
             }
             assert!(!shown.is_empty(), "{} shows no run", folder.display());
             studies.push(Study {
-                release: file_name(&release),
+                // A folder name has no space: `0.7.9-preview` holds results of "0.7.9 preview".
+                release: file_name(&release).replace('-', " "),
                 name: study.file_stem().unwrap().to_str().unwrap().to_owned(),
                 folder,
                 _unpacked: unpacked,
@@ -216,6 +217,8 @@ fn results_of_earlier_releases_show_the_numbers_those_releases_show() {
                     *index = (index.as_u64().unwrap() + 1).into();
                 }
                 let mut shown = shown.clone();
+                // Checked above. A preview build named itself by its package version.
+                shown.as_object_mut().unwrap().remove("saved_by");
                 if let Some(omitted) = shown.as_object_mut().unwrap().remove("omitted_fields") {
                     let omitted = omitted.as_array().unwrap();
                     let fields = now["fields"].as_array_mut().unwrap();

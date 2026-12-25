@@ -13,7 +13,7 @@ use crate::analysis::storage::record_format::shape::{
 
 /// (ARTIFACT_SCHEMA_VERSION, shape digest of the stored run record).
 const PINNED_RUN_RECORD: (&str, &str) = (
-    "analysis_run_artifact/2026-12-004",
+    "analysis_run_artifact/2026-12-005",
     "sha256:a3b7ecaf19ecf902634dd7c6ee97a952977185bb106295d00879582b262da4dd",
 );
 

@@ -22,6 +22,13 @@ which uses of an earlier result are refused.
 `shock-spectrum` has a modal and a response-spectrum run. The published study of the second holds
 its memory plans, which a later version can estimate differently.
 
+`0.7.9-preview` is not a release. It stands for the builds between 0.7.8 and 0.7.9, the only ones
+that wrote `analysis_run_artifact/2026-12-004`. Their records name 0.7.8 or 0.7.9 as the version
+that saved them, and RunMat calls them "0.7.9 preview" instead. `heated-channel` is a plate and a
+coolant channel with a thermal conductance at the wall between them. It was solved with
+a 0.7.9 test build, SHA-256
+`023a4dbfec5b98384fe288f546a39fbb795d044e9d5111bd10589e779038d71f`.
+
 ## Adding a release
 
 Add a study only when a release changes a record format. Solve it with the released binary, on the
