@@ -12,7 +12,7 @@ const REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
-            label: "vq = fixed.interp1(x,v,xq)",
+            label: "vq = fixed.interp1(x,v,xq, [method, [extrapval]])",
             inputs: &[
                 BuiltinParamDescriptor {
                     name: "x",
@@ -35,11 +35,13 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                     default: None,
                     description: "Query points: a real scalar, vector or array.",
                 },
+                super::METHOD,
+                super::EXTRAPVAL,
             ],
             outputs: &OUTPUT,
         },
         BuiltinSignatureDescriptor {
-            label: "vq = fixed.interp1(v,xq)",
+            label: "vq = fixed.interp1(v,xq, [method, [extrapval]])",
             inputs: &[
                 BuiltinParamDescriptor {
                     name: "v",
@@ -55,53 +57,8 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                     default: None,
                     description: "Query points: a real scalar, vector or array.",
                 },
-            ],
-            outputs: &OUTPUT,
-        },
-        BuiltinSignatureDescriptor {
-            label: "vq = fixed.interp1(___,method)",
-            inputs: &[
-                BuiltinParamDescriptor {
-                    name: "___",
-                    ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Variadic,
-                    default: None,
-                    description: "Any of the input combinations above.",
-                },
-                BuiltinParamDescriptor {
-                    name: "method",
-                    ty: BuiltinParamType::StringScalar,
-                    arity: BuiltinParamArity::Required,
-                    default: None,
-                    description: "\"linear\" (default) or \"nearest\"; fixed.interp1 also takes \"next\" and \"previous\".",
-                },
-            ],
-            outputs: &OUTPUT,
-        },
-        BuiltinSignatureDescriptor {
-            label: "vq = fixed.interp1(___,method,extrapval)",
-            inputs: &[
-                BuiltinParamDescriptor {
-                    name: "___",
-                    ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Variadic,
-                    default: None,
-                    description: "Any of the input combinations above.",
-                },
-                BuiltinParamDescriptor {
-                    name: "method",
-                    ty: BuiltinParamType::StringScalar,
-                    arity: BuiltinParamArity::Required,
-                    default: None,
-                    description: "\"linear\" (default) or \"nearest\"; fixed.interp1 also takes \"next\" and \"previous\".",
-                },
-                BuiltinParamDescriptor {
-                    name: "extrapval",
-                    ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Required,
-                    default: None,
-                    description: "Scalar returned for query points outside the grid (default NaN), clamped to the range of the sample values when nonzero.",
-                },
+                super::METHOD,
+                super::EXTRAPVAL,
             ],
             outputs: &OUTPUT,
         },

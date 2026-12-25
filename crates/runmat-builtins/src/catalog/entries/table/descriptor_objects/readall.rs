@@ -36,7 +36,7 @@ pub const READALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 DATASTORE,
                 BuiltinParamDescriptor {
                     name: "name,value",
-                    ty: BuiltinParamType::Any,
+                    ty: BuiltinParamType::NameValuePairs,
                     arity: BuiltinParamArity::Variadic,
                     default: None,
                     description: "Logical scalar: false for serial or true for an admitted local process pool.",
@@ -122,10 +122,9 @@ pub const READALL_ENTRY: BuiltinCatalogEntry = {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        Vec::new(),
     )
 }

@@ -16,7 +16,7 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Supported options: Distribution, NTrials, mu, Theta, Frequency, Alpha, Censoring, TruncationBounds, pdf, cdf, logpdf, logsf, nloglf, Start, LowerBound, UpperBound, Options, and OptimFun.",
@@ -236,6 +236,16 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        return crate::catalog::inference::finish_positional(
+            entry,
+            request,
+            ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        );
+    }
     let kind = ValueKindFact::Numeric(NumericFact {
         class: NumericClass::Double,
         domain: NumericDomain::Real,

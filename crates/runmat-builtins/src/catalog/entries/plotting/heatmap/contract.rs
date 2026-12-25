@@ -196,7 +196,7 @@ const HEATMAP_INPUTS_CDATA_PROPS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "props",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Heatmap property name/value pairs.",
@@ -227,7 +227,7 @@ const HEATMAP_INPUTS_XYCDATA_PROPS: [BuiltinParamDescriptor; 4] = [
     },
     BuiltinParamDescriptor {
         name: "props",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Heatmap property name/value pairs.",
@@ -282,7 +282,7 @@ const HEATMAP_INPUTS_TABLE_PROPS: [BuiltinParamDescriptor; 4] = [
     },
     BuiltinParamDescriptor {
         name: "props",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "ColorVariable, ColorMethod, and heatmap property pairs.",
