@@ -122,15 +122,17 @@ fn later_singleton_axes_do_not_consume_following_options() {
         let mut diagnostics = Vec::new();
         let (selector, flag, missing) =
             parse_options(&request, MomentStatisticKind::Kurtosis, &mut diagnostics);
-        assert!(diagnostics.is_empty());
-        assert!(matches!(selector, Selector::All));
+        assert_eq!(diagnostics.len(), 2);
+        assert!(matches!(selector, Selector::Dynamic));
         assert_eq!(flag, 1);
-        assert_eq!(missing, MissingMode::Omit);
+        assert_eq!(missing, MissingMode::Include);
+        diagnostics.clear();
 
         let request = options(vec![
             LiteralValue::Unknown,
             LiteralValue::Number(1.0),
             dimension,
+            LiteralValue::String("omitmissing".into()),
         ]);
         let (selector, _, _) =
             parse_options(&request, MomentStatisticKind::Kurtosis, &mut diagnostics);

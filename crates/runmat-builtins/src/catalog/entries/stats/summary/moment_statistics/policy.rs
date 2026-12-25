@@ -26,6 +26,36 @@ impl MomentControl {
     }
 }
 
+/// Track only known controls. An unknown value may fill either slot.
+#[derive(Default)]
+pub struct MomentOptions {
+    selector: bool,
+    missing: bool,
+}
+
+impl MomentOptions {
+    pub fn select_axis(&mut self) -> Result<(), &'static str> {
+        if self.selector {
+            return Err("only one dimension selector is allowed");
+        }
+        self.selector = true;
+        Ok(())
+    }
+
+    pub fn keyword(&mut self, text: &str) -> Result<MomentControl, &'static str> {
+        let option =
+            MomentControl::from_public_option(text).ok_or("unsupported reduction option")?;
+        match option {
+            MomentControl::All => self.select_axis()?,
+            MomentControl::Missing(_) if self.missing => {
+                return Err("only one missing-value flag is allowed")
+            }
+            MomentControl::Missing(_) => self.missing = true,
+        }
+        Ok(option)
+    }
+}
+
 /// Preserve the public scalar flag tolerance and range at one boundary.
 pub fn moment_flag_from_f64(value: f64) -> Option<u8> {
     (value.is_finite() && value.fract().abs() <= 1e-12 && (0.0..=1.0).contains(&value))

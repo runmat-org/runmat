@@ -94,19 +94,16 @@ async fn parse_reduce_options(
 ) -> BuiltinResult<ReduceOptions> {
     let mut axes = Axes::Default;
     let mut nanflag = default_nanflag;
+    let mut controls = runmat_builtins::MomentOptions::default();
+    let invalid = |reason: &str| descriptive_error(name, format!("{name}: {reason}"));
     for arg in rest.iter() {
         if let Some(keyword) = keyword_of(arg)? {
-            match MomentControl::from_public_option(&keyword) {
-                Some(MomentControl::All) => axes = Axes::All,
-                Some(MomentControl::Missing(policy)) => nanflag = policy,
-                None => {
-                    return Err(descriptive_error(
-                        name,
-                        format!("{name}: unsupported option '{keyword}'"),
-                    ));
-                }
+            match controls.keyword(&keyword).map_err(invalid)? {
+                MomentControl::All => axes = Axes::All,
+                MomentControl::Missing(policy) => nanflag = policy,
             }
         } else {
+            controls.select_axis().map_err(invalid)?;
             axes = Axes::Dims(dims_from_value(name, arg).await?);
         }
     }

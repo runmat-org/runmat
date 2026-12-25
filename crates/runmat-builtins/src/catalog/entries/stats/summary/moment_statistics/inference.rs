@@ -22,8 +22,14 @@ pub(super) fn infer(
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     let input = request.arguments.first();
-    if input.is_none() {
-        diagnostics.push(error("ARITY", "input data is required"));
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(error(
+            "ARITY",
+            "expected data with optional flag, dimension and missing-value policy",
+        ));
     }
     let class = input.and_then(|fact| match fact.kind {
         ValueKindFact::Numeric(NumericFact {
@@ -94,7 +100,7 @@ fn parse_options(
     let mut selector = Selector::Default;
     let mut missing = MissingMode::Omit;
     let mut index = 1;
-    let mut ambiguous_first = false;
+    let mut ambiguous_control = false;
     if let Some(first) = request.literals.literal_args.get(1) {
         match first_flag_literal(first) {
             LiteralValue::Empty => index += 1,
@@ -112,12 +118,13 @@ fn parse_options(
             LiteralValue::Unknown => {
                 // The first runtime value may be a flag or a dimension.
                 // Later source-known options cannot resolve that ambiguity.
-                ambiguous_first = true;
+                ambiguous_control = true;
                 index += 1;
             }
             _ => {}
         }
     }
+    let mut controls = super::MomentOptions::default();
     while index < request.arguments.len() {
         let literal = request
             .literals
@@ -127,28 +134,31 @@ fn parse_options(
         match literal {
             LiteralValue::Character(text)
             | LiteralValue::String(text)
-            | LiteralValue::Keyword(text) => match MomentControl::from_public_option(text) {
-                Some(MomentControl::All) => {
+            | LiteralValue::Keyword(text) => match controls.keyword(text) {
+                Ok(MomentControl::All) => {
                     selector = Selector::All;
                 }
-                Some(MomentControl::Missing(policy)) => {
+                Ok(MomentControl::Missing(policy)) => {
                     missing = policy;
                 }
-                None => diagnostics.push(error("OPTIONS", "unsupported reduction option")),
+                Err(reason) => diagnostics.push(error("OPTIONS", reason)),
             },
             LiteralValue::Number(_)
             | LiteralValue::Real { .. }
             | LiteralValue::Integer { .. }
             | LiteralValue::Vector(_)
             | LiteralValue::Matrix(_) => {
+                if let Err(reason) = controls.select_axis() {
+                    diagnostics.push(error("OPTIONS", reason));
+                }
                 selector = parse_selector(literal, diagnostics);
             }
-            LiteralValue::Unknown => selector = Selector::Dynamic,
+            LiteralValue::Unknown => ambiguous_control = true,
             _ => diagnostics.push(error("OPTIONS", "unsupported reduction option")),
         }
         index += 1;
     }
-    if ambiguous_first || !diagnostics.is_empty() {
+    if ambiguous_control || !diagnostics.is_empty() {
         selector = Selector::Dynamic;
     }
     (selector, flag, missing)

@@ -9,7 +9,7 @@ mod kurtosis;
 pub use data_summary::{SUMMARY_CATALOG_ENTRY, SUMMARY_DESCRIPTOR};
 pub use kurtosis::*;
 pub use mad::*;
-pub use policy::{moment_flag_from_f64, MomentControl};
+pub use policy::{moment_flag_from_f64, MomentControl, MomentOptions};
 pub use skewness::*;
 
 pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[

@@ -31,8 +31,11 @@ pub(super) fn infer(
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     let data_count = kind.data_arity();
-    if request.arguments.len() < data_count {
-        diagnostics.push(error("ARITY", "missing required numerical input"));
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(error("ARITY", "unsupported number of reduction arguments"));
     }
     let first = request.arguments.first();
     let second = if data_count == 2 {
@@ -134,6 +137,7 @@ fn parse_options(
     let mut selector = None;
     let mut missing = None;
     let mut seen_weights = false;
+    let mut unknown = false;
     let mut index = start;
     while index < request.arguments.len() {
         let literal = request
@@ -193,7 +197,7 @@ fn parse_options(
                     selector = Some(parse_dimensions(values, diagnostics));
                 }
             }
-            LiteralValue::Unknown => selector = selector.or(Some(Selector::Dynamic)),
+            LiteralValue::Unknown => unknown = true,
             _ => diagnostics.push(error("OPTIONS", "unsupported reduction control")),
         }
         index += 1;
@@ -205,7 +209,11 @@ fn parse_options(
         diagnostics.push(error("WEIGHTS", "Weights does not support all or vecdim"));
     }
     (
-        selector.unwrap_or(Selector::Default),
+        if unknown {
+            Selector::Dynamic
+        } else {
+            selector.unwrap_or(Selector::Default)
+        },
         missing.unwrap_or(MissingMode::Include),
     )
 }

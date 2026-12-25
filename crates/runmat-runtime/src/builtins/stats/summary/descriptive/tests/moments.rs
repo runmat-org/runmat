@@ -2,16 +2,24 @@ use super::super::flagged::scalar_flag;
 use super::*;
 
 #[test]
-fn singleton_dimension_retains_following_selector_and_missing_policy() {
+fn singleton_dimension_accepts_missing_policy_and_rejects_conflicting_controls() {
     let input =
         || Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0, 4.0, f64::NAN, 6.0], vec![2, 3]).unwrap());
+    for conflict in [
+        vec![Value::Num(1.), Value::Num(2.), Value::from("all")],
+        vec![
+            Value::Num(1.),
+            Value::from("includenan"),
+            Value::from("omitmissing"),
+        ],
+    ] {
+        assert!(block_on(kurtosis::kurtosis_builtin(input(), conflict)).is_err());
+    }
     let result = block_on(kurtosis::kurtosis_builtin(
         input(),
         vec![
-            Value::Num(1.0),
-            Value::Tensor(Tensor::new(vec![2.0], vec![1, 1]).unwrap()),
+            Value::Num(1.),
             Value::from("all"),
-            Value::from("includenan"),
             Value::from("omitmissing"),
         ],
     ))
@@ -32,10 +40,13 @@ fn singleton_dimension_retains_following_selector_and_missing_policy() {
         vec![
             Value::Num(1.0),
             Value::Tensor(Tensor::new(vec![2.0], vec![1, 1]).unwrap()),
+            Value::from("includenan"),
         ],
     ))
     .unwrap();
-    assert_eq!(tensor_values(along_second).1, vec![2, 1]);
+    let (data, shape) = tensor_values(along_second);
+    assert_eq!(shape, vec![2, 1]);
+    assert!(data[0].is_nan());
 }
 
 #[test]
