@@ -22,8 +22,8 @@ const OFFERED: u8 = 0;
 const ACTIVE: u8 = 1;
 /// The server no longer answers.
 const UNREACHABLE: u8 = 2;
-/// The server lists the same allocation twice, which the agent refuses for good.
-const INVALID: u8 = 3;
+/// The server lists a driver that does not fit beside the running one.
+const TOO_MUCH: u8 = 3;
 /// The server lists a worker and a driver as well; see `a_fault_of_one_run_does_not_end_the_others`.
 const FAULTY: u8 = 4;
 /// The server lists three allocations that cannot be started before a good one.
@@ -89,7 +89,13 @@ impl NodeControlPlane for Control {
         };
         let released = self.released.lock().unwrap().clone();
         Ok(match state {
-            INVALID => vec![allocation; 2],
+            TOO_MUCH => {
+                let mut more = other("lease-9", AllocationRole::Driver);
+                more.resources.memory_bytes = 1 << 60;
+                let mut listed = vec![more, allocation];
+                listed.retain(|allocation| !released.contains(&allocation.id));
+                listed
+            }
             FAULTY => vec![
                 other("lease-0", AllocationRole::Driver),
                 other("lease-2", AllocationRole::Worker),
@@ -317,15 +323,20 @@ async fn the_clock_ends_a_run_while_the_server_is_unreachable() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_service_ends_its_runs() {
+async fn an_allocation_that_does_not_fit_is_returned_and_the_running_one_stays() {
     let Node {
-        service, directory, ..
-    } = node(INVALID, Duration::from_secs(600), Duration::from_secs(1));
+        service,
+        control,
+        directory,
+    } = node(TOO_MUCH, Duration::from_secs(600), Duration::from_secs(1));
     let shutdown = Shutdown::default();
     let running = tokio::spawn(service.run(shutdown.subscribe()));
     let processes = launched(directory.path()).await;
-    running.await.unwrap().unwrap_err();
-    gone_within(&processes, Duration::from_millis(500)).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(*control.released.lock().unwrap(), ["lease-9"]);
+    assert!(is_process_alive(processes[0]), "the running one was ended");
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
 }
 
 /// One driver cannot be started, one worker left an unreadable journal, and the running driver
@@ -372,9 +383,9 @@ async fn a_refused_allocation_does_not_keep_the_next_from_starting() {
     running.await.unwrap().unwrap();
 }
 
-/// The node agent cannot go on without its own state, and says which file it is about.
+/// The node agent cannot go on without its own state.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_unusable_state_directory_ends_the_service_and_is_named() {
+async fn a_failed_service_ends_its_runs_and_names_the_unusable_file() {
     let Node {
         service, directory, ..
     } = node(ACTIVE, Duration::from_secs(600), Duration::from_secs(1));

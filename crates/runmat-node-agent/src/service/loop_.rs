@@ -16,9 +16,9 @@ use super::clock_observer::{
 };
 use super::retirement::{self, PendingRetirementRecord};
 use crate::allocation::{
-    prepare as prepare_sandbox, prepare_endpoint_identity, retired_encrypted_receipts,
-    validate_active, validate_allocation_set, validate_offer, AllocationLaunchContext,
-    AllocationProcesses, DrainState, WorkerRetirementScope,
+    fitting, prepare as prepare_sandbox, prepare_endpoint_identity, retired_encrypted_receipts,
+    validate_active, validate_offer, AllocationLaunchContext, AllocationProcesses, DrainState,
+    WorkerRetirementScope,
 };
 use crate::enrollment::{decode_secret, CredentialStore, NodeCredential, OwnedCredentialStore};
 use crate::{inventory, own_state, AgentConfig, AgentError, AgentResult};
@@ -153,9 +153,12 @@ impl NodeAgentService {
 
     /// Log a fault that concerns one allocation. The other runs of the node go on.
     fn report_fault(&mut self, allocation_id: &str, what: &str, error: &AgentError) {
-        let fault = format!("{what}: {error}");
+        let mut fault = format!("{what}: {error}");
+        let line = format!("allocation {allocation_id}: {fault}");
+        // The free disk space differs each time, so other numbers alone are no new fault.
+        fault.retain(|character| !character.is_ascii_digit());
         if self.faults.get(allocation_id) != Some(&fault) {
-            eprintln!("allocation {allocation_id}: {fault}");
+            eprintln!("{line}");
             self.faults.insert(allocation_id.to_owned(), fault);
         }
     }
@@ -288,7 +291,6 @@ impl NodeAgentService {
             .fence_stale(&allocations, now_millis, &mut prepare)
             .await?;
         self.record_retired(stale)?;
-        validate_allocation_set(&allocations, &inventory, now_millis)?;
         let mut released_this_pass = BTreeSet::new();
         let state_directory = &self.config.state_directory;
         let maximum_allocations = self.config.maximum_allocations;
@@ -368,16 +370,31 @@ impl NodeAgentService {
                 .finish_drain(&heartbeat, clock_response.open_observer_count)
                 .await;
         }
-        for allocation in &allocations {
+        let still_listed = allocations
+            .iter()
+            .filter(|allocation| !released_this_pass.contains(&allocation.id))
+            .cloned()
+            .collect::<Vec<_>>();
+        let (allocations, refused) = fitting(
+            &still_listed,
+            |allocation| {
+                self.processes.contains(&allocation.id)
+                    || self.launched_worker_leases.contains_key(&allocation.id)
+                    || self.pending_release.contains_key(&allocation.id)
+                    || self.uncertain_starts.contains(&allocation.id)
+            },
+            &inventory,
+            now_millis,
+        );
+        for (allocation, error) in refused {
+            self.report_fault(&allocation.id, "it does not fit this node", &error);
+            self.give_back(&heartbeat, allocation, &error).await?;
+        }
+        for &allocation in &allocations {
             if self.occupied_allocation_slots() >= self.config.maximum_allocations {
                 break;
             }
-            if allocation.state != "active"
-                || self.processes.contains(&allocation.id)
-                || self.uncertain_starts.contains(&allocation.id)
-                || released_this_pass.contains(&allocation.id)
-                || self.pending_release.contains_key(&allocation.id)
-            {
+            if allocation.state != "active" {
                 continue;
             }
             let spawn_evidence = ProcessSpawnEvidence::default();
@@ -407,18 +424,18 @@ impl NodeAgentService {
             if self.occupied_allocation_slots() >= self.config.maximum_allocations {
                 break;
             }
-            if allocation.state != "offered" || released_this_pass.contains(&allocation.id) {
+            if allocation.state != "offered" {
                 continue;
             }
             let accepted = self
-                .accept(&allocation, &heartbeat, &inventory, now_millis)
+                .accept(allocation, &heartbeat, &inventory, now_millis)
                 .await;
             if let Err(error) = accepted {
                 if concerns_the_node(&error) {
                     return Err(error);
                 }
                 self.report_fault(&allocation.id, "it was not accepted", &error);
-                self.give_back(&heartbeat, &allocation, &error).await?;
+                self.give_back(&heartbeat, allocation, &error).await?;
             }
         }
         Ok(())

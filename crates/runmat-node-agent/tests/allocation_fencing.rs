@@ -9,7 +9,7 @@ use runmat_execution::Digest;
 use runmat_execution_transport_native::control::{
     AllocationRole, NodeAllocation, NodeInventory, ResourceRequest,
 };
-use runmat_node_agent::allocation::{prepare, validate_allocation_set, validate_offer};
+use runmat_node_agent::allocation::{fitting, prepare, validate_offer};
 
 #[test]
 fn stale_and_inventory_incompatible_offers_fail_before_sandbox_creation() {
@@ -130,7 +130,67 @@ fn concurrent_allocations_cannot_use_two_views_of_one_physical_device() {
         })
         .collect::<Vec<_>>();
 
-    assert!(validate_allocation_set(&allocations, &inventory, 100).is_err());
+    // The first one stays, whether it runs already or comes first in the list.
+    for running in ["lease-0", "none"] {
+        let runs = |allocation: &NodeAllocation| allocation.id == running;
+        let (new, refused) = fitting(&allocations, runs, &inventory, 100);
+        assert_eq!(new.len(), usize::from(running == "none"));
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].0.id, allocations[1].id);
+        let reason = refused[0].1.to_string();
+        assert!(reason.contains("1 GPU(s), and others hold 1"), "{reason}");
+    }
+}
+
+#[test]
+fn new_allocations_are_taken_in_order_beside_the_running_ones() {
+    let inventory = NodeInventory {
+        cpu_millicores: 8_000,
+        memory_bytes: 8 << 30,
+        scratch_bytes: 1 << 30,
+        ..inventory()
+    };
+    let sized = |id: &str, cores: u64, gibibytes: u64| {
+        let mut allocation = allocation();
+        allocation.id = id.into();
+        allocation.resources.cpu_millicores = cores * 1_000;
+        allocation.resources.memory_bytes = gibibytes << 30;
+        allocation
+    };
+    let allocations = [
+        sized("too many cores", 6, 1),
+        sized("fits", 4, 2),
+        sized("too much memory", 1, 4),
+        sized("fits as well", 1, 1),
+        sized("runs", 3, 3),
+        // Listed twice: neither started nor returned a second time.
+        sized("fits", 1, 1),
+    ];
+    let runs = |allocation: &NodeAllocation| allocation.id == "runs";
+    let (new, refused) = fitting(&allocations, runs, &inventory, 100);
+    let new = new.iter().map(|new| new.id.as_str()).collect::<Vec<_>>();
+    assert_eq!(new, ["fits", "fits as well"]);
+    let refused = refused
+        .iter()
+        .map(|(allocation, reason)| (allocation.id.as_str(), reason.to_string()))
+        .collect::<Vec<_>>();
+    assert_eq!(refused.len(), 2);
+    assert_eq!(refused[0].0, "too many cores");
+    let cores = "it asks for 6.0 cores, others hold 3.0, and this node has 8.0";
+    assert!(refused[0].1.ends_with(cores), "{refused:?}");
+    assert_eq!(refused[1].0, "too much memory");
+    let memory = "it asks for 4.0 GiB of memory, others hold 5.0, and this node has 8.0";
+    assert!(refused[1].1.ends_with(memory), "{refused:?}");
+    // The node has become too small for what runs: that goes on, and nothing new starts.
+    let small = NodeInventory {
+        cpu_millicores: 1_000,
+        ..inventory
+    };
+    let (new, refused) = fitting(&allocations, runs, &small, 100);
+    assert!(new.is_empty());
+    assert!(refused
+        .iter()
+        .all(|(allocation, _)| allocation.id != "runs"));
 }
 
 fn inventory() -> NodeInventory {
