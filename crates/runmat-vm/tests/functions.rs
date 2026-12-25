@@ -1940,6 +1940,13 @@ fn dynamic_workspace_eval_mutates_and_reads_current_vm_workspace() {
         [first, second] = eval('split_value(dyn_y)');
         assert(first == 42 && second == 2 && dyn_x == 41);
 
+        flag = false;
+        mask = false(3, 1);
+        assert(~flag && isequal(size(mask), [3 1]) && ~any(mask));
+        eval('false = [4 9];');
+        shadow = false;
+        assert(isequal(shadow, [4 9]) && false(2) == 9);
+
         function [x, count] = split_value(x)
             count = nargout;
         end

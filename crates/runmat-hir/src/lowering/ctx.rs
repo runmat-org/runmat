@@ -3175,12 +3175,18 @@ impl LoweringCtx {
             AstExpr::Ident(name, _) => {
                 if let Some(binding) = self.binding_for_read(name, span) {
                     HirExprKind::Binding(binding)
-                } else if self.current_scope().external_bindings_visible
-                    && runmat_builtins::builtin_constant_catalog_entry_by_name(name).is_some()
+                } else if runmat_builtins::builtin_constant_catalog_entry_by_name(name).is_some()
+                    && !self.current_scope().external_bindings_visible
                 {
-                    HirExprKind::Binding(self.define_external_binding_for_read(name, span))
-                } else if runmat_builtins::builtin_constant_catalog_entry_by_name(name).is_some() {
                     HirExprKind::Constant(SymbolName(name.clone()))
+                } else if runmat_builtins::builtin_constant_catalog_entry_by_name(name).is_some()
+                    && !runmat_builtins::builtin_catalog_entry_by_name(name)
+                        .is_some_and(|entry| entry.descriptor.accepts_input_count(0))
+                {
+                    // Callable constants use the workspace-first call path below.
+                    // Creating a lexical slot for a bare read would turn a later
+                    // constructor call such as false(m,n) into scalar indexing.
+                    HirExprKind::Binding(self.define_external_binding_for_read(name, span))
                 } else if let Some(class_name) =
                     self.resolve_imported_static_property_target(name, span)?
                 {
