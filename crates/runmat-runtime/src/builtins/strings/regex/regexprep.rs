@@ -64,10 +64,12 @@ fn with_builtin_context(mut err: RuntimeError) -> RuntimeError {
 
 #[runtime_builtin(
     name = "regexprep",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::strings::regex::regexprep"
 )]
 async fn regexprep_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
     subject: Value,
     pattern: Value,
     replacement: Value,
@@ -126,7 +128,7 @@ async fn regexprep_builtin(
         let mut current = original.to_owned();
         if let Some(sequence) = plan.get(idx) {
             for compiled in sequence {
-                current = compiled.apply(&current, &options)?;
+                current = compiled.apply(runtime.as_ref(), &current, &options).await?;
             }
         }
         results.push(StringElement::text(current));
@@ -601,7 +603,66 @@ enum ReplacementPart {
     Name(String),
     Before,
     After,
-    Case { upper: bool, index: usize },
+    Call {
+        name: String,
+        arguments: Vec<CaptureRef>,
+    },
+    InvalidExpression(String),
+}
+
+enum CaptureRef {
+    Number(usize),
+    Name(String),
+}
+
+impl CaptureRef {
+    fn parse(token: &str) -> Option<Self> {
+        let token = token.trim().strip_prefix('$')?;
+        if let Some(name) = token.strip_prefix('<').and_then(|s| s.strip_suffix('>')) {
+            return Some(Self::Name(name.to_owned()));
+        }
+        token.parse().ok().map(Self::Number)
+    }
+
+    fn text<'a>(&self, caps: &Captures<'a>) -> &'a str {
+        match self {
+            Self::Number(n) if *n < caps.len() => caps.get(*n),
+            Self::Number(_) => None,
+            Self::Name(name) => caps.name(name),
+        }
+        .map_or("", |m| m.as_str())
+    }
+}
+
+impl ReplacementPart {
+    // Parse capture references as data. Never splice matched text into source.
+    fn expression(expr: &str) -> Self {
+        let invalid = || Self::InvalidExpression(expr.to_owned());
+        let Some((name, args)) = expr
+            .trim()
+            .strip_suffix(')')
+            .and_then(|s| s.split_once('('))
+        else {
+            return invalid();
+        };
+        let name = name.trim();
+        if !name.starts_with(char::is_alphabetic)
+            || !name.chars().all(|c| c.is_alphanumeric() || c == '_')
+        {
+            return invalid();
+        }
+        let Some(arguments) = args
+            .split(',')
+            .map(CaptureRef::parse)
+            .collect::<Option<Vec<_>>>()
+        else {
+            return invalid();
+        };
+        Self::Call {
+            name: name.to_owned(),
+            arguments,
+        }
+    }
 }
 
 impl ReplacementTemplate {
@@ -641,18 +702,12 @@ impl ReplacementTemplate {
                     };
                     let name = &raw[1..end];
                     consumed = end + 1;
-                    match [("upper($", true), ("lower($", false)]
-                        .into_iter()
-                        .find_map(|(prefix, upper)| {
-                            let index =
-                                name.strip_prefix(prefix)?.strip_suffix(')')?.parse().ok()?;
-                            Some(Case { upper, index })
-                        }) {
-                        Some(case) if open == b'{' => case,
-                        _ => name
-                            .parse()
+                    if open == b'{' && name.contains('(') {
+                        ReplacementPart::expression(name)
+                    } else {
+                        name.parse()
                             .map(Index)
-                            .unwrap_or_else(|_| Name(name.to_string())),
+                            .unwrap_or_else(|_| Name(name.to_owned()))
                     }
                 }
                 _ => {
@@ -672,13 +727,14 @@ impl ReplacementTemplate {
         Self(parts.into())
     }
 
-    fn expand(
+    async fn expand(
         &self,
+        runtime: Option<&crate::context::RuntimeContext>,
         caps: &Captures<'_>,
         subject: &str,
         span: std::ops::Range<usize>,
         preserve_case: bool,
-    ) -> String {
+    ) -> BuiltinResult<String> {
         use ReplacementPart::*;
         let mut out = String::new();
         for part in self.0.iter() {
@@ -696,22 +752,70 @@ impl ReplacementTemplate {
                         out.push_str(group.as_str());
                     }
                 }
-                Case { upper, index } => {
-                    if let Some(group) = (*index < caps.len()).then(|| caps.get(*index)).flatten() {
-                        if *upper {
-                            out.push_str(&group.as_str().to_uppercase());
+                InvalidExpression(expr) => {
+                    return Err(runtime_error_for(format!(
+                        "regexprep: unsupported replacement expression {expr}"
+                    )))
+                }
+                Call { name, arguments } => {
+                    let target = match runtime {
+                        Some(rt) => match rt.service_ports().workspace() {
+                            Some(ws) => ws.try_lookup_with_context(rt, name)?,
+                            None => None,
+                        },
+                        None => None,
+                    };
+                    if target.is_none()
+                        && arguments.len() == 1
+                        && matches!(name.as_str(), "upper" | "lower")
+                    {
+                        let text = arguments[0].text(caps);
+                        out.push_str(&if name == "upper" {
+                            text.to_uppercase()
                         } else {
-                            out.push_str(&group.as_str().to_lowercase());
-                        }
+                            text.to_lowercase()
+                        });
+                        continue;
                     }
+                    let target =
+                        target.unwrap_or_else(|| Value::FunctionHandle(name.as_str().into()));
+                    if !matches!(
+                        target,
+                        Value::FunctionHandle(_)
+                            | Value::ExternalFunctionHandle(_)
+                            | Value::BoundFunctionHandle(_)
+                            | Value::Closure(_)
+                    ) {
+                        return Err(runtime_error_for(format!(
+                            "regexprep: {name} must be callable"
+                        )));
+                    }
+                    let args = arguments
+                        .iter()
+                        .map(|arg| Value::CharArray(CharArray::literal(arg.text(caps))))
+                        .collect();
+                    let result = Box::pin(crate::call::feval::invoke(
+                        runtime,
+                        Some(1),
+                        target,
+                        args,
+                        None,
+                    ))
+                    .await?
+                    .try_into_single()?;
+                    let value = extract_string(result.value())?;
+                    let text = value.as_ref().and_then(|v| v.as_str()).ok_or_else(|| {
+                        runtime_error_for("regexprep: replacement callback must return scalar text")
+                    })?;
+                    out.push_str(text);
                 }
             }
         }
-        if preserve_case {
+        Ok(if preserve_case {
             apply_preserve_case(&subject[span], &out)
         } else {
             out
-        }
+        })
     }
 }
 
@@ -739,8 +843,13 @@ impl CompiledReplacement {
         Ok(Self { regex, template })
     }
 
-    fn apply(&self, text: &str, options: &RegexprepOptions) -> BuiltinResult<String> {
-        replace_with_policy(text, &self.regex, &self.template, options)
+    async fn apply(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        text: &str,
+        options: &RegexprepOptions,
+    ) -> BuiltinResult<String> {
+        replace_with_policy(runtime, text, &self.regex, &self.template, options).await
     }
 }
 
@@ -872,7 +981,8 @@ fn build_plan(
     }
 }
 
-fn replace_with_policy(
+async fn replace_with_policy(
+    runtime: Option<&crate::context::RuntimeContext>,
     text: &str,
     regex: &Regex,
     template: &ReplacementTemplate,
@@ -896,8 +1006,15 @@ fn replace_with_policy(
             continue;
         }
         output.push_str(&text[last..mat.start()]);
-        let replacement =
-            template.expand(&caps, text, mat.start()..mat.end(), options.preserve_case);
+        let replacement = template
+            .expand(
+                runtime,
+                &caps,
+                text,
+                mat.start()..mat.end(),
+                options.preserve_case,
+            )
+            .await?;
         output.push_str(&replacement);
         last = mat.end();
         replaced += 1;
@@ -1147,6 +1264,7 @@ pub(crate) mod tests {
         rest: Vec<Value>,
     ) -> BuiltinResult<Value> {
         futures::executor::block_on(regexprep_builtin(
+            None,
             subject,
             pattern,
             replacement,

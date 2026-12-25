@@ -30,3 +30,15 @@ fn compiled_ordinal_edges_do_not_collapse_wide_uint64_boundaries() {
     )
     .expect("compiled exact ordinal edges");
 }
+
+#[test]
+fn compiled_replacements_pass_matches_to_local_handles_as_text() {
+    execute_source(
+        r#"prefix = 'id:';
+        label = @(x) [prefix x];
+        out = regexprep('a.1 b.2','(?<key>[a-z]\.\d)','${label($<key>)}');
+        assert(strcmp(out, 'id:a.1 id:b.2'));
+        assert(strcmp(regexprep('o''clock','.+','${label($0)}'), 'id:o''clock'));"#,
+    )
+    .expect("replacement callback with captured state");
+}
