@@ -1080,6 +1080,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "datenum",
+        "calendarDuration",
         "fixed.interp1",
         "fixed.interp2",
         "fixed.interp3",
@@ -1187,6 +1189,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "datenum" => inputs <= 6 && outputs <= 1,
+                    "calendarDuration" => matches!(inputs, 0 | 1 | 3..=6) && outputs <= 1,
                     "fixed.interp1" => (2..=5).contains(&inputs) && outputs <= 1,
                     "fixed.interp2" => (3..=7).contains(&inputs) && outputs <= 1,
                     "fixed.interp3" => (4..=9).contains(&inputs) && outputs <= 1,

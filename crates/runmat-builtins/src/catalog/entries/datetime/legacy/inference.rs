@@ -209,7 +209,12 @@ fn check_text_options(request: &CallRequest, diagnostics: &mut Vec<InferenceDiag
 pub(super) fn datenum(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let args = &request.arguments;
-    check_arity(request, entry, args.len() <= 6, &mut diagnostics);
+    check_arity(
+        request,
+        entry,
+        entry.descriptor.accepts_input_count(args.len()),
+        &mut diagnostics,
+    );
     let shape = match args.len() {
         0 => ShapeFact::Scalar,
         1 => {

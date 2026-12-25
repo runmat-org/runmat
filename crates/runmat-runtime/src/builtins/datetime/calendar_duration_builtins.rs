@@ -24,7 +24,10 @@ pub(super) async fn calendar_duration_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    if !matches!(args.len(), 0 | 1 | 3..=6) {
+    if !runmat_builtins::CALENDARDURATION_CATALOG_ENTRY
+        .descriptor
+        .accepts_input_count(args.len())
+    {
         return Err(datetime_error(
             "calendarDuration: expected no input, a component matrix, or Y/M/D[/H/M/S] components",
         ));

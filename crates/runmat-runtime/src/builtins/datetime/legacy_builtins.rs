@@ -55,7 +55,11 @@ pub(super) async fn datenum_builtin(
             &args[0],
             Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
         );
-    if !formatted && !matches!(args.len(), 0 | 1 | 3..=6) {
+    if !runmat_builtins::DATENUM_CATALOG_ENTRY
+        .descriptor
+        .accepts_input_count(args.len())
+        || (args.len() == 2 && !formatted)
+    {
         return Err(datetime_error(
             "datenum: expected datetime, text, date vector, or Y/M/D components",
         ));

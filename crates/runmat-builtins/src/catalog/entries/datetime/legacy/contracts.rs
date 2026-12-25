@@ -252,6 +252,16 @@ pub(super) const DATENUM: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &SERIAL_OUT,
         },
         BuiltinSignatureDescriptor {
+            label: "DateNumber = datenum(Y,M,D,H)",
+            inputs: COMPONENTS_SIX.split_at(4).0,
+            outputs: &SERIAL_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateNumber = datenum(Y,M,D,H,MI)",
+            inputs: COMPONENTS_SIX.split_at(5).0,
+            outputs: &SERIAL_OUT,
+        },
+        BuiltinSignatureDescriptor {
             label: "DateNumber = datenum(Y,M,D,H,MI,S)",
             inputs: &COMPONENTS_SIX,
             outputs: &SERIAL_OUT,

@@ -115,7 +115,7 @@ fn component_shape(request: &CallRequest) -> ShapeFact {
 pub(super) fn constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if !matches!(count, 0 | 1 | 3..=6) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CALENDAR-DURATION-ARITY",
             "calendarDuration expects no arguments, one input matrix, or three to six components",

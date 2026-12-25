@@ -131,6 +131,16 @@ pub(super) const CALENDARDURATION: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &DURATION_OUTPUT,
         },
         BuiltinSignatureDescriptor {
+            label: "C = calendarDuration(Y,M,D,H)",
+            inputs: COMPONENTS.split_at(4).0,
+            outputs: &DURATION_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "C = calendarDuration(Y,M,D,H,MI)",
+            inputs: COMPONENTS.split_at(5).0,
+            outputs: &DURATION_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
             label: "C = calendarDuration(Y,M,D,H,MI,S)",
             inputs: &COMPONENTS,
             outputs: &DURATION_OUTPUT,
