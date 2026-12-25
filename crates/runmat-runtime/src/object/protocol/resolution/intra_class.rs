@@ -23,6 +23,23 @@ pub(super) fn uses_builtin_indexing(
         {
             return Ok(false);
         }
+        // A method inherited from a common base can index a sibling object.
+        // Its frame belongs to the original concrete class. Resolve the peer's
+        // own indexing hooks instead of granting it the active receiver's bypass.
+        if access
+            .selected_receiver_class
+            .as_ref()
+            .is_some_and(|class| class != receiver)
+            && owner.role == runmat_types::ClassMethodRole::Ordinary
+            && selected.is_some_and(|facts| {
+                facts.class() == receiver
+                    && !facts
+                        .method(&owner.method)
+                        .is_some_and(|method| method.is_sealed)
+            })
+        {
+            return Ok(false);
+        }
         if access.caller_class.as_ref() != Some(&owner.declaring_class)
             || access.caller_method.as_ref() != Some(&owner.method)
             || !selected.is_some_and(|facts| {
@@ -40,8 +57,9 @@ pub(super) fn uses_builtin_indexing(
                                                     &runmat_types::standard::MIXIN_HETEROGENEOUS
                                                         .owned(),
                                                 )
-                                                // Scalar peers can inherit the same body without
-                                                // sealing it. Admission above excludes overrides.
+                                                && facts
+                                                    .method(&owner.method)
+                                                    .is_some_and(|method| method.is_sealed)
                                                 && super::same_method_lease(
                                                     receiver_binding,
                                                     active,
