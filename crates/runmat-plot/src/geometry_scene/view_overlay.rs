@@ -9,6 +9,8 @@
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
+use crate::core::Camera;
+
 /// One named group of items. Setting a layer replaces all its items; an empty layer is removed.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -268,6 +270,20 @@ pub struct ViewOverlayProjector {
 }
 
 impl ViewOverlayProjector {
+    /// Projects with `camera` into a view of `viewport` CSS px. The model is drawn with the view's own
+    /// aspect ratio, but the camera still holds the previous frame's (a new camera: 16:9) while the
+    /// overlay is laid out, so the ratio comes from the view.
+    pub fn for_view(camera: &Camera, viewport: [f32; 2]) -> Self {
+        let mut camera = camera.clone();
+        if viewport[0] > 0.0 && viewport[1] > 0.0 {
+            camera.update_aspect_ratio(viewport[0] / viewport[1]);
+        }
+        Self {
+            view_projection: camera.view_proj_matrix(),
+            viewport,
+        }
+    }
+
     fn screen_of(&self, clip: Vec4) -> Vec2 {
         let ndc = clip.truncate() / clip.w;
         Vec2::new(

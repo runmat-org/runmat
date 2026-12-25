@@ -36,6 +36,34 @@ fn projector() -> ViewOverlayProjector {
     }
 }
 
+/// The camera a frame starts with can hold another view's ratio: the last frame's, or a new camera's.
+#[test]
+fn a_view_projects_with_its_own_ratio_whatever_the_camera_holds() {
+    let point = [1.0, 0.5, -0.5];
+    for viewport in [[576.0, 784.0], [900.0, 400.0]] {
+        let mut right = Camera::new();
+        right.aspect_ratio = viewport[0] / viewport[1];
+        right.mark_dirty();
+        let expected = ViewOverlayProjector {
+            view_projection: right.view_proj_matrix(),
+            viewport,
+        }
+        .point(ViewOverlaySpace::World, point)
+        .unwrap();
+        for held in [16.0 / 9.0, 0.5, viewport[0] / viewport[1]] {
+            let mut camera = Camera::new();
+            camera.update_aspect_ratio(held);
+            let got = ViewOverlayProjector::for_view(&camera, viewport)
+                .point(ViewOverlaySpace::World, point)
+                .unwrap();
+            assert!(
+                (got - expected).length() < 0.01,
+                "{viewport:?} from {held}: {got} instead of {expected}"
+            );
+        }
+    }
+}
+
 #[test]
 fn layers_parse_from_the_desktop_json() {
     let json = r#"{

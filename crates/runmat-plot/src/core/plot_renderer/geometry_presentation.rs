@@ -75,8 +75,7 @@ impl PlotRenderer {
         if viewport_size[0] <= 0.0 || viewport_size[1] <= 0.0 {
             return Vec::new();
         }
-        let mut camera = self.camera().clone();
-        let view_projection = camera.view_proj_matrix();
+        let view_projection = self.view_overlay_projector(viewport_size).view_projection;
         self.geometry_presentation
             .region_annotations
             .iter()
@@ -147,8 +146,7 @@ impl PlotRenderer {
         {
             return Vec::new();
         }
-        let mut camera = self.camera().clone();
-        let view_projection = camera.view_proj_matrix();
+        let view_projection = self.view_overlay_projector(viewport_size).view_projection;
         self.geometry_presentation
             .dimensions
             .iter()
@@ -234,11 +232,7 @@ impl PlotRenderer {
         &self,
         viewport: [f32; 2],
     ) -> crate::geometry_scene::ViewOverlayProjector {
-        let mut camera = self.camera().clone();
-        crate::geometry_scene::ViewOverlayProjector {
-            view_projection: camera.view_proj_matrix(),
-            viewport,
-        }
+        crate::geometry_scene::ViewOverlayProjector::for_view(self.camera(), viewport)
     }
     /// The topmost overlay item with an id within `tolerance_px` of `at`, in a view of `viewport` CSS px.
     pub fn pick_view_overlay(

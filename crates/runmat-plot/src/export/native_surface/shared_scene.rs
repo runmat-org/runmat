@@ -132,7 +132,7 @@ impl NativeSurfaceRenderContext {
         Ok(pixels)
     }
 
-    fn prepare_geometry_scene(
+    pub(super) fn prepare_geometry_scene(
         &mut self,
         scene: &Arc<GeometryScene>,
         camera: Option<&Camera>,
