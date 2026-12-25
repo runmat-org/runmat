@@ -1332,7 +1332,6 @@ fn mode_located_output_checks_and_runs_with_one_frequency_per_mode() {
     assert_eq!(ceiling["evidence"]["value"].as_f64(), Some(frequencies[1]));
 }
 
-/// The measured value of a passed assessment.
 /// A value sampled at one point is assessed like a peak: the bending stress on the top face of
 /// the public cantilever, 100 mm from the support, against M c / I, and a verdict either way.
 #[test]
@@ -1361,6 +1360,65 @@ fn a_point_sample_is_assessed_on_the_cantilever() {
     assert!(status.eq_ignore_ascii_case("failed"), "{ceiling}");
 }
 
+/// Copper on steel, joined with shared mesh nodes and pulled apart: at a point of the joint each
+/// part has its own stress. Without a limit the run gives a value; with one it stops, names both
+/// parts and leaves no verdict.
+#[test]
+fn a_limit_on_a_point_between_two_parts_stops_and_names_them() {
+    let temp = TempDir::new().unwrap();
+    let examples = repository_fixture(&temp).join("docs/simulation/examples");
+    let source = fs::read_to_string(examples.join("two-material-conduction.fea")).unwrap();
+    let geometry_and_mesh = &source
+        [source.find("geometry stack").unwrap()..source.find("model stacked_conduction").unwrap()];
+    fs::write(
+        examples.join("pulled.materials.module"),
+        concat!(
+            "material copper = { mass_density = 8960 kg/m^3\n",
+            "    elastic = { youngs_modulus = 110 GPa, poisson_ratio = 0.34 } }\n",
+            "material steel = { mass_density = 7850 kg/m^3\n",
+            "    elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 } }\n",
+        ),
+    )
+    .unwrap();
+    let study = |limit: &str| {
+        format!(
+            r#"import {{ copper, steel }} from "./pulled.materials.module"
+{geometry_and_mesh}
+model pulled {{
+    assign material.copper to geometry.stack.region.copper
+    assign material.steel to geometry.stack.region.steel
+    constraint held {{ structural.fixed {{ target = geometry.stack.region.cold_face }} }}
+    load pull {{ traction on geometry.stack.region.hot_face = [0, 0, 100] MPa }}
+    load_case service {{ include load.pull }}
+}}
+study pulled {{
+    geometry = geometry.stack
+    mesh = mesh.stack
+    model = model.pulled
+    analysis static {{ structural static {{}} }}
+    output joint_stress = interpolate(analysis.static.field.element.von_mises_stress, at = [10 mm, 10 mm, 10 mm])
+    {limit}
+}}
+"#
+        )
+    };
+    let path = "docs/simulation/examples/pulled.fea";
+    let run = |limit: &str| {
+        fs::write(examples.join("pulled.fea"), study(limit)).unwrap();
+        runmat_from_repository(&temp, &["run", path, "--json"])
+    };
+    let without = run("");
+    let stderr = String::from_utf8_lossy(&without.stderr).into_owned();
+    assert!(without.status.success(), "{stderr}");
+    let with = run("assessment joint { value = output.joint_stress; maximum = 900 MPa; evidence = authored_samples }");
+    let stderr = String::from_utf8_lossy(&with.stderr).into_owned();
+    assert!(!with.status.success(), "{stderr}");
+    for part in ["`joint` judges `joint_stress`", "`copper`", "`steel`"] {
+        assert!(stderr.contains(part), "{part} in {stderr}");
+    }
+}
+
+/// The measured value of a passed assessment.
 fn passed_assessment(payload: &Value, id: &str) -> f64 {
     let assessment = payload["assessments"]
         .as_array()

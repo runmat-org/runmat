@@ -11,6 +11,7 @@ mod flow;
 mod identity;
 mod neighbors;
 mod point_location;
+pub(crate) use point_location::PartAtPoint;
 pub(crate) mod quadrature;
 mod resources;
 mod solid_integration;

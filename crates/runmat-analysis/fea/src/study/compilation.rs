@@ -202,6 +202,7 @@ pub fn compile_analysis_study(
         materials,
     })?;
     let mut model = realize_formulation_properties(realized, mesh)?;
+    assessed_point::refuse_between_parts(&study.assessments, &study.outputs, &model, mesh)?;
     heat_rate::distribute_heat_rate_sources(&mut model, mesh)?;
     let properties = compile_study_properties(&model, mesh)?;
     let compiled = CompiledAnalysisStudy {
@@ -400,8 +401,16 @@ pub enum AnalysisStudyCompilationError {
         excitation_id: String,
         reason: String,
     },
+    #[error("assessment `{assessment_id}` judges `{output_id}` at a point on the border of {parts}, where each part has its own value; {advice}")]
+    AssessedPointBetweenParts {
+        assessment_id: String,
+        output_id: String,
+        parts: String,
+        advice: &'static str,
+    },
 }
 
+mod assessed_point;
 mod heat_rate;
 
 #[cfg(test)]

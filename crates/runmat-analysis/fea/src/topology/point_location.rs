@@ -4,6 +4,15 @@ use super::{quadrature::volume_shape, AnalysisProjection, ProjectedElement, Volu
 
 const MAXIMUM_NEWTON_ITERATIONS: usize = 32;
 const REFERENCE_TOLERANCE: f64 = 1.0e-10;
+/// A node with a smaller shape-function weight doesn't contribute to the value at a point.
+const NEGLIGIBLE_WEIGHT: f64 = 1.0e-9;
+
+/// One part at a point: an element of it that contains the point, and the mesh nodes the value
+/// there depends on, in ascending order.
+pub(crate) struct PartAtPoint<'a> {
+    pub(crate) element: &'a ProjectedElement,
+    pub(crate) nodes: Vec<usize>,
+}
 
 impl AnalysisProjection {
     /// Locate a physical point in the canonical solid topology and derive the exact interpolation
@@ -64,6 +73,37 @@ impl AnalysisProjection {
             shape_values: weights,
         }))
     }
+
+    /// The parts that contain a physical point, each once: one part inside it, several where they
+    /// meet, none outside the solid.
+    pub(crate) fn parts_at_point(
+        &self,
+        position_m: [f64; 3],
+    ) -> Result<Vec<PartAtPoint<'_>>, super::AnalysisProjectionError> {
+        let mut parts = Vec::<PartAtPoint<'_>>::new();
+        for element in &self.elements {
+            super::storage::check_cancelled()?;
+            if parts
+                .iter()
+                .any(|part| part.element.region_id == element.region_id)
+            {
+                continue;
+            }
+            if let Some(shape_values) = locate_in_element(self, element, position_m)? {
+                let mut nodes = element
+                    .node_indices
+                    .iter()
+                    .zip(shape_values)
+                    .filter(|(_, weight)| weight.abs() > NEGLIGIBLE_WEIGHT)
+                    .map(|(&node, _)| node)
+                    .collect::<Vec<_>>();
+                nodes.sort_unstable();
+                parts.push(PartAtPoint { element, nodes });
+            }
+        }
+        Ok(parts)
+    }
+
     /// Requested output heap; trial geometry and ownership use fixed stack storage.
     pub fn volume_point_location_resident_bytes(
         &self,
