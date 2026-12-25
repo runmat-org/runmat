@@ -62,26 +62,19 @@ impl Drc {
                 }
                 let gap = p.prim.gap(&np.prim);
                 if super::short_of(gap, req) {
-                    let (rule, source) = rules.pair_origin(o, np.owner, props::CLEARANCE);
-                    if same_footprint && req == 1 {
-                        let mut f = clearance_finding(
-                            vec![o, np.owner],
-                            shared,
-                            p.prim.anchor(),
-                            gap,
-                            0,
-                            rule,
-                            source,
-                        );
-                        f.message = "pads of one footprint on different nets touch".into();
-                        found.push(f);
-                        return;
-                    }
                     let at = if (p.owner, p.sub) < (np.owner, np.sub) {
                         p.prim.anchor()
                     } else {
                         np.prim.anchor()
                     };
+                    let (rule, source) = rules.pair_origin(o, np.owner, props::CLEARANCE);
+                    if same_footprint && req == 1 {
+                        let mut f =
+                            clearance_finding(vec![o, np.owner], shared, at, gap, 0, rule, source);
+                        f.message = "pads of one footprint on different nets touch".into();
+                        found.push(f);
+                        return;
+                    }
                     found.push(clearance_finding(
                         vec![o, np.owner],
                         shared,

@@ -304,3 +304,15 @@ fn a_pending_net_change_lists_the_copper_the_net_has_now() {
     let now = impact(session.index().unwrap(), renamed);
     assert_eq!(now, impact(&whole, renamed));
 }
+
+#[test]
+fn pads_that_touch_are_marked_at_the_same_one() {
+    let (mut session, mut files) = open(|t| t);
+    // The first two-pad package's first pad goes onto its second, a little past it.
+    let line = |x: &str| format!("at = [{x}, 0] mm, layers = smd }}");
+    retype(&mut session, &mut files, &line("-0.3775"), &line("0.6"));
+    let whole = fresh(&files);
+    let touching = rows(&whole, "clearance");
+    assert!(!touching.is_empty(), "the pads touch");
+    assert_eq!(rows(board(&session), "clearance"), touching);
+}
