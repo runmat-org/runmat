@@ -97,14 +97,10 @@ const MEDIAN_INPUTS_A_NANFLAG_AXES: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-const MEDIAN_INPUTS_A_WEIGHTS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "A",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Input array.",
-    },
+const MEDIAN_INPUTS_A_WEIGHTS: [BuiltinParamDescriptor; 5] = [
+    MEDIAN_INPUTS_A[0],
+    MEDIAN_INPUTS_A_AXES[1],
+    MEDIAN_INPUTS_A_NANFLAG[1],
     BuiltinParamDescriptor {
         name: "Weights",
         ty: BuiltinParamType::StringScalar,

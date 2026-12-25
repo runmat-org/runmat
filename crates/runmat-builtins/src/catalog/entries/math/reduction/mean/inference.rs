@@ -5,6 +5,20 @@ use runmat_types::{
     NumericClass, NumericDomain, NumericFact, ResidencyFact, StorageFact, ValueFact, ValueKindFact,
 };
 
+fn repeated_missing_flag(request: &CallRequest) -> bool {
+    use super::super::support::MeanControl;
+    request
+        .literals
+        .literal_args
+        .iter()
+        .take(request.arguments.len())
+        .skip(1)
+        .filter_map(MeanControl::from_literal)
+        .filter(|option| matches!(option, MeanControl::Missing(_)))
+        .nth(1)
+        .is_some()
+}
+
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let output = match request.arguments.first() {
@@ -12,6 +26,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             diagnostics.push(InferenceDiagnostic::error(
                 "RM.MEAN.INVALID_ARGUMENT",
                 "mean requires numerical input data",
+            ));
+            ValueFact::unknown(DynamicReason::RuntimeValue)
+        }
+        Some(_)
+            if !entry
+                .descriptor
+                .accepts_input_count(request.arguments.len()) =>
+        {
+            diagnostics.push(InferenceDiagnostic::error(
+                "RM.MEAN.INVALID_ARGUMENT",
+                "mean: too many input arguments",
+            ));
+            ValueFact::unknown(DynamicReason::RuntimeValue)
+        }
+        Some(_) if repeated_missing_flag(request) => {
+            diagnostics.push(InferenceDiagnostic::error(
+                "RM.MEAN.INVALID_ARGUMENT",
+                "mean: multiple missing-value flags",
             ));
             ValueFact::unknown(DynamicReason::RuntimeValue)
         }
@@ -26,6 +58,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 }
 
 pub(super) fn infer_fusion_fact(request: &CallRequest) -> Option<ValueFact> {
+    if !super::MEAN_DESCRIPTOR.accepts_input_count(request.arguments.len())
+        || repeated_missing_flag(request)
+    {
+        return None;
+    }
     let input = request.arguments.first()?;
     // The public rule renders this rejected carrier as a diagnostic. A
     // finite facts-only request must reject it before that String/Vec exists.

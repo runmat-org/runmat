@@ -5,6 +5,25 @@ use runmat_types::{
     NumericClass, NumericDomain, ResidencyFact, StorageFact, ValueFact, ValueKindFact,
 };
 
+fn repeated_missing_flag(request: &CallRequest) -> bool {
+    use super::super::support::MedianControl;
+    request
+        .literals
+        .literal_args
+        .iter()
+        .take(request.arguments.len())
+        .skip(1)
+        .filter_map(MedianControl::from_literal)
+        .filter(|option| {
+            matches!(
+                option,
+                MedianControl::Missing(_) | MedianControl::Undefined(_)
+            )
+        })
+        .nth(1)
+        .is_some()
+}
+
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let output = match request.arguments.first() {
@@ -12,6 +31,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             diagnostics.push(InferenceDiagnostic::error(
                 "RM.MEDIAN.INVALID_ARGUMENT",
                 "median requires numeric or logical input data",
+            ));
+            ValueFact::unknown(DynamicReason::RuntimeValue)
+        }
+        Some(_)
+            if !entry
+                .descriptor
+                .accepts_input_count(request.arguments.len()) =>
+        {
+            diagnostics.push(InferenceDiagnostic::error(
+                "RM.MEDIAN.INVALID_ARGUMENT",
+                "median: too many input arguments",
+            ));
+            ValueFact::unknown(DynamicReason::RuntimeValue)
+        }
+        Some(_) if repeated_missing_flag(request) => {
+            diagnostics.push(InferenceDiagnostic::error(
+                "RM.MEDIAN.INVALID_ARGUMENT",
+                "median: multiple missing-value flags",
             ));
             ValueFact::unknown(DynamicReason::RuntimeValue)
         }

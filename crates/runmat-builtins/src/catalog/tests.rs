@@ -1100,6 +1100,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "exportONNXNetwork",
         "padsequences",
         "fread",
+        "mean",
+        "median",
         "std",
         "var",
         "gauspuls",
@@ -1108,6 +1110,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "mean" => (1..=6).contains(&inputs) && outputs <= 1,
+                    "median" => (1..=5).contains(&inputs) && outputs <= 1,
                     "std" | "var" => (1..=4).contains(&inputs) && outputs <= 2,
                     "importKerasNetwork" | "importKerasLayers" | "importONNXNetwork"
                     | "importONNXLayers" | "trainingOptions" => {

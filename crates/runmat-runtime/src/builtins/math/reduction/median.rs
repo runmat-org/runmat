@@ -240,6 +240,10 @@ async fn parse_arguments(
     admission: &mut resident::InputAdmission<'_>,
     is_categorical: bool,
 ) -> BuiltinResult<ParsedArguments> {
+    if !runmat_builtins::MEDIAN_DESCRIPTOR.accepts_input_count(1 + args.len()) {
+        return Err(median_invalid_argument("median: too many input arguments"));
+    }
+    let mut missing_set = false;
     let mut axes = MedianAxes::Default;
     let mut axes_set = false;
     let mut nan_mode = ReductionNaN::Include;
@@ -264,6 +268,12 @@ async fn parse_arguments(
                     continue;
                 }
                 Some(MedianControl::Missing(mode)) => {
+                    if missing_set {
+                        return Err(median_invalid_argument(
+                            "median: multiple missing-value flags",
+                        ));
+                    }
+                    missing_set = true;
                     if is_categorical
                         && (keyword.trim().eq_ignore_ascii_case("omitnan")
                             || keyword.trim().eq_ignore_ascii_case("includenan"))
@@ -277,6 +287,12 @@ async fn parse_arguments(
                     continue;
                 }
                 Some(MedianControl::Undefined(mode)) => {
+                    if missing_set {
+                        return Err(median_invalid_argument(
+                            "median: multiple missing-value flags",
+                        ));
+                    }
+                    missing_set = true;
                     if !is_categorical {
                         return Err(median_invalid_argument(
                             "undefined missing flags require ordinal categorical input",

@@ -144,6 +144,21 @@ fn logical_class_is_retained_and_empty_class_is_dynamic() {
 
 #[test]
 fn weights_conflicts_and_resident_shape_do_not_overclaim() {
+    let duplicate = call(
+        numeric(
+            NumericClass::Double,
+            ShapeFact::from(vec![Some(2), Some(1)]),
+        ),
+        vec![
+            LiteralValue::Character("omitnan".into()),
+            LiteralValue::String("includemissing".into()),
+        ],
+        1,
+    );
+    assert!(duplicate
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == runmat_types::InferenceSeverity::Error));
     let shape = ShapeFact::from(vec![Some(3), Some(2)]);
     for controls in [
         vec![LiteralValue::String("omitundefined".into())],

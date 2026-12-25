@@ -12,7 +12,7 @@ use crate::builtins::common::spec::{
 use runmat_types::NumericClass;
 
 pub(super) const DECLARATION: FusionReductionDeclaration = FusionReductionDeclaration {
-    revision: 6,
+    revision: 7,
     operation: FusionReductionOperation::Mean,
     prepare,
     resources,
@@ -56,6 +56,10 @@ fn lexical_plan<'a>(controls: &FusionReductionControls<'a>) -> Option<Plan<'a>> 
         output: OutputTemplate::Default,
     };
     let mut axes_set = false;
+    if !runmat_builtins::MEAN_DESCRIPTOR.accepts_input_count(1 + controls.values.len()) {
+        return None;
+    }
+    let mut missing_set = false;
     let mut output_set = false;
     for value in controls.values {
         let control = match value {
@@ -79,7 +83,13 @@ fn lexical_plan<'a>(controls: &FusionReductionControls<'a>) -> Option<Plan<'a>> 
         if let Some(control) = control {
             match control {
                 MeanControl::Weights => return None,
-                MeanControl::Missing(mode) => plan.nan_mode = mode,
+                MeanControl::Missing(mode) => {
+                    if missing_set {
+                        return None;
+                    }
+                    missing_set = true;
+                    plan.nan_mode = mode;
+                }
                 MeanControl::All => {
                     if axes_set && !plan.axes.is_auto() {
                         return None;

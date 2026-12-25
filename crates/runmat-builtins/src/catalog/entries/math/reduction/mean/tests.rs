@@ -23,6 +23,7 @@ fn mean_descriptor_signatures_cover_core_forms() {
             "M = mean(A, dim, missingflag)",
             "M = mean(A, missingflag, dim)",
             "M = mean(A, vecdim)",
+            "M = mean(A, dim, outtype, missingflag)",
             "M = mean(___, Weights=W)",
         ]
     );
@@ -179,6 +180,18 @@ fn explicit_double_overrides_single_and_unknown_controls_remain_dynamic() {
 
 #[test]
 fn output_arity_and_residency_are_not_overclaimed() {
+    let duplicate = call(
+        numeric(NumericClass::Double),
+        vec![
+            LiteralValue::Character("omitnan".into()),
+            LiteralValue::String("includemissing".into()),
+        ],
+        1,
+    );
+    assert!(duplicate
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == runmat_types::InferenceSeverity::Error));
     let mut resident = numeric(NumericClass::Single);
     resident.residency = ResidencyFact::Device { provider: None };
     let inferred = call(resident, vec![], 2);

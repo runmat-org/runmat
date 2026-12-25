@@ -533,6 +533,10 @@ async fn parse_arguments_cooperative(
     mut cooperation: Option<&mut crate::execution::CpuCooperationBudget>,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<ParsedArguments> {
+    if !runmat_builtins::MEAN_DESCRIPTOR.accepts_input_count(1 + args.len()) {
+        return Err(mean_invalid_argument("mean: too many input arguments"));
+    }
+    let mut missing_set = false;
     let mut axes = MeanAxes::Default;
     let mut axes_set = false;
     let mut nan_mode = ReductionNaN::Include;
@@ -559,6 +563,10 @@ async fn parse_arguments_cooperative(
                     continue;
                 }
                 Some(MeanControl::Missing(mode)) => {
+                    if missing_set {
+                        return Err(mean_invalid_argument("mean: multiple missing-value flags"));
+                    }
+                    missing_set = true;
                     nan_mode = mode;
                     idx += 1;
                     continue;

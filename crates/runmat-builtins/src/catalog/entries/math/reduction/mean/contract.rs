@@ -131,14 +131,11 @@ const MEAN_INPUTS_A_MISSINGFLAG_DIM: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-const MEAN_INPUTS_A_WEIGHTS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "A",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Input array.",
-    },
+const MEAN_INPUTS_A_WEIGHTS: [BuiltinParamDescriptor; 6] = [
+    MEAN_INPUTS_A[0],
+    MEAN_INPUTS_A_DIM[1],
+    MEAN_INPUTS_A_OUTTYPE[1],
+    MEAN_INPUTS_A_MISSINGFLAG[1],
     BuiltinParamDescriptor {
         name: "Weights",
         ty: BuiltinParamType::StringScalar,
@@ -155,7 +152,7 @@ const MEAN_INPUTS_A_WEIGHTS: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-const MEAN_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
+const MEAN_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
     BuiltinSignatureDescriptor {
         label: "M = mean(A)",
         inputs: &MEAN_INPUTS_A,
@@ -194,6 +191,16 @@ const MEAN_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
     BuiltinSignatureDescriptor {
         label: "M = mean(A, vecdim)",
         inputs: &MEAN_INPUTS_A_DIM,
+        outputs: &MEAN_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "M = mean(A, dim, outtype, missingflag)",
+        inputs: &[
+            MEAN_INPUTS_A[0],
+            MEAN_INPUTS_A_DIM[1],
+            MEAN_INPUTS_A_OUTTYPE[1],
+            MEAN_INPUTS_A_MISSINGFLAG[1],
+        ],
         outputs: &MEAN_OUTPUT,
     },
     BuiltinSignatureDescriptor {
