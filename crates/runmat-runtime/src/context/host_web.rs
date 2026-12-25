@@ -168,6 +168,7 @@ impl RuntimeContext {
         &self,
         target: ExternalWebTarget,
     ) -> Result<ExternalWebLaunch, RuntimeError> {
+        super::outside_effects::admit_web_page(self)?;
         // A session launcher cannot become worker authority through an
         // invocation clone. A worker's separately installed host still applies.
         if let Some(launcher) = self

@@ -672,6 +672,47 @@ mod tests {
         }
     }
 
+    /// The person's next run opens the page.
+    #[test]
+    fn a_run_kept_inside_opens_no_web_page_and_still_shows_its_own() {
+        // The GC heap is process-wide; hold it so a parallel test's reset
+        // cannot invalidate this test's handles.
+        let _gc = runmat_gc::gc_test_guard();
+        use crate::context::outside_effects::{OutsideEffects, REFUSED};
+        let host = Rc::new(Host {
+            launches: Cell::new(0),
+            launch_target: Cell::new("https://example.test/"),
+            launch_status: Cell::new(ExternalWebLaunch::Opened),
+            projections: Cell::new(0),
+            tab: WebViewerTab::new(Rc::new(Tab)),
+        });
+        let mut runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(RuntimeServicePorts::default().with_host(host.clone()));
+        let call = |runtime: &RuntimeContext, name: &str, args: &[Value]| {
+            block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+                runtime, name, args, 0,
+            ))
+            .map(|_| ())
+        };
+        let page = [character("https://example.test/")];
+        let own = ["text://<p>Hi</p>", "-new", "-notoolbar"].map(character);
+        runtime.set_outside_effects(OutsideEffects::Refused);
+        for (name, args) in [("web", &page[..]), ("demo", &[])] {
+            let error = call(&runtime, name, args).unwrap_err();
+            assert_eq!(error.identifier(), Some(REFUSED), "{name}");
+            let says = format!("'{name}' opens a web page");
+            assert!(error.to_string().contains(&says), "{error}");
+        }
+        assert_eq!(host.launches.get(), 0);
+        call(&runtime, "web", &own).unwrap();
+        assert_eq!(host.projections.get(), 1);
+
+        runtime.set_outside_effects(OutsideEffects::Open);
+        call(&runtime, "web", &page).unwrap();
+        assert_eq!(host.launches.get(), 1);
+    }
+
     #[test]
     fn demo_opens_product_examples_only_in_the_selected_browser() {
         // The GC heap is process-wide; hold it so a parallel test's reset

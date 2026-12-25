@@ -1,5 +1,5 @@
-//! What a run may do outside RunMat: start programs, load outside code, use the network, and
-//! read saved secrets.
+//! What a run may do outside RunMat: start programs, load outside code, use the network, open web
+//! pages, use the clipboard, and read saved secrets.
 //!
 //! A host picks the rule for each run ([`RuntimeContext::set_outside_effects`]). The rule lives
 //! with the run's services, so workers, callbacks and cleanup code the run leaves behind keep
@@ -9,7 +9,8 @@
 //! - A builtin whose catalog entry declares one of these effects stops before it starts
 //!   ([`admit_builtin`]).
 //!
-//! Remote file names (`s3://`, `https://`, …) are checked where they are opened.
+//! Remote file names (`s3://`, `https://`, …) are checked where they are opened, and so is the
+//! address `web` opens: a page in the project still opens ([`admit_web_page`]).
 
 use super::RuntimeContext;
 use crate::RuntimeError;
@@ -31,17 +32,31 @@ pub enum OutsideEffects {
 /// Builtins that start a program on this computer. The catalog has no effect of that name.
 const PROGRAMS: &[&str] = &["system", "unix", "dos", "perl"];
 
+/// The builtin that opens a web page whatever its arguments are.
+const WEB_PAGES: &[&str] = &["demo"];
+
+/// The clipboard holds what the person last copied, in any program.
+const CLIPBOARD: &[&str] = &["clipboard"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outside {
     Program,
     Code,
     Network,
+    WebPage,
+    Clipboard,
     Secret,
 }
 
 fn outside(name: &str) -> Option<Outside> {
     if PROGRAMS.contains(&name) {
         return Some(Outside::Program);
+    }
+    if WEB_PAGES.contains(&name) {
+        return Some(Outside::WebPage);
+    }
+    if CLIPBOARD.contains(&name) {
+        return Some(Outside::Clipboard);
     }
     let contract = &runmat_builtins::builtin_catalog_entry_by_name(name)?.contract;
     let needs = |need| contract.capabilities.contains(&need);
@@ -76,13 +91,24 @@ pub(crate) fn admit_builtin(
     context: Option<&RuntimeContext>,
     name: impl FnOnce() -> &'static str,
 ) -> Result<(), RuntimeError> {
-    if !context.is_some_and(|context| context.outside_effects() == OutsideEffects::Refused)
-        && !refused_here()
-    {
+    if !refuses(context) {
         return Ok(());
     }
     let name = name();
     outside(name).map_or(Ok(()), |what| Err(refused(name, what)))
+}
+
+fn refuses(context: Option<&RuntimeContext>) -> bool {
+    context.is_some_and(|context| context.outside_effects() == OutsideEffects::Refused)
+        || refused_here()
+}
+
+/// Refuses to open a web address in the person's browser.
+pub(super) fn admit_web_page(context: &RuntimeContext) -> Result<(), RuntimeError> {
+    if refuses(Some(context)) {
+        return Err(refused("web", Outside::WebPage));
+    }
+    Ok(())
 }
 
 /// The refusal for a MEX function, Python, Java or a native library.
@@ -98,6 +124,8 @@ fn refused(name: &str, what: Outside) -> RuntimeError {
         Outside::Program => "starts another program",
         Outside::Code => "runs code from outside RunMat",
         Outside::Network => "uses the network",
+        Outside::WebPage => "opens a web page",
+        Outside::Clipboard => "uses the clipboard",
         Outside::Secret => "reads a saved secret",
     };
     crate::runtime_error::semantic_error(

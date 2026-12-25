@@ -20,6 +20,8 @@ fn builtins_that_reach_outside_are_named_by_what_they_do() {
             &["webread", "webwrite", "websave", "tcpclient", "sendmail"],
             Outside::Network,
         ),
+        (&["demo"], Outside::WebPage),
+        (&["clipboard"], Outside::Clipboard),
         (&["getSecret"], Outside::Secret),
     ] {
         for name in names {
@@ -60,7 +62,7 @@ fn math_plots_files_and_workers_stay_open() {
     }
 }
 
-/// The catalog's category says what a builtin is for. One in a category that reaches outside
+/// The catalog's category says what a builtin is for. One in a category that can reach outside
 /// is open only from this list, so a new one is classified by hand.
 #[test]
 fn a_new_builtin_with_an_outside_purpose_has_to_be_classified() {
@@ -70,6 +72,7 @@ fn a_new_builtin_with_an_outside_purpose_has_to_be_classified() {
             [
                 "io/http",
                 "io/net",
+                "io/repl_fs",
                 "interop",
                 "foreign",
                 "parallel/cluster",

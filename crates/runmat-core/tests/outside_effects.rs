@@ -1,5 +1,6 @@
 //! A run that may not reach outside RunMat: math and files work, a program, outside code, the
-//! network and saved secrets are refused, and the next run has its own rule.
+//! network, web pages, the clipboard and saved secrets are refused, and the next run has its own
+//! rule.
 #![cfg(not(target_arch = "wasm32"))]
 
 use runmat_core::abi::{ExecutionRequest, HostExecutionPolicy, SourceInput};
@@ -75,7 +76,7 @@ fn a_program_is_refused_however_it_is_called() {
 }
 
 #[test]
-fn outside_code_the_network_and_secrets_are_refused() {
+fn outside_code_the_network_the_clipboard_and_secrets_are_refused() {
     gc_test_context(|| {
         let mut session = RunMatSession::new().unwrap();
         for text in [
@@ -84,6 +85,9 @@ fn outside_code_the_network_and_secrets_are_refused() {
             "x = javaObject('java.lang.String', 'a');",
             "webread('http://127.0.0.1:9/a');",
             "t = tcpclient('127.0.0.1', 9);",
+            "web('https://example.test/');",
+            "clipboard('copy', 'a');",
+            "text = clipboard('paste');",
             "s = getSecret('example');",
         ] {
             refused(&mut session, text);
