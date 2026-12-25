@@ -1998,17 +1998,34 @@ fn execute_path_request_prefers_variables_and_classes_to_package_functions() {
         ),
         ("seed.m", "pkg.answer = 4;\n"),
         (
+            "Config.m",
+            "classdef Config\nproperties (Static)\npkg = 0;\nend\nmethods (Static)\nfunction prepare()\nConfig.pkg = struct('answer', 5);\nend\nend\nend\n",
+        ),
+        (
             "main.m",
             "from_class = C.answer;\nrun('seed.m');\nfrom_variable = pkg.answer;\n",
+        ),
+        (
+            "property.m",
+            "import Config.*\nConfig.prepare();\nfrom_property = pkg.answer;\n",
+        ),
+        (
+            "local.m",
+            "from_local = pkg.answer;\nfunction s = pkg()\ns.answer = 7;\nend\n",
         ),
     ] {
         std::fs::write(tmp.path().join(file), text).expect("write project file");
     }
 
-    let mut session = RunMatSession::with_options(false, false).expect("session init");
     let _cwd = push_cwd(tmp.path());
-    let outcome = execute_path_request(&mut session, "main.m").expect("exec");
-    for (name, expected) in [("from_class", 3.0), ("from_variable", 4.0)] {
+    for (file, name, expected) in [
+        ("main.m", "from_class", 3.0),
+        ("main.m", "from_variable", 4.0),
+        ("property.m", "from_property", 5.0),
+        ("local.m", "from_local", 7.0),
+    ] {
+        let mut session = RunMatSession::with_options(false, false).expect("session init");
+        let outcome = execute_path_request(&mut session, file).expect(file);
         assert!(
             outcome_has_named_upsert(&outcome, name, &runmat_value::Value::Num(expected)),
             "{name}"

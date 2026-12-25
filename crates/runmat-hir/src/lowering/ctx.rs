@@ -4213,9 +4213,14 @@ impl LoweringCtx {
         };
         let is_project_function = self.external_function_names.contains_key(qualified)
             || self.known_project_symbols.contains(qualified);
-        // A workspace variable or a class with the name of the package comes first.
+        // A variable, class, local function or imported name equal to the package name comes first.
         if !is_project_function
             || self.current_scope().external_bindings_visible
+            || self.resolve_scoped_function_name(root).is_some()
+            || self
+                .resolve_imported_static_property_target(root, span)?
+                .is_some()
+            || matches!(self.resolve_imported_call_target(root, span), Ok(Some(_)))
             || self
                 .resolve_imported_class_name_target(root, span)?
                 .is_some()
