@@ -21,6 +21,7 @@ const VECTOR_SIZE: &str = "probe.vector_magnitude";
 const TWO_SETS: &str = "probe.two_sets";
 const SCALAR: &str = "probe.pressure";
 const SCALAR_SIZE: &str = "probe.pressure_magnitude";
+const DISPLACEMENT: &str = "structural.displacement";
 const REAL_VECTOR: &str = "probe.displacement";
 
 struct Fixture {
@@ -119,6 +120,15 @@ fn fixture() -> Fixture {
             AnalysisFieldLayout::scalar(pressure, FieldLocation::Node),
             vec![nodes],
             scalar_size.clone(),
+        ),
+        AnalysisField::host_f64(
+            DISPLACEMENT,
+            complex(AnalysisFieldLayout::vector3(
+                ObservationQuantity::Displacement,
+                FieldLocation::Node,
+            )),
+            vec![nodes, 3, 2],
+            (0..nodes * 6).map(|index| -0.01 * index as f64).collect(),
         ),
         AnalysisField::host_f64(
             REAL_VECTOR,
@@ -467,4 +477,23 @@ fn the_stored_range_and_the_range_of_the_values_are_the_same() {
     // The element's colour is the mean of its two magnitudes, 10 s.
     let (low, high) = range(&fixture.vector_size);
     close((summary.minimum, summary.maximum), (2.0 * low, 2.0 * high));
+}
+
+/// No phase is chosen, so a complex displacement can't say where the body is. It keeps its
+/// shape, whichever field colours it.
+#[test]
+fn a_complex_displacement_leaves_the_shape_undeformed() {
+    let _fixture = fixture();
+    for field in [None, Some(SCALAR_SIZE), Some(DISPLACEMENT)] {
+        let view = |shape: &str| {
+            let terms = Default::default();
+            build_scene_view(RUN, field, shape, 1.0, false, None, &terms).unwrap()
+        };
+        let still = drawn(&view("undeformed").0);
+        for shape in ["true", "exaggerated"] {
+            let (scene, scale, _) = view(shape);
+            assert_eq!(scale, 0.0, "{field:?} {shape}");
+            assert!(drawn(&scene) == still, "{field:?} {shape}");
+        }
+    }
 }

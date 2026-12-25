@@ -26,6 +26,9 @@ its memory plans, which a later version can estimate differently.
 turns during the cycle. The plot ranges that 0.7.8 stored for its complex fields are wrong; the
 field values and the study outputs are right.
 
+`one-frequency` is a harmonic run of a block at one frequency. Its displacement is complex. Its
+`shown` file holds the same two entries as that of an acoustic sweep.
+
 `0.7.9-preview` is not a release. It stands for the builds between 0.7.8 and 0.7.9, the only ones
 that wrote `analysis_run_artifact/2026-12-004`. Their records name 0.7.8 or 0.7.9 as the version
 that saved them, and RunMat calls them "0.7.9 preview" instead. `heated-channel` is a plate and a

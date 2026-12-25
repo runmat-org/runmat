@@ -18,6 +18,7 @@ use serde_json::Value;
 use std::fs;
 
 mod scripts;
+mod shapes;
 
 struct Study {
     release: String,

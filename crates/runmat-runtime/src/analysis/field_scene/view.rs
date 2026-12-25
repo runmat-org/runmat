@@ -103,6 +103,9 @@ fn scene_view(
                 &AnalysisFieldSelection::new("structural.displacement", None),
             )
             .ok()
+            // The amplitudes of a complex displacement have no sign, and no phase is chosen
+            // here: the body keeps its shape.
+            .filter(|field| field.deforms)
         };
     let deformation = field
         .as_ref()

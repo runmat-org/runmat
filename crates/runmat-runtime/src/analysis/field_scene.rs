@@ -318,6 +318,9 @@ pub fn build_scene(
             ));
         }
     }
+    // The amplitudes of a complex displacement have no sign, and no phase is chosen here: the
+    // body keeps its shape.
+    let deformation_data = deformation_data.filter(|data| !data.complex);
     let stats = Some(SceneStats {
         element_count: topology.volume_element_count,
         scale,
