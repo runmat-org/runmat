@@ -762,6 +762,12 @@ fn receiver_object_has_canonical_class_and_retires_with_figure() {
                 selected, "open", args, outputs,
             ))
         };
+        // Only the native window host mounts the app figure above, and `open` needs a mounted figure.
+        let mounted = cfg!(all(
+            feature = "gui",
+            feature = "app-ui",
+            not(target_arch = "wasm32")
+        ));
         let scalar_open = [
             app_context.value().clone(),
             Value::Num(12.),
@@ -769,23 +775,25 @@ fn receiver_object_has_canonical_class_and_retires_with_figure() {
         ];
         let outside = Value::Tensor(Tensor::new(vec![112., 23.], vec![1, 2]).unwrap());
         let vector_open = [app_context.value().clone(), outside];
-        assert!(
-            invoke_open(&runtime, &scalar_open, 0)
-                .unwrap()
-                .value()
-                .is_empty(),
-            "a menu without visible items returns no outputs"
-        );
-        assert!(
-            invoke_open(&runtime, &vector_open, 0)
-                .unwrap()
-                .value()
-                .is_empty(),
-            "an out-of-viewport request returns no outputs"
-        );
-        assert!(invoke_open(&runtime, &scalar_open, 1).is_err());
-        assert!(invoke_open(&foreign, &scalar_open, 0).is_err());
-        assert_eq!(host.explicit_popup_attempts(), 2);
+        if mounted {
+            assert!(
+                invoke_open(&runtime, &scalar_open, 0)
+                    .unwrap()
+                    .value()
+                    .is_empty(),
+                "a menu without visible items returns no outputs"
+            );
+            assert!(
+                invoke_open(&runtime, &vector_open, 0)
+                    .unwrap()
+                    .value()
+                    .is_empty(),
+                "an out-of-viewport request returns no outputs"
+            );
+            assert!(invoke_open(&runtime, &scalar_open, 1).is_err());
+            assert!(invoke_open(&foreign, &scalar_open, 0).is_err());
+            assert_eq!(host.explicit_popup_attempts(), 2);
+        }
         let explicit_item = create(
             &runtime,
             Role::Item,
@@ -806,11 +814,13 @@ fn receiver_object_has_canonical_class_and_retires_with_figure() {
             ],
         )
         .unwrap();
-        assert!(
-            invoke_open(&runtime, &scalar_open, 0).is_err(),
-            "a fixture without a native or browser renderer cannot claim a popup paint"
-        );
-        assert_eq!(host.explicit_popup_attempts(), 3);
+        if mounted {
+            assert!(
+                invoke_open(&runtime, &scalar_open, 0).is_err(),
+                "a fixture without a native or browser renderer cannot claim a popup paint"
+            );
+            assert_eq!(host.explicit_popup_attempts(), 3);
+        }
         futures::executor::block_on(queue.process()).unwrap();
         assert!(
             commands.borrow().is_empty(),
