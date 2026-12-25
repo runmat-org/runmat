@@ -27,7 +27,8 @@ fn authored_harmonic_generated_and_explicit_sources_preserve_rod_response_and_ph
     }
 }
 
-fn execute(quadratic: bool, generated: bool) -> Vec<Vec<f64>> {
+/// The unit rod's project with `source` as its study, and the imported CAD identities.
+fn rod_project(source: &str) -> (TempDir, runmat_geometry_io::exact::ImportedExactCad) {
     let project = TempDir::new().unwrap();
     fs::create_dir(project.path().join("src")).unwrap();
     fs::write(project.path().join("runmat.toml"),
@@ -71,12 +72,6 @@ fn execute(quadratic: bool, generated: bool) -> Vec<Vec<f64>> {
         "function value = drive(frequency)\narguments\nfrequency (:,1) double\nend\nvalue = (1 + 0.4i) * frequency;\nend\n",
     )
     .unwrap();
-    let source = STUDY.replace("SOURCE", if generated { GENERATED } else { EXPLICIT });
-    let source = if quadratic {
-        source.replace("order = linear", "order = quadratic")
-    } else {
-        source
-    };
     let source = source
         .replace(
             "FIRST_FACE_ID",
@@ -92,6 +87,17 @@ fn execute(quadratic: bool, generated: bool) -> Vec<Vec<f64>> {
         );
     fs::write(project.path().join("src/materials.module"), MATERIALS).unwrap();
     fs::write(project.path().join("src/main.fea"), source).unwrap();
+    (project, imported)
+}
+
+fn execute(quadratic: bool, generated: bool) -> Vec<Vec<f64>> {
+    let source = STUDY.replace("SOURCE", if generated { GENERATED } else { EXPLICIT });
+    let source = if quadratic {
+        source.replace("order = linear", "order = quadratic")
+    } else {
+        source
+    };
+    let (project, imported) = rod_project(&source);
     let output = runmat(
         &project,
         &["run", "src/main.fea", "--study", "response", "--json"],
@@ -363,6 +369,140 @@ fn execute(quadratic: bool, generated: bool) -> Vec<Vec<f64>> {
     }
     fields
 }
+
+/// The amplitude along one direction is that direction's, not the whole vector's. The rod moves
+/// along x only, by `T*tan(k)/(E*k)` at its loaded face, so a lower limit along y must fail.
+#[test]
+fn an_amplitude_limit_reads_the_chosen_direction() {
+    let mut outputs = String::new();
+    for axis in ["x", "y", "z"] {
+        outputs += &format!("    output along_{axis} = component(output.displacement, {axis})\n");
+        for (name, source) in [
+            ("nested", format!("component(output.displacement, {axis})")),
+            ("named", format!("output.along_{axis}")),
+        ] {
+            for reduction in ["max", "min", "mean"] {
+                let id = format!("{reduction}_{name}_{axis}");
+                outputs += &format!(
+                    "    output {id} = {reduction}(magnitude({source}), over = geometry.part.region.loaded_face)\n    assessment limit_{id} {{ value = output.{id}; minimum = 1 mm; evidence = authored_samples }}\n"
+                );
+            }
+        }
+    }
+    outputs += "    output max_whole = max(magnitude(output.displacement), over = geometry.part.region.loaded_face)\n    assessment limit_max_whole { value = output.max_whole; minimum = 1 mm; evidence = authored_samples }\n";
+    let field = "    output displacement = analysis.harmonic.field.node.displacement\n";
+    let source = STUDY
+        .replace("SOURCE", EXPLICIT)
+        .replace(
+            "frequencies = [0.07957747154594767 Hz, 0.15915494309189535 Hz]",
+            "frequencies = [0.07957747154594767 Hz]",
+        )
+        .replace(field, &format!("{field}{outputs}"));
+    assert!(source.contains("limit_max_whole") && !source.contains("[0.07957747154594767 Hz, 0"));
+    let (project, _) = rod_project(&source);
+    let output = runmat(
+        &project,
+        &["run", "src/main.fea", "--study", "response", "--json"],
+    );
+    let summary: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!("{error}: {}", String::from_utf8_lossy(&output.stderr));
+    });
+
+    // The amplitudes of the stored field at the loaded face's nodes.
+    let mesh_path = fs::read_dir(project.path().join("artifacts/meshes"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with(".solver-mesh.cbor"))
+        .unwrap();
+    let mesh =
+        runmat_meshing_core::SolverMeshArtifact::canonical_decode(&fs::read(mesh_path).unwrap())
+            .unwrap();
+    let store = FilesystemAnalysisArtifactStore::new(project.path().join("artifacts"));
+    let run_id = summary["step_run_ids"][0].as_str().unwrap();
+    let AnalysisFieldPageLookup::Page(page) = store
+        .load_field_page(
+            run_id,
+            &AnalysisFieldSelection::new(
+                "structural.displacement",
+                Some(
+                    runmat_analysis_fea::results::field::RecoveredFieldSample::FrequencyHertz(
+                        FREQUENCY,
+                    ),
+                ),
+            ),
+            AnalysisFieldRequestOptions {
+                offset: None,
+                limit: Some(3 * mesh.topology.nodes.len()),
+            },
+        )
+        .unwrap()
+    else {
+        panic!("missing displacement");
+    };
+    let AnalysisFieldPageValues::ComplexInterleaved(values) = page.values else {
+        panic!("harmonic displacement is complex");
+    };
+    assert_eq!(values.len(), 6 * mesh.topology.nodes.len());
+    let face = mesh
+        .topology
+        .nodes
+        .iter()
+        .zip(values.chunks_exact(6))
+        .filter(|(node, _)| (node.coordinates_m.canonical_value()[0] - 1.0).abs() < 1e-12)
+        .map(|(_, u)| [0, 2, 4].map(|part| u[part].hypot(u[part + 1])))
+        .collect::<Vec<_>>();
+    assert!(face.len() > 3);
+
+    let measured = |id: &str| {
+        let assessment = summary["assessments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["definition"]["output_id"] == id)
+            .unwrap_or_else(|| panic!("no assessment of {id}"));
+        (
+            assessment["result"]["measured"]["value_si"]
+                .as_f64()
+                .unwrap(),
+            assessment["result"]["status"].as_str().unwrap().to_owned(),
+        )
+    };
+    // k = 2*pi*f/sqrt(E/rho) and |T| = f*|1 + 0.4i|, with E = 4 Pa and rho = 1 kg/m^3.
+    let k = std::f64::consts::TAU * FREQUENCY / 2.0;
+    let along_x = FREQUENCY * 1.0_f64.hypot(0.4) * k.tan() / (4.0 * k);
+    let (whole, _) = measured("max_whole");
+    assert!((whole / along_x - 1.0).abs() < 0.02, "{whole} {along_x}");
+    for (axis, name) in ["x", "y", "z"].into_iter().enumerate() {
+        let largest = face.iter().map(|u| u[axis]).fold(0.0, f64::max);
+        let smallest = face.iter().map(|u| u[axis]).fold(f64::INFINITY, f64::min);
+        for form in ["nested", "named"] {
+            let (max, status) = measured(&format!("max_{form}_{name}"));
+            let (min, _) = measured(&format!("min_{form}_{name}"));
+            let (mean, _) = measured(&format!("mean_{form}_{name}"));
+            let rounding = 1e-12 * along_x;
+            assert!(
+                (max - largest).abs() <= rounding,
+                "{form} {name}: {max} {largest}"
+            );
+            assert!(
+                (min - smallest).abs() <= rounding,
+                "{form} {name}: {min} {smallest}"
+            );
+            assert!(
+                (smallest - rounding..=largest + rounding).contains(&mean),
+                "{form} {name}: {mean}"
+            );
+            assert_eq!(
+                status,
+                if name == "x" { "passed" } else { "failed" },
+                "{form} {name}"
+            );
+        }
+    }
+}
+
+/// The first frequency of [`EXPLICIT`].
+const FREQUENCY: f64 = 0.07957747154594767;
 
 const EXPLICIT: &str = r#"
 samples = [
