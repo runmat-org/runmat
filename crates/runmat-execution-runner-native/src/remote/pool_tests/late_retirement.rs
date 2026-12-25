@@ -88,7 +88,6 @@ async fn answer_with_late_proof(
 ) -> (
     Result<(), NativeProgramFailure>,
     runmat_execution_runner::pool::WorkerLifecycle,
-    bool,
 ) {
     let scope = ExecutionScopeId::derive(&[b"late-proof", name.as_bytes()]);
     let pool_id = PoolId::derive(&[scope.bytes()]);
@@ -134,8 +133,7 @@ async fn answer_with_late_proof(
         .expect("the task answers")
         .map(|_| ());
     let lifecycle = pool.snapshot().pools[&pool_id].workers[&worker_id].lifecycle;
-    let routed = pool.channels.read().await.contains_key(&worker_id);
-    (answer, lifecycle, routed)
+    (answer, lifecycle)
 }
 
 fn authored_failure() -> runmat_execution::ProgramRuntimeFailure {
@@ -155,22 +153,19 @@ fn authored_failure() -> runmat_execution::ProgramRuntimeFailure {
 #[tokio::test]
 async fn a_finished_result_survives_a_late_proof_of_its_end() {
     for (name, unanswered) in [("prompt", 0), ("late", 150)] {
-        let (answer, lifecycle, routed) = answer_with_late_proof(name, unanswered, None).await;
-        assert!(
-            answer.is_ok(),
-            "{name}: {answer:?}, worker {lifecycle:?}, connected {routed}"
-        );
+        let (answer, lifecycle) = answer_with_late_proof(name, unanswered, None).await;
+        assert!(answer.is_ok(), "{name}: {answer:?}, worker {lifecycle:?}");
     }
 }
 
 #[tokio::test]
 async fn an_authored_error_survives_a_late_proof_of_its_end() {
     for (name, unanswered) in [("prompt-error", 0), ("late-error", 150)] {
-        let (answer, lifecycle, routed) =
+        let (answer, lifecycle) =
             answer_with_late_proof(name, unanswered, Some(authored_failure())).await;
         assert!(
             matches!(&answer, Err(NativeProgramFailure::Runtime(failure)) if *failure == authored_failure()),
-            "{name}: {answer:?}, worker {lifecycle:?}, connected {routed}"
+            "{name}: {answer:?}, worker {lifecycle:?}"
         );
     }
 }
