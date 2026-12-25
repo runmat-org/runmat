@@ -481,3 +481,22 @@ fn a_point_outside_the_bodies_is_refused_before_the_solve() {
         assert!(message.contains(part), "{part:?} missing from {message}");
     }
 }
+
+#[test]
+fn a_run_with_a_joint_says_which_body_a_point_on_it_reads() {
+    let transfer = ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H));
+    let (mesh, input) = stack(["upper", "lower"], transfer);
+    let result = input.execute(&mesh).unwrap();
+    let notices = result
+        .run
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == crate::diagnostics::THERMAL_JOINT_SIDE_CODE)
+        .collect::<Vec<_>>();
+    assert_eq!(notices.len(), 1);
+    assert!(
+        notices[0].message.ends_with("An output at a point exactly on the joint gives the temperature of `lower`; for `upper`, use `interpolate` with a point just inside that body."),
+        "{}",
+        notices[0].message
+    );
+}
