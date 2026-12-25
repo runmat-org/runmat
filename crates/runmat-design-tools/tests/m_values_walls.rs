@@ -1,6 +1,6 @@
 //! A design value's function calculates and reads its project's files. Anything else it asks for
 //! is refused with the function, file and line.
-#![cfg(all(feature = "m-values", unix))]
+#![cfg(all(feature = "m-values", not(target_arch = "wasm32")))]
 
 use runmat_cad::value::m_functions::MRunner;
 use runmat_design_tools::inspect::m_values::SessionRunner;
@@ -43,7 +43,11 @@ impl Project {
     }
     fn with(turn: Turn) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let place = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        let temp = std::env::temp_dir();
+        // On Windows `canonicalize` gives a path that starts with `\\?\` and takes no `/`.
+        #[cfg(not(windows))]
+        let temp = temp.canonicalize().unwrap();
+        let place = temp.join(format!(
             "runmat-values-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -178,6 +182,14 @@ fn a_value_reads_its_projects_files_and_no_others() {
         project.value("v = double(isfile('data/lift.csv'));", ""),
         Ok(vec![1.0])
     );
+}
+
+/// Only here on Unix: making a link on Windows takes a right that a test account may not have.
+/// `runmat-filesystem` tests links on every system, with a disk of its own.
+#[cfg(unix)]
+#[test]
+fn a_link_out_of_the_project_is_not_read() {
+    let project = Project::new();
     std::os::unix::fs::symlink(
         project.outside().join("private.csv"),
         project.root().join("data/link.csv"),
