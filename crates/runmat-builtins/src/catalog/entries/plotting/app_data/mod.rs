@@ -75,25 +75,19 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     use crate::catalog::inference::{argument_error, finish_fixed_outputs};
     let read = entry.identity.name == "getappdata";
     let count = request.arguments.len();
-    let valid = if read {
-        (1..=2).contains(&count)
-    } else {
-        count == 3
-    };
+    let valid = entry.descriptor.accepts_input_count(count);
     let diagnostics = if valid {
         vec![]
     } else {
         vec![argument_error(
             "RM.APP_DATA.INVALID_ARGUMENTS",
-            if read {
-                "expected an object and optional name"
-            } else {
-                "expected an object, name, and value"
-            },
+            entry.descriptor.signatures[0].label,
             0,
         )]
     };
-    let outputs = if !read {
+    let outputs = if entry.identity.name == "isappdata" {
+        vec![ValueFact::scalar(ValueKindFact::Logical)]
+    } else if !read {
         vec![]
     } else if count == 1 {
         vec![ValueFact::scalar(ValueKindFact::Struct(
@@ -207,5 +201,81 @@ pub const GETAPPDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     ..SETAPPDATA_CATALOG_ENTRY
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&GETAPPDATA_CATALOG_ENTRY, &SETAPPDATA_CATALOG_ENTRY];
+pub const ISAPPDATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = isappdata(obj,name)",
+        inputs: &[OBJECT, NAME],
+        outputs: &[BuiltinParamDescriptor {
+            name: "tf",
+            ty: BuiltinParamType::LogicalArray,
+            description: "True if the object has the named value.",
+            ..VALUE
+        }],
+    }],
+    ..SETAPPDATA_DESCRIPTOR
+};
+pub const ISAPPDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "isappdata" },
+    descriptor: &ISAPPDATA_DESCRIPTOR,
+    documentation: BuiltinDocumentation {
+        title: Some("isappdata"),
+        slug: Some("isappdata"),
+        summary: "Check for named application data.",
+        description: "Use `tf = isappdata(obj,name)` with one live graphics object or the graphics root. An empty value still counts as stored data.",
+        related: &["setappdata", "getappdata", "groot"],
+        examples: &[BuiltinExample {
+            id: "isappdata-root",
+            title: "Use the graphics root",
+            program: "r = groot;\nsetappdata(r,'scaleFactor',[]);\nisappdata(r,'scaleFactor');",
+            verification: BuiltinExampleVerification::Assertions { source: "assert(isappdata(r,'scaleFactor'));" },
+            ..SET_DOCS.examples[0]
+        }],
+        links: &[BuiltinDocumentationLink {
+            label: "MathWorks isappdata reference",
+            target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/isappdata.html"),
+        }],
+        ..SET_DOCS
+    },
+    suppress_auto_output: false,
+    ..SETAPPDATA_CATALOG_ENTRY
+};
+
+pub const RMAPPDATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "rmappdata(obj,name)",
+        inputs: &[OBJECT, NAME],
+        outputs: &[],
+    }],
+    ..SETAPPDATA_DESCRIPTOR
+};
+pub const RMAPPDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "rmappdata" },
+    descriptor: &RMAPPDATA_DESCRIPTOR,
+    documentation: BuiltinDocumentation {
+        title: Some("rmappdata"),
+        slug: Some("rmappdata"),
+        summary: "Remove a named value from a graphics object.",
+        description: "Use `rmappdata(obj,name)` with one live graphics object or the graphics root. Other names on the object and data on other objects remain available.",
+        related: &["setappdata", "getappdata", "groot"],
+        examples: &[BuiltinExample {
+            id: "rmappdata-root",
+            title: "Use the graphics root",
+            program: "r = groot;\nsetappdata(r,'scaleFactor',[]);\nrmappdata(r,'scaleFactor');",
+            verification: BuiltinExampleVerification::Assertions { source: "assert(~isappdata(r,'scaleFactor'));" },
+            ..SET_DOCS.examples[0]
+        }],
+        links: &[BuiltinDocumentationLink {
+            label: "MathWorks rmappdata reference",
+            target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/matlab/ref/rmappdata.html"),
+        }],
+        ..SET_DOCS
+    },
+    suppress_auto_output: true,
+    ..SETAPPDATA_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &GETAPPDATA_CATALOG_ENTRY,
+    &ISAPPDATA_CATALOG_ENTRY,
+    &RMAPPDATA_CATALOG_ENTRY,
+    &SETAPPDATA_CATALOG_ENTRY,
+];

@@ -497,6 +497,62 @@ fn app_data_of<'a>(
     }
 }
 
+pub(crate) fn contains(
+    runtime: Option<&RuntimeContext>,
+    receiver: Option<&GraphicsReceiverRef>,
+    name: &str,
+) -> BuiltinResult<bool> {
+    check_session(runtime, "isappdata")?;
+    let reg = registry();
+    let data = app_data_of(&reg, receiver, "isappdata")?;
+    let found = data
+        .entries()
+        .any(|(key, token)| key.as_str() == name && token.is_visible_to(runtime));
+    Ok(found)
+}
+
+pub(crate) fn remove(
+    runtime: Option<&RuntimeContext>,
+    receiver: Option<&GraphicsReceiverRef>,
+    name: &str,
+) -> BuiltinResult<()> {
+    const BUILTIN: &str = "rmappdata";
+    check_session(runtime, BUILTIN)?;
+    let mut retirement = super::callbacks::retire_revoked_values_on_exit(runtime);
+    let displaced = {
+        let mut reg = registry();
+        check_session(runtime, BUILTIN)?;
+        let data = match receiver {
+            Some(receiver) => reg.app_data_mut(receiver).ok_or_else(|| retired(BUILTIN))?,
+            None => &mut reg.root_app_data,
+        };
+        let revision = next_revision(data.revision)?;
+        let mut link = &mut data.head;
+        loop {
+            let Some(field) = link.as_ref() else {
+                return Err(
+                    crate::build_runtime_error("no application data with this name")
+                        .with_identifier("RunMat:graphics:AppDataNotFound")
+                        .with_builtin(BUILTIN)
+                        .build(),
+                );
+            };
+            let (key, token) = &field.get().entry;
+            if key.as_str() == name && token.is_visible_to(runtime) {
+                let mut removed = link.take().expect("matched field");
+                *link = removed.get_mut_unique().next.take();
+                data.revision = revision;
+                break removed;
+            }
+            link = &mut link.as_mut().expect("existing field").get_mut_unique().next;
+        }
+    };
+    // Revocation can reenter graphics code. Release the registry borrow first.
+    retirement.arm();
+    drop(displaced);
+    Ok(())
+}
+
 pub(crate) fn load_named(
     runtime: Option<&RuntimeContext>,
     receiver: Option<&GraphicsReceiverRef>,

@@ -16,6 +16,72 @@ use super::properties::{handle_scalar, select_graphics_property};
 use super::state::{self, app_data as storage};
 
 #[runtime_builtin(
+    name = "rmappdata",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::plotting::app_data"
+)]
+fn rmappdata_builtin(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValueSequence> {
+    const BUILTIN: &str = "rmappdata";
+    let descriptor = &runmat_builtins::RMAPPDATA_DESCRIPTOR;
+    check_outputs(
+        BUILTIN,
+        requested_outputs,
+        descriptor.signatures[0].outputs.len(),
+    )?;
+    if !descriptor.accepts_input_count(arguments.len()) {
+        return Err(invalid_arguments(BUILTIN, descriptor.signatures[0].label));
+    }
+    let captured = capture(runtime.as_ref(), BUILTIN)?;
+    let receiver = select_receiver(&arguments[0], BUILTIN)?;
+    let name = app_data_name(
+        &arguments[1],
+        BUILTIN,
+        runtime.as_ref().zip(captured.as_ref()),
+    )?;
+    storage::remove(runtime.as_ref(), receiver.as_ref(), name.as_str())?;
+    Ok(RootedValueSequence::empty())
+}
+
+#[runtime_builtin(
+    name = "isappdata",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::plotting::app_data"
+)]
+fn isappdata_builtin(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    const BUILTIN: &str = "isappdata";
+    let descriptor = &runmat_builtins::ISAPPDATA_DESCRIPTOR;
+    check_outputs(
+        BUILTIN,
+        requested_outputs,
+        descriptor.signatures[0].outputs.len(),
+    )?;
+    if !descriptor.accepts_input_count(arguments.len()) {
+        return Err(invalid_arguments(BUILTIN, descriptor.signatures[0].label));
+    }
+    let captured = capture(runtime.as_ref(), BUILTIN)?;
+    let receiver = select_receiver(&arguments[0], BUILTIN)?;
+    let name = app_data_name(
+        &arguments[1],
+        BUILTIN,
+        runtime.as_ref().zip(captured.as_ref()),
+    )?;
+    let found = storage::contains(runtime.as_ref(), receiver.as_ref(), name.as_str())?;
+    RootedValue::in_optional_context(Value::Bool(found), runtime.as_ref())
+}
+
+#[runtime_builtin(
     name = "setappdata",
     binding_variant = "default",
     context = true,
@@ -29,7 +95,7 @@ fn setappdata_builtin(
 ) -> BuiltinResult<RootedValueSequence> {
     const BUILTIN: &str = "setappdata";
     check_outputs(BUILTIN, requested_outputs, 0)?;
-    if arguments.len() != 3 {
+    if !runmat_builtins::SETAPPDATA_DESCRIPTOR.accepts_input_count(arguments.len()) {
         return Err(invalid_arguments(
             BUILTIN,
             "expected an object, name, and value",
@@ -75,7 +141,7 @@ fn getappdata_builtin(
 ) -> BuiltinResult<RootedValue> {
     const BUILTIN: &str = "getappdata";
     check_outputs(BUILTIN, requested_outputs, 1)?;
-    if !(1..=2).contains(&arguments.len()) {
+    if !runmat_builtins::GETAPPDATA_DESCRIPTOR.accepts_input_count(arguments.len()) {
         return Err(invalid_arguments(
             BUILTIN,
             "expected an object and optional name",

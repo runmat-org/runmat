@@ -73,6 +73,11 @@ fn groot_supports_root_handle_properties_and_dot_access() {
         if ~isequal(rootData.settings, {uint64(17), true}); error('app data type changed'); end; \
         if ~isequal(getappdata(r, 'settings'), rootData.settings); error('getappdata forms disagree'); end; \
         if ~isequal(getappdata(f, 'settings'), [5 7]); error('figure app data mismatch'); end; \
+        setappdata(f, 'emptyKey', []); \
+        assert(isappdata(f, 'emptyKey') && ~isappdata(f, 'EmptyKey')); \
+        rmappdata(f, 'emptyKey'); \
+        assert(~isappdata(f, 'emptyKey') && isappdata(f, 'settings')); \
+        assert(isappdata(r, 'settings') && isequal(getappdata(f, 'settings'), [5 7])); \
         if ~isempty(getappdata(f, 'Settings')); error('app data keys are case sensitive'); end; \
         p = plot([1 2], [3 4]); \
         ax = gca(); \
