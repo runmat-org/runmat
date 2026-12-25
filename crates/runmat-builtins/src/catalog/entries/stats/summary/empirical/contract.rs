@@ -252,6 +252,13 @@ const CDFPLOT_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     },
 ];
 
+pub const ECDF_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.ECDF.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:ecdf:TooManyOutputs"),
+    when: "More than 4 output arguments requested.",
+    message: "ecdf: too many output arguments",
+};
+
 pub const ECDF_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.ECDF.INVALID_ARGUMENT",
     identifier: Some("RunMat:ecdf:InvalidArgument"),
@@ -273,6 +280,13 @@ pub const ECDF_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     message: "ecdf: internal error",
 };
 
+pub const CDFPLOT_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.CDFPLOT.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:cdfplot:TooManyOutputs"),
+    when: "More than 2 output arguments requested.",
+    message: "cdfplot: too many output arguments",
+};
+
 pub const CDFPLOT_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.CDFPLOT.INVALID_ARGUMENT",
     identifier: Some("RunMat:cdfplot:InvalidArgument"),
@@ -287,13 +301,17 @@ pub const CDFPLOT_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescripto
     message: "cdfplot: internal error",
 };
 
-const ECDF_ERRORS: [BuiltinErrorDescriptor; 3] = [
+const ECDF_ERRORS: [BuiltinErrorDescriptor; 4] = [
+    ECDF_ERROR_TOO_MANY_OUTPUTS,
     ECDF_ERROR_INVALID_ARGUMENT,
     ECDF_ERROR_UNSUPPORTED,
     ECDF_ERROR_INTERNAL,
 ];
-const CDFPLOT_ERRORS: [BuiltinErrorDescriptor; 2] =
-    [CDFPLOT_ERROR_INVALID_ARGUMENT, CDFPLOT_ERROR_INTERNAL];
+const CDFPLOT_ERRORS: [BuiltinErrorDescriptor; 3] = [
+    CDFPLOT_ERROR_TOO_MANY_OUTPUTS,
+    CDFPLOT_ERROR_INVALID_ARGUMENT,
+    CDFPLOT_ERROR_INTERNAL,
+];
 
 pub const CDFPLOT_INTEGER_INPUT_EXTENSION: BuiltinExtensionDescriptor =
     BuiltinExtensionDescriptor {

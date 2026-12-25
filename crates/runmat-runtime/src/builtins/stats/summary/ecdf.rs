@@ -179,6 +179,11 @@ impl EcdfEvaluation {
     builtin_path = "crate::builtins::stats::summary::ecdf"
 )]
 pub(crate) async fn ecdf_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::ECDF_DESCRIPTOR,
+        &runmat_builtins::ECDF_ERROR_TOO_MANY_OUTPUTS,
+        "ecdf",
+    )?;
     let (axes_target, args) = split_ecdf_axes_target(args, ECDF_OWNER)?;
     let mut args = args;
     let _argument_sources = args.fork();
@@ -222,10 +227,11 @@ pub(crate) async fn ecdf_builtin(args: crate::call::BuiltinArguments) -> Builtin
         }
         Some(out_count) => {
             let outputs = eval.outputs_for_count(out_count)?;
-            Ok(crate::output_count::output_list_with_padding(
-                out_count,
-                restore_ecdf_outputs(outputs, gpu_source.as_ref(), &borrowed)?,
-            ))
+            Ok(Value::output_list(restore_ecdf_outputs(
+                outputs,
+                gpu_source.as_ref(),
+                &borrowed,
+            )?))
         }
         None => restore_ecdf_output(eval.f_value()?, gpu_source.as_ref(), &borrowed),
     }
@@ -414,6 +420,11 @@ fn internal_error_with_cause(cause: RuntimeError) -> RuntimeError {
     builtin_path = "crate::builtins::stats::summary::ecdf"
 )]
 pub(crate) async fn cdfplot_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::CDFPLOT_DESCRIPTOR,
+        &runmat_builtins::CDFPLOT_ERROR_TOO_MANY_OUTPUTS,
+        "cdfplot",
+    )?;
     cdfplot_with_presentation(args).await
 }
 
@@ -445,10 +456,10 @@ async fn cdfplot_with_presentation(args: crate::call::BuiltinArguments) -> Built
     match crate::output_count::current_output_count() {
         Some(0) => Ok(Value::output_list(Vec::new())),
         Some(1) => Ok(Value::output_list(vec![Value::Num(handle)])),
-        Some(out_count) => Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![Value::Num(handle), Value::Struct(stats)],
-        )),
+        Some(_) => Ok(Value::output_list(vec![
+            Value::Num(handle),
+            Value::Struct(stats),
+        ])),
         None => Ok(Value::Num(handle)),
     }
 }

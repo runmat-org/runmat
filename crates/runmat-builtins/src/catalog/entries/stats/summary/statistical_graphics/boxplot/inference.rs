@@ -375,10 +375,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         } else {
             ValueFact::unknown(DynamicReason::RuntimeValue)
         }]);
-    // The established runtime pads additional requested outputs with empty
-    // values. Their contents are not a second graphics handle contract.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::unknown(DynamicReason::RuntimeValue)));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

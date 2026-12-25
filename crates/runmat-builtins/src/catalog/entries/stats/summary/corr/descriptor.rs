@@ -96,6 +96,13 @@ const SIGNATURES_WITH_P: [BuiltinSignatureDescriptor; 8] = [
     },
 ];
 
+pub const CORR_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.CORR.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:corr:TooManyOutputs"),
+    when: "More than 2 output arguments requested.",
+    message: "corr: too many output arguments",
+};
+
 pub const CORR_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.corr.INVALID_ARGUMENT",
     identifier: Some("RunMat:corr:InvalidArgument"),
@@ -110,7 +117,11 @@ pub const CORR_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     message: "corr: internal operation failed",
 };
 
-const ERRORS: [BuiltinErrorDescriptor; 2] = [CORR_ERROR_INVALID_ARGUMENT, CORR_ERROR_INTERNAL];
+const ERRORS: [BuiltinErrorDescriptor; 3] = [
+    CORR_ERROR_TOO_MANY_OUTPUTS,
+    CORR_ERROR_INVALID_ARGUMENT,
+    CORR_ERROR_INTERNAL,
+];
 
 pub const CORR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES_WITH_P,

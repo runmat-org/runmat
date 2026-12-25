@@ -50,16 +50,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let shape = ShapeFact::Shaped {
         dims: vec![left.1, right.1],
     };
-    let count = request.outputs.requested.known_count().unwrap_or(1);
-    let outputs = (0..count)
-        .map(|slot| {
-            output(if slot < 2 {
-                shape.clone()
-            } else {
-                ShapeFact::Scalar
-            })
-        })
-        .collect();
+    let outputs = vec![output(shape.clone()), output(shape)];
     let mut contract = CallContract::fixed(outputs);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();

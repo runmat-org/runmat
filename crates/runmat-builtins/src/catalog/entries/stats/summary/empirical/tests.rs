@@ -36,6 +36,11 @@ fn ecdf_numeric_outputs_are_double_columns_without_graphics_effects() {
     let result = infer_ecdf(vec![sample(&[4, 1])], vec![LiteralValue::Unknown], 4);
     assert!(result.diagnostics.is_empty());
     assert_eq!(result.outputs.len(), 4);
+    assert!(
+        !infer_ecdf(vec![sample(&[4, 1])], vec![LiteralValue::Unknown], 5)
+            .diagnostics
+            .is_empty()
+    );
     for output in &result.outputs {
         assert_eq!(output.numeric().unwrap().class, NumericClass::Double);
         assert_eq!(
@@ -111,14 +116,18 @@ fn known_invalid_ecdf_inputs_and_controls_never_prove_results() {
 
 #[test]
 fn cdfplot_proves_host_handle_and_five_stat_fields() {
-    let result = inference::cdfplot(
-        &CallRequest {
-            arguments: vec![sample(&[4, 1])],
-            literals: LiteralContext::new(vec![LiteralValue::Unknown]),
-            outputs: OutputSelection::new(RequestedOutputCount::Exactly(2)),
-        },
-        &CDFPLOT_CATALOG_ENTRY,
-    );
+    let infer = |count| {
+        inference::cdfplot(
+            &CallRequest {
+                arguments: vec![sample(&[4, 1])],
+                literals: LiteralContext::new(vec![LiteralValue::Unknown]),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(count)),
+            },
+            &CDFPLOT_CATALOG_ENTRY,
+        )
+    };
+    assert!(!infer(3).diagnostics.is_empty());
+    let result = infer(2);
     assert!(result.diagnostics.is_empty());
     assert_eq!(
         result.outputs[0].numeric().unwrap().class,

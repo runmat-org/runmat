@@ -344,20 +344,28 @@ fn unrepresentable_plot_size_is_not_proven_as_an_admitted_option() {
 }
 
 #[test]
-fn unknown_values_and_padded_requested_outputs_remain_conservative() {
+fn unknown_values_do_not_allow_extra_handle_outputs() {
     let result = call(
         vec![ValueFact::unknown(
             runmat_types::DynamicReason::RuntimeValue,
         )],
         vec![],
-        2,
+        1,
     );
     assert!(result.diagnostics.is_empty());
     assert_eq!(
         result.outputs[0].numeric().unwrap().class,
         NumericClass::Double
     );
-    assert!(matches!(result.outputs[1].kind, ValueKindFact::Unknown));
+    assert!(!call(
+        vec![ValueFact::unknown(
+            runmat_types::DynamicReason::RuntimeValue
+        )],
+        vec![],
+        2
+    )
+    .diagnostics
+    .is_empty());
 }
 
 #[test]

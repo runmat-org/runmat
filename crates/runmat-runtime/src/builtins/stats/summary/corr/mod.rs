@@ -32,6 +32,11 @@ const NAME: &str = "corr";
     builtin_path = "crate::builtins::stats::summary::corr"
 )]
 async fn corr_builtin(value: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::CORR_DESCRIPTOR,
+        &runmat_builtins::CORR_ERROR_TOO_MANY_OUTPUTS,
+        "corr",
+    )?;
     ensure_corr_integer_extensions(&value, rest.view())?;
     let args = parse_args(value, rest).await?;
     corr_compute(args)

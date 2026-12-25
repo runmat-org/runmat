@@ -70,10 +70,7 @@ pub(super) fn corr_compute(args: CorrArgs) -> BuiltinResult<Value> {
         let p = Tensor::new(p_data, shape)
             .map(tensor::tensor_into_value)
             .map_err(|err| corr_internal(format!("corr: {err}")))?;
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![rho, p],
-        ));
+        return Ok(Value::output_list(vec![rho, p]));
     }
     Ok(rho)
 }

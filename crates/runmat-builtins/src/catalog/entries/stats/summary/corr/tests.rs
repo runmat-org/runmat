@@ -28,12 +28,14 @@ fn matrix_and_cross_matrix_outputs_are_double() {
     let result = infer(
         vec![numeric(shape(&[5, 2])), numeric(shape(&[5, 3]))],
         vec![],
-        3,
+        2,
     );
     assert!(result.diagnostics.is_empty());
     assert_eq!(result.outputs[0].shape, shape(&[2, 3]));
     assert_eq!(result.outputs[1].shape, shape(&[2, 3]));
-    assert_eq!(result.outputs[2].shape, ShapeFact::Scalar);
+    assert!(!infer(vec![numeric(shape(&[5, 2]))], vec![], 3)
+        .diagnostics
+        .is_empty());
     assert_eq!(
         result.outputs[0].numeric().unwrap().class,
         NumericClass::Double

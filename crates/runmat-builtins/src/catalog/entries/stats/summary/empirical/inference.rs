@@ -269,8 +269,6 @@ pub(super) fn ecdf(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallIn
         })
         .collect();
     let mut contract = CallContract::fixed(values);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(double(ShapeFact::Scalar, ResidencyFact::Host)));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     if request
@@ -338,8 +336,6 @@ pub(super) fn cdfplot(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
         fact
     };
     let mut contract = CallContract::fixed(vec![scalar, stats]);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(double(ShapeFact::Scalar, ResidencyFact::Host)));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

@@ -88,6 +88,13 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
     },
 ];
 
+pub const BOXPLOT_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.BOXPLOT.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:boxplot:TooManyOutputs"),
+    when: "More than 1 output arguments requested.",
+    message: "boxplot: too many output arguments",
+};
+
 pub const BOXPLOT_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.BOXPLOT.INVALID_ARGUMENT",
     identifier: Some("RunMat:boxplot:InvalidArgument"),
@@ -102,8 +109,11 @@ pub const BOXPLOT_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescripto
     message: "boxplot: internal error",
 };
 
-const ERRORS: [BuiltinErrorDescriptor; 2] =
-    [BOXPLOT_ERROR_INVALID_ARGUMENT, BOXPLOT_ERROR_INTERNAL];
+const ERRORS: [BuiltinErrorDescriptor; 3] = [
+    BOXPLOT_ERROR_TOO_MANY_OUTPUTS,
+    BOXPLOT_ERROR_INVALID_ARGUMENT,
+    BOXPLOT_ERROR_INTERNAL,
+];
 
 pub const BOXPLOT_INTEGER_DATA_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
     id: "boxplot-integer-data",

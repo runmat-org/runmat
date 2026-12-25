@@ -309,6 +309,11 @@ pub(super) async fn boxplot_in_runtime(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::BOXPLOT_DESCRIPTOR,
+        &runmat_builtins::BOXPLOT_ERROR_TOO_MANY_OUTPUTS,
+        "boxplot",
+    )?;
     let mut cooperation = cooperation::BoxplotCooperation::new(runtime);
     let (axes_target, args) = split_leading_axes_arguments(args, NAME).map_err(map_plot_error)?;
     if args.is_empty() {
@@ -352,10 +357,7 @@ pub(super) async fn boxplot_in_runtime(
 
     match crate::output_count::current_output_count() {
         Some(0) => Ok(Value::output_list(Vec::new())),
-        Some(out_count) => Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![value],
-        )),
+        Some(_) => Ok(Value::output_list(vec![value])),
         None => Ok(value),
     }
 }

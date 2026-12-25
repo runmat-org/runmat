@@ -14,7 +14,7 @@ BuiltinDocumentationSection {heading:"Classes and execution", paragraphs:&[
 "Outputs are host double values, including when observations use single precision. Resident observations are gathered through their owning provider; correlation is a materializing fusion boundary, not a direct GPU kernel.",
 "Integer observations and integer weights are separately gated RunMat extensions. Integer observations retain exact ordering and centered integer differences before the floating statistical calculation.",
 "Weights must be finite, nonnegative, and match the observation count. Weighted p-values are NaN.",
-"Requests beyond the coefficient and p-value outputs currently receive scalar zero padding."
+"Request one output for the coefficients or two for the coefficients and p-values."
 ]},
 ],
 examples:&[BuiltinExample {

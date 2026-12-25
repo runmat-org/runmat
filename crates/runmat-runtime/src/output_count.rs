@@ -152,6 +152,26 @@ mod tests {
     fn requested_prefix_bounds_are_explicit_and_descriptor_derived() {
         for (descriptor, maximum, error) in [
             (
+                &runmat_builtins::CDFPLOT_DESCRIPTOR,
+                2,
+                &runmat_builtins::CDFPLOT_ERROR_TOO_MANY_OUTPUTS,
+            ),
+            (
+                &runmat_builtins::ECDF_DESCRIPTOR,
+                4,
+                &runmat_builtins::ECDF_ERROR_TOO_MANY_OUTPUTS,
+            ),
+            (
+                &runmat_builtins::BOXPLOT_DESCRIPTOR,
+                1,
+                &runmat_builtins::BOXPLOT_ERROR_TOO_MANY_OUTPUTS,
+            ),
+            (
+                &runmat_builtins::CORR_DESCRIPTOR,
+                2,
+                &runmat_builtins::CORR_ERROR_TOO_MANY_OUTPUTS,
+            ),
+            (
                 &runmat_builtins::LINPROG_DESCRIPTOR,
                 5,
                 &runmat_builtins::LINPROG_ERROR_INVALID_ARGUMENT,
