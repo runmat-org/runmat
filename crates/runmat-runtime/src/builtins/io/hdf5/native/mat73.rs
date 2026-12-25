@@ -595,11 +595,20 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn dereference(&mut self, reference: &ObjectReference1) -> Result<MatArray> {
-        match self
+        let object = self
             .file
             .dereference(reference)
-            .map_err(h5("dereference"))?
-        {
+            .map_err(h5("dereference"))?;
+        // A reference can name an object that no group lists.
+        if super::own_data::required() {
+            match &object {
+                ReferencedObject::Dataset(dataset) => super::own_data::check_dataset(dataset),
+                ReferencedObject::Group(group) => super::own_data::check_group(group),
+                _ => Ok(()),
+            }
+            .map_err(|detail| format!("the file {detail}"))?;
+        }
+        match object {
             ReferencedObject::Dataset(dataset) => self.dataset(&dataset),
             ReferencedObject::Group(group) => self.group(&group),
             _ => Err("a reference names neither a dataset nor a group".into()),
@@ -764,6 +773,7 @@ impl Reader<'_> {
 /// file's member order (`#refs#` and `#subsystem#` are internal).
 pub(crate) fn read(path: &Path) -> Result<Vec<(String, MatArray)>> {
     let file = super::descriptors::with_close_on_exec(path, File::open).map_err(h5("open"))?;
+    super::own_data::check_file(&file).map_err(|detail| format!("the file {detail}"))?;
     let mut reader = Reader {
         file: &file,
         depth: 0,
@@ -784,3 +794,7 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, MatArray)>> {
     }
     Ok(variables)
 }
+
+#[cfg(test)]
+#[path = "mat73_tests.rs"]
+mod tests;

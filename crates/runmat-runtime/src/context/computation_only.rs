@@ -112,6 +112,12 @@ const REVIEWED: &[&str] = &[
     "rmpath",
     "path",
     "load",
+    // HDF5 files that hold all of their own data (`io::hdf5::native::own_data`).
+    "h5read",
+    "h5info",
+    "h5disp",
+    "hdf5read",
+    "hdf5info",
 ];
 
 impl RuntimeContext {

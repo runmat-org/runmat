@@ -6,11 +6,23 @@ use runmat_cad::value::m_functions::MRunner;
 use runmat_design_tools::inspect::m_values::SessionRunner;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
 /// A folder that holds a project and, beside it, files that are not the project's.
 struct Project {
     place: PathBuf,
+    _turn: Turn,
+}
+
+/// `onCleanup` looks at every session's values, and gives an error when another thread's session
+/// is not at a stopping point. A test that uses it runs while no other test does.
+static CLEANUP: RwLock<()> = RwLock::new(());
+
+#[allow(dead_code, reason = "held until the test ends")]
+enum Turn {
+    Shared(RwLockReadGuard<'static, ()>),
+    Alone(RwLockWriteGuard<'static, ()>),
 }
 
 impl Drop for Project {
@@ -21,13 +33,22 @@ impl Drop for Project {
 
 impl Project {
     fn new() -> Self {
+        let turn = CLEANUP.read().unwrap_or_else(PoisonError::into_inner);
+        Self::with(Turn::Shared(turn))
+    }
+    /// For a test that uses `onCleanup`.
+    fn alone() -> Self {
+        let turn = CLEANUP.write().unwrap_or_else(PoisonError::into_inner);
+        Self::with(Turn::Alone(turn))
+    }
+    fn with(turn: Turn) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let place = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "runmat-values-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let project = Self { place };
+        let project = Self { place, _turn: turn };
         std::fs::create_dir_all(project.root().join("data")).unwrap();
         std::fs::write(project.root().join("runmat.toml"), "").unwrap();
         std::fs::write(project.root().join("data/lift.csv"), "3,4\n").unwrap();
@@ -96,7 +117,7 @@ fn a_refusal_in_another_function_names_that_functions_line() {
 /// cleanup.
 #[test]
 fn a_value_calculates_with_the_language() {
-    let project = Project::new();
+    let project = Project::alone();
     std::fs::write(
         project.root().join("Holder.m"),
         "classdef Holder\nproperties\nx = 2;\nend\nmethods\nfunction v = twice(h)\nv = 2 * h.x;\nend\nend\nend\n",
@@ -267,4 +288,37 @@ fn a_value_leaves_the_process_as_it_was() {
     assert_eq!(number("kept"), 5.0);
     assert_eq!(std::env::current_dir().unwrap(), folder);
     assert_eq!(std::env::vars_os().collect::<Vec<_>>(), vars);
+}
+
+/// A version 7.3 MAT-file and an HDF5 file that hold their own data.
+#[test]
+fn a_value_loads_mat_files() {
+    let project = Project::new();
+    let mut session = runmat_core::RunMatSession::with_options(false, false).unwrap();
+    let at = |name: &str| project.root().join("data").join(name).display().to_string();
+    let text = format!(
+        "a = 5; s.b = {{6, 'x'}}; save('{}', 'a', 's'); save('{}', 'a', 's', '-v7.3'); h5write('{}', '/g/x', [1 2 3]);",
+        at("old.mat"), at("new.mat"), at("x.h5"),
+    );
+    let request = runmat_core::abi::ExecutionRequest::for_source(
+        runmat_core::abi::SourceInput::Text {
+            name: "<person>".into(),
+            text,
+        },
+        session.compat_mode(),
+        runmat_core::abi::HostExecutionPolicy::default(),
+        session.workspace_handle(),
+    );
+    futures::executor::block_on(session.execute_request(request))
+        .result
+        .map_err(|e| e.to_string())
+        .unwrap();
+    for name in ["old.mat", "new.mat"] {
+        let body = format!("m = load('data/{name}'); v = m.a + m.s.b{{1}};");
+        assert_eq!(project.value(&body, ""), Ok(vec![11.0]), "{name}");
+    }
+    assert_eq!(
+        project.value("v = sum(h5read('data/x.h5', '/g/x'), 'all');", ""),
+        Ok(vec![6.0])
+    );
 }

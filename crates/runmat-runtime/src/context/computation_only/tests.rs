@@ -15,7 +15,12 @@ fn every_reviewed_builtin_exists_and_needs_the_review() {
                 .contract
                 .effects
                 .iter()
-                .any(|effect| !stays_inside(*effect)),
+                .any(|effect| !stays_inside(*effect))
+                || entry
+                    .contract
+                    .capabilities
+                    .iter()
+                    .any(|need| !provided(*need)),
             "{name} is admitted by its declared effects"
         );
     }
@@ -77,7 +82,7 @@ fn builtins_that_reach_outside_are_refused() {
         "diary",
         "batch",
         "parpool",
-        "h5read",
+        "h5write",
         "timer",
     ] {
         assert!(!admits_builtin(name), "{name}");
@@ -91,6 +96,7 @@ fn builtins_that_reach_outside_are_refused() {
         "cellfun",
         "fprintf",
         "rng",
+        "h5read",
     ] {
         assert!(admits_builtin(name), "{name}");
     }

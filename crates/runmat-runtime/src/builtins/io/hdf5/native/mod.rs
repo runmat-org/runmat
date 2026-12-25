@@ -29,6 +29,7 @@ pub(super) use entrypoints::{disp, info, read_dataset, write_attribute, write_da
 pub(in crate::builtins) mod descriptors;
 
 pub(in crate::builtins) mod mat73;
+mod own_data;
 mod read;
 mod write;
 use read::read_dataset_value;
@@ -39,13 +40,19 @@ use write::{
 };
 
 fn open_file_read(builtin: &'static str, path: &Path) -> BuiltinResult<File> {
-    descriptors::with_close_on_exec(path, File::open).map_err(|err| {
+    let file = descriptors::with_close_on_exec(path, File::open).map_err(|err| {
         io_error(
             builtin,
             format!("{builtin}: unable to open {}", path.display()),
             err,
         )
-    })
+    })?;
+    own_data::check_file(&file).map_err(|detail| {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let message = format!("{builtin}: {} {detail}", name.to_string_lossy());
+        hdf5_error(builtin, &ERR_IO, message)
+    })?;
+    Ok(file)
 }
 
 mod metadata;
