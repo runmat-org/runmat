@@ -219,6 +219,69 @@ pub(crate) fn regularized_beta(x: f64, a: f64, b: f64) -> f64 {
     }
 }
 
+/// Invert the smaller probability directly. Search positive floating-point
+/// encodings in order, reaching adjacent abscissae in at most 62 steps even
+/// for subnormal quantiles. Compare in log space to avoid tail underflow.
+pub(super) fn inverse_beta(p: f64, a: f64, b: f64, upper: bool) -> f64 {
+    if p.is_nan() || a.is_nan() || b.is_nan() || (a == 0. && b == 0.) {
+        return f64::NAN;
+    }
+    if p == 0. || p == 1. {
+        return if upper { 1. - p } else { p };
+    }
+    if a == 0. || b == f64::INFINITY {
+        return if a == b { f64::NAN } else { 0. };
+    }
+    if b == 0. || a == f64::INFINITY {
+        return 1.;
+    }
+    if a == b && p == 0.5 {
+        return 0.5;
+    }
+    if a == 1. {
+        return -((if upper { p.ln() } else { (-p).ln_1p() }) / b).exp_m1();
+    }
+    if b == 1. {
+        return ((if upper { (-p).ln_1p() } else { p.ln() }) / a).exp();
+    }
+    let upper = upper ^ (p > 0.5);
+    let target = p.min(1. - p).ln();
+    let norm = gammaln_nonnegative_scalar(a + b)
+        - gammaln_nonnegative_scalar(a)
+        - gammaln_nonnegative_scalar(b);
+    let mut lo = 0u64;
+    let mut hi = 1f64.to_bits();
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        let x = f64::from_bits(mid);
+        let log_prefactor = norm + a * x.ln() + b * (-x).ln_1p();
+        let reflect = x >= (a + 1.) / (a + b + 2.);
+        let (u, v, t) = if reflect { (b, a, 1. - x) } else { (a, b, x) };
+        let (fraction, converged) = beta_fraction(u, v, t, 4096);
+        if !converged {
+            return f64::NAN;
+        }
+        let log_direct = log_prefactor + fraction.ln() - u.ln();
+        let log_tail = if reflect == upper {
+            log_direct
+        } else {
+            (-log_direct.exp_m1()).ln()
+        };
+        if log_tail.is_nan() {
+            return f64::NAN;
+        }
+        if log_tail == target {
+            return x;
+        }
+        if (log_tail < target) != upper {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    f64::from_bits(hi)
+}
+
 /// Lower regularized beta with a logarithmic argument. Preserve a finite
 /// small probability when x, or the beta prefactor, is subnormal/underflows.
 /// Ordinary arguments still use the existing continued-fraction owner.
@@ -357,7 +420,10 @@ fn gamma_continued_fraction_q(a: f64, x: f64) -> (f64, bool) {
 }
 
 fn beta_continued_fraction(a: f64, b: f64, x: f64) -> f64 {
-    const MAX_ITER: usize = 200;
+    beta_fraction(a, b, x, 200).0
+}
+
+fn beta_fraction(a: f64, b: f64, x: f64, max_iter: usize) -> (f64, bool) {
     const EPS: f64 = 3.0e-14;
     const FP_MIN: f64 = 1.0e-300;
 
@@ -371,7 +437,7 @@ fn beta_continued_fraction(a: f64, b: f64, x: f64) -> f64 {
     }
     d = 1.0 / d;
     let mut h = d;
-    for m in 1..=MAX_ITER {
+    for m in 1..=max_iter {
         let m_f = m as f64;
         let m2 = 2.0 * m_f;
         let mut aa = m_f * (b - m_f) * x / ((qam + m2) * (a + m2));
@@ -398,10 +464,10 @@ fn beta_continued_fraction(a: f64, b: f64, x: f64) -> f64 {
         let del = d * c;
         h *= del;
         if (del - 1.0).abs() < EPS {
-            break;
+            return (h, true);
         }
     }
-    h
+    (h, false)
 }
 
 #[cfg(test)]

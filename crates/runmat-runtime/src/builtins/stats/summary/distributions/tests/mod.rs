@@ -48,7 +48,9 @@ mod shared;
 
 #[test]
 fn probability_boundaries_and_shapes() {
-    use super::probabilities::{betainc_builtin, chi2inv_builtin, fcdf_builtin};
+    use super::probabilities::{
+        betainc_builtin, betaincinv_builtin, chi2inv_builtin, fcdf_builtin,
+    };
     use test_support::builtin_arguments as args;
     let upper = block_on(fcdf_builtin(
         Value::Num(1e20),
@@ -84,6 +86,24 @@ fn probability_boundaries_and_shapes() {
         args(vec![Value::Num(2.), Value::Num(2.)])
     ))
     .is_err());
+    for (tail, expected) in [("lower", 0.25), ("upper", 0.75)] {
+        let Value::Num(x) = block_on(betaincinv_builtin(
+            Value::Num(0.15625),
+            args(vec![Value::Num(2.), Value::Num(2.), Value::from(tail)]),
+        ))
+        .unwrap() else {
+            panic!("expected scalar quantile")
+        };
+        assert_close(x, expected, 1e-13);
+    }
+    let Value::Num(x) = block_on(betaincinv_builtin(
+        Value::Num(1e-40),
+        args(vec![Value::Num(1.), Value::Num(20.), Value::from("upper")]),
+    ))
+    .unwrap() else {
+        panic!("expected upper-tail quantile")
+    };
+    assert_close(x, 0.99, 1e-15);
     let row = Value::Tensor(Tensor::new(vec![1., 2., 3.], vec![1, 3]).unwrap());
     assert!(block_on(fcdf_builtin(Value::Num(1.), args(vec![array, row]))).is_err());
 }

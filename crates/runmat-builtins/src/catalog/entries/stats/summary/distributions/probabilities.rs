@@ -106,6 +106,49 @@ const BETAINC: BuiltinCatalogEntry = entry(
         verification: BuiltinExampleVerification::Assertions { source: "assert(abs(p-0.5)<1e-12);" },
     }],
 );
+const BETAINCINV: BuiltinCatalogEntry = entry(
+    "betaincinv",
+    "Invert the regularized incomplete beta function.",
+    "Supply probabilities in [0,1] and nonnegative shape parameters. The default lower tail returns x such that betainc(x,a,b) equals p. Use upper to invert a small upper-tail probability directly. Nonscalar inputs must have the same size.",
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "x = betaincinv(p,a,b,tail)",
+            inputs: &[
+                param("p", "Probability in [0,1]."),
+                param("a", "First shape parameter."),
+                param("b", "Second shape parameter."),
+                BuiltinParamDescriptor {
+                    name: "tail",
+                    description: "Tail selector.",
+                    arity: BuiltinParamArity::Optional,
+                    ty: BuiltinParamType::StringScalar,
+                    default: Some("lower"),
+                },
+            ],
+            outputs: &[param("x", "Quantile in [0,1].")],
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.BETAINCINV.INVALID_INPUT",
+            identifier: Some("RunMat:betaincinv:InvalidArgument"),
+            when: "Input type, size or argument count is invalid.",
+            message: "Invalid betaincinv arguments.",
+        }],
+    },
+    IdentityInferenceRule::new(betainc),
+    &[BuiltinExample {
+        id: "probability",
+        title: "Invert a probability",
+        program: "x = betaincinv(0.25,2,1);",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(abs(x-0.5)<1e-12);" },
+    }],
+);
 fn fcdf(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     super::inference::infer(request, entry, DistributionKind::FCdf)
 }
@@ -187,4 +230,4 @@ const CHI2INV: BuiltinCatalogEntry = entry(
         verification: BuiltinExampleVerification::Assertions { source: "assert(abs(x-2*log(2))<1e-12);" },
     }],
 );
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&BETAINC, &FCDF, &CHI2INV];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&BETAINC, &BETAINCINV, &FCDF, &CHI2INV];

@@ -67,12 +67,24 @@ pub(crate) async fn betainc_builtin(
     evaluate("betainc", x, rest).await
 }
 
+#[runtime_builtin(
+    name = "betaincinv",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::stats::summary::distributions::probabilities"
+)]
+pub(crate) async fn betaincinv_builtin(
+    x: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    evaluate("betaincinv", x, rest).await
+}
+
 async fn evaluate(
     name: &str,
     x: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    let beta = name == "betainc";
+    let beta = matches!(name, "betainc" | "betaincinv");
     let (rest, tail) = if beta
         && rest.len() == 3
         && crate::builtins::common::random_args::keyword_of(&rest[2])?
@@ -98,10 +110,14 @@ async fn evaluate(
             if a < 0. || b < 0. || x < 0. || x > 1. {
                 return Err(normal_error(
                     name,
-                    "betainc: x must be in [0,1] and both shape parameters must be nonnegative",
+                    format!("{name}: the first input must be in [0,1] and both shape parameters must be nonnegative"),
                 ));
             }
-            beta_tail(x, a, b, upper)
+            if name == "betaincinv" {
+                distribution_math::inverse_beta(x, a, b, upper)
+            } else {
+                beta_tail(x, a, b, upper)
+            }
         } else {
             f_tail(x, a, b, upper)
         });
