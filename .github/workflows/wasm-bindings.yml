@@ -370,6 +370,9 @@ jobs:
         working-directory: bindings/ts
         run: npm run build
 
+      - name: Check that the committed contracts match the sources
+        run: git diff --exit-code -- bindings/ts/src/generated
+
       - name: Qualify exact CAD imports against browser publish bytes
         working-directory: bindings/ts
         run: npm run test:exact-cad:wasm
