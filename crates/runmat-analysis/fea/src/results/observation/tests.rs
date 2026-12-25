@@ -1404,7 +1404,8 @@ fn series_statistics_make_nonuniform_weighting_explicit() {
         ObservationResourceFacts::from_plan(&uniform_plan, ObservationExecutionPolicy::scalable())
             .unwrap();
     assert_eq!(serial_resources.collective_count, Count(0));
-    assert_eq!(scalable_resources.collective_count, Count(2));
+    // The series is of one value, so there is one partition whatever the execution allows.
+    assert_eq!(scalable_resources.collective_count, Count(0));
 
     let (trapezoidal_plan, trapezoidal_history) = completed_scalar_series(
         SeriesReduction::Mean {

@@ -261,7 +261,7 @@ impl ObservationPartitionPlan {
             topology_digest: plan.topology_digest,
             observation_id: observation_id.clone(),
             partitions,
-            resource_cost: partitioned_resource_cost(observation, partition_count, policy)?,
+            resource_cost: partitioned_resource_cost(observation, partition_count)?,
         };
         partition_plan.identity = partition_plan.derive_identity()?;
         // Identities were just derived from this content; check only the shape.
@@ -281,11 +281,11 @@ impl ObservationPartitionPlan {
                 "observation partition plan names a different resolved plan",
             ));
         }
-        let partitions = NonZeroU32::new(
-            u32::try_from(self.partitions.len())
-                .map_err(|_| ObservationError::Limit("observation partition count"))?,
-        )
-        .ok_or_else(|| ObservationError::Invalid("observation partition plan is empty".into()))?;
+        if self.partitions.is_empty() {
+            return Err(ObservationError::Invalid(
+                "observation partition plan is empty".into(),
+            ));
+        }
         let observation = plan
             .observations
             .iter()
@@ -311,12 +311,7 @@ impl ObservationPartitionPlan {
                             &partition.target,
                         )
                 })
-            && self.resource_cost
-                == partitioned_resource_cost(
-                    observation,
-                    partition_count,
-                    ObservationExecutionPolicy::canonical(partitions),
-                )?;
+            && self.resource_cost == partitioned_resource_cost(observation, partition_count)?;
         if !canonical {
             return Err(ObservationError::Identity(
                 "observation partition ownership does not cover the canonical target exactly",
@@ -415,10 +410,11 @@ impl ObservationPartitionPlanContents {
     }
 }
 
+/// The cost of the partitions actually made. A target with fewer entities than the execution
+/// allows partitions has fewer of them, so the policy's limit does not enter.
 fn partitioned_resource_cost(
     observation: &super::ResolvedObservation,
     partition_count: usize,
-    policy: ObservationExecutionPolicy,
 ) -> Result<ObservationCostEstimate, ObservationError> {
     let partitions = u64::try_from(partition_count)
         .map_err(|_| ObservationError::Limit("observation partition count"))?;
@@ -460,9 +456,7 @@ fn partitioned_resource_cost(
         .as_ref()
         .is_some_and(|reduction| reduction.series != runmat_analysis_core::SeriesReduction::None)
     {
-        produced_samples
-            .min(u64::from(policy.maximum_partitions_per_observation().get()))
-            .saturating_sub(1)
+        produced_samples.min(partitions).saturating_sub(1)
     } else {
         0
     };

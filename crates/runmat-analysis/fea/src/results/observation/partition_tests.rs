@@ -204,6 +204,98 @@ fn canonical_partition_plan_covers_a_selected_field_once() {
     );
 }
 
+/// A single point makes one partition however many the execution allows. Its series reduction is
+/// costed from that one partition, so the plan validates against the plan it came from.
+#[test]
+fn a_reduced_point_series_costs_the_partitions_it_makes() {
+    let projection =
+        AnalysisProjection::derive(&canonical_tetrahedron_solver_mesh(ElementOrder::Tet10))
+            .unwrap();
+    let mut point = spec(
+        "point",
+        ObservationTarget::Path {
+            positions: vec![Position::new([0.1, 0.1, 0.1])],
+        },
+    );
+    point.output_location = FieldLocation::Point;
+    point.recovery = RecoveryPolicy::ShapeFunctionInterpolation;
+    point.sampling = SamplingPolicy::TimeSeconds(vec![0.0, 0.5, 1.0]);
+    point.reduction = Some(ReductionPolicy {
+        spatial: SpatialReduction::None,
+        series: SeriesReduction::Maximum,
+        extrema_ties: ExtremaTiePolicy::FirstCanonical,
+    });
+    let mut step = ProcedureStep::thermal_transient("thermal");
+    step.independent_domain = runmat_analysis_core::IndependentDomain::TimeSeconds {
+        origin: 0.0,
+        start: 0.0,
+        end: 1.0,
+        interval_count: 2,
+    };
+    step.observations = vec![ObservationRequest::History(point)];
+    let plan = super::resolve_observation_plan(
+        &step,
+        &projection,
+        std::slice::from_ref(&definition()),
+        ObservationLimits::default(),
+    )
+    .unwrap();
+    let derive = |maximum| {
+        ObservationPartitionPlan::derive(
+            &plan,
+            &ObservationId("point".into()),
+            ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(maximum).unwrap()),
+        )
+        .unwrap()
+    };
+    let wide = derive(8);
+    assert_eq!(wide.partitions.len(), 1);
+    wide.validate_for(&plan).unwrap();
+    assert_eq!(wide, derive(1));
+}
+
+/// A target with enough entities makes every partition the execution allows, so its counted
+/// work is the smaller of samples and allowed partitions, less one.
+#[test]
+fn a_reduced_series_on_many_entities_counts_the_allowed_partitions() {
+    let projection =
+        AnalysisProjection::derive(&canonical_tetrahedron_solver_mesh(ElementOrder::Tet10))
+            .unwrap();
+    let mut nodes = spec("nodes", ObservationTarget::WholeModel);
+    nodes.sampling = SamplingPolicy::TimeSeconds(vec![0.0, 0.5, 1.0]);
+    nodes.reduction = Some(ReductionPolicy {
+        spatial: SpatialReduction::None,
+        series: SeriesReduction::Maximum,
+        extrema_ties: ExtremaTiePolicy::FirstCanonical,
+    });
+    let mut step = ProcedureStep::thermal_transient("thermal");
+    step.independent_domain = runmat_analysis_core::IndependentDomain::TimeSeconds {
+        origin: 0.0,
+        start: 0.0,
+        end: 1.0,
+        interval_count: 2,
+    };
+    step.observations = vec![ObservationRequest::History(nodes)];
+    let plan = super::resolve_observation_plan(
+        &step,
+        &projection,
+        std::slice::from_ref(&definition()),
+        ObservationLimits::default(),
+    )
+    .unwrap();
+    for (allowed, collectives) in [(1, 0), (2, 1), (3, 2), (8, 2)] {
+        let partitioned = ObservationPartitionPlan::derive(
+            &plan,
+            &ObservationId("nodes".into()),
+            ObservationExecutionPolicy::canonical(std::num::NonZeroU32::new(allowed).unwrap()),
+        )
+        .unwrap();
+        assert_eq!(partitioned.partitions.len(), allowed as usize);
+        assert_eq!(partitioned.resource_cost.collective_count, collectives);
+        partitioned.validate_for(&plan).unwrap();
+    }
+}
+
 #[test]
 fn integration_point_partitions_reconstruct_exact_entities_and_values() {
     let projection =
