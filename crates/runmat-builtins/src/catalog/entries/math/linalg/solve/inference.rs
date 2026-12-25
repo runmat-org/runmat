@@ -234,7 +234,18 @@ pub(super) fn infer_linsolve(request: &CallRequest, entry: &BuiltinCatalogEntry)
         entry,
         request,
         vec![solution, condition],
-        diagnostics(request, 3, super::LINSOLVE_ERROR_INVALID_ARGUMENT.code),
+        if entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
+        {
+            vec![]
+        } else {
+            vec![argument_error(
+                super::LINSOLVE_ERROR_INVALID_ARGUMENT.code,
+                "linsolve requires A, B and optionally an options structure",
+                request.arguments.len().min(3),
+            )]
+        },
     )
 }
 

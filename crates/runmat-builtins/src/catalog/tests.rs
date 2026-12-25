@@ -1080,6 +1080,9 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "join",
+        "imresize",
+        "linsolve",
         "geometry.union",
         "geometry.intersect",
         "geometry.subtract",
@@ -1155,6 +1158,12 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                     "geometry.load" | "meshing.generate" => {
                         !inputs.is_multiple_of(2) && outputs <= 1
                     }
+                    "join" => {
+                        (matches!(inputs, 1..=3) && outputs <= 1)
+                            || (inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 2)
+                    }
+                    "imresize" => inputs >= 2 && outputs <= 1,
+                    "linsolve" => matches!(inputs, 2 | 3) && outputs <= 2,
                     "xlsread" => (1..=4).contains(&inputs) && outputs <= 3,
                     "setfield" => inputs >= 3 && outputs <= 1,
                     "eraseBetween" | "extractBetween" => {

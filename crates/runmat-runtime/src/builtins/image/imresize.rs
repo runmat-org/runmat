@@ -107,20 +107,22 @@ async fn imresize_builtin(
             index += 1;
         }
     }
-    while index < rest.len() {
-        let key = value_to_string(&rest[index])
-            .ok_or_else(|| invalid("expected a Name-Value argument name"))?;
-        let value = rest
-            .get(index + 1)
-            .ok_or_else(|| invalid(format!("'{key}' requires a value")))?;
-        match key.to_ascii_lowercase().as_str() {
-            "method" => {
+    use runmat_builtins::ResizeOption;
+    let tail = &rest[index..];
+    let options = ResizeOption::bind(tail.len(), |i| value_to_string(&tail[i])).map_err(invalid)?;
+    if options.len() != tail.len() / 2 {
+        return Err(invalid("expected a Name-Value argument name"));
+    }
+    for (option, offset) in options {
+        let value = &tail[offset];
+        match option {
+            ResizeOption::Method => {
                 method = value_to_string(value)
                     .as_deref()
                     .and_then(Method::parse)
                     .ok_or_else(|| invalid("Method must be 'nearest', 'bilinear' or 'bicubic'"))?;
             }
-            "antialiasing" => {
+            ResizeOption::Antialiasing => {
                 antialias = Some(match value {
                     Value::Bool(b) => *b,
                     other => numbers(other)
@@ -129,10 +131,8 @@ async fn imresize_builtin(
                         .ok_or_else(|| invalid("Antialiasing must be a logical scalar"))?,
                 });
             }
-            "scale" | "outputsize" => target_arg = Some(target(value)?),
-            _ => return Err(invalid(format!("unknown option '{key}'"))),
+            ResizeOption::Target => target_arg = Some(target(value)?),
         }
-        index += 2;
     }
     let target_arg = target_arg.ok_or_else(|| invalid("expected a scale or [numrows numcols]"))?;
     let antialias = antialias.unwrap_or(method != Method::Nearest);
@@ -240,6 +240,14 @@ mod tests {
             assert_eq!(super::value_to_string(&class).as_deref(), Some("uint8"));
             assert_eq!(size_of(&out), vec![8, 8]);
         }
+        let named = resize(&[
+            image.clone(),
+            Value::string("Scale"),
+            Value::Num(2.0),
+            Value::string("Method"),
+            Value::string("nearest"),
+        ]);
+        assert_eq!(size_of(&named), vec![8, 8]);
         let err = block_on(call_builtin_async(
             "imresize",
             &[image, Value::string("bogus"), Value::Num(1.0)],

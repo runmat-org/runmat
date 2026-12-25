@@ -10,6 +10,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     {
         return crate::JoinOptions::infer_lookup(request, entry);
     }
+    // Both text and table lookup remain possible with an unresolved receiver.
+    // Avoid assigning a table class or rejecting iright until dispatch is known.
+    if crate::JoinOptions::LOOKUP.accepts_input_count(request.arguments.len())
+        && request.arguments.iter().take(2).all(|arg| match &arg.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::Object(o) => o
+                .runtime_class
+                .as_ref()
+                .is_none_or(|c| c.is(standard::TABLE) || c.is(standard::TIMETABLE)),
+            _ => false,
+        })
+    {
+        let mut result = crate::JoinOptions::infer_lookup(request, entry);
+        if let Some(first) = result.outputs.first_mut() {
+            *first = unknown();
+        }
+        return result;
+    }
     let mut diagnostics = Vec::new();
     arity(request, 1, 3, &mut diagnostics);
     if request

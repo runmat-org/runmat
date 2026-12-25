@@ -12,23 +12,14 @@
 //! Kernels: nearest (box of width 1), bilinear (triangle of width 2) and
 //! bicubic (Keys' cubic convolution with a = -0.5, width 4).
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Method {
-    Nearest,
-    Bilinear,
-    Bicubic,
+pub(crate) use runmat_builtins::ResizeMethod as Method;
+
+trait Kernel {
+    fn width(self) -> f64;
+    fn kernel(self, x: f64) -> f64;
 }
 
-impl Method {
-    pub(crate) fn parse(text: &str) -> Option<Self> {
-        match text.to_ascii_lowercase().as_str() {
-            "nearest" => Some(Self::Nearest),
-            "bilinear" => Some(Self::Bilinear),
-            "bicubic" => Some(Self::Bicubic),
-            _ => None,
-        }
-    }
-
+impl Kernel for Method {
     fn width(self) -> f64 {
         match self {
             Self::Nearest => 1.0,
