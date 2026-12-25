@@ -11,6 +11,13 @@ fn with_settings_in_memory(services: RuntimeServicePorts) -> RuntimeServicePorts
         .with_user_path(settings)
 }
 
+/// What a new session is for.
+enum Start {
+    Mode(RuntimeStartupMode),
+    /// Computing values that read these files.
+    Computation(Box<ComputationFiles>),
+}
+
 impl RunMatSession {
     /// Create a new session
     pub fn new() -> Result<Self> {
@@ -37,8 +44,7 @@ impl RunMatSession {
             #[cfg(not(target_arch = "wasm32"))]
             None,
             None,
-            startup_mode,
-            None,
+            Start::Mode(startup_mode),
         )
     }
 
@@ -55,8 +61,7 @@ impl RunMatSession {
             #[cfg(not(target_arch = "wasm32"))]
             None,
             Some(Vec::new()),
-            RuntimeStartupMode::ComputationOnly,
-            Some(files),
+            Start::Computation(Box::new(files)),
         )
     }
 
@@ -91,8 +96,7 @@ impl RunMatSession {
             Some(parent_context),
             parent_mex_lane,
             None,
-            parent_context.startup_mode(),
-            None,
+            Start::Mode(parent_context.startup_mode()),
         )
     }
 
@@ -112,8 +116,7 @@ impl RunMatSession {
             #[cfg(not(target_arch = "wasm32"))]
             None,
             Some(entries),
-            RuntimeStartupMode::Standard,
-            None,
+            Start::Mode(RuntimeStartupMode::Standard),
         )
     }
 
@@ -128,8 +131,7 @@ impl RunMatSession {
             verbose,
             Some(parent_context),
             None,
-            parent_context.startup_mode(),
-            None,
+            Start::Mode(parent_context.startup_mode()),
         )
     }
 
@@ -142,8 +144,7 @@ impl RunMatSession {
             runmat_runtime::foreign::MexNativeLaneChildFactory,
         >,
         environment: Option<Vec<(String, String)>>,
-        startup_mode: RuntimeStartupMode,
-        files: Option<ComputationFiles>,
+        start: Start,
     ) -> Result<Self> {
         #[cfg(not(target_arch = "wasm32"))]
         let native_tiering_enabled = enable_jit && cfg!(feature = "jit");
@@ -157,21 +158,23 @@ impl RunMatSession {
         let cancellation = cancellation::SessionCancellation::default();
         let startup_user_path_authority =
             runmat_runtime::builtins::common::path_state::CapturedUserPathAuthority::capture()?;
-        let search_path = Arc::new(match &files {
-            Some(files) => files.search_path(),
-            None => runmat_runtime::builtins::common::path_state::SearchPath::new(String::new()),
+        let search_path = Arc::new(match &start {
+            Start::Computation(files) => files.search_path(),
+            Start::Mode(_) => {
+                runmat_runtime::builtins::common::path_state::SearchPath::new(String::new())
+            }
         });
         let execution = std::rc::Rc::new(runmat_runtime::execution::RuntimeExecutionService::new());
-        let runtime_context = match files {
-            Some(files) => runmat_runtime::context::RuntimeContext::for_computation(
+        let runtime_context = match start {
+            Start::Computation(files) => runmat_runtime::context::RuntimeContext::for_computation(
                 execution,
                 cancellation.handle().token(),
-                files,
+                *files,
             ),
-            None => runmat_runtime::context::RuntimeContext::with_startup_mode(
+            Start::Mode(mode) => runmat_runtime::context::RuntimeContext::with_startup_mode(
                 execution,
                 cancellation.handle().token(),
-                startup_mode,
+                mode,
             ),
         }
         .with_search_path(search_path);
