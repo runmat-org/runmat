@@ -586,9 +586,10 @@ fn derive_digest<T: Serialize>(domain: &'static str, input: &T) -> AnalysisExecu
     derive_digest_with_limits(domain, input, IDENTITY_LIMITS)
 }
 
-/// Authored studies carry models of any size (meshes, tables, explicit topology), so their
-/// identity's encoding bound follows the profiled content rather than the compact task-identity
-/// cap. The canonical bytes, and therefore the identity, are unchanged by the bound.
+/// Authored studies and the workloads that carry their models hold content of any size (meshes,
+/// tables, one record per shell or beam element), so their identity's encoding bound follows the
+/// profiled content rather than the compact task-identity cap. The canonical bytes, and therefore
+/// the identity, are unchanged by the bound.
 fn derive_content_digest<T: Serialize>(
     domain: &'static str,
     input: &T,

@@ -391,7 +391,7 @@ impl StructuralFrequencyWorkload {
     }
 
     fn derive_identity(&self) -> AnalysisExecutionResult<StructuralFrequencyWorkloadIdentity> {
-        StructuralFrequencyWorkloadIdentity::derive(
+        StructuralFrequencyWorkloadIdentity::derive_content(
             "structural-frequency-workload",
             &(
                 self.schema_version,

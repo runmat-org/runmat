@@ -272,7 +272,7 @@ impl StructuralBucklingWorkload {
     }
 
     fn derive_identity(&self) -> AnalysisExecutionResult<StructuralBucklingWorkloadIdentity> {
-        StructuralBucklingWorkloadIdentity::derive(
+        StructuralBucklingWorkloadIdentity::derive_content(
             "structural-buckling-workload",
             &(
                 self.schema_version,

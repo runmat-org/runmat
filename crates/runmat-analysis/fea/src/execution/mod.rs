@@ -355,6 +355,8 @@ pub use transient_workload::{StructuralTransientSolverPlan, StructuralTransientW
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod workload_identity_tests;
 
 pub mod decode_reuse;
 mod nonlinear_solid;

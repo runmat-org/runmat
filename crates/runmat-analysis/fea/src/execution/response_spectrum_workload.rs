@@ -289,7 +289,7 @@ impl StructuralModalResponseSpectrumWorkload {
     fn derive_identity(
         &self,
     ) -> AnalysisExecutionResult<StructuralModalResponseSpectrumWorkloadIdentity> {
-        StructuralModalResponseSpectrumWorkloadIdentity::derive(
+        StructuralModalResponseSpectrumWorkloadIdentity::derive_content(
             "structural-response-spectrum-workload",
             &(
                 self.schema_version,

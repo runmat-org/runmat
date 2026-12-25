@@ -316,7 +316,7 @@ impl StructuralModalWorkload {
     }
 
     fn derive_identity(&self) -> AnalysisExecutionResult<StructuralModalWorkloadIdentity> {
-        StructuralModalWorkloadIdentity::derive(
+        StructuralModalWorkloadIdentity::derive_content(
             "structural-modal-workload",
             &(
                 self.schema_version,

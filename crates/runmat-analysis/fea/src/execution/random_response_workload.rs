@@ -233,7 +233,7 @@ impl StructuralRandomResponseWorkload {
     }
 
     fn derive_identity(&self) -> AnalysisExecutionResult<StructuralRandomResponseWorkloadIdentity> {
-        StructuralRandomResponseWorkloadIdentity::derive(
+        StructuralRandomResponseWorkloadIdentity::derive_content(
             "structural-random-response-workload",
             &(
                 self.schema_version,
