@@ -131,11 +131,7 @@ async fn dlmread_builtin(
         None
     };
     let owner = TabularFsOwner::capture(Some(&known_path)).map_err(|source| {
-        dlmread_error_with_source(
-            &DLMREAD_ERROR_IO_OPEN,
-            "dlmread: unable to capture filesystem authority",
-            source,
-        )
+        dlmread_error_with_source(&DLMREAD_ERROR_IO_OPEN, format!("dlmread: {source}"), source)
     })?;
     let gathered_path = await_io(
         runtime.as_ref(),

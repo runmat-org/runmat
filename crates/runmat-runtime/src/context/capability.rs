@@ -92,6 +92,9 @@ impl RuntimeCapabilityError {
     }
 
     pub fn into_runtime_error(self) -> RuntimeError {
+        if let Err(refused) = super::computation_only::refuse_service(self.capability) {
+            return refused;
+        }
         build_runtime_error(self.to_string())
             .with_identifier(Self::IDENTIFIER)
             .build()

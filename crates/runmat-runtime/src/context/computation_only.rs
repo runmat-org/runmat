@@ -14,6 +14,10 @@
 use super::{ComputationFiles, RuntimeContext, RuntimeServicePorts, RuntimeStartupMode};
 use crate::RuntimeError;
 use runmat_types::{CapabilityRequirement, EffectKind};
+use std::{collections::HashSet, sync::OnceLock};
+
+mod calculating;
+use calculating::CALCULATING;
 
 /// The identifier of every refusal.
 pub const REFUSED: &str = "RunMat:ComputationOnly:NotAvailable";
@@ -35,7 +39,7 @@ const SHARED_RESULTS: &[&str] = &[
 ];
 
 /// Builtins the catalog can't clear by their declared effects, each read and found to stay
-/// inside the session.
+/// inside the session. More are in [`CALCULATING`].
 const REVIEWED: &[&str] = &[
     // Calls to code the session already holds: every call inside is admitted in turn.
     "arrayfun",
@@ -108,7 +112,7 @@ const REVIEWED: &[&str] = &[
     "gmres",
     "bootstrp",
     "pulstran",
-    // Text for the session's own output. A file identifier would need `fopen`, which is refused.
+    // Text for the session's own output. `fopen` opens no file for writing here.
     "disp",
     "display",
     "fprintf",
@@ -208,10 +212,19 @@ fn provided(need: CapabilityRequirement) -> bool {
 
 /// Whether a computation-only session runs the builtin `name`.
 pub fn admits_builtin(name: &str) -> bool {
+    static REVIEWED_NAMES: OnceLock<HashSet<&str>> = OnceLock::new();
     if MACHINE.contains(&name) || SHARED_RESULTS.contains(&name) {
         return false;
     }
-    REVIEWED.contains(&name)
+    REVIEWED_NAMES
+        .get_or_init(|| {
+            REVIEWED
+                .iter()
+                .chain(CALCULATING.iter().copied().flatten())
+                .copied()
+                .collect()
+        })
+        .contains(name)
         || runmat_builtins::builtin_catalog_entry_by_name(name).is_some_and(|entry| {
             let contract = &entry.contract;
             contract.effects.iter().all(|effect| stays_inside(*effect))
@@ -243,6 +256,102 @@ pub(crate) fn admit_builtin(
     }
 }
 
+/// Refuses to change a file, where the file would be opened for it.
+pub(crate) fn refuse_writing(name: &str) -> Result<(), RuntimeError> {
+    if !active() {
+        return Ok(());
+    }
+    Err(crate::runtime_error::semantic_error(
+        REFUSED,
+        writing_refusal(name),
+    ))
+}
+
+/// Refuses to draw, where the drawing would start. A builtin that returns numbers may draw when
+/// no output is asked for, so it is admitted by name and stopped here.
+pub(crate) fn refuse_drawing(name: &str) -> Result<(), RuntimeError> {
+    if !active() {
+        return Ok(());
+    }
+    let text = if CALCULATING
+        .iter()
+        .copied()
+        .flatten()
+        .any(|known| *known == name)
+    {
+        format!("'{name}' draws a picture when no output is asked for, which design values can't do. Ask for its result, as in `result = {name}(...)`.")
+    } else {
+        format!("'{name}' draws a picture, which design values can't do. Return the number from the function, and draw from a script you run.")
+    };
+    Err(crate::runtime_error::semantic_error(REFUSED, text))
+}
+
+/// Refuses a service the session has none of, in the words a person can use.
+pub(super) fn refuse_service(needed: super::RuntimeCapability) -> Result<(), RuntimeError> {
+    if !active() {
+        return Ok(());
+    }
+    let text = match needed {
+        super::RuntimeCapability::Http | super::RuntimeCapability::Tcp => {
+            "This uses the network, which design values can't do. Save the data as a file in this project and read that file, or enter the number here.".to_owned()
+        }
+        other => format!(
+            "This needs RunMat's '{}' service, which design values can't use. Write the calculation in a .m function, or enter the number here.",
+            other.as_str()
+        ),
+    };
+    Err(crate::runtime_error::semantic_error(REFUSED, text))
+}
+
+/// Refuses to wait for a person, where the question would be asked.
+pub(crate) fn refuse_waiting() -> Result<(), RuntimeError> {
+    if !active() {
+        return Ok(());
+    }
+    Err(crate::runtime_error::semantic_error(
+        REFUSED,
+        "This waits for a person to press a key or type, which design values can't do. Give `pause` a number of seconds, or pass the number to the function as an argument.",
+    ))
+}
+
+/// What some builtins keep per thread and not per session: the precision `digits` sets and the
+/// functions `memoize` knows. A computation starts without them, and the thread gets its own
+/// back when this is dropped.
+#[must_use]
+pub struct OwnThreadValues {
+    digits: usize,
+    memoized: crate::builtins::introspection::memoize::KnownFunctions,
+}
+
+impl OwnThreadValues {
+    pub fn start() -> Self {
+        Self {
+            digits: crate::builtins::math::symbolic::digits::replace_digits(None),
+            memoized: crate::builtins::introspection::memoize::replace_known(Default::default()),
+        }
+    }
+}
+
+impl Drop for OwnThreadValues {
+    fn drop(&mut self) {
+        crate::builtins::math::symbolic::digits::replace_digits(Some(self.digits));
+        crate::builtins::introspection::memoize::replace_known(std::mem::take(&mut self.memoized));
+    }
+}
+
+/// What to use in place of a refused builtin, for the ones people reach for.
+const INSTEAD: &[(&str, &str)] = &[
+    ("histogram", "Use `histcounts` for the numbers."),
+    ("colormap", "Call the map itself, as in `jet(64)`."),
+    (
+        "run",
+        "Call the script by its name, or write it as a function.",
+    ),
+    ("fplot", "Evaluate the function at the points you need."),
+    ("parfeval", "Call the function directly, or use `parfor`."),
+    ("parpool", "`parfor` works here without it."),
+];
+
 /// Builtins that start another program on this computer.
 const PROGRAMS: &[&str] = &["system", "unix", "dos", "perl"];
 
@@ -251,7 +360,9 @@ fn refusal(name: &str) -> String {
     let entry = runmat_builtins::builtin_catalog_entry_by_name(name);
     let has = |effect| entry.is_some_and(|entry| entry.contract.effects.contains(&effect));
     let needs = |need| entry.is_some_and(|entry| entry.contract.capabilities.contains(&need));
-    if SHARED_RESULTS.contains(&name) {
+    if let Some((_, instead)) = INSTEAD.iter().find(|(known, _)| *known == name) {
+        format!("'{name}' isn't known to only calculate, so design values can't use it. {instead}")
+    } else if SHARED_RESULTS.contains(&name) {
         format!("'{name}' reads saved simulation results, which design values can't do. Save the number in a file in this project and read that file, or enter the number here.")
     } else if PROGRAMS.contains(&name) {
         format!("'{name}' runs another program, which design values can't do. Write the calculation in a .m function, or enter the number here.")
@@ -264,7 +375,7 @@ fn refusal(name: &str) -> String {
     } else if has(EffectKind::Network) {
         format!("'{name}' uses the network, which design values can't do. Save the data as a file in this project and read that file, or enter the number here.")
     } else if has(EffectKind::FilesystemWrite) {
-        format!("'{name}' can change files, which design values can't do. Return the number from the function, and write files from a script you run.")
+        writing_refusal(name)
     } else if has(EffectKind::UserInterface) {
         format!("'{name}' uses a window or asks a person, which design values can't do. Pass the number to the function as an argument, or enter it here.")
     } else if MACHINE.contains(&name) {
@@ -272,6 +383,10 @@ fn refusal(name: &str) -> String {
     } else {
         format!("'{name}' isn't known to only calculate, so design values can't use it. Write the calculation with other functions, or enter the number here.")
     }
+}
+
+fn writing_refusal(name: &str) -> String {
+    format!("'{name}' can change files, which design values can't do. Return the number from the function, and write files from a script you run.")
 }
 
 fn foreign_refusal(name: &str) -> String {

@@ -671,6 +671,7 @@ use numerics::{analytic_envelope, peak_envelope, rms_envelope, NumericalWork};
 
 #[cfg(feature = "plot-core")]
 async fn render_envelope_plot(eval: &EnvelopeEvaluation) -> BuiltinResult<()> {
+    crate::context::computation_only::refuse_drawing("envelope")?;
     let mut args = Vec::new();
     let x = if eval.input.vector {
         Tensor::new(

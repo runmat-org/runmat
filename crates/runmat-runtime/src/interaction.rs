@@ -150,6 +150,7 @@ pub fn invoke_installed_async_handler(
 }
 
 pub async fn request_line_async(prompt: &str, echo: bool) -> Result<String, RuntimeError> {
+    crate::context::computation_only::refuse_waiting()?;
     let context = crate::context::legacy::active();
     if let Some(context) = &context {
         context.require_interactive_startup()?;
@@ -209,6 +210,7 @@ pub async fn request_line_async(prompt: &str, echo: bool) -> Result<String, Runt
 }
 
 pub async fn wait_for_key_async(prompt: &str) -> Result<(), RuntimeError> {
+    crate::context::computation_only::refuse_waiting()?;
     let context = crate::context::legacy::active();
     if let Some(context) = &context {
         context.require_interactive_startup()?;

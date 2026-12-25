@@ -22,6 +22,9 @@ pub(super) async fn handle_open(
     let path = value_to_path(path_value)?;
     let mut args = rest.iter();
     let permission = Permission::parse(args.next())?;
+    if permission.write {
+        crate::context::computation_only::refuse_writing("fopen")?;
+    }
     let machinefmt = parse_machinefmt(args.next())?;
     let encoding = parse_encoding(args.next(), &permission)?;
 

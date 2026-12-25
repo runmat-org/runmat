@@ -277,6 +277,7 @@ fn push_pole_zero_map_series(
 
 #[cfg(feature = "plot-core")]
 async fn render_pole_zero_map_args(args: Vec<Value>) -> BuiltinResult<()> {
+    crate::context::computation_only::refuse_drawing("pzmap")?;
     if args.is_empty() {
         return Ok(());
     }

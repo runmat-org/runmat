@@ -1605,6 +1605,11 @@ impl Default for PlotRegistry {
 #[cfg(not(target_arch = "wasm32"))]
 static REGISTRY: OnceCell<Mutex<PlotRegistry>> = OnceCell::new();
 
+/// What a computation-only session finds in place of the program's figures: none, each time it
+/// looks. It can't draw ([`crate::context::computation_only::refuse_drawing`]).
+#[cfg(not(target_arch = "wasm32"))]
+static COMPUTATION_REGISTRY: OnceCell<Mutex<PlotRegistry>> = OnceCell::new();
+
 static TEST_PLOT_REGISTRY_LOCK: Mutex<()> = Mutex::new(());
 
 thread_local! {
@@ -1722,6 +1727,8 @@ fn restore_env_var(key: &'static str, previous: Option<std::ffi::OsString>) {
 #[cfg(target_arch = "wasm32")]
 runmat_thread_local! {
     static REGISTRY: RefCell<PlotRegistry> = RefCell::new(PlotRegistry::default());
+    /// As on native systems: no figures, for a computation-only session.
+    static COMPUTATION_REGISTRY: RefCell<PlotRegistry> = RefCell::new(PlotRegistry::default());
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -4451,7 +4458,13 @@ fn registry() -> PlotRegistryGuard<'static> {
             )
         }
     });
-    let guard = REGISTRY
+    let apart = crate::context::computation_only::active();
+    let figures = if apart {
+        &COMPUTATION_REGISTRY
+    } else {
+        &REGISTRY
+    };
+    let guard = figures
         .get_or_init(|| Mutex::new(PlotRegistry::default()))
         .lock();
     // A test that fails while it holds the registry must not make every
@@ -4460,6 +4473,10 @@ fn registry() -> PlotRegistryGuard<'static> {
     let guard = guard.unwrap_or_else(|poisoned| poisoned.into_inner());
     #[cfg(not(test))]
     let guard = guard.expect("plot registry poisoned");
+    let mut guard = guard;
+    if apart {
+        *guard = PlotRegistry::default();
+    }
     #[cfg(test)]
     {
         PlotRegistryGuard::new(guard, test_lock)
@@ -4472,8 +4489,17 @@ fn registry() -> PlotRegistryGuard<'static> {
 
 #[cfg(target_arch = "wasm32")]
 fn registry() -> PlotRegistryGuard<'static> {
-    REGISTRY.with(|cell| {
-        let guard = cell.borrow_mut();
+    let apart = crate::context::computation_only::active();
+    let figures = if apart {
+        &COMPUTATION_REGISTRY
+    } else {
+        &REGISTRY
+    };
+    figures.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if apart {
+            *guard = PlotRegistry::default();
+        }
         // SAFETY: the thread-local RefCell lives for the program lifetime and the borrow
         // guard is dropped when PlotRegistryGuard is dropped, so extending the lifetime
         // to 'static is sound.
@@ -4511,6 +4537,10 @@ pub fn install_figure_observer(observer: Arc<FigureObserver>) -> BuiltinResult<(
 }
 
 fn notify_event<'a>(view: FigureEventView<'a>) {
+    // The figures the program watches are not this session's.
+    if crate::context::computation_only::active() {
+        return;
+    }
     note_recent_figure(view.handle);
     if let Some(registry) = FIGURE_OBSERVERS.get() {
         registry.notify(view);
@@ -5566,6 +5596,7 @@ fn present_figure_update_with_staging(
     host_managed_rendering: bool,
     _allow_legacy_stage: bool,
 ) -> BuiltinResult<String> {
+    crate::context::computation_only::refuse_drawing(builtin)?;
     let updated = || format!("Figure {} updated", handle.as_u32());
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     if _allow_legacy_stage && !rendering_disabled {

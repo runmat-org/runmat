@@ -94,11 +94,7 @@ async fn csvread_builtin(
         Some(resolve_path(&path)?)
     };
     let owner = TabularFsOwner::capture(known_path.as_deref()).map_err(|source| {
-        csvread_error_with_source(
-            &CSVREAD_ERROR_IO_OPEN,
-            "csvread: unable to capture filesystem authority",
-            source,
-        )
+        csvread_error_with_source(&CSVREAD_ERROR_IO_OPEN, format!("csvread: {source}"), source)
     })?;
     let gathered_path = await_io(
         runtime.as_ref(),

@@ -114,7 +114,14 @@ impl Options {
             .transpose()?
             .filter(|v| !v.is_empty());
         let output = get(Field::OutputFcn).cloned();
-        let plot = get(Field::PlotFcn).cloned();
+        // The progress picture is on by default. Design values draw nothing, so they leave it out.
+        let own_picture = |value: &Value| {
+            crate::builtins::common::validation::value_text_scalar_string(value)
+                .is_some_and(|name| name == controls::DEFAULT_PLOT)
+        };
+        let plot = get(Field::PlotFcn)
+            .filter(|value| !(crate::context::computation_only::active() && own_picture(value)))
+            .cloned();
         let initial = get(Field::InitialPoints).cloned();
         Ok(Self {
             controls: Selected {

@@ -308,7 +308,11 @@ async fn hist_impl(
     }
     let evaluation = evaluate_async(data, rest).await?;
     work.check()?;
-    evaluation.render_plot()?;
+    let counts_only = crate::output_count::current_output_count() != Some(0)
+        && crate::context::computation_only::active();
+    if !counts_only {
+        evaluation.render_plot()?;
+    }
     match crate::output_count::current_output_count() {
         Some(0) => Ok(Value::output_list(Vec::new())),
         Some(1) => Ok(Value::output_list(vec![evaluation.counts_value()])),

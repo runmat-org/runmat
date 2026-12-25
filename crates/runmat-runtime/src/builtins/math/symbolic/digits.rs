@@ -95,6 +95,11 @@ fn ensure_digits_text_extension(value: &Value) -> BuiltinResult<()> {
     }
 }
 
+/// Sets the precision, or the default one, and returns what it was.
+pub(crate) fn replace_digits(digits: Option<usize>) -> usize {
+    CURRENT_DIGITS.with(|current| current.replace(digits.unwrap_or(DEFAULT_DIGITS)))
+}
+
 pub(crate) fn current_digits() -> usize {
     CURRENT_DIGITS.with(Cell::get)
 }

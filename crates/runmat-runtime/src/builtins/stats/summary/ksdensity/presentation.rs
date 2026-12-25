@@ -25,6 +25,9 @@ pub(super) fn split(
     }
 }
 pub(super) fn admit(count: usize, axes: &AxesTarget) -> BuiltinResult<()> {
+    if count == 0 {
+        crate::context::computation_only::refuse_drawing(NAME)?;
+    }
     if count == 0 && !cfg!(feature = "plot-core") {
         return Err(invalid(
             NAME,

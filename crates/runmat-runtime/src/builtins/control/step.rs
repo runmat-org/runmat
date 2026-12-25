@@ -319,6 +319,7 @@ async fn plot_response(eval: &StepResponse) -> BuiltinResult<()> {
 
 #[cfg(feature = "plot-core")]
 async fn plot_response_with_style(eval: &StepResponse, style: Option<&Value>) -> BuiltinResult<()> {
+    crate::context::computation_only::refuse_drawing("step")?;
     let t = eval.t_value()?;
     let y = eval.y_value()?;
     let args = if let Some(style) = style {

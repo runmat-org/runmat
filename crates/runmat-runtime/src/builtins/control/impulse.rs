@@ -316,6 +316,7 @@ impl TfSystem {
 async fn render_impulse_plot(
     response: &ImpulseResponse,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::context::computation_only::refuse_drawing("impulse")?;
     let t = response.t_value()?;
     let y = response.y_value()?;
     let plot_name = if response.discrete { "stem" } else { "plot" };

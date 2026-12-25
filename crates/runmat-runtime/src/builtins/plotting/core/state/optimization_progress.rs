@@ -62,6 +62,7 @@ pub(crate) struct OptimizationPlotLayout {
 }
 impl OptimizationPlotLayout {
     pub(crate) fn prepare(count: usize, runtime: Option<&RuntimeContext>) -> BuiltinResult<Self> {
+        crate::context::computation_only::refuse_drawing("PlotFcn")?;
         admission(runtime)?;
         if count == 0 {
             return Err(failure("a plot layout requires at least one callback"));

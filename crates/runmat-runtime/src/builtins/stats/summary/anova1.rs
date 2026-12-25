@@ -43,6 +43,11 @@ pub(super) async fn evaluate(
             }
         }
     };
+    // Design values draw nothing: with outputs there is no table or box plot beside them.
+    let display = display && !(count > 0 && crate::context::computation_only::active());
+    if display {
+        crate::context::computation_only::refuse_drawing(NAME)?;
+    }
     presentation::admit(display)?;
     crate::context::host_allocation::require_unbounded_workspace(runtime,NAME,
         "finite host-memory execution is unsupported; ANOVA group and result workspaces have no complete resource bound")?;

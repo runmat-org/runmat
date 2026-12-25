@@ -85,6 +85,29 @@ const REFUSED: &[(&str, &str)] = &[
     ("j = batch('x = 1');", "design values can't"),
     ("t = timer();", "isn't known to only calculate"),
     ("r = fea.results('run');", "reads saved simulation results"),
+    ("h = histogram(1:9);", "Use `histcounts`"),
+    (
+        "freqz([1 1], 1);",
+        "draws a picture when no output is asked for",
+    ),
+    (
+        "bode(tf(1, [1 1]));",
+        "draws a picture when no output is asked for",
+    ),
+    ("hist(1:9);", "draws a picture when no output is asked for"),
+    (
+        "envelope([1 2 1 2 1 2]);",
+        "'envelope' draws a picture when no output is asked for",
+    ),
+    (
+        "nyquist(tf(1, [1 1]));",
+        "'nyquist' draws a picture when no output is asked for",
+    ),
+    (
+        "ksdensity([1 2 3]);",
+        "'ksdensity' draws a picture when no output is asked for",
+    ),
+    ("pause;", "waits for a person"),
 ];
 
 #[test]
@@ -389,4 +412,96 @@ fn a_value_is_the_same_on_the_command_line_and_in_a_window() {
     let [disk, window] = answers().map(Result::unwrap_err);
     assert!(disk.ends_with("parts/width.m:4: too wide"), "{disk}");
     assert_eq!(window, "/parts/width.m:4: too wide");
+}
+
+/// Functions that calculate, and also have a drawing, a setting or a cache.
+#[test]
+fn a_value_uses_optimizers_responses_and_settings() {
+    let project = Project::new();
+    let mut wrong = Vec::new();
+    for (body, answer) in [
+        // Responses and statistics: numbers when an output is asked for.
+        ("h = freqz([1 1], 1, 8); v = abs(h(1));", 2.0),
+        ("p = pwelch(ones(1, 64)); v = double(all(p >= 0));", 1.0),
+        ("e = envelope([1 2 1 2 1 2 1 2]); v = numel(e);", 8.0),
+        ("[m, p] = bode(tf(1, [1 1]), [1 2]); v = m(1);", 0.5_f64.sqrt()),
+        ("y = step(tf(1, [1 1]), [0 1]); v = y(1);", 0.0),
+        ("y = impulse(tf(1, [1 1]), [0 1]); v = y(1);", 1.0),
+        ("[re, im] = nyquist(tf(1, [1 1]), [1 2]); v = re(1);", 0.5),
+        ("p = pzmap(tf(1, [1 3])); v = p(1);", -3.0),
+        ("r = rlocus(tf(1, [1 1]), [0 1]); v = numel(r);", 2.0),
+        ("n = hist([1 1 2], 2); v = n(1);", 2.0),
+        ("f = ecdf([1 2 3]); v = f(end);", 1.0),
+        ("f = ksdensity([1 2 3]); v = double(all(f > 0));", 1.0),
+        ("[x, y, z] = cylinder(2); v = max(x, [], 'all');", 2.0),
+        ("[x, y, z] = sphere(8); v = max(z, [], 'all');", 1.0),
+        ("c = calendar(2024, 2); v = max(c, [], 'all');", 29.0),
+        // Optimizers.
+        ("rng(1); x = ga(@(x) (x - 2)^2, 1); v = double(abs(x - 2) < 0.1);", 1.0),
+        ("rng(1); x = particleswarm(@(x) (x - 2)^2, 1); v = double(abs(x - 2) < 0.1);", 1.0),
+        ("x = patternsearch(@(x) (x - 2)^2, 0); v = double(abs(x - 2) < 0.01);", 1.0),
+        ("rng(1); x = simulannealbnd(@(x) (x - 2)^2, 0, -5, 5); v = double(abs(x - 2) < 0.5);", 1.0),
+        ("x = fminimax(@(x) [x - 1, 1 - x], 0); v = double(abs(x - 1) < 0.01);", 1.0),
+        ("x = fgoalattain(@(x) (x - 2)^2, 0, 0, 1); v = double(abs(x - 2) < 0.1);", 1.0),
+        ("x = optimvar('x', 'LowerBound', 1); p = optimproblem('Objective', 2 * x + 1); s = solve(p); v = s.x;", 1.0),
+        // Settings, caches and measurements.
+        ("format long; clc; close all; v = 1;", 1.0),
+        ("digits(20); v = digits;", 20.0),
+        ("v = digits;", 32.0),
+        ("f = memoize(@(x) x + 1); v = f(1) + f(1);", 4.0),
+        ("pause(0.01); v = 1;", 1.0),
+        ("p = anova1([1 2; 3 4; 5 7]); v = double(p > 0 && p < 1);", 1.0),
+        ("rng(1); x = surrogateopt(@(x) (x - 1)^2, -5, 5); v = double(abs(x - 1) < 0.5);", 1.0),
+        ("t = timeit(@() sin(1)); v = double(t >= 0);", 1.0),
+        ("n = maxNumCompThreads; v = double(n >= 1);", 1.0),
+        ("t = tail(table((1:9)')); v = height(t);", 8.0),
+        ("v = double(ishandle(1));", 0.0),
+        ("x = dlarray(3); v = extractdata(x * 2);", 6.0),
+    ] {
+        match project.value(body, "") {
+            Ok(value) if value.len() == 1 && (value[0] - answer).abs() < 1e-6 => {}
+            other => wrong.push(format!("{body} -> {other:?}, not {answer}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// An allowed function's own calls are admitted one by one.
+#[test]
+fn what_an_allowed_function_calls_is_checked_too() {
+    let project = Project::new();
+    let mut wrong = Vec::new();
+    for (statement, says) in [
+        ("x = ga(@(x) system('true'), 1);", "'system' runs another program"),
+        ("f = memoize(@() system('true')); f();", "'system' runs another program"),
+        ("t = timeit(@() system('true'));", "'system' runs another program"),
+        (
+            "o = optimoptions('ga', 'PlotFcn', @gaplotbestf); x = ga(@(x) x^2, 1, [], [], [], [], [], [], [], o);",
+            "'PlotFcn' draws a picture",
+        ),
+    ] {
+        match project.value(&format!("v = 1;\n{statement}"), "") {
+            Err(error) if error.contains(says) && error.contains("value.m:3: ") => {}
+            other => wrong.push(format!("{statement} -> {other:?}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_value_reads_a_text_file_line_by_line() {
+    let project = Project::new();
+    std::fs::write(project.root().join("data/t.txt"), "1 2\n3 4\n").unwrap();
+    for (body, answer) in [
+        ("f = fopen('data/t.txt'); a = fgetl(f); b = fgets(f); fclose(f); v = numel(a) + numel(b);", 7.0),
+        ("f = fopen('data/t.txt', 'r'); v = 0; while ~feof(f)\nl = fgetl(f); v = v + 1;\nend\nfclose(f);", 2.0),
+        ("f = fopen('data/t.txt'); c = textscan(f, '%f %f'); fclose(f); v = sum(c{2});", 6.0),
+        ("f = fopen('data/t.txt'); x = fread(f); frewind(f); y = fread(f); fclose(f); v = numel(x) + numel(y);", 16.0),
+    ] {
+        assert_eq!(project.value(body, ""), Ok(vec![answer]), "{body}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(project.root().join("data/t.txt")).unwrap(),
+        "1 2\n3 4\n"
+    );
 }

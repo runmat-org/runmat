@@ -237,6 +237,7 @@ where
     V: FnOnce(&Figure, &mut PlotChildRegistry, usize, &P) -> BuiltinResult<()>,
     F: FnOnce(&mut Figure, &mut PlotChildRegistry, usize, P) -> BuiltinResult<O>,
 {
+    crate::context::computation_only::refuse_drawing(builtin)?;
     let rendering_disabled = interactive_rendering_disabled();
     let host_managed_rendering = host_managed_rendering_enabled();
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);

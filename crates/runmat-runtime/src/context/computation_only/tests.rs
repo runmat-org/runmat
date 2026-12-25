@@ -7,7 +7,15 @@ fn catalog() -> impl Iterator<Item = &'static runmat_builtins::BuiltinCatalogEnt
 /// A reviewed name has to be a builtin, and one the catalog alone would refuse.
 #[test]
 fn every_reviewed_builtin_exists_and_needs_the_review() {
-    for name in REVIEWED {
+    let reviewed: Vec<_> = REVIEWED
+        .iter()
+        .chain(CALCULATING.iter().copied().flatten())
+        .collect();
+    assert_eq!(
+        reviewed.iter().collect::<HashSet<_>>().len(),
+        reviewed.len()
+    );
+    for name in reviewed {
         let entry = runmat_builtins::builtin_catalog_entry_by_name(name)
             .unwrap_or_else(|| panic!("{name} is not a builtin"));
         assert!(
@@ -44,7 +52,6 @@ fn builtins_that_reach_outside_are_refused() {
         "unix",
         "dos",
         "perl",
-        "fopen",
         "fwrite",
         "delete",
         "mkdir",
@@ -84,6 +91,8 @@ fn builtins_that_reach_outside_are_refused() {
         "parpool",
         "h5write",
         "timer",
+        "histogram",
+        "colormap",
     ] {
         assert!(!admits_builtin(name), "{name}");
     }
@@ -96,7 +105,11 @@ fn builtins_that_reach_outside_are_refused() {
         "cellfun",
         "fprintf",
         "rng",
+        "fopen",
         "h5read",
+        "freqz",
+        "ga",
+        "optimvar",
     ] {
         assert!(admits_builtin(name), "{name}");
     }
@@ -116,7 +129,7 @@ fn a_refusal_says_what_is_not_allowed_and_what_to_do_instead() {
             "uses the network",
         ),
         (
-            &["delete", "writematrix", "save", "fopen"],
+            &["delete", "writematrix", "save", "fwrite"],
             "can change files",
         ),
         (

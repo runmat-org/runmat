@@ -148,7 +148,7 @@ pub(crate) async fn readmatrix_builtin(
     let owner = TabularFsOwner::capture(known_path.as_deref()).map_err(|source| {
         readmatrix_error_with_source(
             &READMATRIX_ERROR_IO_OPEN,
-            "readmatrix: unable to capture filesystem authority",
+            format!("readmatrix: {source}"),
             source,
         )
     })?;

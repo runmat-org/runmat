@@ -107,6 +107,9 @@ fn named_builtin(instr: &Instr) -> Option<&'static str> {
 }
 
 fn capability_error(error: runmat_runtime::context::RuntimeCapabilityError) -> RuntimeError {
+    if runmat_runtime::context::computation_only::active() {
+        return error.into_runtime_error();
+    }
     runmat_runtime::runtime_error::semantic_error(
         "RunMat:RuntimeCapabilityUnavailable",
         error.to_string(),

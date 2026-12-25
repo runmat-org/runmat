@@ -119,6 +119,7 @@ impl BodeResponse {
 
 #[cfg(feature = "plot-core")]
 async fn render_plot(response: &BodeResponse) -> BuiltinResult<()> {
+    crate::context::computation_only::refuse_drawing("bode")?;
     use crate::builtins::plotting::state::presentation_failure_kind;
 
     let count = response.frequencies.len();

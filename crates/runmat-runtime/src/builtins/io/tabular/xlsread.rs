@@ -57,11 +57,7 @@ async fn xlsread_builtin(
         Some(resolve_path(&path, captured_home.as_deref())?)
     };
     let owner = TabularFsOwner::capture(known_path.as_deref()).map_err(|source| {
-        xlsread_error_with_source(
-            &XLSREAD_ERROR_IO,
-            "xlsread: unable to capture filesystem authority",
-            source,
-        )
+        xlsread_error_with_source(&XLSREAD_ERROR_IO, format!("xlsread: {source}"), source)
     })?;
     let path_value = await_io(
         runtime.as_ref(),

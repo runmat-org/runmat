@@ -90,6 +90,7 @@ async fn nyquist_builtin(
 
 #[cfg(feature = "plot-core")]
 async fn render_plot(response: &solver::NyquistResponse) -> BuiltinResult<()> {
+    crate::context::computation_only::refuse_drawing("nyquist")?;
     plot::render(response).await
 }
 

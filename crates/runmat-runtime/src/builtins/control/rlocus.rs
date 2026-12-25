@@ -773,6 +773,7 @@ fn root_distance2(a: Complex64, b: Complex64) -> Option<f64> {
 
 #[cfg(feature = "plot-core")]
 async fn render_root_locus_plot(eval: &RootLocus, style: Option<&Value>) -> BuiltinResult<()> {
+    crate::context::computation_only::refuse_drawing("rlocus")?;
     let mut args = Vec::new();
     for branch in 0..eval.branches {
         let mut x = Vec::with_capacity(eval.gains.len());

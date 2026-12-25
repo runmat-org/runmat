@@ -57,6 +57,9 @@ fn text(policy: Policy, value: &Value) -> BuiltinResult<String> {
     crate::builtins::common::validation::value_text_scalar_or_empty_char_string(value)
         .ok_or_else(|| policy.invalid("option requires scalar text"))
 }
+/// The progress picture of a solver that was given no `PlotFcn`.
+pub(crate) const DEFAULT_PLOT: &str = "optimplotfvalconstr";
+
 pub(crate) fn default_value(
     field: Field,
     runtime: Option<&crate::context::RuntimeContext>,
@@ -78,7 +81,7 @@ pub(crate) fn default_value(
     let name = match field {
         Field::Display => Some("final"),
         Field::UseParallel => Some("off"),
-        Field::PlotFcn => Some("optimplotfvalconstr"),
+        Field::PlotFcn => Some(DEFAULT_PLOT),
         Field::CheckpointFile => Some(""),
         _ => None,
     };

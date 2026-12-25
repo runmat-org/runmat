@@ -65,6 +65,7 @@ async fn compute(
     script: String,
     started: impl FnOnce(RunningComputation),
 ) -> std::result::Result<Vec<f64>, ComputeError> {
+    let _own = runmat_runtime::context::computation_only::OwnThreadValues::start();
     let mut session = RunMatSession::for_computation(files).map_err(ComputeError::new)?;
     started(RunningComputation {
         interrupt: session.interrupt_handle(),

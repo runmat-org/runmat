@@ -116,6 +116,13 @@ thread_local! {
 
 pub use runmat_builtins::MEMOIZED_SUBSREF_DESCRIPTOR;
 
+/// The memoized functions this thread knows, by name.
+pub(crate) type KnownFunctions = HashMap<String, runmat_gc::GcHandle>;
+
+pub(crate) fn replace_known(known: KnownFunctions) -> KnownFunctions {
+    MEMOIZE_REGISTRY.with(|registry| registry.replace(known))
+}
+
 #[runtime_builtin(
     name = "memoize",
     binding_variant = "default",
