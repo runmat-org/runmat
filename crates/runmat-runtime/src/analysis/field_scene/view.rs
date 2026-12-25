@@ -122,7 +122,8 @@ fn scene_view(
     // posters: the study's display and assessments don't apply to it.
     let terms = match field.as_ref() {
         Some(field) if field.mode.is_some() => legend::FieldLegendTerms::default(),
-        _ => terms.clone(),
+        Some(field) => terms.applying_to(legend::ShownQuantity::of(&field.shown), &describe),
+        None => terms.clone(),
     };
     let terms = &terms;
     let additional_deformation =

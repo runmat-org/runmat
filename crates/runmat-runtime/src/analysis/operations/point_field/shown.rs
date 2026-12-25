@@ -166,6 +166,31 @@ impl ShownComponent {
         self.field.components == 1 || matches!(self.reduction, Some(Reduction::Component(_)))
     }
 
+    pub fn statistic(&self) -> Option<FieldStatistic> {
+        self.field.statistic
+    }
+
+    /// The number shown, for comparison with the one a limit was set on: the quantity, and the
+    /// component read of it. A stress's von Mises value is the von Mises stress, which has none.
+    /// `None` for an entry of a tensor, which no study output reads.
+    pub fn quantity(&self) -> Option<(Quantity, Option<Part>)> {
+        let quantity = self.field.quantity;
+        if self.field.components == 1 {
+            return Some((quantity, None));
+        }
+        match self.reduction? {
+            Reduction::Tensor(Part::VonMises) if quantity == Quantity::Stress => {
+                Some((Quantity::VonMisesStress, None))
+            }
+            Reduction::Tensor(part) => Some((quantity, Some(part))),
+            Reduction::Magnitude | Reduction::Vector => Some((quantity, Some(Part::Magnitude))),
+            Reduction::Component(axis) if self.field.components == 3 => {
+                Some((quantity, [Part::X, Part::Y, Part::Z].get(axis).copied()))
+            }
+            Reduction::Component(_) => None,
+        }
+    }
+
     /// What a legend calls the number: "Von Mises stress", "Maximum principal stress",
     /// "Stress XY", "Displacement magnitude", "RMS stress XX".
     pub fn title(&self) -> String {

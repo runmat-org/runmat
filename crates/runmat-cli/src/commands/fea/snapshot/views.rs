@@ -31,6 +31,37 @@ pub(super) struct LegendTerms {
         String,
         std::collections::BTreeMap<String, runmat_runtime::analysis::AnalysisFieldLocation>,
     >,
+    /// Each run's published fields, by field id.
+    pub fields: std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, runmat_runtime::analysis::AnalysisFieldDescriptor>,
+    >,
+}
+
+impl LegendTerms {
+    /// The terms of a view of `field_id` in the run: the study's display, and the assessments
+    /// set on the quantity the view shows.
+    fn of_view(
+        &self,
+        run_id: &str,
+        field_id: Option<&str>,
+        display: Option<&runmat_analysis_core::AuthoredOutputDisplay>,
+    ) -> runmat_runtime::analysis::field_scene::legend::FieldLegendTerms {
+        use runmat_runtime::analysis::field_scene::legend::ShownQuantity;
+        let study = runmat_runtime::analysis::field_scene::legend::FieldLegendTerms {
+            display: display.cloned(),
+            assessments: self.assessments.get(run_id).cloned().unwrap_or_default(),
+            component: None,
+        };
+        let field = |field_id: &str| self.fields.get(run_id)?.get(field_id).cloned();
+        let shown = field_id
+            .and_then(field)
+            .and_then(|field| ShownQuantity::unpicked(&field));
+        match shown {
+            Some(shown) => study.applying_to(shown, &field),
+            None => study,
+        }
+    }
 }
 
 /// Where a view's deformation scale comes from.
@@ -295,11 +326,8 @@ pub(super) async fn capture(
         let legend_terms = if spec.relative {
             Default::default()
         } else {
-            runmat_runtime::analysis::field_scene::legend::FieldLegendTerms {
-                display: display.cloned(),
-                assessments: terms.assessments.get(run_id).cloned().unwrap_or_default(),
-                component: None,
-            }
+            let field = spec.field.as_ref().map(|field| field.field_id.as_str());
+            terms.of_view(run_id, field, display)
         };
         let fixed = legend_terms.fixed_range();
         let true_extremes = extrema
@@ -715,7 +743,8 @@ pub(super) async fn capture(
 
 #[cfg(test)]
 mod tests {
-    use super::{lighter, Detail};
+    use super::profiles::tests::published;
+    use super::{lighter, Detail, LegendTerms};
     use runmat_runtime::analysis::SurfaceDetail;
 
     const FULL: Detail = Detail {
@@ -740,5 +769,66 @@ mod tests {
         // The budget always shrinks, even when the payload is barely over.
         let barely = lighter(FULL, true, 101, 100, Some((1_000, 4))).unwrap();
         assert!(barely.cap_triangle_budget < 1_000);
+    }
+
+    /// A von Mises limit is stated on the poster of the von Mises stress and not on the poster
+    /// of a contact pressure, which is in the same unit.
+    #[test]
+    fn a_poster_states_the_limit_of_its_own_quantity() {
+        use runmat_analysis_core::{
+            AnalysisFieldLayout, AssessmentEvidenceRequirement, AssessmentQuantity, AssessmentRule,
+            AssessmentStatus, FieldLocation as L, ObservationQuantity as Quantity,
+        };
+        let zeros = "0".repeat(64);
+        let pressure = runmat_types::PhysicalDimension::PRESSURE;
+        let bound = AssessmentQuantity::try_from_descriptor(pressure.into(), 184e6).unwrap();
+        let limit = serde_json::json!([{
+            "definition": {
+                "assessment_id": "strength", "output_id": "peak_stress",
+                "rule": AssessmentRule::Maximum { bound },
+                "evidence": AssessmentEvidenceRequirement::AuthoredSamples
+            },
+            "result": {
+                "assessment_id": "strength", "output_id": "peak_stress",
+                "status": AssessmentStatus::Passed, "measured": null, "issue": null
+            },
+            "study_definition": format!("sha256:{zeros}"),
+            "run_id": "run",
+            "evidence": {
+                "observation_id": "peak_stress", "value": 76.32e6,
+                "source_identity": format!("sha256:{zeros}"),
+                "sample": null, "entity": null, "source_field_id": "structural.von_mises"
+            }
+        }]);
+        let field = |id: &str, layout| (id.to_string(), published(id, layout, vec![1]));
+        let scalar = AnalysisFieldLayout::scalar;
+        let terms = LegendTerms {
+            assessments: [("run".to_string(), serde_json::from_value(limit).unwrap())].into(),
+            fields: [(
+                "run".to_string(),
+                [
+                    field(
+                        "structural.von_mises",
+                        scalar(Quantity::VonMisesStress, L::Element),
+                    ),
+                    field(
+                        "structural.nodal_von_mises",
+                        scalar(Quantity::VonMisesStress, L::Node),
+                    ),
+                    field(
+                        "contact.pressure",
+                        scalar(Quantity::ContactPressure, L::Node),
+                    ),
+                ]
+                .into(),
+            )]
+            .into(),
+            ..Default::default()
+        };
+        let stated =
+            |terms: &LegendTerms, field| terms.of_view("run", Some(field), None).assessments.len();
+        assert_eq!(stated(&terms, "structural.von_mises"), 1);
+        assert_eq!(stated(&terms, "structural.nodal_von_mises"), 1);
+        assert_eq!(stated(&terms, "contact.pressure"), 0);
     }
 }

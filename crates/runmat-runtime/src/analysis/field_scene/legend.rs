@@ -2,7 +2,10 @@
 //! display of the field output (`display <output> { … }`, or the unit the study writes that
 //! quantity in), and the line that states the run's result against the study's limit on it.
 //! The snapshot posters and the live result view both write their legend here.
-use runmat_analysis_core::{AssessmentRule, AssessmentStatus, AuthoredOutputDisplay};
+use runmat_analysis_core::{
+    AssessmentRule, AssessmentStatus, AuthoredOutputDisplay, FieldStatistic, ObservationComponent,
+    ObservationQuantity,
+};
 use runmat_analysis_fea::results::field::RecoveredFieldSample;
 use runmat_plot::geometry_scene::{GeometrySceneScalarLegend, ScalarRangeSource};
 use runmat_types::physical::parse_unit_expression;
@@ -10,7 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::analysis::assessment::summary_line::{bound_line, bounds_of, location_names, tightest};
 use crate::analysis::assessment::PublishedStudyAssessment;
-use crate::analysis::{AnalysisFieldLocation, AnalysisResultsComponent};
+use crate::analysis::operations::{is_complex, ShownComponent};
+use crate::analysis::{AnalysisFieldDescriptor, AnalysisFieldLocation, AnalysisResultsComponent};
 
 /// What a field legend is written in terms of: the study's display of the shown output (from
 /// the compiled study's `displays`) and the run's published assessments.
@@ -35,6 +39,74 @@ impl FieldLegendTerms {
             .as_ref()
             .and_then(|display| display.range)
             .map(|range| (range.minimum, range.maximum))
+    }
+
+    /// The terms that hold for what the view shows. The study writes a color range for its
+    /// output's own number (a von Mises stress, a magnitude), so another component of the field
+    /// takes the range of its values. An assessment holds for the number it reads: a von Mises
+    /// limit is not a limit on a principal stress or a contact pressure, though all are in MPa.
+    /// `describe` gives the run field an assessment reads; an assessment of a field or a
+    /// component that isn't known states no limit here. The unit and precision hold for every
+    /// component.
+    pub fn applying_to(
+        &self,
+        shown: ShownQuantity,
+        describe: &dyn Fn(&str) -> Option<AnalysisFieldDescriptor>,
+    ) -> Self {
+        let mut terms = self.clone();
+        if !shown.field_default {
+            if let Some(display) = terms.display.as_mut() {
+                display.range = None;
+            }
+        }
+        terms.assessments.retain(|assessment| {
+            assessment
+                .evidence
+                .as_ref()
+                .and_then(|evidence| evidence.source_field_id.as_deref())
+                .and_then(describe)
+                .and_then(|field| ShownQuantity::stored(&field))
+                .is_some_and(|read| {
+                    read.number.is_some()
+                        && read.number == shown.number
+                        && read.statistic == shown.statistic
+                })
+        });
+        terms
+    }
+}
+
+/// The number a view shows or an assessment reads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShownQuantity {
+    /// The quantity and the component read of it; `None` for a component no study output reads.
+    number: Option<(ObservationQuantity, Option<ObservationComponent>)>,
+    statistic: Option<FieldStatistic>,
+    /// The number a study's display of the field is written for.
+    field_default: bool,
+}
+
+impl ShownQuantity {
+    pub(in crate::analysis) fn of(shown: &ShownComponent) -> Self {
+        Self {
+            number: shown.quantity(),
+            statistic: shown.statistic(),
+            field_default: shown.is_field_default(),
+        }
+    }
+
+    /// The number a scalar field holds. A vector, a stress or a strain holds several, and which one
+    /// an assessment reads isn't known here.
+    fn stored(field: &AnalysisFieldDescriptor) -> Option<Self> {
+        (field.component_count.unwrap_or(1) == 1)
+            .then(|| Self::unpicked(field))
+            .flatten()
+    }
+
+    /// The number a view of the field shows when no component is picked.
+    pub fn unpicked(field: &AnalysisFieldDescriptor) -> Option<Self> {
+        let shown = ShownComponent::of(field, is_complex(field), None).ok()?;
+        Some(Self::of(&shown))
     }
 }
 

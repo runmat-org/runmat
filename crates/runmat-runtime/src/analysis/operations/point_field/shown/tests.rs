@@ -71,6 +71,7 @@ fn stress_components_match_hand_values() {
 fn a_stress_without_a_pick_shows_its_von_mises_value() {
     let shown = stress(None);
     assert_eq!(shown.title(), "Von Mises stress");
+    assert_eq!(shown.quantity(), Some((Quantity::VonMisesStress, None)));
     assert!((shown.value(&[0.0, 0.0, 0.0, 0.0, 0.0, 1.0]) - 3.0_f64.sqrt()).abs() < 1e-12);
     // The stored plot range is of the norm.
     assert!(!shown.is_stored_range());

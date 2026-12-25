@@ -1,9 +1,15 @@
 //! The component a view shows sets its colors, its legend's name, range and scale, and the
 //! limits stated beside it.
+use super::legend::{FieldLegendTerms, ShownQuantity};
 use super::*;
-use crate::analysis::{AnalysisRenderMesh, AnalysisRenderTopologySource};
-use runmat_analysis_core::ObservationQuantity::Displacement;
-use runmat_analysis_core::{ObservationComponent as Part, ObservationQuantity};
+use crate::analysis::{AnalysisFieldDescriptor, AnalysisRenderMesh, AnalysisRenderTopologySource};
+use runmat_analysis_core::ObservationQuantity::{
+    ContactPressure, Displacement, Stress, VonMisesStress,
+};
+use runmat_analysis_core::{
+    AnalysisField, AnalysisFieldLayout, FieldLocation, FieldStatistic,
+    ObservationComponent as Part, ObservationQuantity,
+};
 use runmat_plot::geometry_scene::ScalarColorScale;
 use runmat_plot::scalar_legend::diverging_color;
 use AnalysisResultsComponent::{Index, Named};
@@ -138,6 +144,90 @@ fn a_component_s_range_covers_every_stored_value() {
     assert_eq!(range(Index(5)), (0.0, 100.0));
     // The same again, from the kept ranges.
     assert_eq!(range(Index(0)), (-100.0, 100.0));
+}
+
+fn field(id: &str, layout: AnalysisFieldLayout) -> AnalysisFieldDescriptor {
+    let components = layout.component_count().unwrap();
+    let shape = if components == 1 {
+        vec![1]
+    } else {
+        vec![1, components]
+    };
+    let values = vec![0.0; components];
+    AnalysisFieldDescriptor::from_field(&AnalysisField::host_f64(id, layout, shape, values))
+}
+
+fn picked(field: &AnalysisFieldDescriptor, component: AnalysisResultsComponent) -> ShownQuantity {
+    ShownQuantity::of(&ShownComponent::of(field, false, Some(component)).unwrap())
+}
+
+/// The study's terms with one limit, on an output that reads the run field `source`.
+fn limited(source: &str) -> FieldLegendTerms {
+    let mut limit = super::legend::tests::yaw_arm_stress();
+    limit.definition.output_id = "peak".into();
+    limit.evidence.as_mut().unwrap().source_field_id = Some(source.into());
+    let mut terms: FieldLegendTerms = serde_json::from_value(serde_json::json!({
+        "display": {
+            "output_id": "von_mises", "unit": "MPa", "unit_source": "display",
+            "range": { "minimum": 0.0, "maximum": 12e6 }, "precision": 3
+        },
+        "component": "von_mises"
+    }))
+    .unwrap();
+    terms.assessments = vec![limit];
+    terms
+}
+
+/// Whether the fixed range and the limit hold for `shown`.
+fn kept(
+    terms: &FieldLegendTerms,
+    source: &AnalysisFieldDescriptor,
+    shown: ShownQuantity,
+) -> (bool, bool) {
+    let terms = terms.applying_to(shown, &|id| (id == source.field_id).then(|| source.clone()));
+    assert_eq!(terms.display.as_ref().unwrap().unit.as_deref(), Some("MPa"));
+    (terms.fixed_range().is_some(), !terms.assessments.is_empty())
+}
+
+#[test]
+fn a_limit_and_a_fixed_range_hold_for_their_quantity_alone() {
+    use FieldLocation::{Element, Node};
+    let scalar = AnalysisFieldLayout::scalar;
+    let element = field("structural.von_mises", scalar(VonMisesStress, Element));
+    let nodal = field("structural.nodal_von_mises", scalar(VonMisesStress, Node));
+    let stress = field(
+        "structural.stress",
+        AnalysisFieldLayout::symmetric_tensor3(Stress, Element),
+    );
+    let pressure = field("contact.pressure", scalar(ContactPressure, Node));
+    let terms = limited("structural.von_mises");
+    assert_eq!(terms.component, Some(Named(Part::VonMises)));
+    let unpicked = |field| ShownQuantity::unpicked(field).unwrap();
+    // The same quantity at the nodes, and worked out from the six-component stress.
+    for shown in [&element, &nodal, &stress] {
+        assert_eq!(
+            kept(&terms, &element, unpicked(shown)),
+            (true, true),
+            "{}",
+            shown.field_id
+        );
+    }
+    for component in [Named(Part::MaximumPrincipal), Named(Part::Trace), Index(0)] {
+        let shown = picked(&stress, component);
+        assert_eq!(
+            kept(&terms, &element, shown),
+            (false, false),
+            "{component:?}"
+        );
+    }
+    // The same unit is not the same quantity, and a peak of combined modes is not a static one.
+    assert_eq!(kept(&terms, &element, unpicked(&pressure)), (true, false));
+    let mut peak = element.clone();
+    peak.layout.statistic = Some(FieldStatistic::ComponentMagnitudeEnvelope);
+    assert_eq!(kept(&terms, &element, unpicked(&peak)), (true, false));
+    // An assessment whose field isn't known states no limit.
+    let unknown = limited("structural.other");
+    assert_eq!(kept(&unknown, &element, unpicked(&element)), (true, false));
 }
 
 /// A mode that moves along y alone, with rounding noise along x and nothing along z.

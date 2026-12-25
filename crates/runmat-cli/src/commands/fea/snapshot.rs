@@ -198,6 +198,17 @@ async fn write_snapshot(
                     (run.run_id.clone(), locations)
                 })
                 .collect(),
+            fields: runs
+                .iter()
+                .map(|run| {
+                    let fields = &run.results.field_descriptors;
+                    let fields = fields
+                        .iter()
+                        .map(|field| (field.field_id.clone(), field.clone()))
+                        .collect();
+                    (run.run_id.clone(), fields)
+                })
+                .collect(),
         },
         outputs,
     )

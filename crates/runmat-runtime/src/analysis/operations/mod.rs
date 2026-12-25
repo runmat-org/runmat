@@ -2,7 +2,7 @@ mod compare;
 mod extrema;
 mod point_field;
 #[cfg(feature = "plot-core")]
-pub(in crate::analysis) use point_field::ShownComponent;
+pub(in crate::analysis) use point_field::{is_complex, ShownComponent};
 #[cfg(test)]
 mod point_test_support;
 mod probe;
