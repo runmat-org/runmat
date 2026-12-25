@@ -119,3 +119,17 @@ Z = [A(:, []); B(:, [])]; g = height(Z); h = width(Z);"#;
     let untimed = "A = timetable(datetime(2020, 1, [1; 2]), [10; 20]); C = [A; {30}];";
     assert!(interpret(&compile_source(untimed).expect("source compiles")).is_err());
 }
+
+#[test]
+fn row_selection_and_deletion_keep_all_pages_of_cell_and_string_variables() {
+    let source = r#"A = reshape(1:8, [2 2 2]); T = table(num2cell(A), string(A), A);
+U = T(2, :); T(1, :) = []; c = T.Var1; s = T.Var2;
+a = double(isequal(size(c), [1 2 2])); b = double(isequal(size(s), [1 2 2]));
+d = c{1, 1, 1} * 1000 + c{1, 2, 1} * 100 + c{1, 1, 2} * 10 + c{1, 2, 2};
+e = double(isequal(s, string(A(2, :, :)))); f = double(isequal(T.Var3, A(2, :, :)));
+g = double(isequal(U.Var1, c)); h = double(isequal(U.Var2, s));"#;
+    assert_eq!(
+        run_scalars(source, &["a", "b", "d", "e", "f", "g", "h"]),
+        vec![1.0, 1.0, 2468.0, 1.0, 1.0, 1.0, 1.0]
+    );
+}

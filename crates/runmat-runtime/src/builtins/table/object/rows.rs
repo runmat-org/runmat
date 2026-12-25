@@ -94,6 +94,17 @@ pub(crate) fn select_rows(value: &Value, rows: &[usize]) -> BuiltinResult<Value>
     select_rows_in_context(None, value, rows)
 }
 
+/// Reads whole rows of an array of any rank through the canonical index plan.
+fn select_rows_with_plan(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+    rows: &[usize],
+) -> BuiltinResult<Value> {
+    let source = stored_dimensions_borrowed(value);
+    let plan = plan::build_row_selection_plan(runtime, source.as_slice(), rows)?;
+    indexing::read_with_plan_in_context(runtime, value.clone(), &plan)
+}
+
 pub(crate) fn select_rows_in_context(
     runtime: Option<&crate::context::RuntimeContext>,
     value: &Value,
@@ -146,11 +157,11 @@ pub(crate) fn select_rows_in_context(
         Value::SparseTensor(_)
         | Value::StructArray(_)
         | Value::ObjectArray(_)
-        | Value::GpuTensor(_) => {
-            let source = stored_dimensions_borrowed(value);
-            let plan = plan::build_row_selection_plan(runtime, source.as_slice(), rows)?;
-            indexing::read_with_plan_in_context(runtime, value.clone(), &plan)
+        | Value::GpuTensor(_) => select_rows_with_plan(runtime, value, rows),
+        Value::StringArray(array) if array.shape().len() > 2 => {
+            select_rows_with_plan(runtime, value, rows)
         }
+        Value::Cell(cell) if cell.shape.len() > 2 => select_rows_with_plan(runtime, value, rows),
         Value::Tensor(tensor) => {
             let source_rows = tensor.shape().first().copied().unwrap_or(1);
             let lanes = tensor.len().checked_div(source_rows).unwrap_or(0);
