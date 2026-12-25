@@ -248,6 +248,19 @@ fn check(session: &Session, what: &str) {
 /// `edits` random edits of `layout`, each checked. An edit the reader refuses is
 /// left out; every fifth goes back to an earlier text.
 fn run(files: &mut Files, layout: &str, seed: u64, edits: usize) {
+    run_with(files, layout, seed, edits, edited);
+}
+
+/// [`run`] with the edits `edit` makes. Returns what each one was, and whether the file was read
+/// whole.
+fn run_with(
+    files: &mut Files,
+    layout: &str,
+    seed: u64,
+    edits: usize,
+    edit: impl Fn(&str, &mut Random) -> Option<(&'static str, String)>,
+) -> Vec<(&'static str, bool)> {
+    let mut made = Vec::new();
     let mut random = Random(seed);
     let options = CompileOptions::default();
     let mut session = Session::new();
@@ -264,7 +277,7 @@ fn run(files: &mut Files, layout: &str, seed: u64, edits: usize) {
             let to = past.len().saturating_sub(2 + random.below(3));
             Some(("an earlier text", past[to].clone()))
         } else {
-            edited(&files[layout], &mut random)
+            edit(&files[layout], &mut random)
         };
         let Some((what, text)) = next.filter(|(_, t)| *t != files[layout]) else {
             continue;
@@ -286,8 +299,10 @@ fn run(files: &mut Files, layout: &str, seed: u64, edits: usize) {
             &session,
             &format!("seed {seed}, edit {done} ({what}, {how})"),
         );
+        made.push((what, session.timings.whole));
         past.push(text);
     }
+    made
 }
 
 fn read(dir: &str, name: &str) -> (Files, String) {
@@ -513,6 +528,87 @@ fn every_kind_of_pending_change_follows_the_edit_beside_it() {
 fn random_edits_with_every_kind_of_change_pending_equal_the_whole_check() {
     let (mut files, layout) = with_all_pending();
     run(&mut files, &layout, 19, 12);
+}
+
+/// A room's or the board's outline: one corner moved, or a room taken out.
+fn edited_area(text: &str, random: &mut Random) -> Option<(&'static str, String)> {
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
+    let line = |start: &str| lines.iter().position(|l| l.starts_with(start));
+    let what = match random.below(5) {
+        0 | 1 => {
+            let i = line("    room ")?;
+            lines[i] = moved(&lines[i], "outline = [[", random)?;
+            "a room's corner moved"
+        }
+        2 => {
+            let i = line("    room ")?;
+            lines.remove(i);
+            "a room taken out"
+        }
+        _ => {
+            let i = line("    outline = [[")?;
+            // The far corner: new parts without a room go beside it.
+            lines[i] = moved(&lines[i], "], [", random)?;
+            "the board's corner moved"
+        }
+    };
+    Some((what, lines.concat()))
+}
+
+#[test]
+fn places_of_new_parts_follow_the_rooms_and_the_outline() {
+    let (mut files, layout) = with_all_pending();
+    let options = CompileOptions::default();
+    let opened = files[&layout].clone();
+    let room = opened.lines().find(|l| l.starts_with("    room "));
+    let room = format!("{}\n", room.expect("a room"));
+    let outline = "    outline = [[0, 0], [107, 0], [107, 49], [0, 49]] mm\n";
+    let smaller = "    outline = [[0, 0], [107, 0], [107, 49], [0, 49], [0, 1]] mm\n";
+    let wider = "    outline = [[0, 0], [120, 0], [120, 49], [0, 49]] mm\n";
+    let right = room.replace("[33.21, ", "[40, ");
+    assert!(opened.contains(outline) && right != room);
+    let mut session = Session::new();
+    session.compile(&layout, &opened, &files, &options);
+    let as_opened = followed(&session);
+    for (what, from, to, others) in [
+        ("a room is narrower", room.as_str(), right.as_str(), true),
+        ("a room goes", room.as_str(), "", true),
+        ("the board is wider", outline, wider, true),
+        ("the outline has a point more", outline, smaller, false),
+    ] {
+        for (text, back) in [
+            (opened.replacen(from, to, 1), false),
+            (opened.clone(), true),
+        ] {
+            files.insert(layout.clone(), text);
+            session.compile(&layout, &files[&layout], &files, &options);
+            check(&session, what);
+            assert!(session.timings.whole, "{what}: the file is read whole");
+            let same = followed(&session) == as_opened;
+            assert_eq!(same, back || !others, "{what}, taken back: {back}");
+        }
+    }
+}
+
+#[test]
+fn random_edits_of_rooms_and_the_outline_with_changes_pending_equal_the_whole_check() {
+    let (mut files, layout) = with_all_pending();
+    // Every other edit is one that patches the board.
+    let turn = std::cell::Cell::new(false);
+    let either = |text: &str, random: &mut Random| {
+        turn.set(!turn.get());
+        if turn.get() {
+            edited_area(text, random)
+        } else {
+            edited(text, random)
+        }
+    };
+    let made = run_with(&mut files, &layout, 23, 16, either);
+    let area = |what: &str| what.contains("room") || what.contains("the board's");
+    let (areas, items): (Vec<_>, Vec<_>) = made.iter().partition(|(what, _)| area(what));
+    assert!(areas.len() > 3, "{made:?}");
+    assert!(areas.iter().all(|(_, whole)| *whole), "{made:?}");
+    assert!(items.iter().any(|(_, whole)| !whole), "{made:?}");
 }
 
 /// `opened`, then `from` as `to`, then back: at each step the session's pours are those of the
