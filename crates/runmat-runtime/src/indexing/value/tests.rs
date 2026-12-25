@@ -442,4 +442,19 @@ fn scalar_bases_charge_their_storage_to_the_host_ledger() {
     assert!(ledger.snapshot().live_claimed_bytes > 0);
     drop(kept);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    for base in [Value::Num(1.), Value::Complex(1., 2.)] {
+        let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
+        let mutation = runmat_types::PlaceMutationKind::Delete;
+        let kept = block_on(mutate_with_plan(
+            Some(&runtime),
+            base,
+            &plan,
+            empty,
+            mutation,
+        ))
+        .unwrap();
+        assert!(ledger.snapshot().live_claimed_bytes > 0, "{kept:?}");
+        drop(kept);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    }
 }

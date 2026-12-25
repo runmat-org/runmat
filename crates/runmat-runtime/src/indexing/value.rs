@@ -220,16 +220,24 @@ pub async fn mutate_with_plan(
     }
     match value {
         value @ (Value::Num(_) | Value::Int(_)) => {
-            super::write_slice::delete_tensor_with_plan(numeric_scalar_tensor(value)?, plan, &rhs)
+            super::write_slice::delete_tensor_with_plan_in_context(
+                context,
+                numeric_scalar_tensor_in_context(context, value)?,
+                plan,
+                &rhs,
+            )
         }
-        Value::Complex(re, im) => super::write_slice::delete_complex_with_plan(
+        Value::Complex(re, im) => super::write_slice::delete_complex_with_plan_in_context(
+            context,
             complex_scalar_tensor_in_context(context, re, im)?,
             plan,
             &rhs,
         ),
-        Value::Tensor(value) => super::write_slice::delete_tensor_with_plan(value, plan, &rhs),
+        Value::Tensor(value) => {
+            super::write_slice::delete_tensor_with_plan_in_context(context, value, plan, &rhs)
+        }
         Value::ComplexTensor(value) => {
-            super::write_slice::delete_complex_with_plan(value, plan, &rhs)
+            super::write_slice::delete_complex_with_plan_in_context(context, value, plan, &rhs)
         }
         Value::SparseTensor(value) => {
             super::write_slice::delete_sparse_with_plan_in_context(context, value, plan, &rhs)
