@@ -187,7 +187,7 @@ fn integrate_rule<const D: usize>(
                 element
                     .material_at(point.shape_values())
                     .map_err(|error| element_error(&element.element_id, error))
-                    .and_then(&constitutive_scale)
+                    .and_then(constitutive_scale)
             },
             Ok,
         ) {
