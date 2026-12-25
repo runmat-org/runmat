@@ -22,6 +22,9 @@ pub(super) fn group_info(
             err,
         )
     })? {
+        own_data::go_on().map_err(|detail| {
+            hdf5_error(builtin, &ERR_IO, format!("{builtin}: {name} {detail}"))
+        })?;
         let child_path = join_hdf5_path(name, &member);
         if let Ok(child) = group.group(&member) {
             groups.push(Value::Struct(group_info(
@@ -133,6 +136,9 @@ pub(super) fn render_group(
             err,
         )
     })? {
+        own_data::go_on().map_err(|detail| {
+            hdf5_error(builtin, &ERR_IO, format!("{builtin}: {name} {detail}"))
+        })?;
         let child_path = join_hdf5_path(name, &member);
         if let Ok(child) = group.group(&member) {
             render_group(builtin, &child, &child_path, indent + 2, mode, out)?;

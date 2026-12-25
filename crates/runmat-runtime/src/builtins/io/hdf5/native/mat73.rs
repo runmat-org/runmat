@@ -665,6 +665,7 @@ impl Reader<'_> {
     }
 
     fn group(&mut self, group: &Group) -> Result<MatArray> {
+        super::own_data::go_on().map_err(|detail| format!("the file {detail}"))?;
         let class_text = read_class(group)?.unwrap_or_else(|| "struct".into());
         if has_attr(group, "MATLAB_sparse")? {
             let rows = group

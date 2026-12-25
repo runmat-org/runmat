@@ -83,7 +83,64 @@ fn groups_in_a_circle_are_refused() {
         file.link_hard("/", "group/root").unwrap();
     });
     let refused = check(folder.path()).unwrap_err();
+    assert!(refused.contains("contains itself"), "{refused}");
+}
+
+#[test]
+fn groups_deeper_than_the_limit_are_refused() {
+    let nested = |depth: usize| {
+        folder(|file| {
+            let path = vec!["g"; depth].join("/");
+            file.create_group(&path).unwrap();
+        })
+    };
+    assert_eq!(check(nested(MAX_DEPTH).path()), Ok(()));
+    let refused = check(nested(MAX_DEPTH + 1).path()).unwrap_err();
     assert!(refused.contains("64 deep"), "{refused}");
+
+    // Also when a link leads to the lower groups first, so that they are checked already.
+    let both = folder(|file| {
+        let path = ["g"; MAX_DEPTH + 1].join("/");
+        file.create_group(&path).unwrap();
+        file.link_hard(&["g"; 9].join("/"), "a").unwrap();
+    });
+    let refused = check(both.path()).unwrap_err();
+    assert!(refused.contains("64 deep"), "{refused}");
+}
+
+/// Forty groups, each with two links to the next one: 2^40 ways to the last.
+fn shared_groups() -> tempfile::TempDir {
+    folder(|file| {
+        let mut group = file.create_group("top").unwrap();
+        for _ in 0..40 {
+            let next = group.create_group("left").unwrap();
+            group.link_hard("left", "right").unwrap();
+            group = next;
+        }
+        let data = group.new_dataset_builder().with_data(&[1.0]);
+        data.create("x").unwrap();
+    })
+}
+
+#[test]
+fn groups_that_share_their_subgroups_are_checked_once() {
+    let folder = shared_groups();
+    let (told, answer) = std::sync::mpsc::channel();
+    let path = folder.path().to_owned();
+    std::thread::spawn(move || told.send(check(&path)));
+    let answer = answer.recv_timeout(std::time::Duration::from_secs(60));
+    assert_eq!(answer, Ok(Ok(())));
+}
+
+#[test]
+fn a_check_ends_when_the_calculation_is_stopped() {
+    let folder = shared_groups();
+    let stop = runmat_execution::cancellation::CancellationSource::new();
+    let _running = crate::interrupt::replace_interrupt(Some(stop.token()));
+    assert_eq!(check(folder.path()), Ok(()));
+    stop.cancel(runmat_execution::CancellationReason::User);
+    let stopped = check(folder.path()).unwrap_err();
+    assert!(stopped.contains("stopped"), "{stopped}");
 }
 
 /// Other sessions read what they always did.

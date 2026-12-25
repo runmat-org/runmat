@@ -8,9 +8,10 @@
 
 use hdf5::filters::Filter;
 use hdf5::plist::dataset_create::Layout;
-use hdf5::{Dataset, File, Group, LinkType};
+use hdf5::{Dataset, File, Group, LinkType, Location};
+use std::collections::HashMap;
 
-/// How deep groups may be inside each other. Hard links can form a circle.
+/// How deep groups may be inside each other.
 const MAX_DEPTH: usize = 64;
 
 const ELSEWHERE: &str = "takes data from other files or through links, which design values can't read. Save the data itself in one file in this project and read that file";
@@ -31,15 +32,46 @@ pub(super) fn check_file(file: &File) -> Result<()> {
     }
 }
 
-/// Checks `group` and everything below it.
-pub(super) fn check_group(group: &Group) -> Result<()> {
-    check_group_at(group, 0)
+/// An error once the running code is asked to stop.
+pub(super) fn go_on() -> Result<()> {
+    if crate::interrupt::is_cancelled() {
+        Err("was being read when the calculation was stopped".into())
+    } else {
+        Ok(())
+    }
 }
 
-fn check_group_at(group: &Group, depth: usize) -> Result<()> {
+/// Checks `group` and everything below it.
+pub(super) fn check_group(group: &Group) -> Result<()> {
+    check_group_at(group, 0, &mut Checked::default()).map(|_| ())
+}
+
+/// The objects a check came to, by file and place in it. Several hard links can lead to one
+/// object, which is checked once. A group has the number of levels below it, or None while the
+/// check is still under it.
+type Checked = HashMap<(u64, String), Option<usize>>;
+
+fn place(object: &Location) -> Result<(u64, String)> {
+    let info = object
+        .loc_info()
+        .map_err(|error| format!("object can't be read: {error}"))?;
+    // The library's token has no hash.
+    Ok((info.fileno, format!("{:?}", info.token)))
+}
+
+/// Returns how many levels of groups are below `group`.
+fn check_group_at(group: &Group, depth: usize, checked: &mut Checked) -> Result<usize> {
+    let too_deep = || Err(format!("has groups more than {MAX_DEPTH} deep"));
     if depth > MAX_DEPTH {
-        return Err(format!("has groups more than {MAX_DEPTH} deep"));
+        return too_deep();
     }
+    let this = place(group)?;
+    match checked.get(&this) {
+        Some(None) => return Err("has a group that contains itself".into()),
+        Some(Some(levels)) if depth + levels > MAX_DEPTH => return too_deep(),
+        Some(Some(levels)) => return Ok(*levels),
+        None => checked.insert(this.clone(), None),
+    };
     let members = group
         .iter_visit_default(Vec::new(), |_, name, link, members| {
             members.push((name.to_owned(), link.link_type));
@@ -53,15 +85,20 @@ fn check_group_at(group: &Group, depth: usize) -> Result<()> {
     {
         return Err(ELSEWHERE.into());
     }
+    let mut levels = 0;
     for (name, _) in members {
+        go_on()?;
         if let Ok(dataset) = group.dataset(&name) {
-            check_dataset(&dataset)?;
+            if checked.insert(place(&dataset)?, Some(0)).is_none() {
+                check_dataset(&dataset)?;
+            }
         } else if let Ok(group) = group.group(&name) {
-            check_group_at(&group, depth + 1)?;
+            levels = levels.max(1 + check_group_at(&group, depth + 1, checked)?);
         }
         // What is left is a stored type, which holds no data.
     }
-    Ok(())
+    checked.insert(this, Some(levels));
+    Ok(levels)
 }
 
 /// Checks one dataset. A filter the library doesn't have built in would be loaded as a program.
