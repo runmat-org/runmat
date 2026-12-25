@@ -6,8 +6,10 @@ use super::{
 };
 use crate::analysis::field_range::drawn_range;
 use crate::analysis::render_tiles::RenderViewRequest;
+use crate::analysis::shown_frequency::{reads_as_drawn, shown_selection};
 use crate::analysis::AnalysisRenderMesh;
 use glam::Vec3;
+use runmat_analysis_fea::results::field::RecoveredFieldSample;
 use runmat_plot::core::BoundingBox;
 use runmat_plot::geometry_scene::GeometrySceneCompleteness;
 use runmat_plot::GeometryScene;
@@ -83,8 +85,10 @@ fn scene_view(
         volume_element_count: selection.volume_element_count,
         meshes,
     };
-    let field = field_id
-        .map(|id| load_field(run_id, &AnalysisFieldSelection::new(id, None)))
+    let shown = field_id.map(|id| shown_selection(run_id, id)).transpose()?;
+    let field = shown
+        .as_ref()
+        .map(|shown| load_field(run_id, shown))
         .transpose()?;
     // A mode shape's relative amplitude has no unit, study range or limit, as in the snapshot
     // posters: the study's display and assessments don't apply to it.
@@ -114,13 +118,17 @@ fn scene_view(
         .filter(|field| field.location == AnalysisFieldLocation::Node && field.components >= 3);
     let mut stats =
         SceneStats::from_selection(&selection, field.as_ref(), deformation).with_terms(terms);
-    if let Some(field) = field.as_ref().filter(|field| field.complex) {
-        // Earlier versions took the plot range they stored for a complex field from the real and
-        // imaginary parts as if each were a component. The stored values are right, so the range
-        // comes from them.
-        if storage::record_origin(run_id)?.is_some_and(|origin| origin.view_only) {
-            let selection = AnalysisFieldSelection::new(&field.label, None);
-            stats.scale.extremes = Some(drawn_range(run_id, &selection)?);
+    if let (Some(field), Some(shown)) = (field.as_ref(), shown.as_ref()) {
+        // A frequency study stores no plot ranges. Earlier versions took the plot range they
+        // stored for a complex field from the real and imaginary parts as if each were a
+        // component. The stored values are right, so the range comes from them in both cases.
+        let from_values = if field.frequency_hz.is_some() {
+            reads_as_drawn(run_id, field.location, field.components, field.value_count)?
+        } else {
+            field.complex && storage::record_origin(run_id)?.is_some_and(|origin| origin.view_only)
+        };
+        if from_values {
+            stats.scale.extremes = Some(drawn_range(run_id, shown)?);
         }
     }
     if field.is_some() && stats.scale.extremes.is_none() {
@@ -132,6 +140,7 @@ fn scene_view(
     {
         return Err("the displacement field has no persisted deformation range".into());
     }
+    let extremes = stats.scale.extremes;
     let (mut scene, scale) = scene_from_topology_with_stats(
         run_id,
         &topology,
@@ -154,7 +163,7 @@ fn scene_view(
         if let Some(field) = field.as_ref().filter(|field| field.mode.is_some()) {
             present_mode_amplitude(overlay, field)?;
         } else {
-            present_field_legend(overlay, field.as_ref(), terms, run_id)?;
+            present_field_legend(overlay, field.as_ref(), terms, run_id, extremes)?;
         }
         overlay.mesh_count = selection.mesh_count;
         overlay.status = if selection.exact {
@@ -168,18 +177,29 @@ fn scene_view(
 }
 
 /// The legend of a field in the study's terms: its display unit, range and assessment line.
+/// `extremes` are those of the whole field. The title of a frequency study names the frequency.
 fn present_field_legend(
     overlay: &mut runmat_plot::geometry_scene::GeometrySceneOverlay,
     field: Option<&super::FieldData>,
     terms: &legend::FieldLegendTerms,
     run_id: &str,
+    extremes: Option<(f64, f64)>,
 ) -> Result<(), FieldSceneError> {
     let shown = field.map(|field| legend::ShownField {
         field_id: &field.label,
         location: field.location,
+        frequency: field
+            .frequency_hz
+            .map(|hertz| legend::DrawnFrequency { hertz, extremes }),
     });
+    let frequency = field.and_then(|field| field.frequency_hz);
+    let sample = frequency.map(RecoveredFieldSample::FrequencyHertz);
+    let amplitudes = field.is_some_and(|field| field.complex && field.frequency_hz.is_some());
+    if let Some(legend) = overlay.scalar_legend.as_mut().filter(|_| amplitudes) {
+        legend.label = legend::amplitude_label(&legend.label);
+    }
     let locate = |field_id: &str| {
-        super::load_field_page(run_id, &AnalysisFieldSelection::new(field_id, None), 0)
+        super::load_field_page(run_id, &AnalysisFieldSelection::new(field_id, sample), 0)
             .ok()
             .map(|page| page.descriptor.location)
     };
@@ -190,6 +210,9 @@ fn present_field_legend(
         shown,
         &locate,
     )?;
+    if let (Some(legend), Some(hertz)) = (overlay.scalar_legend.as_mut(), frequency) {
+        legend.label = format!("{} · {}", legend.label, legend::frequency_label(hertz));
+    }
     Ok(())
 }
 

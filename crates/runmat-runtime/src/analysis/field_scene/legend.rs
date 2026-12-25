@@ -2,7 +2,8 @@
 //! display of the field output (`display <output> { … }`, or the unit the study writes that
 //! quantity in), and the line that states the run's result against the study's limit on it.
 //! The snapshot posters and the live result view both write their legend here.
-use runmat_analysis_core::AuthoredOutputDisplay;
+use runmat_analysis_core::{AssessmentRule, AssessmentStatus, AuthoredOutputDisplay};
+use runmat_analysis_fea::results::field::RecoveredFieldSample;
 use runmat_plot::geometry_scene::{GeometrySceneScalarLegend, ScalarRangeSource};
 use runmat_types::physical::parse_unit_expression;
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,59 @@ impl FieldLegendTerms {
 pub struct ShownField<'a> {
     pub field_id: &'a str,
     pub location: AnalysisFieldLocation,
+    /// The state the drawn values belong to, in a frequency study.
+    pub frequency: Option<DrawnFrequency>,
+}
+
+/// The one frequency a picture of a frequency study shows.
+#[derive(Debug, Clone, Copy)]
+pub struct DrawnFrequency {
+    pub hertz: f64,
+    /// The field's extremes there, in the field's unit; without them the legend's range counts.
+    pub extremes: Option<(f64, f64)>,
+}
+
+/// Whether the result of `assessment` may stand beside values drawn at the frequency `hertz`,
+/// whose extremes are `drawn` (canonical). A result at another frequency may not. One reduced
+/// over the frequencies may, unless it meets a bound the drawn values break: it then rests on
+/// other frequencies or on another part of the body.
+fn belongs_to_frequency(
+    assessment: &PublishedStudyAssessment,
+    hertz: f64,
+    drawn: (f64, f64),
+) -> bool {
+    let Some(evidence) = &assessment.evidence else {
+        return false;
+    };
+    if evidence.sample == Some(RecoveredFieldSample::FrequencyHertz(hertz)) {
+        return true;
+    }
+    // Only a reduction over a history reads no single run field.
+    if evidence.source_field_id.is_some() {
+        return false;
+    }
+    let (minimum, maximum) = match &assessment.definition.rule {
+        AssessmentRule::Function { .. } => return false,
+        rule => rule.bounds(),
+    };
+    let broken = minimum.is_some_and(|bound| drawn.0 < *bound.canonical_values())
+        || maximum.is_some_and(|bound| drawn.1 > *bound.canonical_values());
+    !(broken && assessment.result.status == AssessmentStatus::Passed)
+}
+
+/// The legend title of the amplitudes of the field a legend titled `label` colours.
+pub(in crate::analysis) fn amplitude_label(label: &str) -> String {
+    let field = label.strip_suffix(" magnitude").unwrap_or(label);
+    format!("{field} amplitude")
+}
+
+/// How a title names a frequency.
+pub fn frequency_label(hertz: f64) -> String {
+    if hertz != 0.0 && !(0.01..100_000.0).contains(&hertz) {
+        format!("{hertz:.3e} Hz")
+    } else {
+        format!("{hertz:.2} Hz")
+    }
 }
 
 /// Write `legend` (built in `field_unit`) in the display unit and precision of `terms`, convert
@@ -69,6 +123,14 @@ pub fn present(
         let canonical = field.to_canonical(value).map_err(|e| e.to_string())?;
         unit.from_canonical(canonical).map_err(|e| e.to_string())
     };
+    let frequency = drawn.as_ref().and_then(|drawn| drawn.frequency);
+    let frequency = frequency
+        .map(|DrawnFrequency { hertz, extremes }| -> Result<_, String> {
+            let (low, high) = extremes.unwrap_or((legend.minimum, legend.maximum));
+            let canonical = |value: f64| field.to_canonical(value).map_err(|e| e.to_string());
+            Ok((hertz, (canonical(low)?, canonical(high)?)))
+        })
+        .transpose()?;
     legend.minimum = shown(legend.minimum)?;
     legend.maximum = shown(legend.maximum)?;
     legend.below = legend.below.map(shown).transpose()?;
@@ -80,6 +142,10 @@ pub fn present(
         terms
             .assessments
             .iter()
+            .filter(|assessment| {
+                frequency
+                    .is_none_or(|(hertz, drawn)| belongs_to_frequency(assessment, hertz, drawn))
+            })
             .flat_map(|assessment| bounds_of(assessment, field.dimension())),
     );
     if let Some(bound) = tightest {

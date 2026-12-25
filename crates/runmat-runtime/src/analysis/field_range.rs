@@ -1,7 +1,5 @@
 //! How a view colours a stored field: the value of each node or element, and the range of them.
-#[cfg(feature = "plot-core")]
 mod stored;
-#[cfg(feature = "plot-core")]
 pub(in crate::analysis) use stored::drawn_range;
 #[cfg(all(test, feature = "plot-core"))]
 pub(in crate::analysis) use stored::tests;

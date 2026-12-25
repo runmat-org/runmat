@@ -817,13 +817,13 @@ pub use async_access::{
     with_artifact_access, with_artifact_access_async, with_result_reads,
     with_selected_artifact_publication, AnalysisArtifactSealJournal, ArtifactAccessScope,
 };
-#[cfg(feature = "plot-core")]
-pub(in crate::analysis) use source_access::record_digest;
 pub use source_access::{
     load_acoustic_frequency_result, load_assessment_metadata, load_run_metadata, load_run_result,
     load_structural_frequency_result, resolve_run_attempt, result_origin, run_attempts,
 };
-pub(in crate::analysis) use source_access::{record_origin, unreadable_record_format};
+pub(in crate::analysis) use source_access::{
+    record_digest, record_origin, unreadable_record_format,
+};
 #[cfg(test)]
 pub(crate) use store_config::{
     artifact_store_test_guard, reset_artifact_store_for_tests, set_artifact_store_for_tests,

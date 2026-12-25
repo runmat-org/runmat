@@ -61,7 +61,6 @@ pub(in crate::analysis) fn record_origin(run_id: &str) -> Result<Option<ResultOr
 }
 
 /// The content digest of a stored result's record; `None` when no result has this run id.
-#[cfg(feature = "plot-core")]
 pub(in crate::analysis) fn record_digest(run_id: &str) -> Result<Option<Digest>, String> {
     reads(|| capture_artifact_store()?.record_digest(run_id))
 }

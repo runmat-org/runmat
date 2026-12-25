@@ -8,6 +8,7 @@ use runmat_analysis_core::{
 };
 use runmat_analysis_fea::results::field::RecoveredFieldSample;
 use runmat_plot::field_volume::Reduction;
+use runmat_runtime::analysis::field_scene::legend::frequency_label;
 use runmat_runtime::analysis::field_scene::volume::VolumeViewKind;
 use runmat_runtime::analysis::{
     analysis_field_page_by_run_id_op, shown_field_id, AnalysisFieldDescriptor,
@@ -435,14 +436,6 @@ fn latest<'a>(candidates: &[&'a AnalysisFieldDescriptor]) -> Option<&'a Analysis
     })
 }
 
-fn frequency_label(hertz: f64) -> String {
-    if hertz != 0.0 && !(0.01..100_000.0).contains(&hertz) {
-        format!("{hertz:.3e} Hz")
-    } else {
-        format!("{hertz:.2} Hz")
-    }
-}
-
 /// Values of a small published global or per-mode field, read from its first page.
 fn small_field_values(run_id: &str, descriptor: &AnalysisFieldDescriptor) -> Result<Vec<f64>> {
     let page = analysis_field_page_by_run_id_op(
@@ -587,14 +580,10 @@ fn peak_of<'a>(
     candidates: impl IntoIterator<Item = &'a AnalysisFieldDescriptor>,
     values: &dyn PublishedValues,
 ) -> Result<Option<&'a AnalysisFieldDescriptor>> {
-    let mut best: Option<(&AnalysisFieldDescriptor, f64)> = None;
-    for descriptor in candidates {
-        let peak = values.peak(run_id, descriptor)?;
-        if best.is_none_or(|(_, value)| peak > value) {
-            best = Some((descriptor, peak));
-        }
-    }
-    Ok(best.map(|(descriptor, _)| descriptor))
+    let largest = runmat_runtime::analysis::largest_peak(candidates, |descriptor| {
+        values.peak(run_id, descriptor)
+    })?;
+    Ok(largest.map(|(descriptor, _)| descriptor))
 }
 
 /// The retained state a stepped field is: its published time, else its step ordinal.

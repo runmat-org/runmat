@@ -237,7 +237,11 @@ fn yaw_arm_legend_of(
         &mut legend,
         "Pa",
         &terms,
-        Some(ShownField { field_id, location }),
+        Some(ShownField {
+            field_id,
+            location,
+            frequency: None,
+        }),
         &yaw_arm_locate,
     )
     .unwrap();
@@ -374,4 +378,109 @@ fn the_published_assessment_line_is_the_legend_line() {
         si.as_deref(),
         Some("Peak 7.63e7 Pa (element) · limit 1.84e8 Pa · factor 2.41")
     );
+}
+
+/// The displacement legend of a sweep drawn at 80 Hz, where the peak is 4.43e-4 m.
+fn sweep_legend(assessments: &[&PublishedStudyAssessment]) -> GeometrySceneScalarLegend {
+    let terms = FieldLegendTerms {
+        display: None,
+        assessments: assessments.iter().copied().cloned().collect(),
+    };
+    let label = "structural.displacement amplitude".into();
+    let mut legend = GeometrySceneScalarLegend::of_data(label, "m".into(), 0.0, 4.426e-4);
+    let drawn = ShownField {
+        field_id: "structural.displacement",
+        location: AnalysisFieldLocation::Node,
+        frequency: Some(DrawnFrequency {
+            hertz: 80.0,
+            extremes: Some((0.0, 4.426e-4)),
+        }),
+    };
+    present(&mut legend, "m", &terms, Some(drawn), &|_| None).unwrap();
+    legend
+}
+
+/// A limit of 1e-5 m on a displacement of `measured` at `hertz`, read from the run's field or
+/// reduced from a history over the frequencies.
+fn sweep_assessment(measured: f64, hertz: f64, reduced: bool) -> PublishedStudyAssessment {
+    let metres = |value: f64| {
+        AssessmentQuantity::try_from_descriptor(PhysicalDimension::LENGTH.into(), value).unwrap()
+    };
+    let bound = metres(1e-5);
+    let mut limit = assessment(AssessmentRule::Maximum { bound }, 0.0);
+    limit.result.measured = Some(metres(measured));
+    limit.result.status = if measured <= 1e-5 {
+        AssessmentStatus::Passed
+    } else {
+        AssessmentStatus::Failed
+    };
+    let mut evidence = yaw_arm_stress().evidence.unwrap();
+    evidence.value = measured;
+    evidence.sample = Some(RecoveredFieldSample::FrequencyHertz(hertz));
+    evidence.source_field_id = (!reduced).then(|| "structural.displacement".into());
+    limit.evidence = Some(evidence);
+    limit
+}
+
+#[test]
+fn a_result_at_another_frequency_is_not_stated_beside_the_drawn_one() {
+    let elsewhere = sweep_assessment(3.16e-6, 200.0, false);
+    let legend = sweep_legend(&[&elsewhere]);
+    assert_eq!((legend.note, legend.limit), (None, None));
+
+    let here = sweep_assessment(4.426e-4, 80.0, false);
+    let highest = sweep_assessment(4.426e-4, 80.0, true);
+    for shown in [&here, &highest] {
+        let legend = sweep_legend(&[&elsewhere, shown]);
+        assert_eq!(
+            legend.note.as_deref(),
+            Some("Peak 4.43e-4 m · limit 1e-5 m · factor 0.0226")
+        );
+        assert_eq!(legend.limit, Some(1e-5));
+    }
+}
+
+#[test]
+fn a_reduction_over_the_frequencies_is_stated_unless_the_picture_contradicts_it() {
+    // Reduced over frequencies that leave out the drawn one: the limit is met there only.
+    let met_elsewhere = sweep_assessment(3.16e-6, 200.0, true);
+    assert_eq!(sweep_legend(&[&met_elsewhere]).note, None);
+    let failed_elsewhere = sweep_assessment(2e-5, 200.0, true);
+    assert_eq!(
+        sweep_legend(&[&failed_elsewhere]).note.as_deref(),
+        Some("Peak 2.00e-5 m · limit 1e-5 m · factor 0.500")
+    );
+    let mut unjudged = sweep_assessment(3.16e-6, 80.0, false);
+    unjudged.evidence = None;
+    assert_eq!(sweep_legend(&[&unjudged]).note, None);
+}
+
+#[test]
+fn a_range_the_study_sets_does_not_count_as_the_drawn_values() {
+    // The study's range reaches past the limit, the values drawn in it do not.
+    let met = sweep_assessment(3.16e-6, 200.0, true);
+    let terms = FieldLegendTerms {
+        display: None,
+        assessments: vec![met],
+    };
+    let line_of = |extremes| {
+        let label = "structural.displacement amplitude".into();
+        let mut legend = GeometrySceneScalarLegend::of_data(label, "m".into(), 0.0, 1e-3);
+        let drawn = ShownField {
+            field_id: "structural.displacement",
+            location: AnalysisFieldLocation::Node,
+            frequency: Some(DrawnFrequency {
+                hertz: 80.0,
+                extremes,
+            }),
+        };
+        present(&mut legend, "m", &terms, Some(drawn), &|_| None).unwrap();
+        legend.note
+    };
+    assert_eq!(
+        line_of(Some((0.0, 3e-6))).as_deref(),
+        Some("Peak 3.16e-6 m · limit 1e-5 m · factor 3.16")
+    );
+    assert_eq!(line_of(Some((0.0, 2e-5))), None);
+    assert_eq!(line_of(None), None);
 }

@@ -88,6 +88,8 @@ mod policy;
 mod prepared_study_publication;
 pub mod render_tiles;
 mod response_study_result;
+mod shown_frequency;
+pub use shown_frequency::largest_peak;
 mod result_policy;
 mod solver_mesh_artifact;
 pub(crate) use solver_mesh_artifact::with_study_mesh_locations;

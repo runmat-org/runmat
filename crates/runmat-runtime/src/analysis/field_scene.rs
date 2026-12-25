@@ -9,6 +9,7 @@ use super::{
 };
 use crate::operations::OperationContext;
 use glam::{Vec3, Vec4};
+use runmat_analysis_fea::results::field::RecoveredFieldSample;
 use runmat_plot::core::{AlphaMode, DrawCall, Material, PipelineType, RenderData, Vertex};
 use runmat_plot::geometry_scene::{
     GeometrySceneCompleteness, GeometrySceneOverlay, GeometrySceneScalarLegend,
@@ -44,6 +45,8 @@ struct FieldData {
     deforms: bool,
     /// The stored values are complex; the pages held here are their amplitudes.
     complex: bool,
+    /// The frequency of the values, in a frequency study.
+    frequency_hz: Option<f64>,
 }
 
 enum FieldValues {
@@ -172,6 +175,7 @@ impl FieldData {
             second_side: None,
             deforms: location == AnalysisFieldLocation::Node && components == 3,
             complex: false,
+            frequency_hz: None,
         }
     }
 
@@ -443,6 +447,10 @@ fn load_one_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<Fi
         second_side: None,
         deforms,
         complex,
+        frequency_hz: match descriptor.sample {
+            Some(RecoveredFieldSample::FrequencyHertz(hertz)) => Some(hertz),
+            _ => None,
+        },
     })
 }
 

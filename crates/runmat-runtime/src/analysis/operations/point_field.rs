@@ -153,8 +153,24 @@ pub(super) struct SecondSideField {
     pub bodies: Vec<runmat_meshing_core::PersistentEntityId>,
 }
 
-fn selection(field_id: &str, mode: Option<usize>) -> AnalysisFieldSelection {
-    AnalysisFieldSelection::new(field_id, mode.map(RecoveredFieldSample::ModeIndex))
+/// The state of mode `mode`, or without one the state a view shows of the field.
+fn selection(
+    run_id: &str,
+    field_id: &str,
+    mode: Option<usize>,
+) -> Result<AnalysisFieldSelection, PointError> {
+    if let Some(mode) = mode {
+        let sample = Some(RecoveredFieldSample::ModeIndex(mode));
+        return Ok(AnalysisFieldSelection::new(field_id, sample));
+    }
+    shown_frequency::shown_selection(run_id, field_id).map_err(|error| {
+        PointError::internal(
+            "FIELD_ARTIFACT_FAILED",
+            format!("failed to load FEA field artifact: {error}"),
+        )
+        .with("run_id", run_id)
+        .with("field_id", field_id)
+    })
 }
 
 fn page_pairs(values: AnalysisFieldPageValues) -> Vec<[f64; 2]> {
@@ -269,7 +285,7 @@ impl SelectedField {
     }
 
     fn saved_values(run_id: &str, field_id: &str, mode: Option<usize>) -> Result<Self, PointError> {
-        let selection = selection(field_id, mode);
+        let selection = selection(run_id, field_id, mode)?;
         let first = read_saved_page(run_id, &selection, 0)?;
         let descriptor = &first.descriptor;
         supported_location(field_id, descriptor.location)?;

@@ -1,4 +1,6 @@
 use anyhow::Result;
+use runmat_analysis_fea::results::field::RecoveredFieldSample;
+use runmat_runtime::analysis::field_scene::legend::DrawnFrequency;
 use serde::Serialize;
 use std::path::Path;
 mod camera;
@@ -407,6 +409,15 @@ pub(super) async fn capture(
                         Some(runmat_runtime::analysis::field_scene::legend::ShownField {
                             field_id: &field.field_id,
                             location: locate(&field.field_id)?,
+                            frequency: match field.sample {
+                                Some(RecoveredFieldSample::FrequencyHertz(hertz)) => {
+                                    Some(DrawnFrequency {
+                                        hertz,
+                                        extremes: true_extremes,
+                                    })
+                                }
+                                _ => None,
+                            },
                         })
                     });
                     display_unit = runmat_runtime::analysis::field_scene::legend::present(

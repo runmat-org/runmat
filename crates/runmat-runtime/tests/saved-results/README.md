@@ -29,6 +29,12 @@ field values and the study outputs are right.
 `one-frequency` is a harmonic run of a block at one frequency. Its displacement is complex. Its
 `shown` file holds the same two entries as that of an acoustic sweep.
 
+`sweep` is a harmonic run of a block at 900 Hz and 1550 Hz. Its displacement is largest at the
+first frequency and its stress at the second.
+
+`acoustic-sweep` is an acoustic run of a cube of air at 100 Hz, 200 Hz and 400 Hz. Its pressure is
+largest at 400 Hz.
+
 `0.7.9-preview` is not a release. It stands for the builds between 0.7.8 and 0.7.9, the only ones
 that wrote `analysis_run_artifact/2026-12-004`. Their records name 0.7.8 or 0.7.9 as the version
 that saved them, and RunMat calls them "0.7.9 preview" instead. `heated-channel` is a plate and a

@@ -17,6 +17,7 @@ use crate::analysis::{
 use serde_json::Value;
 use std::fs;
 
+mod frequencies;
 mod scripts;
 mod shapes;
 
