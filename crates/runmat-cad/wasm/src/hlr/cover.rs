@@ -9,15 +9,18 @@
 
 use super::{cross, dot, sub, Axes, Model, P3};
 
-/// A triangle in a cell: its box in the view and its nearest point to the viewer, all widened.
-#[derive(Clone, Copy)]
+/// A triangle in a cell: its box in the view, in steps of the grid ([`Cover::step`]), and its
+/// nearest point to the viewer, all widened. An airliner's view has millions of these, so an
+/// entry stays at 16 bytes.
+#[derive(Clone, Copy, Default)]
 struct Entry {
-    lo: [f32; 2],
-    hi: [f32; 2],
+    lo: [u16; 2],
+    hi: [u16; 2],
     top: f32,
-    face: u32,
+    /// Counted through the model's faces.
     tri: u32,
 }
+const _: () = assert!(std::mem::size_of::<Entry>() == 16);
 
 /// The model's triangles as a view's samples meet them.
 pub(super) struct Cover<'a> {
@@ -30,6 +33,9 @@ pub(super) struct Cover<'a> {
     /// Where each cell's entries start in `entries`; one more than there are cells.
     starts: Vec<u32>,
     entries: Vec<Entry>,
+    /// The face of each triangle, and the first triangle of each face.
+    faces: Vec<u32>,
+    firsts: Vec<u32>,
     /// The model's box in model space, and the length of its diagonal.
     room: [P3; 2],
     reach: f64,
@@ -62,6 +68,12 @@ impl<'a> Cover<'a> {
         let triangles: usize = model.faces.iter().map(|f| f.tris.len()).sum();
         let n = ((triangles as f64 / 4.0).sqrt() as usize).clamp(64, 512);
         let cell = ((hi[0] - lo[0]).max(hi[1] - lo[1]) / n as f64).max(1e-6);
+        let mut faces = Vec::with_capacity(triangles);
+        let mut firsts = Vec::with_capacity(model.faces.len());
+        for (face, f) in model.faces.iter().enumerate() {
+            firsts.push(faces.len() as u32);
+            faces.extend(std::iter::repeat_n(face as u32, f.tris.len()));
+        }
         let mut cover = Cover {
             model,
             axes: *axes,
@@ -71,6 +83,8 @@ impl<'a> Cover<'a> {
             n,
             starts: Vec::new(),
             entries: Vec::new(),
+            faces,
+            firsts,
             room,
             reach: dot(sub(room[1], room[0]), sub(room[1], room[0])).sqrt(),
         };
@@ -90,14 +104,7 @@ impl<'a> Cover<'a> {
         for i in 1..starts.len() {
             starts[i] += starts[i - 1];
         }
-        let nothing = Entry {
-            lo: [0.0; 2],
-            hi: [0.0; 2],
-            top: 0.0,
-            face: 0,
-            tri: 0,
-        };
-        let mut entries = vec![nothing; starts[starts.len() - 1] as usize];
+        let mut entries = vec![Entry::default(); starts[starts.len() - 1] as usize];
         let mut next = starts.clone();
         self.each_triangle(|entry, [x0, x1, y0, y1], n| {
             for y in y0..=y1 {
@@ -121,7 +128,11 @@ impl<'a> Cover<'a> {
         let reach = 1.1 * self.reach;
         // The view's axes are square to its depth only to the digits they are written with.
         let lean = [dot(toward, axes.u).abs(), dot(toward, axes.v).abs()].map(|x| x * reach);
-        for (face, tris) in self.model.faces.iter().map(|f| &f.tris).enumerate() {
+        for (first, tris) in self
+            .firsts
+            .iter()
+            .zip(self.model.faces.iter().map(|f| &f.tris))
+        {
             for (tri, t) in tris.iter().enumerate() {
                 let [a, b, c] = *t;
                 let (e1, e2) = (sub(b, a), sub(c, a));
@@ -143,11 +154,16 @@ impl<'a> Cover<'a> {
                 };
                 let (u, v, w) = (along(axes.u), along(axes.v), along(toward));
                 let entry = Entry {
-                    lo: [down(u.0 - slack - lean[0]), down(v.0 - slack - lean[1])],
-                    hi: [up(u.1 + slack + lean[0]), up(v.1 + slack + lean[1])],
+                    lo: [
+                        self.step(u.0 - slack - lean[0], 0).floor() as u16,
+                        self.step(v.0 - slack - lean[1], 1).floor() as u16,
+                    ],
+                    hi: [
+                        self.step(u.1 + slack + lean[0], 0).ceil() as u16,
+                        self.step(v.1 + slack + lean[1], 1).ceil() as u16,
+                    ],
                     top: up(w.1 + slack),
-                    face: face as u32,
-                    tri: tri as u32,
+                    tri: first + tri as u32,
                 };
                 let span = [
                     self.index(u.0, 0),
@@ -164,6 +180,12 @@ impl<'a> Cover<'a> {
         (((v - self.lo[axis]) / self.cell).floor().max(0.0) as usize).min(self.n - 1)
     }
 
+    /// Where a view coordinate lies on the grid, in 65,535ths of its width. Rounded down for a
+    /// low end and up for a high one, and held to the grid by the conversion to `u16`.
+    fn step(&self, v: f64, axis: usize) -> f64 {
+        (v - self.lo[axis]) / (self.cell * self.n as f64) * f64::from(u16::MAX)
+    }
+
     /// Whether the ray from `p` toward the viewer (against the view's depth) meets a triangle of
     /// a face other than `own` before it leaves the model.
     pub(super) fn hides(&self, p: P3, own: [usize; 2]) -> bool {
@@ -175,9 +197,10 @@ impl<'a> Cover<'a> {
         // large the model. Fixed to the model's size it grew to 4 mm on an airliner.
         let tol = (1e-6 * self.cell * self.n as f64).max(1e-4);
         let crossed = |e: &Entry| {
-            !own.contains(&(e.face as usize))
+            let face = self.faces[e.tri as usize] as usize;
+            !own.contains(&face)
                 && crosses(
-                    &self.model.faces[e.face as usize].tris[e.tri as usize],
+                    &self.model.faces[face].tris[(e.tri - self.firsts[face]) as usize],
                     p,
                     self.toward,
                     tol,
@@ -190,7 +213,8 @@ impl<'a> Cover<'a> {
             return entries.iter().any(crossed);
         }
         let depth = down(dot(p, self.toward) + 0.99 * tol * dot(self.toward, self.toward));
-        let (low, high) = ([down(u), down(v)], [up(u), up(v)]);
+        let at = [self.step(u, 0), self.step(v, 1)];
+        let (low, high) = (at.map(|x| x.floor() as u16), at.map(|x| x.ceil() as u16));
         entries
             .iter()
             .take_while(|e| e.top >= depth)
