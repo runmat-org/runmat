@@ -9910,6 +9910,7 @@ dependencies = [
  "anyhow",
  "cc",
  "libloading 0.8.9",
+ "object 0.37.3",
  "parking_lot",
  "pollster 0.3.0",
  "runmat-accelerate-api",

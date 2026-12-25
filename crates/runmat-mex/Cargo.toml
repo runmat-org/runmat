@@ -26,6 +26,9 @@ libloading = "0.8.9"
 parking_lot = "0.12"
 pollster = "0.3"
 
+[target.'cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))'.dependencies]
+object = { version = "0.37.3", default-features = false, features = ["read", "std"] }
+
 [build-dependencies]
 cc = "1"
 

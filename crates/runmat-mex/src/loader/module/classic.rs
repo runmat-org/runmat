@@ -14,6 +14,45 @@ extern "C" {
 const LM_ID_NEWLM: c_long = -1;
 type Open = unsafe extern "C" fn(*const c_char, *const c_char) -> *const c_char;
 
+/// Select the isolated adapter before the system loader runs constructors
+/// from a discoverable Matrix installation. Only inspect the module's own
+/// exports. A dependency can itself export private host entry points.
+pub(super) fn is_gateway(path: &Path) -> Option<bool> {
+    use object::read::elf::Dyn;
+    use object::{Object, ObjectSymbol};
+    let cache = object::read::ReadCache::new(std::fs::File::open(path).ok()?);
+    let object::File::Elf64(file) = object::File::parse(&cache).ok()? else {
+        return None;
+    };
+    let mut gateway = false;
+    for symbol in file
+        .dynamic_symbols()
+        .filter(|symbol| symbol.is_definition())
+    {
+        match symbol.name_bytes().ok()? {
+            b"runmatMexHostAbiVersion" => return Some(false),
+            b"mexFunction" if symbol.kind() == object::SymbolKind::Text => gateway = true,
+            _ => {}
+        }
+    }
+    if !gateway {
+        return Some(false);
+    }
+    let endian = file.endian();
+    let sections = file.elf_section_table();
+    let (dynamic, index) = sections.dynamic(endian, file.data()).ok()??;
+    let strings = sections.strings(endian, file.data(), index).ok()?;
+    for entry in dynamic {
+        if entry.tag32(endian) == Some(object::elf::DT_NEEDED) {
+            let name = strings.get(entry.val32(endian)?).ok()?;
+            if matches!(name, b"libmx.so" | b"libmex.so" | b"libmat.so") {
+                return Some(true);
+            }
+        }
+    }
+    Some(false)
+}
+
 pub(super) fn load(path: &Path) -> Result<Library, MexLoadError> {
     let fail = |message: String| MexLoadError::BinaryCompatibility {
         path: path.display().to_string(),

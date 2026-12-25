@@ -2194,8 +2194,8 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
     assert_eq!(result.outputs, vec![Value::Num(42.0)]);
     #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
     {
-        // Link a standalone gateway, without the private host entry points
-        // or an rpath. Exercise versioned Matrix imports and host errors.
+        // Exercise the same gateway with missing and discoverable Matrix
+        // libraries. Neither case may use a dependency as the host gateway.
         let binary = directory.path().join("classic.mexa64");
         fs::write(
             &source,
@@ -2213,33 +2213,39 @@ void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
 "#,
         )
         .unwrap();
-        assert!(std::process::Command::new("cc")
-            .args(["-fPIC", "-shared", "-Wl,-z,defs", "-o"])
-            .arg(&binary)
-            .arg(&source)
-            .arg("-L")
-            .arg(env!("OUT_DIR"))
-            .args(["-Wl,--no-as-needed", "-lmx", "-lmex", "-lmat"])
-            .status()
-            .unwrap()
-            .success());
-        assert!(matches!(
-            MexModule::load(&binary),
-            Err(MexLoadError::ArtifactManifestRead { .. })
-        ));
-        let classic = MexModule::load_compatible_isolated(&binary).unwrap();
-        assert!(classic
-            .invoke(&[], 1, classic.api_mode())
-            .unwrap_err()
-            .to_string()
-            .contains("Fixture:Arity"));
-        assert_eq!(
-            classic
-                .invoke(&[Value::Num(41.)], 1, classic.api_mode())
+        for discoverable in [false, true] {
+            let mut compiler = std::process::Command::new("cc");
+            if discoverable {
+                compiler.arg(concat!("-Wl,-rpath,", env!("OUT_DIR")));
+            }
+            assert!(compiler
+                .args(["-fPIC", "-shared", "-Wl,-z,defs", "-o"])
+                .arg(&binary)
+                .arg(&source)
+                .arg("-L")
+                .arg(env!("OUT_DIR"))
+                .args(["-Wl,--no-as-needed", "-lmx", "-lmex", "-lmat"])
+                .status()
                 .unwrap()
-                .outputs,
-            vec![Value::Num(42.)]
-        );
+                .success());
+            assert!(matches!(
+                MexModule::load(&binary),
+                Err(MexLoadError::ArtifactManifestRead { .. })
+            ));
+            let classic = MexModule::load_compatible_isolated(&binary).unwrap();
+            assert!(classic
+                .invoke(&[], 1, classic.api_mode())
+                .unwrap_err()
+                .to_string()
+                .contains("Fixture:Arity"));
+            assert_eq!(
+                classic
+                    .invoke(&[Value::Num(41.)], 1, classic.api_mode())
+                    .unwrap()
+                    .outputs,
+                vec![Value::Num(42.)]
+            );
+        }
     }
 }
 

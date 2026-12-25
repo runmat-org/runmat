@@ -298,25 +298,34 @@ impl MexModule {
         } else {
             MxBoundaryInterface::CMatrix
         };
-        // SAFETY: the library remains owned by `Self`; all resolved function
-        // pointers are copied only after their exact C signatures are checked.
-        let library = unsafe { Library::new(path) }.map_err(|source| MexLoadError::Load {
-            path: path.display().to_string(),
-            source,
-        });
+        // SAFETY: the library remains owned by Self for all symbol uses.
+        let native = || {
+            unsafe { Library::new(path) }.map_err(|source| MexLoadError::Load {
+                path: path.display().to_string(),
+                source,
+            })
+        };
         #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
-        let library = library.or_else(|error| {
-            if !require_manifest
-                && matches!(
+        let library = if require_manifest {
+            native()
+        } else if classic::is_gateway(path) == Some(true) {
+            classic::load(path)
+        } else {
+            // Stripped images can lack section headers. Retain the loader
+            // diagnostic fallback for those images.
+            native().or_else(|error| {
+                if matches!(
                     error.missing_dependency().as_deref(),
                     Some("libmx.so" | "libmex.so" | "libmat.so")
-                )
-            {
-                classic::load(path)
-            } else {
-                Err(error)
-            }
-        });
+                ) {
+                    classic::load(path)
+                } else {
+                    Err(error)
+                }
+            })
+        };
+        #[cfg(not(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64")))]
+        let library = native();
         let library = library?;
         // SAFETY: this no-argument query is part of RunMat's private module
         // interface and returns a fixed-width integer.
