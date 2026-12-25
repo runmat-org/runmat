@@ -497,6 +497,8 @@ fn record_files(root: &Path) -> Vec<PathBuf> {
 #[test]
 fn a_damaged_or_missing_file_of_an_earlier_release_is_an_error_without_numbers() {
     let _guard = tests::analysis_test_guard();
+    // The first stored number with a fraction; times are text and do not match.
+    let number = regex::Regex::new(r#"":-?[0-9]+\.[0-9]"#).unwrap();
     for study in studies() {
         let read_all = || {
             study
@@ -509,8 +511,6 @@ fn a_damaged_or_missing_file_of_an_earlier_release_is_an_error_without_numbers()
         with_copy(&study, |root, _| {
             for record in record_files(root) {
                 let text = fs::read_to_string(&record).unwrap();
-                // The first stored number with a fraction; times are text and do not match.
-                let number = regex::Regex::new(r#"":-?[0-9]+\.[0-9]"#).unwrap();
                 let digit = number
                     .find(&text)
                     .unwrap_or_else(|| panic!("{}", record.display()))
