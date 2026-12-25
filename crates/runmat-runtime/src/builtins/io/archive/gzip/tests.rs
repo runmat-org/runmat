@@ -158,6 +158,7 @@ fn requested_outputs_reject_before_invalid_input_or_provider_access() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn decompression_rejects_non_basename_destinations_before_decode_or_write() {
+    let _guard = runmat_filesystem::provider_override_lock();
     let filesystem = std::sync::Arc::new(vfs::MemoryFsProvider::with_current_dir("/workspace"));
     let mut owner = vfs::with_provider_override(filesystem, || {
         filesystem::ArchiveFilesystem::capture(codec::Operation::Decompress, None)
