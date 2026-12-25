@@ -116,18 +116,24 @@ pub(super) fn unset_load_only_fills_a_handle(
         Some(LexicalBindingKind::Transit) => target
             .instructions
             .iter()
-            .all(|instr| cannot_read_copy(instr, copy)),
+            .all(|instr| cannot_read_copy(registry, instr, copy)),
         Some(LexicalBindingKind::Owned) | None => false,
     }
 }
 
 /// Accepts only instructions that read no workspace name, as `eval` could, and not this slot.
-fn cannot_read_copy(instr: &crate::bytecode::Instr, copy: usize) -> bool {
+fn cannot_read_copy(
+    registry: &crate::bytecode::FunctionRegistry,
+    instr: &crate::bytecode::Instr,
+    copy: usize,
+) -> bool {
     use crate::bytecode::Instr;
     match instr {
-        // The nested callee refreshes its own slots from the live bindings.
-        Instr::CallSemanticNestedFunctionMulti { .. }
-        | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. } => true,
+        // The nested callee refreshes its own slots, but `evalin` in it could read this frame.
+        Instr::CallSemanticNestedFunctionMulti { function, .. }
+        | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { function, .. } => registry
+            .get(*function)
+            .is_some_and(|callee| !callee.instructions.iter().any(evaluates_source)),
         Instr::LoadConst(_)
         | Instr::LoadInt(_)
         | Instr::LoadBool(_)
@@ -156,6 +162,24 @@ fn cannot_read_copy(instr: &crate::bytecode::Instr, copy: usize) -> bool {
             let mut reads_copy = false;
             instr.visit_vm_slot_accesses(|slot, _| reads_copy |= slot == copy);
             !reads_copy
+        }
+        _ => false,
+    }
+}
+
+/// Whether the instruction calls `evalin`, `eval` or a similar builtin by its name.
+fn evaluates_source(instr: &crate::bytecode::Instr) -> bool {
+    use crate::bytecode::Instr;
+    match instr {
+        Instr::CallBuiltinMulti(name, ..)
+        | Instr::CallBuiltinMultiUsingOutputSlot(name, ..)
+        | Instr::CallBuiltinExpandMultiOutput(name, ..)
+        | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(name, ..)
+        | Instr::CallWorkspaceFirstMulti { name, .. }
+        | Instr::CallWorkspaceFirstMultiUsingOutputSlot { name, .. }
+        | Instr::CallWorkspaceFirstExpandMultiOutput { name, .. }
+        | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { name, .. } => {
+            crate::call::builtins::is_vm_dynamic_workspace_builtin(name)
         }
         _ => false,
     }

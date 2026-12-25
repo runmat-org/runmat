@@ -138,7 +138,7 @@ fn nested_handles_can_be_made_before_their_shared_variables_are_set() {
 fn shared_variables_that_are_still_unset_fail_where_they_are_read() {
     let values = execute_source(
         r#"
-        result = [called() captured() by_name()];
+        result = [called() captured() by_name() by_caller()];
         function y = called()
             h = @bump;
             try
@@ -175,11 +175,23 @@ fn shared_variables_that_are_still_unset_fail_where_they_are_read() {
                 z = total;
             end
         end
+        function y = by_caller()
+            if false, total = 0; end
+            try
+                h = @() read(); y = 1;
+            catch e
+                y = 10 * contains(e.message, 'total');
+            end
+            total = 0;
+            function z = read()
+                z = total + evalin('caller', 'total');
+            end
+        end
         "#,
     );
     let sums = format!("{values:?}");
     assert!(
-        sums.contains("10.0, 10.0, 10.0"),
+        sums.contains("10.0, 10.0, 10.0, 10.0"),
         "unexpected values: {sums}"
     );
 }
