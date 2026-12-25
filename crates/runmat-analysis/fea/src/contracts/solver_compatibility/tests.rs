@@ -370,6 +370,7 @@ fn persisted_run_rejects_solver_or_preconditioner_substitution() {
                     maximum_rotation_error_radians: 0.0,
                 },
             )),
+            structural_load_balance: None,
             structural_connector_result: Some(Box::new(
                 crate::connectors::CanonicalStructuralConnectorResult::recover_static(
                     connector_plan,

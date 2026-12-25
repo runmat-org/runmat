@@ -676,10 +676,20 @@ impl GeometryScenePickIndex {
     }
 }
 
-/// The ray under a screen position.
+/// The ray under a screen position, in scene coordinates. A perspective ray starts at the eye,
+/// so geometry between the eye and the camera's stored near plane stays pickable: the renderer
+/// fits its near plane to the visible bounds each frame, and the stored one can lie past the
+/// faces drawn in front (after a dolly, for example). A parallel or 2-D ray starts on its near
+/// plane, which already lies behind the eye.
 fn pick_ray(camera: &mut Camera, size: Vec2, position: Vec2) -> Option<PickRay> {
-    let origin = camera.screen_to_world(position, size, 0.0);
+    let near = camera.screen_to_world(position, size, 0.0);
     let far = camera.screen_to_world(position, size, 1.0);
+    let origin = match camera.projection {
+        crate::core::ProjectionType::Perspective { .. } if !camera.parallel => {
+            camera.position / camera.axis_scale
+        }
+        _ => near,
+    };
     let direction = (far - origin).normalize_or_zero();
     (direction.length_squared() > f32::EPSILON).then_some(PickRay { origin, direction })
 }

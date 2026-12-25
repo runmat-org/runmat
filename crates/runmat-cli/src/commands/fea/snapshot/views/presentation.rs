@@ -183,6 +183,18 @@ impl Presentation {
         by_width.max(by_legend) * self.text_scale
     }
 
+    /// Text lines under `legend`'s range on a poster: its overflow lines and its note, wrapped
+    /// to the panel's width at the poster's text density.
+    pub fn legend_lines(
+        &self,
+        legend: &runmat_plot::geometry_scene::GeometrySceneScalarLegend,
+    ) -> usize {
+        legend.lines_under_range(
+            self.poster_width as f32 / self.pixels_per_point().max(0.5),
+            runmat_plot::scalar_legend::EXPORT_FONT_SCALE,
+        )
+    }
+
     /// The legend's footprint in the poster, from its top-right corner, as shares of the
     /// poster's width and height, with `note_lines` lines under its range.
     pub fn legend_footprint(

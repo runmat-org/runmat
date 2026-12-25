@@ -28,6 +28,8 @@ use crate::cdt::{
 };
 
 mod block;
+#[cfg(test)]
+pub(super) use block::CLUSTER_REOPTIMIZATIONS;
 mod cavity;
 mod changes;
 mod collapse;
@@ -535,7 +537,7 @@ fn protected_nodes(
     protected
 }
 
-fn replacement_identity(source: StableDigest) -> StableDigest {
+pub(super) fn replacement_identity(source: StableDigest) -> StableDigest {
     let mut hasher = Sha256::new();
     hasher.update(RELOCATION_IDENTITY_DOMAIN);
     hasher.update(source.bytes());

@@ -371,3 +371,118 @@ fn owned_pcg_requests_capacity_with_no_batch_outstanding() {
     assert!(snapshot.completed.solve > OperationCount::ZERO);
     assert_eq!(snapshot.reserved, OperationCount::ZERO);
 }
+
+/// Graph Laplacian of a chain with free ends: symmetric positive semidefinite, with the constant
+/// vector as its null space (a body with a free rigid translation).
+fn free_chain(n: usize) -> CsrMatrix<f64> {
+    let mut t = TripletBuilder::new(n, n);
+    for i in 0..n {
+        let neighbours = usize::from(i > 0) + usize::from(i + 1 < n);
+        t.push(i, i, neighbours as f64);
+        if i > 0 {
+            t.push(i, i - 1, -1.0);
+        }
+        if i + 1 < n {
+            t.push(i, i + 1, -1.0);
+        }
+    }
+    t.build()
+}
+
+#[test]
+fn pcg_on_a_singular_system_ends_with_a_stall_diagnosis() {
+    let n = 400;
+    let a = free_chain(n);
+    // A load with a net resultant has a component in the null space, so no x satisfies it.
+    let b: Vec<f64> = (0..n).map(|i| 1.0 + 0.01 * (i % 7) as f64).collect();
+    let jacobi = Jacobi(a.as_ref().diagonal());
+    let stall = stall::StallWindow::for_dimension(n);
+    let options = KrylovOptions {
+        rtol: 1e-8,
+        max_iterations: 50_000,
+        stall: Some(stall),
+        ..Default::default()
+    };
+    let mut x = vec![0.0; n];
+    let report = pcg(&a, Some(&jacobi), &b, &mut x, &options, SolveControl::NONE).unwrap();
+    assert_eq!(report.flag, StopFlag::Stagnation, "{report:?}");
+    let diagnosis = report.stall.expect("stall diagnosis");
+    assert!(
+        matches!(
+            diagnosis.kind,
+            stall::StallKind::Stagnation | stall::StallKind::Divergence
+        ),
+        "{diagnosis:?}"
+    );
+    // The monitor ends the solve within a few windows instead of at the 50 000 limit.
+    assert!(report.iterations <= 4 * stall.window, "{report:?}");
+    // The residual cannot fall below the null-space share of the load.
+    let mean = b.iter().sum::<f64>() / n as f64;
+    let floor = mean * (n as f64).sqrt() / par::norm2(&b);
+    assert!(
+        diagnosis.best_relative_residual >= 0.5 * floor,
+        "{diagnosis:?}"
+    );
+}
+
+#[test]
+fn pcg_without_a_stall_window_keeps_matlab_semantics() {
+    let n = 400;
+    let a = free_chain(n);
+    let b: Vec<f64> = (0..n).map(|i| 1.0 + 0.01 * (i % 7) as f64).collect();
+    let jacobi = Jacobi(a.as_ref().diagonal());
+    let options = KrylovOptions {
+        rtol: 1e-8,
+        max_iterations: 3000,
+        ..Default::default()
+    };
+    let mut x = vec![0.0; n];
+    let report = pcg(&a, Some(&jacobi), &b, &mut x, &options, SolveControl::NONE).unwrap();
+    assert!(!report.converged(), "{report:?}");
+    assert!(report.stall.is_none());
+}
+
+#[test]
+fn pcg_progress_carries_the_residual_target_and_rate() {
+    let a = poisson3d::<f64>(14, 14, 14);
+    let n = a.nrows();
+    let b = par::seeded_vector::<f64>(n, 5);
+    let jacobi = Jacobi(a.as_ref().diagonal());
+    let options = KrylovOptions {
+        rtol: 1e-10,
+        max_iterations: 2000,
+        stall: Some(stall::StallWindow {
+            window: 10,
+            ..stall::StallWindow::for_dimension(n)
+        }),
+        ..Default::default()
+    };
+    let seen = std::sync::Mutex::new(Vec::new());
+    let record = |progress: crate::control::Progress| seen.lock().unwrap().push(progress);
+    let control = SolveControl {
+        progress: Some(&record),
+        progress_stride: 1,
+        ..SolveControl::NONE
+    };
+    let mut x = vec![0.0; n];
+    let report = pcg(&a, Some(&jacobi), &b, &mut x, &options, control).unwrap();
+    assert!(report.converged(), "{report:?}");
+    assert!(report.stall.is_none());
+    let seen = seen.into_inner().unwrap();
+    let krylov: Vec<_> = seen
+        .iter()
+        .filter(|progress| progress.phase == crate::control::ProgressPhase::Krylov)
+        .collect();
+    // One report per iteration (stride 1), counted in iterations, with a finite residual.
+    assert_eq!(krylov.first().map(|p| p.iteration), Some(0));
+    assert_eq!(krylov.last().map(|p| p.iteration), Some(report.iterations));
+    assert!(krylov
+        .iter()
+        .all(|p| p.residual.is_finite() && p.target == 1e-10));
+    // The rate is measured from the first full window on and is a reduction.
+    let late = krylov.iter().find(|p| p.iteration == 20).unwrap();
+    assert!(
+        late.reduction_per_100 > 0.0 && late.reduction_per_100 < 1.0,
+        "{late:?}"
+    );
+}

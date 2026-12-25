@@ -185,17 +185,18 @@ pub(crate) fn classify_with_context(
     let mut chart_cut_splits = Vec::new();
     for segment_index in encroached_segments {
         checkpoint(Some(control), &pslg.source_face_id)?;
-        let (_, first, second, _) = &segment_metrics[segment_index];
+        let (_, first, second, metric) = &segment_metrics[segment_index];
         match split_protected_segment(pslg, segment_index, first, second)? {
             ExactFaceCandidateDisposition::SplitProtectedSegment(split) => {
-                let split = *split;
-                if protected_splits
-                    .iter()
-                    .all(|existing: &ExactProtectedSegmentSplit| {
-                        existing.curve_split != split.curve_split
-                    })
-                {
-                    protected_splits.push(split);
+                for split in subdivided(*split, first.uv, second.uv, *metric) {
+                    if protected_splits
+                        .iter()
+                        .all(|existing: &ExactProtectedSegmentSplit| {
+                            existing.curve_split != split.curve_split
+                        })
+                    {
+                        protected_splits.push(split);
+                    }
                 }
             }
             ExactFaceCandidateDisposition::SplitChartCut(split) => {
@@ -219,6 +220,45 @@ pub(crate) fn classify_with_context(
         insertions,
         withdrawn,
     })
+}
+
+/// Most pieces one round splits an encroached exact curve segment into.
+const MAXIMUM_SEGMENT_PIECES: usize = 64;
+
+/// The splits of an encroached exact curve segment: its midpoint when the segment is within the
+/// unit metric length at its midpoint, else equal parameter steps into as many pieces as its
+/// metric length. Halving a segment several metric lengths long leaves halves that the next
+/// surface round finds encroached again, so each surface round over a narrow face asked for
+/// one more halving of its boundary.
+fn subdivided(
+    split: ExactProtectedSegmentSplit,
+    first: [f64; 2],
+    second: [f64; 2],
+    metric: crate::ParametricMetricTensor,
+) -> Vec<ExactProtectedSegmentSplit> {
+    let length = metric
+        .squared_length([second[0] - first[0], second[1] - first[1]])
+        .map_or(0.0, f64::sqrt);
+    let pieces = if length.is_finite() && length > 2.0 {
+        (length.ceil() as usize).min(MAXIMUM_SEGMENT_PIECES)
+    } else {
+        2
+    };
+    if pieces == 2 {
+        return vec![split];
+    }
+    let [start, end] = split.curve_split.edge_parameters;
+    (1..pieces)
+        .filter_map(|piece| {
+            let fraction = piece as f64 / pieces as f64;
+            let parameter = start * (1.0 - fraction) + end * fraction;
+            (parameter.is_finite() && parameter > start && parameter < end).then(|| {
+                let mut split = split.clone();
+                split.curve_split.split_parameter = parameter;
+                split
+            })
+        })
+        .collect()
 }
 
 fn within_closed_bounds(point: [f64; 2], first: [f64; 2], second: [f64; 2]) -> bool {

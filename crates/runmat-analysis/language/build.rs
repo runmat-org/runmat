@@ -28,8 +28,16 @@ fn collect(root: &Path, dir: &Path, entries: &mut Vec<(String, PathBuf)>) {
 }
 
 fn main() {
-    let root =
-        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../../docs/simulation");
+    // docs/simulation is the source. A published package has no workspace, so it reads the
+    // committed copy in `simulation/` (the ledger plus the Markdown `collect` embeds), which
+    // scripts/distribution/sync-analysis-crate-docs.py refreshes and the release workflow checks.
+    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let workspace_root = manifest_dir.join("../../../docs/simulation");
+    let root = if workspace_root.join("ledger.json").is_file() {
+        workspace_root
+    } else {
+        manifest_dir.join("simulation")
+    };
     let mut entries = Vec::new();
     collect(&root, &root, &mut entries);
     // The capability ledger tells the agent what this binary runs and which documented features

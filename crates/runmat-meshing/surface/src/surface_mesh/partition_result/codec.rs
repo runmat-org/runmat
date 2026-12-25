@@ -88,9 +88,44 @@ pub fn decode_exact_face_partition_result_with_cancellation(
     curves: &SharedCurveMesh,
     cancellation: &dyn MeshingCancellationSignal,
 ) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
+    let result = decode_unvalidated(bytes, cancellation)?;
+    validate_exact_face_partition_result_with_cancellation(
+        &result,
+        topology,
+        curves,
+        cancellation,
+    )?;
+    Ok(result)
+}
+
+/// As [`decode_exact_face_partition_result_with_cancellation`], validated against a `boundary`
+/// already built from `topology` and `curves`.
+pub(crate) fn decode_exact_face_partition_result_with_boundary(
+    bytes: &[u8],
+    topology: &ExactBRepTopology,
+    curves: &SharedCurveMesh,
+    boundary: &crate::ExactSurfaceBoundary,
+    cancellation: &dyn MeshingCancellationSignal,
+) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
+    let result = decode_unvalidated(bytes, cancellation)?;
+    super::validate_with_boundary(
+        &result,
+        topology,
+        curves,
+        Some(boundary),
+        Some(cancellation),
+    )?;
+    Ok(result)
+}
+
+/// Decodes without validating; every caller validates the result once.
+fn decode_unvalidated(
+    bytes: &[u8],
+    cancellation: &dyn MeshingCancellationSignal,
+) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
     let codec_control = MeshingCanonicalCodecControl::new(cancellation);
-    let result = if bytes.starts_with(indexed::PREFIX) {
-        indexed::decode(bytes, CONTRACT_LIMITS, cancellation)?
+    if bytes.starts_with(indexed::PREFIX) {
+        indexed::decode(bytes, CONTRACT_LIMITS, cancellation)
     } else {
         runmat_canonical_codec::decode_contract_with_control(
             CODEC_PREFIX,
@@ -99,15 +134,8 @@ pub fn decode_exact_face_partition_result_with_cancellation(
             CONTRACT_LIMITS,
             &codec_control,
         )
-        .map_err(|error| controlled_codec_error(error, &codec_control))?
-    };
-    validate_exact_face_partition_result_with_cancellation(
-        &result,
-        topology,
-        curves,
-        cancellation,
-    )?;
-    Ok(result)
+        .map_err(|error| controlled_codec_error(error, &codec_control))
+    }
 }
 
 fn controlled_codec_error(
@@ -149,6 +177,26 @@ pub fn decode_exact_face_partition_result_admitted(
     cancellation: &dyn MeshingCancellationSignal,
     allocations: &dyn runmat_geometry_core::GeometryEvaluationControl,
 ) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
+    decode_exact_face_partition_result_admitted_with_boundary(
+        bytes,
+        topology,
+        curves,
+        None,
+        cancellation,
+        allocations,
+    )
+}
+
+/// As [`decode_exact_face_partition_result_admitted`]; a given `boundary` must be the one built
+/// from `topology` and `curves`, and saves rebuilding it for each record.
+pub(crate) fn decode_exact_face_partition_result_admitted_with_boundary(
+    bytes: &[u8],
+    topology: &ExactBRepTopology,
+    curves: &SharedCurveMesh,
+    boundary: Option<&crate::ExactSurfaceBoundary>,
+    cancellation: &dyn MeshingCancellationSignal,
+    allocations: &dyn runmat_geometry_core::GeometryEvaluationControl,
+) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
     let mut allocation_failure = None;
     let result = if bytes.starts_with(indexed::PREFIX) {
         indexed::decode_admitted(bytes, CONTRACT_LIMITS, cancellation, |requested| {
@@ -177,14 +225,7 @@ pub fn decode_exact_face_partition_result_admitted(
                     failure.to_string(),
                 )
             })
-            .and_then(|()| {
-                decode_exact_face_partition_result_with_cancellation(
-                    bytes,
-                    topology,
-                    curves,
-                    cancellation,
-                )
-            })
+            .and_then(|()| decode_unvalidated(bytes, cancellation))
     };
     if let Some(failure) = allocation_failure {
         return Err(ExactSurfaceMeshError::new(
@@ -197,11 +238,20 @@ pub fn decode_exact_face_partition_result_admitted(
         ));
     }
     let result = result?;
-    validate_exact_face_partition_result_with_cancellation(
-        &result,
-        topology,
-        curves,
-        cancellation,
-    )?;
+    match boundary {
+        Some(boundary) => super::validate_with_boundary(
+            &result,
+            topology,
+            curves,
+            Some(boundary),
+            Some(cancellation),
+        )?,
+        None => validate_exact_face_partition_result_with_cancellation(
+            &result,
+            topology,
+            curves,
+            cancellation,
+        )?,
+    }
     Ok(result)
 }

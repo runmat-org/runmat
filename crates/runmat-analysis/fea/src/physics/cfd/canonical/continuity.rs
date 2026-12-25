@@ -5,8 +5,19 @@ use super::{
 };
 
 pub(super) struct Continuity {
+    /// Net outward volume flux of each cell, m³/s.
     pub cell: Vec<f64>,
+    /// Relative imbalance of each cell: `|Σ_f q_f| / max(Σ_f |q_f|, ε_c)`. The floor
+    /// `ε_c = Q_in · V_c / V` is the cell's volume share of the domain's boundary inflow `Q_in`
+    /// (`Σ max(0, −q_f)` over boundary faces). A cell that carries flux keeps its own flux as
+    /// the scale, exactly as strict as `|net| / Σ|q|`. In a near-stagnant cell, such as one in
+    /// a closed manifold end, `Σ|q|` falls toward round-off of the domain's flux and no
+    /// iterate can meet a relative tolerance against it; the floor measures that cell's
+    /// imbalance against the flux the cell would carry if the inflow were spread over the
+    /// domain by volume. A domain without boundary inflow (closed, or driven only by moving
+    /// walls or body forces) has `ε_c = 0` and keeps the plain ratio.
     pub relative: Vec<f64>,
+    /// Net outward boundary volume flux of the domain, m³/s.
     pub global: f64,
 }
 
@@ -25,9 +36,6 @@ pub(super) fn evaluate(p: &CanonicalFluidProblem<'_>, q: &[f64]) -> Result<Conti
                 FaceBoundary::Symmetry { .. } if *value != 0.0 => {
                     return Err(Error::Invalid("retained symmetry-plane flux"))
                 }
-                FaceBoundary::PressureOutlet { .. } if *value < 0.0 => {
-                    return Err(Error::Unsupported("pressure outlet backflow"))
-                }
                 _ => {}
             }
         }
@@ -43,6 +51,7 @@ pub(super) fn incidence(p: &CanonicalFluidProblem<'_>, q: &[f64]) -> Result<Cont
     let mut cell = vec![0.0; p.topology.cells.len()];
     let mut scale = vec![0.0; cell.len()];
     let mut global = 0.0;
+    let mut inflow = 0.0;
     for (i, face) in p.topology.faces.iter().enumerate() {
         cell[face.owner] += q[i];
         scale[face.owner] += q[i].abs();
@@ -51,12 +60,18 @@ pub(super) fn incidence(p: &CanonicalFluidProblem<'_>, q: &[f64]) -> Result<Cont
             scale[neighbor] += q[i].abs();
         } else {
             global += q[i];
+            inflow += (-q[i]).max(0.0);
         }
     }
+    let volume: f64 = p.topology.cells.iter().map(|c| c.volume_m3).sum();
+    let floor_per_volume = if volume > 0.0 { inflow / volume } else { 0.0 };
     let relative = cell
         .iter()
         .zip(&scale)
-        .map(|(r, s)| super::recovery::relative(r.abs(), *s))
+        .zip(&p.topology.cells)
+        .map(|((r, s), c)| {
+            super::recovery::relative(r.abs(), s.max(floor_per_volume * c.volume_m3))
+        })
         .collect();
     Ok(Continuity {
         cell,

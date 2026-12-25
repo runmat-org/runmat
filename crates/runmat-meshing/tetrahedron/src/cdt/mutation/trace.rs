@@ -58,7 +58,70 @@ impl TopologyEdit {
     }
 }
 
+/// An axis-aligned box as (minimum corner, maximum corner); empty when a minimum exceeds its
+/// maximum.
+pub(in crate::cdt) type Bounds = ([f64; 3], [f64; 3]);
+
+/// Grows `bounds` to contain `point`.
+pub(in crate::cdt) fn include_point(bounds: &mut Bounds, point: [f64; 3]) {
+    for ((low, high), value) in bounds.0.iter_mut().zip(bounds.1.iter_mut()).zip(point) {
+        *low = low.min(value);
+        *high = high.max(value);
+    }
+}
+
 impl TopologyMutation {
+    /// The box of the traced edits since `start`: every present corner of the cells they removed
+    /// or created, and every appended, replacement or relocated node. A corner the edits removed
+    /// or replaced is absent. The edits that remove or move a node (Steiner-node deletion and
+    /// relocation) take only unprotected interior nodes, and such a node lies inside the hull of
+    /// its star's other corners, which the box contains.
+    pub(in crate::cdt) fn edit_bounds(&self, start: usize) -> Bounds {
+        use crate::cdt::insertion::topology_access::TetrahedralTopology;
+        let mut bounds = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        let mut include = |point: [f64; 3]| include_point(&mut bounds, point);
+        let cells = |keys: &mut dyn Iterator<Item = &[StableDigest; 4]>,
+                     include: &mut dyn FnMut([f64; 3])| {
+            for key in keys {
+                for identity in key {
+                    if let Some(index) = TetrahedralTopology::node_index(self, *identity) {
+                        include(self.nodes[index as usize].coordinates_m.canonical_value());
+                    }
+                }
+            }
+        };
+        for edit in self.active_edits().iter().skip(start) {
+            match edit {
+                TopologyEdit::AppendNode(node) => include(node.coordinates_m.canonical_value()),
+                TopologyEdit::ReplaceNode {
+                    replacement,
+                    affected,
+                    ..
+                } => {
+                    include(replacement.coordinates_m.canonical_value());
+                    cells(&mut affected.iter(), &mut include);
+                }
+                TopologyEdit::RelocateCavity {
+                    replacements,
+                    removed,
+                    created,
+                } => {
+                    for (_, node) in replacements {
+                        include(node.coordinates_m.canonical_value());
+                    }
+                    cells(
+                        &mut removed.iter().chain(created.iter().map(|(key, _)| key)),
+                        &mut include,
+                    );
+                }
+                TopologyEdit::ReplaceCavity { removed, created } => cells(
+                    &mut removed.iter().chain(created.iter().map(|(key, _)| key)),
+                    &mut include,
+                ),
+            }
+        }
+        bounds
+    }
     pub(in crate::cdt) fn enable_edit_trace(&mut self) {
         assert!(
             self.trial_journals.is_empty(),

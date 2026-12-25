@@ -213,9 +213,10 @@ fn process_partition(
         let mesh = {
             if metric_field.is_none() {
                 metric_field = Some(
-                    crate::ResolvedFaceMetricField::new_with_control(
+                    crate::ResolvedFaceMetricField::new_for_faces_with_control(
                         context.topology,
                         context.metric_request,
+                        &faces.iter().map(|face| &face.source_face_id).collect(),
                         &metric_storage,
                     )
                     .map_err(|error| {

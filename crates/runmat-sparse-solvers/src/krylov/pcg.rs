@@ -107,6 +107,13 @@ pub trait PcgOperations<T>: Control {
         output: &mut [T],
     ) -> impl std::future::Future<Output = Result<ApplyStatus, Self::Error>>;
 
+    /// Sees the relative residual of iteration `iteration` after its update (iteration 0 is the
+    /// initial residual). Returning `true` ends the solve with the best iterate and flag 3
+    /// (stagnation); the return value for iteration 0 is ignored. The default observes nothing.
+    fn observe_residual(&mut self, _iteration: usize, _relative_residual: f64) -> bool {
+        false
+    }
+
     // Optional native vector kernels (see `gmres::GmresOperations`): `None`/`false` (the
     // default) selects the portable kernels; native answers are identical on every rank.
 

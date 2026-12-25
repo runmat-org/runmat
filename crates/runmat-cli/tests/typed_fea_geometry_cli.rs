@@ -26,6 +26,10 @@ mod assessments;
 mod electrical;
 #[path = "typed_fea_geometry_cli/harmonic.rs"]
 mod harmonic;
+#[path = "typed_fea_geometry_cli/thermal_domain.rs"]
+mod thermal_domain;
+#[path = "typed_fea_geometry_cli/structural_load_balance.rs"]
+mod structural_load_balance;
 
 fn runmat(project: &TempDir, args: &[&str]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
@@ -49,6 +53,41 @@ fn runmat(project: &TempDir, args: &[&str]) -> std::process::Output {
         );
     let _admission = fea_admission::AdmissionServer::for_command(&mut command, project.path());
     command.output().expect("run typed FEA geometry command")
+}
+
+fn part_study_json(command: &str) -> Value {
+    let project = TempDir::new().unwrap();
+    for (name, source) in [
+        ("block.part", include_str!("fixtures/block.part")),
+        ("block.fea", include_str!("fixtures/block.fea")),
+        ("materials.module", MATERIALS),
+    ] {
+        fs::write(project.path().join(name), source).unwrap();
+    }
+
+    let output = runmat(&project, &[command, "--json", "block.fea"]);
+    assert!(
+        output.status.success(),
+        "{command} failed: {}\n{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "{command} stdout must be one JSON document: {error}\n{}",
+            String::from_utf8_lossy(&output.stdout)
+        )
+    })
+}
+
+#[test]
+fn part_study_check_emits_only_json() {
+    assert_eq!(part_study_json("check")["status"], "valid");
+}
+
+#[test]
+fn part_study_run_emits_only_json() {
+    assert_eq!(part_study_json("run")["root_id"], "compression");
 }
 
 #[test]
@@ -422,6 +461,9 @@ model structure {
     assign material.steel to geometry.relieved.region.body
     constraint base {
         structural.fixed { target = geometry.relieved.region.support }
+    }
+    load weight {
+        body_force on geometry.relieved.region.body = [0, 0, -77] kN/m^3
     }
 }
 

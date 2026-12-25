@@ -76,23 +76,12 @@ fn repository_fixture(temp: &TempDir) -> PathBuf {
 }
 
 fn runmat_from_repository(temp: &TempDir, args: &[&str]) -> Output {
-    runmat_from_repository_through(temp, args, None).output
+    let mut command = repository_command(temp, args);
+    let _admission = fea_admission::AdmissionServer::for_command(&mut command, temp.path());
+    command.output().expect("run repository FEA example")
 }
 
-struct RepositoryRun {
-    output: Output,
-    requests: Vec<(String, &'static str)>,
-    receipts: Vec<Value>,
-    closed_for: Option<std::time::Duration>,
-}
-
-/// Run from the repository against the test Server, optionally closing the Server's port
-/// mid-run. Returns the output, each lease route and status, the receipts and the outage.
-fn runmat_from_repository_through(
-    temp: &TempDir,
-    args: &[&str],
-    outage: Option<fea_admission::Outage>,
-) -> RepositoryRun {
+fn repository_command(temp: &TempDir, args: &[&str]) -> Command {
     let repository = repository_fixture(temp);
     let config = temp.path().join("runmat.toml");
     let artifact_root =
@@ -124,30 +113,7 @@ fn runmat_from_repository_through(
             "RUNMAT_EXECUTION_STATE_DIR",
             temp.path().join("execution-state"),
         );
-    let admission = match outage {
-        Some(_) => Some(fea_admission::AdmissionServer::configure_with(
-            &mut command,
-            temp.path(),
-            outage,
-        )),
-        None => fea_admission::AdmissionServer::for_command(&mut command, temp.path()),
-    };
-    let output = command.output().expect("run repository FEA example");
-    let Some(admission) = admission else {
-        return RepositoryRun {
-            output,
-            requests: Vec::new(),
-            receipts: Vec::new(),
-            closed_for: None,
-        };
-    };
-    let journal = admission.journal();
-    RepositoryRun {
-        output,
-        requests: journal.requests.clone(),
-        receipts: journal.receipts.clone(),
-        closed_for: journal.closed_for,
-    }
+    command
 }
 
 fn assert_fea_checks(temp: &TempDir, path: &str) {
@@ -512,15 +478,17 @@ fn structural_static_step_documentation_example_runs_and_publishes_fields() {
     // 1 m thickness itself left no cell able to span the wall and meshed to (360, 1278, 528),
     // 9.766e-10 m peak displacement. Before e7484361c9 a face with a reversed use
     // (left_support, sense .F.) had its material sides inside out, the x faces did not oppose,
-    // and the boxes meshed to (238, 582, 464) with peak displacement 6.1 % low. This mesh gives
-    // 9.709e-10 m, within 3.8 % of a 0.2 m reference mesh (9,104 nodes, 1.0094e-9 m).
+    // and the boxes meshed to (238, 582, 464) with peak displacement 6.1 % low. Shape repair's
+    // 5 degree Euclidean dihedral floor (5b49bc8633) repairs the slivers the metric Jacobian
+    // admitted, which moved the mesh from (343, 1251, 498) at 9.709e-10 m. This mesh gives
+    // 9.734e-10 m, within 3.6 % of a 0.2 m reference mesh (9,104 nodes, 1.0094e-9 m).
     assert_eq!(
         (
             mesh.topology.nodes.len(),
             mesh.topology.volume_elements.len(),
             mesh.topology.boundary_faces.len()
         ),
-        (343, 1251, 498)
+        (349, 1255, 498)
     );
 
     let model: AnalysisModel =
@@ -837,68 +805,22 @@ fn acoustic_cavity_example_runs_its_certified_frequency_sweep() {
     assert_eq!(manifest["public_run"]["numerically_acceptable"], true);
 }
 
-/// A Server restart during a run (its port closed for 30 s) ends neither the lease nor the
-/// run, and the receipt carries exactly the operations of an uninterrupted run.
 #[test]
-fn a_server_restart_mid_run_keeps_the_lease_and_meters_the_same_operations() {
-    let path = "docs/simulation/examples/acoustic-cavity-harmonic.fea";
-    let steady_temp = TempDir::new().unwrap();
-    let RepositoryRun {
-        output: steady,
-        receipts: steady_receipts,
-        ..
-    } = runmat_from_repository_through(
-        &steady_temp,
-        &["run", path, "--json"],
-        Some(fea_admission::Outage {
-            after: usize::MAX,
-            down: std::time::Duration::ZERO,
-        }),
-    );
-    assert!(
-        steady.status.success(),
-        "{}",
-        String::from_utf8_lossy(&steady.stderr)
-    );
+fn signed_in_local_simulation_completes_without_a_server_lease() {
     let temp = TempDir::new().unwrap();
-    let RepositoryRun {
-        output,
-        requests,
-        receipts,
-        closed_for,
-    } = runmat_from_repository_through(
-        &temp,
-        &["run", path, "--json"],
-        Some(fea_admission::Outage {
-            after: 1,
-            down: std::time::Duration::from_secs(30),
-        }),
-    );
+    let path = "docs/simulation/examples/acoustic-cavity-harmonic.fea";
+    let mut command = repository_command(&temp, &["run", path, "--json"]);
+    let server = fea_admission::AdmissionServer::configure(&mut command, temp.path());
+    let output = command.output().unwrap();
     assert!(
         output.status.success(),
-        "{path} failed through a Server restart:\nrequests={requests:?}\nstdout={}\nstderr={}",
-        String::from_utf8_lossy(&output.stdout),
+        "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let closed_for = closed_for.expect("the Server's port was closed mid-run");
-    assert!(closed_for >= std::time::Duration::from_secs(30));
-    eprintln!("lease requests through a {closed_for:?} outage: {requests:?}");
-    assert!(requests[0].0.ends_with("/simulation/leases"));
-    assert!(requests.iter().all(|(_, status)| status.starts_with("200")));
-    let metered = |receipts: &[Value]| {
-        receipts
-            .iter()
-            .map(|r| {
-                (
-                    r["outcome"].clone(),
-                    r["usedOps"].clone(),
-                    r["totalOps"].clone(),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(receipts.len(), 1);
-    assert_eq!(metered(&receipts), metered(&steady_receipts));
+    let payload: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(payload["root_id"], "acoustic_cavity_harmonic");
+    let journal = server.journal();
+    assert!(journal.requests.is_empty(), "{:?}", journal.requests);
 }
 
 #[test]

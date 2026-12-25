@@ -148,6 +148,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 },
                 ..CanonicalFluidPolicy::default()
             },
+            turbulence: None,
         })
         .map_err(|e| e.to_string())?;
         let prepared = started.elapsed().as_secs_f64();

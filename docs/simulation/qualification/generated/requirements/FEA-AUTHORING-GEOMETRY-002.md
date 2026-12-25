@@ -8,7 +8,7 @@ Evidence kind: SemanticRealization. Criterion: A geometry declaration has exactl
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-geometry-ops[lib]::feature::tests::derived_geometry_requires_the_exact_declared_source` (crates/runmat-geometry/ops/src/feature/tests.rs:435) - A derived geometry requires the exact declared source revision; the closed-form check that imported, constructed and generated forms are mutually exclusive is n... |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-geometry-ops[lib]::feature::tests::derived_geometry_requires_the_exact_declared_source` (crates/runmat-geometry/ops/src/feature/tests.rs:469) - A derived geometry requires the exact declared source revision; the closed-form check that imported, constructed and generated forms are mutually exclusive is n... |
 
 ## imported_geometry
 
@@ -48,7 +48,7 @@ Evidence kind: SemanticRealization. Criterion: General procedural construction r
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::generated_geometry_freezes_function_provenance_and_typed_arguments` (crates/runmat-analysis/language/tests/programs.rs:667) - Generated geometry freezes imported-function provenance and typed arguments at check.<br>`runmat-geometry-ops[lib]::feature::tests::generated_geometry_receives_resolved_arguments` (crates/runmat-geometry/ops/src/feature/tests.rs:490) - Generated geometry receives resolved arguments at the provider boundary; materialization of the function result is covered by the OCCT tests. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::generated_geometry_freezes_function_provenance_and_typed_arguments` (crates/runmat-analysis/language/tests/programs.rs:684) - Generated geometry freezes imported-function provenance and typed arguments at check.<br>`runmat-geometry-ops[lib]::feature::tests::generated_geometry_receives_resolved_arguments` (crates/runmat-geometry/ops/src/feature/tests.rs:524) - Generated geometry receives resolved arguments at the provider boundary; materialization of the function result is covered by the OCCT tests. |
 | shared_infrastructure | canonical_mixed_topology | public_study | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | native_process | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | durable | OPEN |  |
@@ -100,7 +100,7 @@ Evidence kind: SemanticRealization. Criterion: A mesh declaration either referen
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::mesh_request_binds_geometry_and_lowers_units_into_canonical_settings` (crates/runmat-analysis/language/tests/programs.rs:285) - A mesh request binds geometry and lowers its units into canonical settings; the reference-an-existing-mesh alternative is not asserted. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::mesh_request_binds_geometry_and_lowers_units_into_canonical_settings` (crates/runmat-analysis/language/tests/programs.rs:298) - A mesh request binds geometry and lowers its units into canonical settings; the reference-an-existing-mesh alternative is not asserted. |
 
 ## inspected_selector_semantics
 
@@ -108,7 +108,7 @@ Evidence kind: SemanticRealization. Criterion: The initial selector surface maps
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:463) - Name selectors must match names the inspected source carries; tag and id selector forms are covered elsewhere.<br>`runmat-analysis-language[test:programs]::edge_and_vertex_name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:507) - Edge and vertex name selectors are checked against the edge and vertex names the inspected source carries, like face and solid names. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:480) - Name selectors must match names the inspected source carries; tag and id selector forms are covered elsewhere.<br>`runmat-analysis-language[test:programs]::edge_and_vertex_name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:524) - Edge and vertex name selectors are checked against the edge and vertex names the inspected source carries, like face and solid names. |
 
 ## selector_inspection
 
@@ -116,7 +116,7 @@ Evidence kind: SemanticRealization. Criterion: The inspection result and interac
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:463) - Selection by name resolves only against imported metadata; the interactive view exposure is not covered. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::name_selectors_must_match_names_the_source_carries` (crates/runmat-analysis/language/tests/programs.rs:480) - Selection by name resolves only against imported metadata; the interactive view exposure is not covered. |
 
 ## region_role_rejection
 
@@ -192,7 +192,7 @@ Evidence kind: SemanticRealization. Criterion: Material, section, layup, orienta
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:models]::parameterized_model_assignments_remain_strongly_typed` (crates/runmat-analysis/language/tests/models.rs:84) - Parameterized model assignments remain strongly typed; section, layup and orientation forms are not covered. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:models]::parameterized_model_assignments_remain_strongly_typed` (crates/runmat-analysis/language/tests/models.rs:93) - Parameterized model assignments remain strongly typed; section, layup and orientation forms are not covered. |
 
 ## section_layup_orientation_contract
 
@@ -208,5 +208,5 @@ Evidence kind: SemanticRealization. Criterion: Every active material-bearing ent
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:models]::property_roles_and_composite_ownership_fail_closed` (crates/runmat-analysis/language/tests/models.rs:267) - Property roles and composite ownership fail closed; gaps, overlaps and stale revisions across a whole mesh are checked in the properties requirement. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:models]::property_roles_and_composite_ownership_fail_closed` (crates/runmat-analysis/language/tests/models.rs:276) - Property roles and composite ownership fail closed; gaps, overlaps and stale revisions across a whole mesh are checked in the properties requirement. |
 

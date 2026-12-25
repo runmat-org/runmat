@@ -30,6 +30,7 @@ mod construction;
 mod quality_replay;
 mod representation;
 mod residency;
+pub(in crate::cdt) mod shape_report;
 pub use construction::{
     construct_delaunay_volume_mesh, construct_delaunay_volume_mesh_with_quality_observer,
 };
@@ -41,6 +42,7 @@ pub use quality_replay::{
 };
 mod error;
 mod frame;
+mod orthogonality;
 mod quality_convergence;
 mod region_seed;
 mod validation;
@@ -431,6 +433,44 @@ fn construct_component_mesh(
             execution,
         )
     })?;
+    if options.quality.maximum_non_orthogonality_degrees.is_some() {
+        let faces = shape_report::euclidean_shape_report(&optimized.topology).faces;
+        tracing::info!(
+            maximum_non_orthogonality_degrees = faces.maximum_degrees,
+            p99_non_orthogonality_degrees = faces.p99_degrees,
+            p999_non_orthogonality_degrees = faces.p999_degrees,
+            faces_over_60_degrees = faces.faces_over_60_degrees,
+            faces_over_70_degrees = faces.faces_over_70_degrees,
+            maximum_boundary_non_orthogonality_degrees = faces.maximum_boundary_degrees,
+            p99_boundary_non_orthogonality_degrees = faces.p99_boundary_degrees,
+            "volume mesh face orthogonality before repair"
+        );
+    }
+    let optimized = traced_substage("non_orthogonality", || {
+        orthogonality::repair_non_orthogonality(
+            optimized,
+            metric_request,
+            &seeded.node_identities,
+            options,
+            cancellation,
+        )
+    })?;
+    let shape = shape_report::euclidean_shape_report(&optimized.topology);
+    let faces = shape.faces;
+    tracing::info!(
+        tetrahedra = optimized.topology.tetrahedra.len(),
+        minimum_dihedral_degrees = shape.minimum_dihedral_degrees,
+        tetrahedra_below_2_degrees = shape.tetrahedra_below_2_degrees,
+        tetrahedra_below_5_degrees = shape.tetrahedra_below_5_degrees,
+        maximum_non_orthogonality_degrees = faces.maximum_degrees,
+        p99_non_orthogonality_degrees = faces.p99_degrees,
+        p999_non_orthogonality_degrees = faces.p999_degrees,
+        faces_over_60_degrees = faces.faces_over_60_degrees,
+        faces_over_70_degrees = faces.faces_over_70_degrees,
+        maximum_boundary_non_orthogonality_degrees = faces.maximum_boundary_degrees,
+        p99_boundary_non_orthogonality_degrees = faces.p99_boundary_degrees,
+        "volume mesh euclidean shape"
+    );
     Ok(DelaunayVolumeMesh {
         topology: optimized.topology,
         provenance: optimized.provenance,

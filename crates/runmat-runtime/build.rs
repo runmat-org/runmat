@@ -259,7 +259,10 @@ scripts/regenerate-wasm-registry.sh so partial generation never overwrites the c
     } else {
         println!("cargo:rerun-if-changed={}", registry_path.display());
         let registry = fs::read_to_string(&registry_path).unwrap_or_default();
-        let errors = validate_wasm_registry(&registry, &fingerprint, &build_configuration);
+        let mut errors = validate_wasm_registry(&registry, &fingerprint, &build_configuration);
+        if packaged_source_tree(&manifest_dir) {
+            errors.retain(|error| error != WASM_REGISTRY_FINGERPRINT_ERROR);
+        }
         if !errors.is_empty() {
             panic!(
                 "RunMat wasm builtin registry is missing, incomplete, stale, or was generated \
@@ -287,6 +290,9 @@ fn wasm_registry_stub(fingerprint: &str, build_configuration: &str) -> String {
     )
 }
 
+const WASM_REGISTRY_FINGERPRINT_ERROR: &str =
+    "source fingerprint does not match current builtin sources";
+
 fn validate_wasm_registry(
     registry: &str,
     fingerprint: &str,
@@ -296,7 +302,7 @@ fn validate_wasm_registry(
     let expected_fingerprint =
         format!("pub const REGISTRY_SOURCE_FINGERPRINT: &str = \"{fingerprint}\";");
     if !registry.contains(&expected_fingerprint) {
-        errors.push("source fingerprint does not match current builtin sources".to_string());
+        errors.push(WASM_REGISTRY_FINGERPRINT_ERROR.to_string());
     }
 
     let expected_configuration =
@@ -426,17 +432,32 @@ fn wasm_registry_fingerprint_inputs(manifest_dir: &Path) -> Vec<(String, PathBuf
         Path::new("src/builtins"),
         &mut inputs,
     );
-    inputs.push((
-        "../runmat-macros/src/lib.rs".to_string(),
-        manifest_dir
-            .parent()
-            .expect("runtime crate should live under crates/")
-            .join("runmat-macros")
-            .join("src")
-            .join("lib.rs"),
-    ));
+    // The macro crate is a sibling in the workspace. A published package of
+    // this crate has no sibling, so the input is absent there; see
+    // `packaged_source_tree` for how validation treats that case.
+    let macros_lib = macros_lib_path(manifest_dir);
+    if macros_lib.is_file() {
+        inputs.push(("../runmat-macros/src/lib.rs".to_string(), macros_lib));
+    }
     inputs.sort_by(|left, right| left.0.cmp(&right.0));
     inputs
+}
+
+fn macros_lib_path(manifest_dir: &Path) -> PathBuf {
+    manifest_dir
+        .parent()
+        .expect("runtime crate should live under crates/")
+        .join("runmat-macros")
+        .join("src")
+        .join("lib.rs")
+}
+
+/// True when this crate is built from a published package (crates.io), which
+/// has no sibling `runmat-macros` source. The checked-in registry's fingerprint
+/// covers that sibling, so it cannot be recomputed here; the registry was
+/// checked against it in the repository before publication.
+fn packaged_source_tree(manifest_dir: &Path) -> bool {
+    !macros_lib_path(manifest_dir).is_file()
 }
 
 fn collect_registry_source_files(

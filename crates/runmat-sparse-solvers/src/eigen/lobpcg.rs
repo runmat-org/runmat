@@ -305,6 +305,8 @@ pub fn lobpcg(
                 .take(options.count)
                 .fold(0.0f64, |a, &b| a.max(b)),
             converged: converged_count,
+            target: f64::NAN,
+            reduction_per_100: f64::NAN,
         });
         if converged_count >= options.count || iterations >= options.max_iterations {
             break;

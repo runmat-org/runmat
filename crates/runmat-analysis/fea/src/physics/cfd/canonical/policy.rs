@@ -6,6 +6,9 @@ impl CanonicalFluidPolicy {
             p.validate()
                 .map_err(|_| Error::Invalid("fluid fixed point controls"))?;
         }
+        if !self.convection.is_valid() {
+            return Err(Error::Invalid("fluid convection scheme"));
+        }
         if self.maximum_outer_iterations == 0
             || self.maximum_nonorthogonal_iterations == 0
             || self.maximum_linear_iterations == 0

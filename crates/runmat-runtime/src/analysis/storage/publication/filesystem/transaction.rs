@@ -31,7 +31,7 @@ pub(super) fn plan_facts<'a>(
     let mut inventory = store.reserve_resident(0)?;
     let mut runs = HashMap::new();
     let mut owners = HashMap::new();
-    store.visit_persisted_runs(|record| {
+    let other_versions = store.visit_persisted_runs(|record| {
         let id = match &record {
             PersistedAnalysisArtifact::Standard(r) => &r.metadata.run_id,
             PersistedAnalysisArtifact::StructuralFrequency(r) => &r.step.run_id,
@@ -51,6 +51,15 @@ pub(super) fn plan_facts<'a>(
         }
         Ok(())
     })?;
+    // A publication with a record from another version is outside retention as a whole: it stays
+    // stored and visible, and it neither counts toward the limits nor blocks this commit.
+    owners.retain(|id, owner| {
+        let retained = !other_versions.contains(owner);
+        if !retained {
+            runs.remove(id);
+        }
+        retained
+    });
     let mut descriptors = HashMap::new();
     let budget = crate::analysis::workspace_budget()?;
     let roots = roots(store)?;
@@ -62,6 +71,9 @@ pub(super) fn plan_facts<'a>(
         let digest = format!("sha256:{name}")
             .parse::<Digest>()
             .map_err(|e| e.to_string())?;
+        if other_versions.contains(&digest) {
+            continue;
+        }
         if let Some(descriptor) = descriptor(store, digest, budget.max_bytes())? {
             inventory.grow(store.retained_estimate(&(digest, &descriptor))?)?;
             descriptors.insert(digest, descriptor);

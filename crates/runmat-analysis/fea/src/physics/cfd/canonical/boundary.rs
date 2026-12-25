@@ -26,6 +26,7 @@ pub(super) enum FaceBoundary<'a> {
 
 mod kinematic;
 mod mass_flow;
+pub(super) mod outlet;
 
 pub(super) struct BoundaryInput<'a, 's> {
     pub source: &'a AnalysisProjection,

@@ -272,6 +272,7 @@ fn execute_fixture_with_layout(
 
 fn request(tolerance: runmat_geometry_core::GeometryTolerancePolicy) -> MeshingRequest {
     MeshingRequest {
+        boundary_layers: Vec::new(),
         schema_version: MESHING_REQUEST_SCHEMA_VERSION,
         element_order: ElementOrder::Tet4,
         dimension: runmat_meshing_core::MeshDimension::Solid,
@@ -287,6 +288,7 @@ fn request(tolerance: runmat_geometry_core::GeometryTolerancePolicy) -> MeshingR
         },
         tolerance,
         metric: MetricFieldRequest {
+            wall_layers: Vec::new(),
             combination: MetricCombinationRule::MostRestrictiveIntersection,
             global_metric: MetricTensor3::isotropic_length_m(10.0).unwrap(),
             maximum_grading_ratio: 1.3,
@@ -313,6 +315,7 @@ fn request(tolerance: runmat_geometry_core::GeometryTolerancePolicy) -> MeshingR
                 maximum_radius_edge_ratio: 10.0,
                 minimum_scaled_jacobian: 0.001,
                 maximum_metric_edge_length: 10.0,
+                maximum_non_orthogonality_degrees: None,
             },
         },
         limits: MeshingSizeLimits {

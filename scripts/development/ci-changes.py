@@ -6,11 +6,30 @@ from pathlib import PurePosixPath
 import re
 import subprocess
 
+# Release tooling runs in the release workflows, and its node tests run in the
+# distribution-contracts job on every push. Changing it alters no native build
+# input, so it does not rerun native CI.
+RELEASE_TOOLING = {
+    "scripts/verify-release-version.mjs",
+    ".github/workflows/release.yml",
+    ".github/workflows/finalize-release.yml",
+    ".github/workflows/publish-independent-crates.yml",
+}
+RELEASE_TOOLING_PATTERNS = (
+    re.compile(r"scripts/distribution/release-ci-checkpoint[^/]*\.mjs"),
+    re.compile(r"scripts/publish-crates[^/]*\.mjs"),
+)
+
+
+def release_tooling(path):
+    return path in RELEASE_TOOLING or any(p.fullmatch(path) for p in RELEASE_TOOLING_PATTERNS)
+
 
 def non_native_changes_only(paths):
     paths = list(paths)
     return bool(paths) and all(
         path in {"README.md", "CHANGELOG.md"}
+        or release_tooling(path)
         or (path.startswith("docs/") and PurePosixPath(path).suffix.lower()
             in {".md", ".mdx", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif"})
         # These JSON records bind measured results to source inputs. The
@@ -27,6 +46,10 @@ def non_native_changes_only(paths):
 
 def native_required(event, event_name):
     if event_name not in {"push", "pull_request"}:
+        return True
+    # A push to main is a release qualification (release-ci-checkpoint.mjs):
+    # it runs every lane whatever the push changed.
+    if event_name == "push" and event.get("ref") == "refs/heads/main":
         return True
     if event_name == "pull_request":
         base = event.get("pull_request", {}).get("base", {}).get("sha", "")

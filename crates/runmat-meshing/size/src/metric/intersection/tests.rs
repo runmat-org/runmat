@@ -44,6 +44,7 @@ fn thousands_of_noncommuting_sources_do_not_multiply_density_or_refine_the_commo
             });
         }
         let request = MetricFieldRequest {
+            wall_layers: Vec::new(),
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             combination: MetricCombinationRule::MostRestrictiveIntersection,

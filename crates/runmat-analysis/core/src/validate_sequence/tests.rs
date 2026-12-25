@@ -492,3 +492,20 @@ fn exposes_deterministic_parallel_sequence_topology() {
     );
     assert_eq!(validated.sequence(), &model.sequence);
 }
+
+#[test]
+fn thermal_step_requires_the_model_thermal_domain_block() {
+    let mut model = model_with_steps(vec![ProcedureStep::thermal_steady("temperature")]);
+    let error = validate_sequence(&model).err().unwrap();
+    assert_eq!(
+        error,
+        AnalysisValidationError::InvalidProcedureStep {
+            step_id: "temperature".into(),
+            detail: "the model declares no `thermal { reference_temperature = <temperature> }` block, which this analysis reads".into(),
+        }
+    );
+    model.thermal = Some(crate::ThermalDomain {
+        reference_temperature: crate::Temperature::new(296.15),
+    });
+    validate_sequence(&model).unwrap();
+}

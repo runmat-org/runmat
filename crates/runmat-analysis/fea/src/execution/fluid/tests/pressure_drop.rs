@@ -1,5 +1,6 @@
-//! `pressure_drop` through the shared paired-port observation on plane Poiseuille flow: the
-//! drop between the inlet and outlet faces is (−dp/dx)·L with −dp/dx = 12 µ Ū / h².
+//! `pressure_drop` through the shared paired-port observation on fully developed flows: the drop
+//! between the inlet and outlet faces is (−dp/dx)·L, with −dp/dx = 12 µ Ū / h² between plates
+//! and 8 µ Ū / R² in a round pipe (Hagen–Poiseuille).
 use super::*;
 use crate::results::{
     field::RecoveredFieldCatalog,
@@ -15,12 +16,22 @@ fn port(name: &str) -> PersistentEntityId {
     )
 }
 
-/// Unit channel, walls at y = 0 and 1, symmetry planes at z = 0 and 1 (plane flow), the
-/// parabolic profile u = 6 Ū y (1 − y) with Ū = 1 m/s prescribed face by face at x = 0 and
-/// 0 Pa at x = 1. µ = 1 Pa·s and ρ = 1 kg/m³ (Re = 1). Returns the workload, its mesh and
-/// the discrete mean inlet speed.
-fn channel(n: usize) -> (FluidSteadyWorkload, SolverMeshArtifact, f64) {
-    let mut mesh = fixtures::slab_mesh(n);
+type Ported = (FluidSteadyWorkload, SolverMeshArtifact, f64, f64);
+
+/// The role of a boundary face, from its centroid.
+enum Role {
+    /// Prescribed velocity, the inlet port.
+    Inlet([f64; 3]),
+    /// 0 Pa, the outlet port.
+    Outlet,
+    Wall,
+    Symmetry,
+}
+
+/// Binds every boundary face of `mesh` by `role` and requests the inlet-to-outlet
+/// `pressure_drop`. Returns the workload, the sealed mesh, the discrete mean inlet speed and
+/// the inlet area.
+fn ported(mut mesh: SolverMeshArtifact, role: impl Fn([f64; 3]) -> Role) -> Ported {
     let coordinates = |id: u64, mesh: &SolverMeshArtifact| {
         mesh.topology.nodes[id as usize - 1]
             .coordinates_m
@@ -53,40 +64,38 @@ fn channel(n: usize) -> (FluidSteadyWorkload, SolverMeshArtifact, f64) {
         let own = port(&format!("face-{face_id}"));
         let mut target = RegionTarget::boundary(format!("face-{face_id}"));
         target.bind_resolved_entities(vec![own.clone()]).unwrap();
-        let [x, y, z] = *centroid;
         face.provenance = vec![own];
-        if x.abs() < 1e-12 {
-            face.provenance.push(port("inlet"));
-            let speed = 6.0 * y * (1.0 - y);
-            flow += speed * area;
-            inlet_area += area;
-            constraints.push(AnalysisConstraint::Fluid(FluidConstraint {
-                constraint_id: format!("inlet-{face_id}"),
-                kind: FluidConstraintKind::PrescribedVelocity {
+        match role(*centroid) {
+            Role::Inlet(velocity) => {
+                face.provenance.push(port("inlet"));
+                flow += velocity[0] * area;
+                inlet_area += area;
+                constraints.push(AnalysisConstraint::Fluid(FluidConstraint {
+                    constraint_id: format!("inlet-{face_id}"),
+                    kind: FluidConstraintKind::PrescribedVelocity {
+                        target,
+                        value: PrescribedValue::Constant(velocity.map(Velocity::new)),
+                    },
+                }));
+            }
+            Role::Outlet => {
+                face.provenance.push(port("outlet"));
+                boundaries.push(AnalysisBoundary {
+                    boundary_id: format!("outlet-{face_id}"),
                     target,
-                    value: PrescribedValue::Constant([speed, 0.0, 0.0].map(Velocity::new)),
-                },
-            }));
-        } else if (x - 1.0).abs() < 1e-12 {
-            face.provenance.push(port("outlet"));
-            boundaries.push(AnalysisBoundary {
-                boundary_id: format!("outlet-{face_id}"),
-                target,
-                operator: BoundaryOperator::FluidOutletPressure {
-                    value: PrescribedValue::Constant(Pressure::new(0.0)),
-                },
-            });
-        } else if y.abs() < 1e-12 || (y - 1.0).abs() < 1e-12 {
-            constraints.push(AnalysisConstraint::Fluid(FluidConstraint {
+                    operator: BoundaryOperator::FluidOutletPressure {
+                        value: PrescribedValue::Constant(Pressure::new(0.0)),
+                    },
+                });
+            }
+            Role::Wall => constraints.push(AnalysisConstraint::Fluid(FluidConstraint {
                 constraint_id: format!("wall-{face_id}"),
                 kind: FluidConstraintKind::NoSlipWall { target },
-            }));
-        } else {
-            assert!(z.abs() < 1e-12 || (z - 1.0).abs() < 1e-12);
-            constraints.push(AnalysisConstraint::Fluid(FluidConstraint {
+            })),
+            Role::Symmetry => constraints.push(AnalysisConstraint::Fluid(FluidConstraint {
                 constraint_id: format!("span-{face_id}"),
                 kind: FluidConstraintKind::Symmetry { target },
-            }));
+            })),
         }
     }
     mesh.seal_canonical_digest().unwrap();
@@ -137,11 +146,64 @@ fn channel(n: usize) -> (FluidSteadyWorkload, SolverMeshArtifact, f64) {
                 collective_count: 0,
             }),
         }));
-    (workload, mesh, flow / inlet_area)
+    (workload, mesh, flow / inlet_area, inlet_area)
 }
 
-fn pressure_drop(n: usize) -> (f64, f64) {
-    let (workload, mesh, mean_speed) = channel(n);
+/// Unit channel, walls at y = 0 and 1, symmetry planes at z = 0 and 1 (plane flow), the
+/// parabolic profile u = 6 Ū y (1 − y) with Ū = 1 m/s prescribed face by face at x = 0 and
+/// 0 Pa at x = 1. µ = 1 Pa·s and ρ = 1 kg/m³ (Re = 1).
+fn channel(n: usize) -> Ported {
+    ported(fixtures::slab_mesh(n), |[x, y, z]| {
+        if x.abs() < 1e-12 {
+            Role::Inlet([6.0 * y * (1.0 - y), 0.0, 0.0])
+        } else if (x - 1.0).abs() < 1e-12 {
+            Role::Outlet
+        } else if y.abs() < 1e-12 || (y - 1.0).abs() < 1e-12 {
+            Role::Wall
+        } else {
+            assert!(z.abs() < 1e-12 || (z - 1.0).abs() < 1e-12);
+            Role::Symmetry
+        }
+    })
+}
+
+/// Pipe length over radius.
+const PIPE_LENGTH: f64 = 3.0;
+
+/// A straight tetrahedral pipe of radius 1 m and length [`PIPE_LENGTH`] along x: the cube
+/// fixture with its square cross-section mapped onto the unit disk. A point at square radius
+/// s = max(|a|, |b|) and Euclidean radius ρ moves along its ray to radius ρ (1 − s²) + s³,
+/// which leaves the centre unchanged and puts the square's boundary on the circle. The radius grows monotonically along each ray (dr/ds ≥ 3 − 2√2), so every tetrahedron
+/// keeps its orientation. The inlet carries the Poiseuille profile u = 2 Ū (1 − r²) with
+/// Ū = 1 m/s, the side is a no-slip wall and the outlet is at 0 Pa. µ = ρ = 1 (Re = 2).
+/// The discrete wall is the inscribed polygon, so the radius converges at second order.
+fn pipe(lateral: usize, axial: usize) -> Ported {
+    let mut mesh = fixtures::slab_bar_mesh(axial, lateral);
+    for node in &mut mesh.topology.nodes {
+        let [x, y, z] = node.coordinates_m.canonical_value();
+        let (a, b) = (2.0 * y - 1.0, 2.0 * z - 1.0);
+        let (s, rho) = (a.abs().max(b.abs()), a.hypot(b));
+        let scale = if rho == 0.0 {
+            1.0
+        } else {
+            (rho * (1.0 - s * s) + s * s * s) / rho
+        };
+        node.coordinates_m =
+            runmat_types::physical::Quantity::new([PIPE_LENGTH * x, a * scale, b * scale]);
+    }
+    ported(mesh, |[x, y, z]| {
+        if x.abs() < 1e-12 {
+            Role::Inlet([2.0 * (1.0 - (y * y + z * z)).max(0.0), 0.0, 0.0])
+        } else if (x - PIPE_LENGTH).abs() < 1e-12 {
+            Role::Outlet
+        } else {
+            Role::Wall
+        }
+    })
+}
+
+/// The observed drop, the discrete mean inlet speed and the inlet area.
+fn pressure_drop((workload, mesh, mean_speed, area): Ported) -> (f64, f64, f64) {
     let result = workload.execute(&mesh).unwrap();
     let source = workload.prepare(&mesh).unwrap();
     let request = result.native_field_request(&workload, &mesh).unwrap();
@@ -169,7 +231,7 @@ fn pressure_drop(n: usize) -> (f64, f64) {
     let observed = evaluate_observations(&plan, &source.source, &catalog).unwrap();
     let drop = observed[0].field.as_host_f64().unwrap()[0];
     assert_eq!(observed[0].quantity, ObservationQuantity::FluidPressure);
-    (drop, mean_speed)
+    (drop, mean_speed, area)
 }
 
 // witness: FEA-FLUID-OUTPUTS-001/pressure_drop_and_flow_rate @ incompressible_laminar_steady/tet4/numerical_kernel;
@@ -180,11 +242,32 @@ fn pressure_drop(n: usize) -> (f64, f64) {
 fn pressure_drop_of_plane_poiseuille_flow_is_twelve_mu_u_l_over_h_squared() {
     let mut errors = Vec::new();
     for n in [3, 6] {
-        let (drop, mean_speed) = pressure_drop(n);
+        let (drop, mean_speed, _) = pressure_drop(channel(n));
         // Reference from the discrete inlet flow: −dp/dx = 12 µ Ū / h², L = h = 1.
         let reference = 12.0 * mean_speed;
         let error = (drop - reference).abs() / reference;
         eprintln!("pressure_drop n={n}: {drop:.5} Pa, reference {reference:.5} Pa, relative error {error:.3e}");
+        errors.push(error);
+    }
+    assert!(errors[1] < errors[0], "no refinement gain: {errors:?}");
+    assert!(errors[1] < 0.05, "relative error {:?}", errors[1]);
+}
+
+// witness: FEA-FLUID-OUTPUTS-001/pressure_drop_and_flow_rate @ incompressible_laminar_steady/tet4/numerical_kernel;
+//   coverage: partial; check: hagen-poiseuille; boundary: the face-pressure mean difference between the inlet and outlet
+//   of a tetrahedral round pipe with a Poiseuille inlet approaches 8 µ Ū L / R² under refinement;
+//   the developing-flow entrance loss is not referenced here.
+#[test]
+fn pressure_drop_of_a_tetrahedral_pipe_is_hagen_poiseuille() {
+    let mut errors = Vec::new();
+    for (lateral, axial) in [(4, 6), (8, 12)] {
+        let (drop, mean_speed, area) = pressure_drop(pipe(lateral, axial));
+        // Reference from the discrete inlet: the polygon's equal-area radius, R² = A / π.
+        let reference = 8.0 * mean_speed * PIPE_LENGTH * std::f64::consts::PI / area;
+        let error = (drop - reference).abs() / reference;
+        eprintln!(
+            "pipe pressure_drop {lateral}x{axial}: {drop:.5} Pa, reference {reference:.5} Pa, relative error {error:.3e}"
+        );
         errors.push(error);
     }
     assert!(errors[1] < errors[0], "no refinement gain: {errors:?}");

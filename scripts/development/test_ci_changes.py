@@ -29,12 +29,39 @@ class ChangeRoutingTests(unittest.TestCase):
                      "crates/a/src/lib.rs", ".github/workflows/ci.yml", "scripts/tool.py"]:
             self.assertFalse(module.non_native_changes_only(["docs/index.md", path]), path)
 
+    def test_release_tooling_skips_native(self):
+        self.assertTrue(module.non_native_changes_only([
+            "scripts/distribution/release-ci-checkpoint.mjs",
+            "scripts/distribution/release-ci-checkpoint.test.mjs",
+            "scripts/verify-release-version.mjs",
+            "scripts/publish-crates.mjs",
+            "scripts/publish-crates.test.mjs",
+            ".github/workflows/release.yml",
+            ".github/workflows/finalize-release.yml",
+            ".github/workflows/publish-independent-crates.yml",
+            "CHANGELOG.md",
+        ]))
+        for path in ["scripts/distribution/release-ci-checkpoint/helper.mjs",
+                     "scripts/distribution/build-linux-release-el9.sh",
+                     "scripts/publish-crates.py",
+                     ".github/workflows/release-desktop.yml"]:
+            self.assertFalse(module.non_native_changes_only([".github/workflows/release.yml", path]), path)
+
     def test_empty_inventory_retains_native(self):
         self.assertFalse(module.non_native_changes_only([]))
 
     def test_new_branch_and_explicit_validation_retain_native(self):
         self.assertTrue(module.native_required({"before": "0" * 40, "after": "a" * 40}, "push"))
         self.assertTrue(module.native_required({}, "workflow_call"))
+
+    @patch.object(module.subprocess, "run")
+    @patch.object(module.subprocess, "check_output", return_value=b"docs/removed.md\0")
+    def test_push_to_main_always_runs_native(self, diff, run):
+        run.return_value.returncode = 0
+        event = {"ref": "refs/heads/main", "before": "a" * 40, "after": "b" * 40}
+        self.assertTrue(module.native_required(event, "push"))
+        diff.assert_not_called()
+        self.assertFalse(module.native_required({**event, "ref": "refs/heads/dev"}, "push"))
 
     @patch.object(module.subprocess, "run")
     @patch.object(module.subprocess, "check_output", return_value=b"docs/removed.md\0")

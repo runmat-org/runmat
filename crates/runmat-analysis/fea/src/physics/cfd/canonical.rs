@@ -7,8 +7,14 @@
 mod acceleration;
 mod boundary;
 mod boundary_balances;
+mod cell_faces;
 mod continuity;
+mod convection_scheme;
+mod convection_split;
+pub use convection_scheme::{BlendContinuation, ConvectionLimiter, ConvectionScheme};
 mod coupled;
+mod error;
+pub use error::CanonicalFluidError;
 mod flux_evidence;
 mod forcing;
 mod geometry_ops;
@@ -19,12 +25,15 @@ pub(crate) use input_authority::{
 };
 mod iterate;
 mod jacobian;
+mod limiter;
 pub mod qualification;
 pub use initial::CanonicalFluidInitialState;
 mod linear;
 mod momentum;
 mod moving;
+mod plan_cache;
 pub use moving::swept_face_flux;
+pub use plan_cache::CanonicalFluidPlanCache;
 mod policy;
 mod pressure;
 mod pressure_gradient;
@@ -35,6 +44,8 @@ mod resources;
 #[cfg(test)]
 mod tests;
 mod transient;
+mod turbulence;
+pub use turbulence::CanonicalTurbulenceFields;
 mod velocity_gradient;
 
 use crate::topology::{AnalysisProjection, FiniteVolumeTopology};
@@ -44,8 +55,11 @@ use runmat_analysis_core::{
 };
 use runmat_execution::Digest;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
+pub use boundary::outlet::{
+    suggested_extension_diameters, CanonicalFluidBoundaryInflow, FluidOutletRepair,
+    MINIMUM_OUTLET_EXTENSION_DIAMETERS,
+};
 pub use boundary_balances::CanonicalFluidBoundaryBalance;
 pub use flux_evidence::CanonicalFluidFaceForces;
 pub use recovery::CanonicalFluidResidual;
@@ -60,6 +74,10 @@ pub struct CanonicalFluidPolicy {
     /// How the pressure–velocity fixed point is reached; the discrete equations are the same.
     #[serde(default)]
     pub pressure_velocity_coupling: PressureVelocityCoupling,
+    /// Face discretization of the convected momentum: limited linear upwind, solved at
+    /// γ = 1 from the first outer iteration by default.
+    #[serde(default)]
+    pub convection: ConvectionScheme,
     #[serde(deserialize_with = "deserialize_acceleration")]
     pub fixed_point_acceleration: Option<crate::solve::fixed_point::AndersonOnePolicy>,
     #[serde(with = "runmat_types::wire_integer")]
@@ -121,6 +139,7 @@ impl Default for CanonicalFluidPolicy {
     fn default() -> Self {
         Self {
             pressure_velocity_coupling: PressureVelocityCoupling::Coupled,
+            convection: ConvectionScheme::default(),
             fixed_point_acceleration: Some(crate::solve::fixed_point::AndersonOnePolicy::default()),
             maximum_outer_iterations: 200,
             maximum_nonorthogonal_iterations: 4,
@@ -179,50 +198,14 @@ pub struct CanonicalFluidResult {
     pub outer_iterations: usize,
     pub linear_iterations: u64,
     pub residual: CanonicalFluidResidual,
-}
-
-#[derive(Debug, Error)]
-pub enum CanonicalFluidError {
-    #[error("canonical fluid numerical accounting failed: {0}")]
-    Accounting(#[from] runmat_simulation_usage::LedgerError),
-    #[error("invalid canonical fluid input: {0}")]
-    Invalid(&'static str),
-    /// A geometry-derived authority failed at one cell: the cell names the mesh element.
-    #[error("invalid canonical fluid input: {reason} at element {element_id} (centroid {centroid_m:?} m, {samples} stencil samples)")]
-    InvalidCell {
-        reason: &'static str,
-        element_id: u64,
-        centroid_m: [f64; 3],
-        samples: usize,
-    },
-    #[error("unsupported canonical fluid envelope: {0}")]
-    Unsupported(&'static str),
-    #[error("canonical fluid resource admission failed: {0}")]
-    Resource(&'static str),
-    #[error("canonical fluid input realization failed: {0}")]
-    InputRealization(String),
-    #[error("canonical fluid sparse operator failed: {0}")]
-    Operator(String),
-    #[error("canonical fluid execution cancelled")]
-    Cancelled,
-    #[error("canonical fluid linear correction did not converge: iterations={iterations}, relative_residual={relative_residual:?}, breakdown={breakdown}")]
-    LinearNotConverged {
-        iterations: u32,
-        relative_residual: Option<f64>,
-        breakdown: bool,
-    },
-    #[error("canonical fluid exhausted outer={outer_iterations}, linear={linear_iterations}, momentum={momentum_relative}, continuity={continuity_relative}, flux={flux_constitutive_relative}, global_momentum={global_momentum_relative}, maximum_cell_momentum={maximum_cell_momentum_relative}; worst {worst_cell}")]
-    IterationExhausted {
-        outer_iterations: usize,
-        linear_iterations: u64,
-        momentum_relative: f64,
-        continuity_relative: f64,
-        flux_constitutive_relative: f64,
-        global_momentum_relative: f64,
-        maximum_cell_momentum_relative: f64,
-        /// Where the largest cell momentum residual sits at the last step and how it moved.
-        worst_cell: String,
-    },
+    /// k, ω and the eddy viscosity of a turbulent solve; `None` for laminar flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbulence: Option<CanonicalTurbulenceFields>,
+    /// Convection factors γ φ per cell and component that a steady segregated solve froze
+    /// ([`ConvectionScheme::limiter_freeze_orders`]); its accepted equations use them. `None` when the limiter
+    /// was live to the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convection_factors: Option<Vec<[f64; 3]>>,
 }
 
 /// Prepared inputs are immutable after source/authority validation. The problem borrows the
@@ -235,6 +218,12 @@ pub struct CanonicalFluidProblem<'a> {
     /// velocities (which the shared plan does not carry).
     numerical_input_identity: Digest,
     plan: std::sync::Arc<CanonicalFluidPlan>,
+    /// The k–ω SST closure and its iterate; `None` for laminar flow.
+    turbulence: Option<turbulence::Closure>,
+    /// Linear-upwind blend γ of the convection trace: 1 outside a continuation stage.
+    convection_blend: convection_scheme::ConvectionBlend,
+    /// Inflow dynamic pressure of the pressure-outlet faces at the bound face flux.
+    outlet_inflow_pressure: boundary::outlet::OutletInflowPressure,
 }
 
 impl std::ops::Deref for CanonicalFluidProblem<'_> {
@@ -270,6 +259,8 @@ pub struct CanonicalFluidPlan {
     /// Cell-adjacency CSR support shared (by reference count) by every momentum/pressure
     /// operator of this problem; derived once instead of per outer iteration.
     operator_pattern: crate::algebra::SparsePattern,
+    /// Each cell's faces in face order: face-to-cell sums gathered in parallel.
+    cell_faces: cell_faces::CellFaces,
 }
 
 /// Shared authored authorities are borrowed during preparation, never replaced by
@@ -283,6 +274,8 @@ pub struct CanonicalFluidInput<'a> {
     pub signals: &'a [PhysicalSignal],
     pub excitations: &'a [ExcitationAction],
     pub policy: CanonicalFluidPolicy,
+    /// Reynolds-averaged turbulence closure of a steady solve; `None` is laminar flow.
+    pub turbulence: Option<runmat_analysis_core::FluidTurbulence>,
 }
 
 impl<'a> CanonicalFluidProblem<'a> {
@@ -322,13 +315,17 @@ impl<'a> CanonicalFluidProblem<'a> {
                 density: plan.density,
                 sample: sample_point,
             })?;
-            return Ok(Self {
+            let problem = Self {
                 source: input.source,
                 topology: input.topology,
+                outlet_inflow_pressure: boundary::outlet::OutletInflowPressure::derive(&boundaries),
                 boundaries,
                 numerical_input_identity: plan.numerical_input_identity,
                 plan,
-            });
+                turbulence: None,
+                convection_blend: convection_scheme::ConvectionBlend::admitted(),
+            };
+            return problem.with_turbulence(input.turbulence);
         }
         let problem = Self::derive_at(input, sample)?;
         plans.insert(key, problem.plan.clone());
@@ -360,6 +357,7 @@ impl<'a> CanonicalFluidProblem<'a> {
             signals,
             excitations,
             policy,
+            turbulence,
         } = input;
         let mut items = constraints
             .len()
@@ -569,14 +567,19 @@ impl<'a> CanonicalFluidProblem<'a> {
             velocity_stencils,
             momentum_jacobian,
             operator_pattern: linear::cell_operator_pattern(topology)?,
+            cell_faces: cell_faces::CellFaces::derive(topology),
         });
-        Ok(Self {
+        Self {
             source,
             topology,
+            outlet_inflow_pressure: boundary::outlet::OutletInflowPressure::derive(&boundaries),
             boundaries,
             numerical_input_identity: plan.numerical_input_identity,
             plan,
-        })
+            turbulence: None,
+            convection_blend: convection_scheme::ConvectionBlend::admitted(),
+        }
+        .with_turbulence(turbulence)
     }
 
     /// Borrowed original metadata for exact shared result codec profiling.
@@ -584,8 +587,18 @@ impl<'a> CanonicalFluidProblem<'a> {
         self.boundary_balance_plan.authorities(&self.boundaries)
     }
 
+    /// The plan's reservation plus, for a turbulent problem, the closure's resident bytes.
     pub fn reservation(&self) -> CanonicalFluidReservation {
-        self.reservation
+        let mut reservation = self.plan.reservation;
+        if let Some(closure) = &self.turbulence {
+            let bytes = closure.resident_bytes();
+            reservation.resident_bytes_upper_bound =
+                reservation.resident_bytes_upper_bound.saturating_add(bytes);
+            reservation.verification_resident_bytes_upper_bound = reservation
+                .verification_resident_bytes_upper_bound
+                .saturating_add(bytes);
+        }
+        reservation
     }
 
     /// Source-bound pressure reference of every cell, Pa.
@@ -653,32 +666,6 @@ const INPUT_IDENTITY_LIMITS: runmat_canonical_codec::CanonicalLimits =
         65536,
         32,
     );
-
-/// Plans shared by the problems of one immutable prepared source. Capacity is small: a
-/// steady study uses one sample; a transient study's interval endpoints are not retained.
-#[derive(Default)]
-pub struct CanonicalFluidPlanCache {
-    plans: std::sync::Mutex<Vec<(Digest, std::sync::Arc<CanonicalFluidPlan>)>>,
-}
-
-const PLAN_CACHE_CAPACITY: usize = 2;
-
-impl CanonicalFluidPlanCache {
-    fn get(&self, key: &Digest) -> Option<std::sync::Arc<CanonicalFluidPlan>> {
-        let plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
-        plans.iter().find(|(k, _)| k == key).map(|(_, p)| p.clone())
-    }
-    fn insert(&self, key: Digest, plan: std::sync::Arc<CanonicalFluidPlan>) {
-        let mut plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
-        if plans.iter().any(|(k, _)| *k == key) {
-            return;
-        }
-        if plans.len() == PLAN_CACHE_CAPACITY {
-            plans.remove(0);
-        }
-        plans.push((key, plan));
-    }
-}
 
 fn identity<T: Serialize>(domain: &'static str, value: &T) -> Result<Digest, CanonicalFluidError> {
     runmat_canonical_codec::encode_contract(

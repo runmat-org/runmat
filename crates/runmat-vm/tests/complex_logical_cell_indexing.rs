@@ -65,3 +65,41 @@ e = double(strcmp(opL{2,3}, 'E'));"#;
     let got = run_scalars(source, &["n", "c", "e"]);
     assert_eq!(got, vec![6.0, 1.0, 1.0]);
 }
+
+#[test]
+fn logical_growth_by_a_scalar_subscript_keeps_existing_subscripts() {
+    let source = r#"k = logical([1 0; 0 1]); k(3,1) = true; c = double(islogical(k));
+a = double(k(1,1)) + 10*double(k(2,2)) + 100*double(k(3,1));
+b = double(k(1,2)) + double(k(2,1)) + double(k(3,2)); n = numel(k);"#;
+    let got = run_scalars(source, &["a", "b", "c", "n"]);
+    assert_eq!(got, vec![111.0, 0.0, 1.0, 6.0]);
+}
+
+#[test]
+fn typed_empty_arrays_reject_indexed_cell_assignment() {
+    for source in [
+        "x = uint8([]); x(1:2,1) = {42};",
+        "x = uint8([]); x(1) = {42};",
+        "x = single([]); x(1:2,1) = {42};",
+        "x = single([]); x(1) = {42};",
+    ] {
+        let bytecode = compile_source(source).expect("source compiles");
+        assert!(interpret(&bytecode).is_err(), "{source} must fail");
+    }
+}
+
+#[test]
+fn oversized_multi_subscript_brace_selection_is_an_error() {
+    let source = "s.c = {0}; v = ones(1,256); s.c{v,v,v,v,v,v,v,v} = 1;";
+    let bytecode = compile_source(source).expect("source compiles");
+    let error = interpret(&bytecode).expect_err("selection count overflows");
+    assert_eq!(error.identifier(), Some("RunMat:ShapeOverflow"));
+}
+
+#[test]
+fn oversized_collapsed_cell_extent_is_an_error() {
+    let source = "s.c = cell(0,2^32,2^32); s.c{[],1} = 1;";
+    let bytecode = compile_source(source).expect("source compiles");
+    let error = interpret(&bytecode).expect_err("collapsed extent overflows");
+    assert!(error.message().contains("size"), "{error:?}");
+}

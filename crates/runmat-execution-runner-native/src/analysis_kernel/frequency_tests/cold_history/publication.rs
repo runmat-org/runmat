@@ -17,6 +17,8 @@ const ROOT_ENV: &str = "RUNMAT_TEST_FREQUENCY_PUBLICATION_ROOT";
 mod cancellation;
 #[path = "publication/crash.rs"]
 mod crash;
+#[path = "publication/first_run.rs"]
+mod first_run;
 const PRODUCER: &str =
     "analysis_kernel::frequency_tests::cold_history::publication::frequency_publication_producer";
 
@@ -44,7 +46,7 @@ fn original_frequency_publication_survives_producer_exit_and_cold_runtime_reads(
 fn frequency_publication_producer() {
     let root = std::path::PathBuf::from(std::env::var_os(ROOT_ENV).expect("isolated witness root"));
     for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
-        if !crash::selected(order) {
+        if !crash::selected(order) || (first_run::selected() && order != ElementOrder::Tet4) {
             continue;
         }
         super::check(order, Some(&root.join(format!("{order:?}"))));
@@ -102,6 +104,10 @@ pub(super) fn publish(
     let StructuralStudyNumericalResult::StructuralFrequency(frequency) = result.numerical() else {
         unreachable!()
     };
+    if first_run::selected() {
+        first_run::verify(&result, &runs);
+        return;
+    }
     let scalar_object = frequency
         .artifact_roots()
         .samples()

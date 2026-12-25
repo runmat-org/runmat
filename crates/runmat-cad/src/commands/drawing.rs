@@ -877,7 +877,7 @@ pub(super) fn add(catalog: &mut Catalog) {
             "drawing.edit-view",
             "Edit view",
             "edit",
-            "Edit the view's scale, orientation, display style, tangent edges, label and place.",
+            "Edit the view's scale, orientation, display style, tangent edges, exploded view, label and place.",
         )
         .inputs(vec![
             text("scale", "Scale", Some("sheet")),
@@ -917,6 +917,9 @@ pub(super) fn add(catalog: &mut Catalog) {
             )
             .optional(),
             text("label", "Label", Some("FRONT VIEW")).optional(),
+            // An assembly view's exploded state: a name its assembly declares, or `assembled`.
+            // Left empty, the view keeps the state it has.
+            text("exploded", "Exploded view", Some("service")).optional(),
             pick("at", "Place at", &[K::Point]).optional(),
         ])
         .when(selected_one(&[K::View]))

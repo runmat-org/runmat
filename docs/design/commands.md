@@ -338,9 +338,9 @@ This file is generated from the command catalog.
   - Required: `parent` (pick: view); `center` (pick: edge); `radius` (number in mm, default 5); `label` (text); `scale` (text)
   - Optional: `at` (pick: point)
   - Runs on the `selection`: `view`
-- `drawing.edit-view`: Edit the view's scale, orientation, display style, tangent edges, label and place.
+- `drawing.edit-view`: Edit the view's scale, orientation, display style, tangent edges, exploded view, label and place.
   - Required: `scale` (text); `orientation` (one of `front`, `back`, `top`, `bottom`, `left`, `right`, `isometric`, `dimetric`, `trimetric`, default `front`); `display` (one of `hidden_removed`, `hidden_visible`, `shaded`, default `hidden_removed`)
-  - Optional: `tangent_edges` (one of `thin`, `show`, `hide`, default `thin`); `label` (text); `at` (pick: point)
+  - Optional: `tangent_edges` (one of `thin`, `show`, `hide`, default `thin`); `label` (text); `exploded` (text); `at` (pick: point)
   - Runs on the `selection`: `view`
 - `drawing.export`: Export as PDF, DXF, DWG or SVG.
   - Required: `format` (one of `pdf`, `dxf`, `dwg`, `svg`, default `pdf`); `sheets` (one of `all`, `current`, default `all`)
@@ -709,7 +709,8 @@ This file is generated from the command catalog.
   - Required: `text` (text)
   - Optional: `at` (pick: point)
 - `schematic.update-board`: Send schematic changes to the board; review each line.
-  - Required: `changes` (picks: change)
+  - Inspect with `design_inspect` and `{"path":"/io.circuit.layout","sections":["eco"]}`. If `sections.eco.rows` includes `add_net:SHIELD`, stage just that net with `design_propose_edit` and `{"path":"/io.circuit.layout","command":"schematic.update-board","selection":["add_net:SHIELD"]}`. Review the result, run its `keep` calls in order and inspect again. The net should leave the pending list.
+  - To stage all eligible rows, review and pass `sections.eco.applyInput` directly. After keeping a staged edit, use `diff.ecoApplyInput` for its remaining changes. Include each selected row's `requires` when narrowing the list. An explicit `values.changes` checklist such as `["eco:add_net:SHIELD"]` overrides `selection`.
   - Optional: `ignore_parameters` (true or false, default false); `ignore_values` (true or false, default false); `ignore_footprints` (true or false, default false); `ignore_fitting` (true or false, default false); `ignore_net_classes` (true or false, default false); `ignore_rules` (true or false, default false); `ignore_diff_pairs` (true or false, default false); `ignore_component_classes` (true or false, default false); `ignore_rooms` (true or false, default false); `ignored_parameters` (list of text); `remove_orphaned_copper` (true or false, default false)
   - Runs on the `selection`: `eco_change`
 

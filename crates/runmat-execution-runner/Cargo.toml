@@ -1,12 +1,16 @@
 [package]
 name = "runmat-execution-runner"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Portable deterministic execution driver and scheduler for RunMat"
-homepage = "https://runmat.com"
+description = "Portable deterministic execution driver and scheduler for RunMat tasks, pools and workers"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/parallel"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-execution-runner"
+keywords = ["runmat", "matlab", "scheduler", "parallel", "distributed"]
+categories = ["concurrency", "science"]
 
 [dependencies]
 runmat-execution = { workspace = true }

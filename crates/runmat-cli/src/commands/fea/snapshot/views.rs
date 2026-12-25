@@ -418,7 +418,7 @@ pub(super) async fn capture(
                     .map_err(anyhow::Error::msg)?;
                 }
                 has_legend = true;
-                note_lines = legend.note_lines();
+                note_lines = presentation.legend_lines(legend);
             }
             let bytes = match plotting::encode_geometry_figure_scene_within(
                 &runmat_plot::event::FigureScene::from_geometry_scene(&scene),

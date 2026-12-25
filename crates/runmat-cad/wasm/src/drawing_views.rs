@@ -6,7 +6,9 @@
 //!   dashed, or shaded;
 //! - `drawing.edit-view` edits one view's properties together: scale, orientation (a standard
 //!   view's; a projected, section or detail view follows its parent), display style, tangent
-//!   edges (thin, visible or hidden; `TangentEdges`), label and place on the sheet. A projected view that drew at its parent's scale keeps drawing at it,
+//!   edges (thin, visible or hidden; `TangentEdges`), the exploded view an assembly view shows
+//!   (one its assembly declares; `assembled` for the assembled position), label and place on the
+//!   sheet. A projected view that drew at its parent's scale keeps drawing at it,
 //!   so the views in projection stay at one scale (ISO 5456-2). The view's dimensions and
 //!   annotations name it, so they move and scale with it.
 //!
@@ -150,6 +152,20 @@ pub(crate) fn seen(document: &DrawingDocument, name: &str) -> Option<Orientation
     None
 }
 
+/// The exploded views the assembly `model` (as the drawing `path` wrote it) declares; none for
+/// a part or a file that doesn't parse.
+fn declared_exploded(path: &str, files: &Files, model: &str) -> std::collections::BTreeSet<String> {
+    let at = crate::runtime::resolve_path(path, model, files);
+    let Some(text) = files.get(&at).filter(|_| at.ends_with(".assembly")) else {
+        return Default::default();
+    };
+    let scope = crate::runtime::module_scope(&at, text, files);
+    runmat_cad::syntax::parse_assembly_in(&at, text, &scope)
+        .document
+        .map(|doc| doc.exploded.into_iter().map(|e| e.name).collect())
+        .unwrap_or_default()
+}
+
 /// The tangent edges the view `name` draws when it doesn't say: its orientation's default.
 fn tangent_default(document: &DrawingDocument, name: &str) -> TangentEdges {
     let views = serde_json::to_value(&document.views).unwrap_or(Value::Null);
@@ -268,6 +284,30 @@ fn edit_view(
                     changed.push("label");
                 }
             }
+        }
+    }
+    // The exploded state an assembly view shows: one its model declares, or `assembled` for
+    // the assembled position.
+    if !word("exploded").is_empty() {
+        let state = word("exploded");
+        let wanted = (state != "assembled").then(|| state.to_owned());
+        if let Some(state) = &wanted {
+            let declared = declared_exploded(path, files, view.model.file.as_str());
+            if !declared.contains(state) {
+                let file = view.model.file.as_str();
+                return Err(model(if declared.is_empty() {
+                    format!("{file} declares no exploded views")
+                } else {
+                    format!(
+                        "{file} has no exploded view `{state}` (it declares {})",
+                        declared.into_iter().collect::<Vec<_>>().join(", ")
+                    )
+                }));
+            }
+        }
+        if view.exploded != wanted {
+            view.exploded = wanted;
+            changed.push("exploded view");
         }
     }
     let to = crate::features::picks_of(values, "at")
@@ -407,6 +447,56 @@ drawing bracket {
         )
         .unwrap()
         .is_err());
+    }
+
+    #[test]
+    fn an_assembly_view_takes_an_exploded_state_its_assembly_declares() {
+        let rig = "import { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    exploded service = { steps = [\n        { id = lift, occurrences = [[{ name = a }]], motion = translate(direction = { direction = vector, vector = [0, 0, 1] }, distance = 20 mm) }\n    ] }\n}\n";
+        let files: Files = [
+            ("/p/bracket.part".to_string(), PART.to_string()),
+            ("/p/rig.assembly".to_string(), rig.to_string()),
+        ]
+        .into();
+        let text = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [100, 100] mm, display = shaded)\n    }\n}\n";
+        let sel = vec!["view:iso".to_string()];
+        let edit = |text: &str, state: &str| {
+            let values: Map<String, Value> =
+                serde_json::from_value(serde_json::json!({ "exploded": state })).unwrap();
+            view_edit(
+                "/p/rig.drawing",
+                text,
+                &files,
+                "drawing.edit-view",
+                &values,
+                &sel,
+            )
+            .unwrap()
+        };
+        let (change, summary) = edit(text, "service").unwrap();
+        assert!(
+            change.source.contains("exploded = service"),
+            "{}",
+            change.source
+        );
+        assert_eq!(summary, "Edited iso: exploded view");
+        // Left empty, the view keeps its state; `assembled` shows it assembled again.
+        let (same, summary) = edit(&change.source, "").unwrap();
+        assert!(
+            same.source.contains("exploded = service"),
+            "{}",
+            same.source
+        );
+        assert_eq!(summary, "iso is unchanged");
+        let (back, _) = edit(&change.source, "assembled").unwrap();
+        assert!(!back.source.contains("exploded"), "{}", back.source);
+        // A state the assembly doesn't declare is refused, naming the ones it does.
+        let Err(EditFailure::Model(message)) = edit(text, "overhaul") else {
+            panic!("an undeclared state is refused")
+        };
+        assert!(
+            message.contains("no exploded view `overhaul` (it declares service)"),
+            "{message}"
+        );
     }
 
     /// The bracket's front view, the top view projected from it, a section through the front,

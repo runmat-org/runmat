@@ -31,6 +31,8 @@ pub struct CanonicalFluidBoundaryBalance {
     #[serde(with = "runmat_types::physical::canonical_storage")]
     pub pressure_fluctuation_traction_n:
         runmat_types::physical::Quantity<runmat_types::physical::kind::Force, V>,
+    /// Flow entering the domain through this boundary; backflow on a pressure outlet.
+    pub inflow: super::boundary::outlet::CanonicalFluidBoundaryInflow,
 }
 
 pub(super) struct BoundaryBalancePlan {
@@ -120,9 +122,12 @@ impl BoundaryBalancePlan {
                     runmat_types::physical::kind::Force,
                     _,
                 >::new([0.0; 3]),
+                inflow: super::boundary::outlet::CanonicalFluidBoundaryInflow::evaluate(p, &[], q),
             })
             .collect::<Vec<_>>();
+        let mut group_faces = vec![Vec::new(); reports.len()];
         for &(face, group) in &self.faces {
+            group_faces[group].push(face);
             let r = &mut reports[group];
             r.area_m2 = runmat_types::physical::Quantity::new(
                 r.area_m2.canonical_value() + (p.topology.faces[face].area_m2.canonical_value()),
@@ -161,6 +166,22 @@ impl BoundaryBalancePlan {
             .any(|v| !v.is_finite())
         }) {
             return Err(Error::Invalid("nonfinite original boundary balance"));
+        }
+        for (report, faces) in reports.iter_mut().zip(&group_faces) {
+            report.inflow =
+                super::boundary::outlet::CanonicalFluidBoundaryInflow::evaluate(p, faces, q);
+            let i = &report.inflow;
+            if ![
+                i.volume_flow_rate_m3_per_s,
+                i.inflow_fraction,
+                i.equivalent_diameter_m,
+                i.reynolds_number,
+            ]
+            .iter()
+            .all(|v| v.is_finite())
+            {
+                return Err(Error::Invalid("nonfinite original boundary inflow"));
+            }
         }
         Ok(reports)
     }

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "scope": "Regeneration of the generated wasm builtin registry for the 0.7.6 release",
+  "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+  "command": [
+    "node",
+    "scripts/regenerate-wasm-registry.mjs"
+  ],
+  "exit_code": 0,
+  "registrations": {
+    "entries": 3460,
+    "builtins": 2719
+  },
+  "changed_lines": [
+    "REGISTRY_SOURCE_FINGERPRINT"
+  ],
+  "previous_output_blob": "4b42090a45e9eb6265dedd7f9fdbced8fdb50e6d",
+  "output_blob": "57d1b4e4754c016694c431e15a272d18025e6a8a"
+}

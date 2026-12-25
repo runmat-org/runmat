@@ -1,6 +1,6 @@
 {
   "name": "runmat",
-  "version": "0.7.4",
+  "version": "0.7.8",
   "description": "Blazing fast runtime for math. Run MATLAB code on CPU or GPU.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
@@ -23,6 +23,8 @@
     "dist/pkg-web/runmat_wasm_web_bg.js",
     "dist/lsp",
     "dist",
+    "!dist/test",
+    "!dist/generated/**/*.map",
     "README.md",
     "LICENSE.md",
     "FREE-USE.md"

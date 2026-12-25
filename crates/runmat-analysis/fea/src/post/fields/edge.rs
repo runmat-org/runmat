@@ -27,9 +27,10 @@ pub(super) fn edge_strain_tensor(displacement: &[f64], edge: &StructuralRecovery
         gradient[0],
         gradient[1],
         gradient[2],
-        0.5 * (gradient[0] + gradient[1]),
-        0.5 * (gradient[1] + gradient[2]),
-        0.5 * (gradient[0] + gradient[2]),
+        // Engineering shear yz, xz, xy, the order and measure every strain field is published in.
+        gradient[1] + gradient[2],
+        gradient[0] + gradient[2],
+        gradient[0] + gradient[1],
     ]
 }
 

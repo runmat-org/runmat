@@ -1,9 +1,15 @@
 [package]
 name = "runmat-meshing"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
+# Repository-only crate: nothing publishable depends on it, so it stays off crates.io.
+publish = false
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Meshing architecture and source-policy checks for RunMat"
-homepage = "https://runmat.com"
+description = "Layout and source-policy checks for the CompileCAD meshing crates"
+readme = "README.md"
+homepage = "https://compilecad.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-meshing"
+keywords = ["meshing", "mesh", "fea", "tetrahedral", "runmat"]
+categories = ["science", "simulation", "mathematics"]

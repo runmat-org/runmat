@@ -117,6 +117,10 @@ pub enum DiagCode {
     SketchOpenProfile,
     #[serde(rename = "cad.sketch.self_intersecting")]
     SketchSelfIntersecting,
+    /// An arc that sweeps more than 180° and turns back on the tangent curves at both its
+    /// ends: a corner arc written with its `start` and `end` swapped.
+    #[serde(rename = "cad.sketch.reversed_arc")]
+    SketchReversedArc,
     #[serde(rename = "cad.body.disconnected")]
     BodyDisconnected,
     #[serde(rename = "cad.kernel.not_supported")]

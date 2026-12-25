@@ -10,7 +10,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:30",
+      "source": "internal:distilled/14-claim-dependencies/simulation#30",
       "status": "tied",
       "tagged": 0
     },
@@ -25,7 +25,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:31",
+      "source": "internal:distilled/14-claim-dependencies/simulation#31",
       "status": "open",
       "tagged": 0
     },
@@ -40,7 +40,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:32",
+      "source": "internal:distilled/14-claim-dependencies/simulation#32",
       "status": "open",
       "tagged": 0
     },
@@ -55,7 +55,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:33",
+      "source": "internal:distilled/14-claim-dependencies/simulation#33",
       "status": "fail",
       "tagged": 0
     },
@@ -69,7 +69,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:34",
+      "source": "internal:distilled/14-claim-dependencies/simulation#34",
       "status": "open",
       "tagged": 0
     },
@@ -84,7 +84,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:35",
+      "source": "internal:distilled/14-claim-dependencies/simulation#35",
       "status": "open",
       "tagged": 0
     },
@@ -99,7 +99,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:36",
+      "source": "internal:distilled/14-claim-dependencies/simulation#36",
       "status": "open",
       "tagged": 0
     },
@@ -114,7 +114,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:37",
+      "source": "internal:distilled/14-claim-dependencies/simulation#37",
       "status": "tied",
       "tagged": 0
     },
@@ -129,7 +129,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:38",
+      "source": "internal:distilled/14-claim-dependencies/simulation#38",
       "status": "open",
       "tagged": 0
     },
@@ -143,7 +143,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:39",
+      "source": "internal:distilled/14-claim-dependencies/simulation#39",
       "status": "external",
       "tagged": 0
     },
@@ -158,7 +158,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:40",
+      "source": "internal:distilled/14-claim-dependencies/simulation#40",
       "status": "tied",
       "tagged": 0
     },
@@ -172,7 +172,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:41",
+      "source": "internal:distilled/14-claim-dependencies/simulation#41",
       "status": "open",
       "tagged": 0
     },
@@ -187,7 +187,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:42",
+      "source": "internal:distilled/14-claim-dependencies/simulation#42",
       "status": "open",
       "tagged": 0
     },
@@ -202,7 +202,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:43",
+      "source": "internal:distilled/14-claim-dependencies/simulation#43",
       "status": "tied",
       "tagged": 0
     },
@@ -216,7 +216,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:44",
+      "source": "internal:distilled/14-claim-dependencies/simulation#44",
       "status": "open",
       "tagged": 0
     },
@@ -231,12 +231,12 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:45",
+      "source": "internal:distilled/14-claim-dependencies/simulation#45",
       "status": "tied",
       "tagged": 0
     },
     {
-      "capability": "The FEA solver is Apache 2.0 open source",
+      "capability": "The FEA solver's source is available under the Business Source License 1.1, and each release becomes Apache 2.0 three years after it ships",
       "cells": 0,
       "fail": 0,
       "id": "SIM-17",
@@ -245,7 +245,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:46",
+      "source": "internal:distilled/14-claim-dependencies/simulation#46",
       "status": "external",
       "tagged": 0
     },
@@ -259,7 +259,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:47",
+      "source": "internal:distilled/14-claim-dependencies/simulation#47",
       "status": "external",
       "tagged": 0
     },
@@ -275,13 +275,13 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:55",
+      "source": "internal:distilled/14-claim-dependencies/simulation#55",
       "status": "fail",
       "tagged": 0
     },
     {
       "capability": "Large deformation, adaptive analysis, acoustic modal and transient, transient or compressible flow",
-      "cells": 44,
+      "cells": 52,
       "fail": 0,
       "id": "SIM-20",
       "maps": [
@@ -291,11 +291,12 @@
         "FEA-ACOUSTIC-TRANSIENT-001/*",
         "FEA-FLUID-SOLVERS-001/second_order_time",
         "FEA-FLUID-PHYSICS-001/compressible_and_networks",
-        "excluded: turbulent flow and fatigue (owner 2026-10-21 and 2026-10-20)"
+        "FEA-FLUID-TURBULENCE-001/*",
+        "excluded: fatigue"
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:56",
+      "source": "internal:distilled/14-claim-dependencies/simulation#56",
       "status": "tied",
       "tagged": 0
     },
@@ -307,11 +308,11 @@
       "maps": [
         "FEA-EM-FREQUENCY-001/multi_frequency_study",
         "FEA-EM-TRANSIENT-001/*",
-        "excluded: antennas, waveguide ports and motors (outside the plan, SIM-21, owner 2026-10-20)"
+        "excluded: antennas, waveguide ports and motors (outside the supported surface)"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:57",
+      "source": "internal:distilled/14-claim-dependencies/simulation#57",
       "status": "fail",
       "tagged": 0
     },
@@ -322,11 +323,11 @@
       "id": "SIM-22",
       "maps": [
         "FEA-MESH-DISCRETIZATION-001/sizing_controls",
-        "excluded: hexahedral, wedge and pyramid elements and prism boundary layers (owner 2026-10-20: hex dropped; no claim)"
+        "excluded: hexahedral, wedge and pyramid elements and prism boundary layers (no claim)"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:58",
+      "source": "internal:distilled/14-claim-dependencies/simulation#58",
       "status": "open",
       "tagged": 0
     },
@@ -341,7 +342,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:59",
+      "source": "internal:distilled/14-claim-dependencies/simulation#59",
       "status": "open",
       "tagged": 0
     },
@@ -356,7 +357,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:65",
+      "source": "internal:distilled/14-claim-dependencies/simulation#65",
       "status": "tied",
       "tagged": 0
     },
@@ -371,7 +372,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:66",
+      "source": "internal:distilled/14-claim-dependencies/simulation#66",
       "status": "tied",
       "tagged": 0
     },
@@ -385,7 +386,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:67",
+      "source": "internal:distilled/14-claim-dependencies/simulation#67",
       "status": "tied",
       "tagged": 0
     },
@@ -399,7 +400,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:68",
+      "source": "internal:distilled/14-claim-dependencies/simulation#68",
       "status": "tied",
       "tagged": 0
     },
@@ -413,7 +414,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:69",
+      "source": "internal:distilled/14-claim-dependencies/simulation#69",
       "status": "open",
       "tagged": 0
     },
@@ -428,7 +429,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:70",
+      "source": "internal:distilled/14-claim-dependencies/simulation#70",
       "status": "open",
       "tagged": 0
     },
@@ -443,7 +444,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:71",
+      "source": "internal:distilled/14-claim-dependencies/simulation#71",
       "status": "open",
       "tagged": 0
     },
@@ -457,7 +458,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:72",
+      "source": "internal:distilled/14-claim-dependencies/simulation#72",
       "status": "tied",
       "tagged": 0
     },
@@ -472,7 +473,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:73",
+      "source": "internal:distilled/14-claim-dependencies/simulation#73",
       "status": "tied",
       "tagged": 0
     },
@@ -488,7 +489,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:74",
+      "source": "internal:distilled/14-claim-dependencies/simulation#74",
       "status": "fail",
       "tagged": 0
     },
@@ -503,7 +504,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:75",
+      "source": "internal:distilled/14-claim-dependencies/simulation#75",
       "status": "tied",
       "tagged": 0
     },
@@ -517,7 +518,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:76",
+      "source": "internal:distilled/14-claim-dependencies/simulation#76",
       "status": "open",
       "tagged": 0
     },
@@ -532,7 +533,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:77",
+      "source": "internal:distilled/14-claim-dependencies/simulation#77",
       "status": "open",
       "tagged": 0
     },
@@ -547,7 +548,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:78",
+      "source": "internal:distilled/14-claim-dependencies/simulation#78",
       "status": "tied",
       "tagged": 0
     },
@@ -562,7 +563,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:79",
+      "source": "internal:distilled/14-claim-dependencies/simulation#79",
       "status": "tied",
       "tagged": 0
     },
@@ -576,7 +577,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:80",
+      "source": "internal:distilled/14-claim-dependencies/simulation#80",
       "status": "open",
       "tagged": 0
     },
@@ -592,7 +593,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:81",
+      "source": "internal:distilled/14-claim-dependencies/simulation#81",
       "status": "fail",
       "tagged": 0
     },
@@ -607,7 +608,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:82",
+      "source": "internal:distilled/14-claim-dependencies/simulation#82",
       "status": "open",
       "tagged": 0
     },
@@ -625,7 +626,7 @@
       ],
       "partial": 12,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:83",
+      "source": "internal:distilled/14-claim-dependencies/simulation#83",
       "status": "tied",
       "tagged": 0
     },
@@ -640,7 +641,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:11",
+      "source": "internal:distilled/14-claim-dependencies/simulation#11",
       "status": "open",
       "tagged": 0
     },
@@ -655,7 +656,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:12",
+      "source": "internal:distilled/14-claim-dependencies/simulation#12",
       "status": "tied",
       "tagged": 0
     },
@@ -669,7 +670,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:13",
+      "source": "internal:distilled/14-claim-dependencies/simulation#13",
       "status": "tied",
       "tagged": 0
     },
@@ -683,7 +684,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:14",
+      "source": "internal:distilled/14-claim-dependencies/simulation#14",
       "status": "tied",
       "tagged": 0
     },
@@ -700,7 +701,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:15",
+      "source": "internal:distilled/14-claim-dependencies/simulation#15",
       "status": "tied",
       "tagged": 0
     },
@@ -714,7 +715,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:16",
+      "source": "internal:distilled/14-claim-dependencies/simulation#16",
       "status": "tied",
       "tagged": 0
     },
@@ -729,7 +730,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:17",
+      "source": "internal:distilled/14-claim-dependencies/simulation#17",
       "status": "open",
       "tagged": 0
     },
@@ -748,7 +749,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:18",
+      "source": "internal:distilled/14-claim-dependencies/simulation#18",
       "status": "fail",
       "tagged": 0
     },
@@ -762,7 +763,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:19",
+      "source": "internal:distilled/14-claim-dependencies/simulation#19",
       "status": "open",
       "tagged": 0
     },
@@ -780,7 +781,7 @@
       ],
       "partial": 12,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:20",
+      "source": "internal:distilled/14-claim-dependencies/simulation#20",
       "status": "tied",
       "tagged": 0
     },
@@ -796,7 +797,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:21",
+      "source": "internal:distilled/14-claim-dependencies/simulation#21",
       "status": "tied",
       "tagged": 0
     },
@@ -817,7 +818,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:22",
+      "source": "internal:distilled/14-claim-dependencies/simulation#22",
       "status": "fail",
       "tagged": 0
     },
@@ -831,7 +832,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:129",
+      "source": "internal:requirements-register#129",
       "status": "tied",
       "tagged": 0
     },
@@ -845,7 +846,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:130",
+      "source": "internal:requirements-register#130",
       "status": "tied",
       "tagged": 0
     },
@@ -859,7 +860,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:131",
+      "source": "internal:requirements-register#131",
       "status": "tied",
       "tagged": 0
     },
@@ -873,7 +874,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:132",
+      "source": "internal:requirements-register#132",
       "status": "tied",
       "tagged": 0
     },
@@ -887,7 +888,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:133",
+      "source": "internal:requirements-register#133",
       "status": "tied",
       "tagged": 0
     },
@@ -901,7 +902,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:134",
+      "source": "internal:requirements-register#134",
       "status": "tied",
       "tagged": 0
     },
@@ -915,7 +916,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:135",
+      "source": "internal:requirements-register#135",
       "status": "open",
       "tagged": 0
     },
@@ -929,7 +930,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:136",
+      "source": "internal:requirements-register#136",
       "status": "tied",
       "tagged": 0
     },
@@ -943,7 +944,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:137",
+      "source": "internal:requirements-register#137",
       "status": "open",
       "tagged": 0
     },
@@ -957,7 +958,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:138",
+      "source": "internal:requirements-register#138",
       "status": "tied",
       "tagged": 0
     },
@@ -971,7 +972,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:139",
+      "source": "internal:requirements-register#139",
       "status": "tied",
       "tagged": 0
     },
@@ -985,7 +986,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:140",
+      "source": "internal:requirements-register#140",
       "status": "tied",
       "tagged": 0
     },
@@ -1000,7 +1001,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:141",
+      "source": "internal:requirements-register#141",
       "status": "open",
       "tagged": 0
     },
@@ -1014,7 +1015,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:142",
+      "source": "internal:requirements-register#142",
       "status": "open",
       "tagged": 0
     },
@@ -1028,7 +1029,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:143",
+      "source": "internal:requirements-register#143",
       "status": "tied",
       "tagged": 0
     },
@@ -1042,7 +1043,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:144",
+      "source": "internal:requirements-register#144",
       "status": "open",
       "tagged": 0
     },
@@ -1057,7 +1058,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:145",
+      "source": "internal:requirements-register#145",
       "status": "open",
       "tagged": 0
     },
@@ -1072,7 +1073,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:146",
+      "source": "internal:requirements-register#146",
       "status": "open",
       "tagged": 0
     },
@@ -1086,7 +1087,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:147",
+      "source": "internal:requirements-register#147",
       "status": "open",
       "tagged": 0
     },
@@ -1101,7 +1102,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:148",
+      "source": "internal:requirements-register#148",
       "status": "open",
       "tagged": 0
     },
@@ -1115,7 +1116,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:149",
+      "source": "internal:requirements-register#149",
       "status": "open",
       "tagged": 0
     },
@@ -1129,7 +1130,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:150",
+      "source": "internal:requirements-register#150",
       "status": "open",
       "tagged": 0
     },
@@ -1143,7 +1144,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:151",
+      "source": "internal:requirements-register#151",
       "status": "tied",
       "tagged": 0
     },
@@ -1157,7 +1158,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:152",
+      "source": "internal:requirements-register#152",
       "status": "tied",
       "tagged": 0
     },
@@ -1171,7 +1172,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:153",
+      "source": "internal:requirements-register#153",
       "status": "open",
       "tagged": 0
     },
@@ -1185,7 +1186,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:154",
+      "source": "internal:requirements-register#154",
       "status": "open",
       "tagged": 0
     },
@@ -1199,7 +1200,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:155",
+      "source": "internal:requirements-register#155",
       "status": "open",
       "tagged": 0
     },
@@ -1213,7 +1214,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:156",
+      "source": "internal:requirements-register#156",
       "status": "tied",
       "tagged": 0
     },
@@ -1227,7 +1228,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:157",
+      "source": "internal:requirements-register#157",
       "status": "open",
       "tagged": 0
     },
@@ -1241,7 +1242,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:158",
+      "source": "internal:requirements-register#158",
       "status": "open",
       "tagged": 0
     },
@@ -1255,7 +1256,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:159",
+      "source": "internal:requirements-register#159",
       "status": "tied",
       "tagged": 0
     },
@@ -1270,7 +1271,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:160",
+      "source": "internal:requirements-register#160",
       "status": "open",
       "tagged": 0
     },
@@ -1284,7 +1285,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:161",
+      "source": "internal:requirements-register#161",
       "status": "tied",
       "tagged": 0
     },
@@ -1298,7 +1299,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:162",
+      "source": "internal:requirements-register#162",
       "status": "tied",
       "tagged": 0
     },
@@ -1312,7 +1313,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:163",
+      "source": "internal:requirements-register#163",
       "status": "tied",
       "tagged": 0
     },
@@ -1326,7 +1327,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:164",
+      "source": "internal:requirements-register#164",
       "status": "open",
       "tagged": 0
     },
@@ -1340,7 +1341,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:165",
+      "source": "internal:requirements-register#165",
       "status": "open",
       "tagged": 0
     },
@@ -1354,7 +1355,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:166",
+      "source": "internal:requirements-register#166",
       "status": "open",
       "tagged": 0
     },
@@ -1368,7 +1369,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:167",
+      "source": "internal:requirements-register#167",
       "status": "tied",
       "tagged": 0
     },
@@ -1382,7 +1383,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:168",
+      "source": "internal:requirements-register#168",
       "status": "open",
       "tagged": 0
     },
@@ -1396,7 +1397,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:169",
+      "source": "internal:requirements-register#169",
       "status": "open",
       "tagged": 0
     },
@@ -1410,7 +1411,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:170",
+      "source": "internal:requirements-register#170",
       "status": "external",
       "tagged": 0
     },
@@ -1424,7 +1425,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:171",
+      "source": "internal:requirements-register#171",
       "status": "open",
       "tagged": 0
     },
@@ -1439,7 +1440,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:172",
+      "source": "internal:requirements-register#172",
       "status": "tied",
       "tagged": 0
     },
@@ -1453,7 +1454,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:173",
+      "source": "internal:requirements-register#173",
       "status": "open",
       "tagged": 0
     },
@@ -1467,7 +1468,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:174",
+      "source": "internal:requirements-register#174",
       "status": "open",
       "tagged": 0
     },
@@ -1481,7 +1482,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:175",
+      "source": "internal:requirements-register#175",
       "status": "open",
       "tagged": 0
     },
@@ -1495,7 +1496,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:176",
+      "source": "internal:requirements-register#176",
       "status": "open",
       "tagged": 0
     },
@@ -1509,7 +1510,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:209",
+      "source": "internal:requirements-register#209",
       "status": "open",
       "tagged": 0
     },
@@ -1523,7 +1524,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:177",
+      "source": "internal:requirements-register#177",
       "status": "open",
       "tagged": 0
     },
@@ -1537,7 +1538,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:178",
+      "source": "internal:requirements-register#178",
       "status": "tied",
       "tagged": 0
     },
@@ -1551,7 +1552,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:179",
+      "source": "internal:requirements-register#179",
       "status": "tied",
       "tagged": 0
     },
@@ -1565,7 +1566,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:180",
+      "source": "internal:requirements-register#180",
       "status": "tied",
       "tagged": 0
     },
@@ -1579,7 +1580,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:181",
+      "source": "internal:requirements-register#181",
       "status": "fail",
       "tagged": 0
     },
@@ -1593,7 +1594,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:182",
+      "source": "internal:requirements-register#182",
       "status": "open",
       "tagged": 0
     },
@@ -1607,7 +1608,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:183",
+      "source": "internal:requirements-register#183",
       "status": "open",
       "tagged": 0
     },
@@ -1621,7 +1622,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:184",
+      "source": "internal:requirements-register#184",
       "status": "open",
       "tagged": 0
     },
@@ -1636,7 +1637,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:185",
+      "source": "internal:requirements-register#185",
       "status": "tied",
       "tagged": 0
     },
@@ -1650,7 +1651,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:186",
+      "source": "internal:requirements-register#186",
       "status": "open",
       "tagged": 0
     },
@@ -1664,7 +1665,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:187",
+      "source": "internal:requirements-register#187",
       "status": "open",
       "tagged": 0
     },
@@ -1679,7 +1680,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:188",
+      "source": "internal:requirements-register#188",
       "status": "open",
       "tagged": 0
     },
@@ -1693,7 +1694,7 @@
       ],
       "partial": 6,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:48",
+      "source": "internal:site-plan/physics/acoustics/end-state#48",
       "status": "tied",
       "tagged": 0
     },
@@ -1707,7 +1708,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:49",
+      "source": "internal:site-plan/physics/acoustics/end-state#49",
       "status": "tied",
       "tagged": 0
     },
@@ -1721,7 +1722,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:50",
+      "source": "internal:site-plan/physics/acoustics/end-state#50",
       "status": "open",
       "tagged": 0
     },
@@ -1735,7 +1736,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:51",
+      "source": "internal:site-plan/physics/acoustics/end-state#51",
       "status": "open",
       "tagged": 0
     },
@@ -1749,7 +1750,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:52",
+      "source": "internal:site-plan/physics/acoustics/end-state#52",
       "status": "tied",
       "tagged": 0
     },
@@ -1763,7 +1764,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:53",
+      "source": "internal:site-plan/physics/acoustics/end-state#53",
       "status": "tied",
       "tagged": 0
     },
@@ -1777,7 +1778,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:54",
+      "source": "internal:site-plan/physics/acoustics/end-state#54",
       "status": "tied",
       "tagged": 0
     },
@@ -1791,7 +1792,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:55",
+      "source": "internal:site-plan/physics/acoustics/end-state#55",
       "status": "open",
       "tagged": 0
     },
@@ -1805,7 +1806,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:56",
+      "source": "internal:site-plan/physics/acoustics/end-state#56",
       "status": "tied",
       "tagged": 0
     },
@@ -1819,7 +1820,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:205",
+      "source": "internal:requirements-register#205",
       "status": "open",
       "tagged": 0
     },
@@ -1833,7 +1834,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:206",
+      "source": "internal:requirements-register#206",
       "status": "open",
       "tagged": 0
     },
@@ -1847,7 +1848,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "FEA_REQUIREMENTS_REGISTER.md:207",
+      "source": "internal:requirements-register#207",
       "status": "tied",
       "tagged": 0
     },
@@ -1862,7 +1863,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:54",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#54",
       "status": "tied",
       "tagged": 0
     },
@@ -1876,7 +1877,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:55",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#55",
       "status": "tied",
       "tagged": 0
     },
@@ -1890,7 +1891,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:56",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#56",
       "status": "open",
       "tagged": 0
     },
@@ -1904,7 +1905,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:57",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#57",
       "status": "open",
       "tagged": 0
     },
@@ -1920,7 +1921,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:58",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#58",
       "status": "open",
       "tagged": 0
     },
@@ -1934,7 +1935,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:59",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#59",
       "status": "open",
       "tagged": 0
     },
@@ -1948,7 +1949,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:60",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#60",
       "status": "fail",
       "tagged": 0
     },
@@ -1962,7 +1963,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:61",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#61",
       "status": "open",
       "tagged": 0
     },
@@ -1976,7 +1977,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:62",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#62",
       "status": "tied",
       "tagged": 0
     },
@@ -1990,7 +1991,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:63",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#63",
       "status": "open",
       "tagged": 0
     },
@@ -2004,7 +2005,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:64",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#64",
       "status": "tied",
       "tagged": 0
     },
@@ -2018,7 +2019,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:65",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#65",
       "status": "open",
       "tagged": 0
     },
@@ -2032,7 +2033,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:66",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#66",
       "status": "open",
       "tagged": 0
     },
@@ -2046,7 +2047,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:67",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#67",
       "status": "open",
       "tagged": 0
     },
@@ -2060,7 +2061,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:68",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#68",
       "status": "open",
       "tagged": 0
     },
@@ -2074,7 +2075,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:69",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#69",
       "status": "open",
       "tagged": 0
     },
@@ -2088,7 +2089,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:70",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#70",
       "status": "open",
       "tagged": 0
     },
@@ -2102,7 +2103,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:71",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#71",
       "status": "fail",
       "tagged": 0
     },
@@ -2116,7 +2117,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:72",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#72",
       "status": "tied",
       "tagged": 0
     },
@@ -2130,7 +2131,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:73",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#73",
       "status": "open",
       "tagged": 0
     },
@@ -2144,7 +2145,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:74",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#74",
       "status": "open",
       "tagged": 0
     },
@@ -2158,7 +2159,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:75",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#75",
       "status": "open",
       "tagged": 0
     },
@@ -2175,7 +2176,7 @@
       ],
       "partial": 26,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:508",
+      "source": "internal:fea-plan#508",
       "status": "tied",
       "tagged": 0
     },
@@ -2190,7 +2191,7 @@
       ],
       "partial": 22,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:563",
+      "source": "internal:fea-plan#563",
       "status": "tied",
       "tagged": 0
     },
@@ -2205,7 +2206,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:90",
+      "source": "internal:fea-plan#90",
       "status": "fail",
       "tagged": 0
     },
@@ -2220,7 +2221,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:135",
+      "source": "internal:fea-plan#135",
       "status": "tied",
       "tagged": 0
     },
@@ -2234,7 +2235,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:275",
+      "source": "internal:fea-plan#275",
       "status": "open",
       "tagged": 0
     },
@@ -2248,7 +2249,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:1117",
+      "source": "internal:fea-plan#1117",
       "status": "tied",
       "tagged": 0
     },
@@ -2262,7 +2263,7 @@
       ],
       "partial": 8,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:1156",
+      "source": "internal:fea-plan#1156",
       "status": "tied",
       "tagged": 0
     },
@@ -2276,7 +2277,7 @@
       ],
       "partial": 6,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:1335",
+      "source": "internal:fea-plan#1335",
       "status": "tied",
       "tagged": 0
     },
@@ -2290,7 +2291,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:1781",
+      "source": "internal:fea-plan#1781",
       "status": "tied",
       "tagged": 0
     },
@@ -2304,7 +2305,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2023",
+      "source": "internal:fea-plan#2023",
       "status": "tied",
       "tagged": 0
     },
@@ -2319,7 +2320,7 @@
       ],
       "partial": 11,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2107",
+      "source": "internal:fea-plan#2107",
       "status": "tied",
       "tagged": 0
     },
@@ -2334,7 +2335,7 @@
       ],
       "partial": 9,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2202",
+      "source": "internal:fea-plan#2202",
       "status": "tied",
       "tagged": 0
     },
@@ -2348,7 +2349,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2309",
+      "source": "internal:fea-plan#2309",
       "status": "tied",
       "tagged": 0
     },
@@ -2362,7 +2363,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2369",
+      "source": "internal:fea-plan#2369",
       "status": "tied",
       "tagged": 0
     },
@@ -2377,7 +2378,7 @@
       ],
       "partial": 8,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2441",
+      "source": "internal:fea-plan#2441",
       "status": "tied",
       "tagged": 0
     },
@@ -2391,7 +2392,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2493",
+      "source": "internal:fea-plan#2493",
       "status": "tied",
       "tagged": 0
     },
@@ -2405,7 +2406,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2545",
+      "source": "internal:fea-plan#2545",
       "status": "open",
       "tagged": 0
     },
@@ -2424,7 +2425,7 @@
       ],
       "partial": 26,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2571",
+      "source": "internal:fea-plan#2571",
       "status": "tied",
       "tagged": 0
     },
@@ -2438,7 +2439,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2610",
+      "source": "internal:fea-plan#2610",
       "status": "tied",
       "tagged": 0
     },
@@ -2452,7 +2453,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2623",
+      "source": "internal:fea-plan#2623",
       "status": "tied",
       "tagged": 0
     },
@@ -2467,7 +2468,7 @@
       ],
       "partial": 10,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2637",
+      "source": "internal:fea-plan#2637",
       "status": "tied",
       "tagged": 0
     },
@@ -2483,7 +2484,7 @@
       ],
       "partial": 31,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2654",
+      "source": "internal:fea-plan#2654",
       "status": "tied",
       "tagged": 0
     },
@@ -2497,7 +2498,7 @@
       ],
       "partial": 11,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:1678",
+      "source": "internal:fea-plan#1678",
       "status": "tied",
       "tagged": 0
     },
@@ -2516,7 +2517,7 @@
       ],
       "partial": 32,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2680",
+      "source": "internal:fea-plan#2680",
       "status": "tied",
       "tagged": 0
     },
@@ -2534,7 +2535,7 @@
       ],
       "partial": 36,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2693",
+      "source": "internal:fea-plan#2693",
       "status": "tied",
       "tagged": 0
     },
@@ -2553,7 +2554,7 @@
       ],
       "partial": 24,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2719",
+      "source": "internal:fea-plan#2719",
       "status": "tied",
       "tagged": 0
     },
@@ -2573,7 +2574,7 @@
       ],
       "partial": 23,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2731",
+      "source": "internal:fea-plan#2731",
       "status": "tied",
       "tagged": 0
     },
@@ -2587,7 +2588,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2746",
+      "source": "internal:fea-plan#2746",
       "status": "tied",
       "tagged": 0
     },
@@ -2601,7 +2602,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2754",
+      "source": "internal:fea-plan#2754",
       "status": "tied",
       "tagged": 0
     },
@@ -2616,7 +2617,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2762",
+      "source": "internal:fea-plan#2762",
       "status": "fail",
       "tagged": 0
     },
@@ -2630,7 +2631,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2771",
+      "source": "internal:fea-plan#2771",
       "status": "fail",
       "tagged": 0
     },
@@ -2645,7 +2646,7 @@
       ],
       "partial": 6,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2780",
+      "source": "internal:fea-plan#2780",
       "status": "tied",
       "tagged": 0
     },
@@ -2661,7 +2662,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2807",
+      "source": "internal:fea-plan#2807",
       "status": "tied",
       "tagged": 0
     },
@@ -2676,7 +2677,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2850",
+      "source": "internal:fea-plan#2850",
       "status": "open",
       "tagged": 0
     },
@@ -2686,11 +2687,11 @@
       "fail": 0,
       "id": "PLAN-MATURITY",
       "maps": [
-        "excluded: maturity concept removed (owner 2026-10-20)"
+        "excluded: no maturity concept"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2870",
+      "source": "internal:fea-plan#2870",
       "status": "excluded",
       "tagged": 0
     },
@@ -2704,7 +2705,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2881",
+      "source": "internal:fea-plan#2881",
       "status": "tied",
       "tagged": 0
     },
@@ -2718,7 +2719,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:2899",
+      "source": "internal:fea-plan#2899",
       "status": "open",
       "tagged": 0
     },
@@ -2732,7 +2733,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "FEA_PLAN_TO_COMPLETION.md:40",
+      "source": "internal:fea-plan#40",
       "status": "open",
       "tagged": 0
     },
@@ -2747,7 +2748,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:27",
+      "source": "internal:distilled/04-fea/physics-matrix#27",
       "status": "tied",
       "tagged": 0
     },
@@ -2761,7 +2762,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:28",
+      "source": "internal:distilled/04-fea/physics-matrix#28",
       "status": "tied",
       "tagged": 0
     },
@@ -2776,7 +2777,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:29",
+      "source": "internal:distilled/04-fea/physics-matrix#29",
       "status": "tied",
       "tagged": 0
     },
@@ -2791,7 +2792,7 @@
       ],
       "partial": 8,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:30",
+      "source": "internal:distilled/04-fea/physics-matrix#30",
       "status": "tied",
       "tagged": 0
     },
@@ -2805,7 +2806,7 @@
       ],
       "partial": 8,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:31",
+      "source": "internal:distilled/04-fea/physics-matrix#31",
       "status": "tied",
       "tagged": 0
     },
@@ -2821,7 +2822,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:32",
+      "source": "internal:distilled/04-fea/physics-matrix#32",
       "status": "tied",
       "tagged": 0
     },
@@ -2835,7 +2836,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:33",
+      "source": "internal:distilled/04-fea/physics-matrix#33",
       "status": "tied",
       "tagged": 0
     },
@@ -2850,7 +2851,7 @@
       ],
       "partial": 6,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:34",
+      "source": "internal:distilled/04-fea/physics-matrix#34",
       "status": "tied",
       "tagged": 0
     },
@@ -2865,7 +2866,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:35",
+      "source": "internal:distilled/04-fea/physics-matrix#35",
       "status": "open",
       "tagged": 0
     },
@@ -2880,7 +2881,7 @@
       ],
       "partial": 11,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:36",
+      "source": "internal:distilled/04-fea/physics-matrix#36",
       "status": "tied",
       "tagged": 0
     },
@@ -2895,7 +2896,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:37",
+      "source": "internal:distilled/04-fea/physics-matrix#37",
       "status": "tied",
       "tagged": 0
     },
@@ -2910,7 +2911,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:38",
+      "source": "internal:distilled/04-fea/physics-matrix#38",
       "status": "tied",
       "tagged": 0
     },
@@ -2925,7 +2926,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:39",
+      "source": "internal:distilled/04-fea/physics-matrix#39",
       "status": "tied",
       "tagged": 0
     },
@@ -2940,7 +2941,7 @@
       ],
       "partial": 12,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:40",
+      "source": "internal:distilled/04-fea/physics-matrix#40",
       "status": "tied",
       "tagged": 0
     },
@@ -2955,7 +2956,7 @@
       ],
       "partial": 8,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:41",
+      "source": "internal:distilled/04-fea/physics-matrix#41",
       "status": "tied",
       "tagged": 0
     },
@@ -2970,7 +2971,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:42",
+      "source": "internal:distilled/04-fea/physics-matrix#42",
       "status": "tied",
       "tagged": 0
     },
@@ -2985,7 +2986,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:43",
+      "source": "internal:distilled/04-fea/physics-matrix#43",
       "status": "fail",
       "tagged": 0
     },
@@ -3000,7 +3001,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:44",
+      "source": "internal:distilled/04-fea/physics-matrix#44",
       "status": "tied",
       "tagged": 0
     },
@@ -3017,7 +3018,7 @@
       ],
       "partial": 19,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:45",
+      "source": "internal:distilled/04-fea/physics-matrix#45",
       "status": "tied",
       "tagged": 0
     },
@@ -3032,7 +3033,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:46",
+      "source": "internal:distilled/04-fea/physics-matrix#46",
       "status": "tied",
       "tagged": 0
     },
@@ -3047,7 +3048,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:47",
+      "source": "internal:distilled/04-fea/physics-matrix#47",
       "status": "tied",
       "tagged": 0
     },
@@ -3062,7 +3063,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:48",
+      "source": "internal:distilled/04-fea/physics-matrix#48",
       "status": "tied",
       "tagged": 0
     },
@@ -3077,7 +3078,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:49",
+      "source": "internal:distilled/04-fea/physics-matrix#49",
       "status": "fail",
       "tagged": 0
     },
@@ -3092,7 +3093,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:50",
+      "source": "internal:distilled/04-fea/physics-matrix#50",
       "status": "fail",
       "tagged": 0
     },
@@ -3107,23 +3108,24 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:51",
+      "source": "internal:distilled/04-fea/physics-matrix#51",
       "status": "tied",
       "tagged": 0
     },
     {
-      "capability": "Turbulence, piezoelectric, induction transients, fracture (matrix 2026-10-13: not planned)",
-      "cells": 10,
+      "capability": "Turbulence, piezoelectric, induction transients, fracture (not planned)",
+      "cells": 18,
       "fail": 0,
       "id": "PM-EXCLUDED",
       "maps": [
         "FEA-FLUID-PHYSICS-001/compressible_and_networks",
         "FEA-EM-TRANSIENT-001/*",
-        "excluded: turbulence, piezoelectricity and fracture (owner)"
+        "FEA-FLUID-TURBULENCE-001/*",
+        "excluded: piezoelectricity and fracture"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:52",
+      "source": "internal:distilled/04-fea/physics-matrix#52",
       "status": "open",
       "tagged": 0
     },
@@ -3141,7 +3143,7 @@
       ],
       "partial": 14,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:71",
+      "source": "internal:distilled/04-fea/physics-matrix#71",
       "status": "tied",
       "tagged": 0
     },
@@ -3151,11 +3153,11 @@
       "fail": 0,
       "id": "PM-HEX",
       "maps": [
-        "excluded: owner 2026-10-20 dropped hexahedral meshing; no claim on the site"
+        "excluded: hexahedral meshing is not supported; no claim on the site"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:81",
+      "source": "internal:distilled/04-fea/physics-matrix#81",
       "status": "excluded",
       "tagged": 0
     },
@@ -3170,7 +3172,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:12",
+      "source": "internal:distilled/04-fea/solvers-and-scale#12",
       "status": "tied",
       "tagged": 0
     },
@@ -3184,7 +3186,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:7",
+      "source": "internal:distilled/04-fea/solvers-and-scale#7",
       "status": "tied",
       "tagged": 0
     },
@@ -3198,7 +3200,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:65",
+      "source": "internal:distilled/04-fea/solvers-and-scale#65",
       "status": "open",
       "tagged": 0
     },
@@ -3212,7 +3214,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:30",
+      "source": "internal:distilled/04-fea/solvers-and-scale#30",
       "status": "open",
       "tagged": 0
     },
@@ -3226,7 +3228,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:53",
+      "source": "internal:distilled/04-fea/solvers-and-scale#53",
       "status": "tied",
       "tagged": 0
     },
@@ -3240,7 +3242,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:7",
+      "source": "internal:distilled/04-fea/geometry-meshing#7",
       "status": "tied",
       "tagged": 0
     },
@@ -3255,7 +3257,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:21",
+      "source": "internal:distilled/04-fea/geometry-meshing#21",
       "status": "tied",
       "tagged": 0
     },
@@ -3270,7 +3272,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:30",
+      "source": "internal:distilled/04-fea/geometry-meshing#30",
       "status": "tied",
       "tagged": 0
     },
@@ -3285,7 +3287,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:34",
+      "source": "internal:distilled/04-fea/geometry-meshing#34",
       "status": "tied",
       "tagged": 0
     },
@@ -3300,7 +3302,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:53",
+      "source": "internal:distilled/04-fea/geometry-meshing#53",
       "status": "tied",
       "tagged": 0
     },
@@ -3317,7 +3319,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:71",
+      "source": "internal:distilled/04-fea/geometry-meshing#71",
       "status": "tied",
       "tagged": 0
     },
@@ -3331,7 +3333,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:85",
+      "source": "internal:distilled/04-fea/geometry-meshing#85",
       "status": "open",
       "tagged": 0
     },
@@ -3346,7 +3348,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:93",
+      "source": "internal:distilled/04-fea/geometry-meshing#93",
       "status": "tied",
       "tagged": 0
     },
@@ -3360,7 +3362,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/verification.md:11",
+      "source": "internal:distilled/04-fea/verification#11",
       "status": "open",
       "tagged": 0
     },
@@ -3376,7 +3378,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/verification.md:40",
+      "source": "internal:distilled/04-fea/verification#40",
       "status": "tied",
       "tagged": 0
     },
@@ -3390,7 +3392,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/verification.md:50",
+      "source": "internal:distilled/04-fea/verification#50",
       "status": "open",
       "tagged": 0
     },
@@ -3400,11 +3402,11 @@
       "fail": 0,
       "id": "VER-LADDER",
       "maps": [
-        "excluded: maturity concept removed (owner 2026-10-20)"
+        "excluded: no maturity concept"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/verification.md:54",
+      "source": "internal:distilled/04-fea/verification#54",
       "status": "excluded",
       "tagged": 0
     },
@@ -3419,7 +3421,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/verification.md:82",
+      "source": "internal:distilled/04-fea/verification#82",
       "status": "open",
       "tagged": 0
     },
@@ -3435,7 +3437,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/launch-scope-vs-reality.md:14",
+      "source": "internal:distilled/04-fea/launch-scope-vs-reality#14",
       "status": "open",
       "tagged": 0
     },
@@ -3450,7 +3452,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/launch-scope-vs-reality.md:52",
+      "source": "internal:distilled/04-fea/launch-scope-vs-reality#52",
       "status": "open",
       "tagged": 0
     },
@@ -3464,7 +3466,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/launch-scope-vs-reality.md:53",
+      "source": "internal:distilled/04-fea/launch-scope-vs-reality#53",
       "status": "open",
       "tagged": 0
     },
@@ -3478,7 +3480,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/launch-scope-vs-reality.md:46",
+      "source": "internal:distilled/04-fea/launch-scope-vs-reality#46",
       "status": "tied",
       "tagged": 0
     },
@@ -3492,7 +3494,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:22",
+      "source": "internal:distilled/04-fea/website-proof-points#22",
       "status": "open",
       "tagged": 0
     },
@@ -3506,7 +3508,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:25",
+      "source": "internal:distilled/04-fea/website-proof-points#25",
       "status": "open",
       "tagged": 0
     },
@@ -3520,7 +3522,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:26",
+      "source": "internal:distilled/04-fea/website-proof-points#26",
       "status": "open",
       "tagged": 0
     },
@@ -3534,7 +3536,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:20",
+      "source": "internal:distilled/04-fea/website-proof-points#20",
       "status": "tied",
       "tagged": 0
     },
@@ -3548,7 +3550,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:21",
+      "source": "internal:distilled/04-fea/website-proof-points#21",
       "status": "tied",
       "tagged": 0
     },
@@ -3563,7 +3565,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:32",
+      "source": "internal:distilled/04-fea/website-proof-points#32",
       "status": "open",
       "tagged": 0
     },
@@ -3577,7 +3579,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:36",
+      "source": "internal:distilled/04-fea/website-proof-points#36",
       "status": "tied",
       "tagged": 0
     },
@@ -3593,7 +3595,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/fea-language.md:15",
+      "source": "internal:distilled/04-fea/fea-language#15",
       "status": "tied",
       "tagged": 0
     },
@@ -3603,11 +3605,11 @@
       "fail": 0,
       "id": "LANG-MATURITY",
       "maps": [
-        "excluded: maturity concept removed (owner 2026-10-20)"
+        "excluded: no maturity concept"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/fea-language.md:136",
+      "source": "internal:distilled/04-fea/fea-language#136",
       "status": "excluded",
       "tagged": 0
     },
@@ -3622,7 +3624,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/04-fea/fea-language.md:131",
+      "source": "internal:distilled/04-fea/fea-language#131",
       "status": "tied",
       "tagged": 0
     },
@@ -3636,7 +3638,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:48",
+      "source": "internal:QUAL_RULES#48",
       "status": "open",
       "tagged": 0
     },
@@ -3652,7 +3654,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:53",
+      "source": "internal:QUAL_RULES#53",
       "status": "tied",
       "tagged": 0
     },
@@ -3667,7 +3669,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:101",
+      "source": "internal:QUAL_RULES#101",
       "status": "open",
       "tagged": 0
     },
@@ -3682,7 +3684,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:36",
+      "source": "internal:QUAL_RULES#36",
       "status": "tied",
       "tagged": 0
     },
@@ -3697,7 +3699,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:54",
+      "source": "internal:QUAL_RULES#54",
       "status": "tied",
       "tagged": 0
     },
@@ -3711,7 +3713,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:1",
+      "source": "internal:QUAL_RULES#1",
       "status": "tied",
       "tagged": 0
     },
@@ -3726,7 +3728,7 @@
       ],
       "partial": 6,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:13",
+      "source": "internal:site-plan/physics/acoustics/end-state#13",
       "status": "tied",
       "tagged": 0
     },
@@ -3741,7 +3743,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:14",
+      "source": "internal:site-plan/physics/acoustics/end-state#14",
       "status": "tied",
       "tagged": 0
     },
@@ -3755,7 +3757,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:15",
+      "source": "internal:site-plan/physics/acoustics/end-state#15",
       "status": "tied",
       "tagged": 0
     },
@@ -3769,7 +3771,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:16",
+      "source": "internal:site-plan/physics/acoustics/end-state#16",
       "status": "tied",
       "tagged": 0
     },
@@ -3783,7 +3785,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:17",
+      "source": "internal:site-plan/physics/acoustics/end-state#17",
       "status": "tied",
       "tagged": 0
     },
@@ -3798,7 +3800,7 @@
       ],
       "partial": 7,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:18",
+      "source": "internal:site-plan/physics/acoustics/end-state#18",
       "status": "tied",
       "tagged": 0
     },
@@ -3813,7 +3815,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:24",
+      "source": "internal:site-plan/physics/acoustics/end-state#24",
       "status": "tied",
       "tagged": 0
     },
@@ -3829,7 +3831,7 @@
       ],
       "partial": 10,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:32",
+      "source": "internal:site-plan/physics/acoustics/end-state#32",
       "status": "tied",
       "tagged": 0
     },
@@ -3839,11 +3841,11 @@
       "fail": 0,
       "id": "AC-EXCLUDED",
       "maps": [
-        "excluded: owner 2026-10-21"
+        "excluded: perfectly matched layers, boundary elements and mean flow are outside the supported surface"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:40",
+      "source": "internal:site-plan/physics/acoustics/end-state#40",
       "status": "excluded",
       "tagged": 0
     },
@@ -3859,7 +3861,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:62",
+      "source": "internal:site-plan/physics/acoustics/end-state#62",
       "status": "tied",
       "tagged": 0
     },
@@ -3874,7 +3876,7 @@
       ],
       "partial": 6,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:63",
+      "source": "internal:site-plan/physics/acoustics/end-state#63",
       "status": "tied",
       "tagged": 0
     },
@@ -3890,7 +3892,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:64",
+      "source": "internal:site-plan/physics/acoustics/end-state#64",
       "status": "tied",
       "tagged": 0
     },
@@ -3906,7 +3908,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:65",
+      "source": "internal:site-plan/physics/acoustics/end-state#65",
       "status": "tied",
       "tagged": 0
     },
@@ -3920,7 +3922,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:66",
+      "source": "internal:site-plan/physics/acoustics/end-state#66",
       "status": "open",
       "tagged": 0
     },
@@ -3935,7 +3937,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:67",
+      "source": "internal:site-plan/physics/acoustics/end-state#67",
       "status": "open",
       "tagged": 0
     },
@@ -3949,7 +3951,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:68",
+      "source": "internal:site-plan/physics/acoustics/end-state#68",
       "status": "open",
       "tagged": 0
     },
@@ -3963,7 +3965,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:11",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#11",
       "status": "tied",
       "tagged": 0
     },
@@ -3977,7 +3979,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:12",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#12",
       "status": "tied",
       "tagged": 0
     },
@@ -3992,7 +3994,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:16",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#16",
       "status": "tied",
       "tagged": 0
     },
@@ -4007,7 +4009,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:17",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#17",
       "status": "tied",
       "tagged": 0
     },
@@ -4022,7 +4024,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:19",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#19",
       "status": "fail",
       "tagged": 0
     },
@@ -4037,7 +4039,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:20",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#20",
       "status": "fail",
       "tagged": 0
     },
@@ -4052,7 +4054,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:22",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#22",
       "status": "tied",
       "tagged": 0
     },
@@ -4068,7 +4070,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:23",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#23",
       "status": "tied",
       "tagged": 0
     },
@@ -4083,7 +4085,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:24",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#24",
       "status": "tied",
       "tagged": 0
     },
@@ -4098,7 +4100,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:27",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#27",
       "status": "open",
       "tagged": 0
     },
@@ -4113,7 +4115,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:28",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#28",
       "status": "tied",
       "tagged": 0
     },
@@ -4127,22 +4129,23 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:18",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#18",
       "status": "open",
       "tagged": 0
     },
     {
-      "capability": "Turbulence (RANS, LES, DES)",
-      "cells": 0,
+      "capability": "Turbulence (RANS k-omega SST; LES and DES)",
+      "cells": 8,
       "fail": 0,
       "id": "FL-EXCLUDED",
       "maps": [
-        "excluded: owner 2026-10-21 (no RANS, LES or DES for now); the site does not mention turbulence"
+        "FEA-FLUID-TURBULENCE-001/*",
+        "excluded: LES and DES"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:50",
-      "status": "excluded",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#50",
+      "status": "open",
       "tagged": 0
     },
     {
@@ -4157,7 +4160,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:81",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#81",
       "status": "fail",
       "tagged": 0
     },
@@ -4171,7 +4174,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:82",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#82",
       "status": "open",
       "tagged": 0
     },
@@ -4188,7 +4191,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:83",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#83",
       "status": "tied",
       "tagged": 0
     },
@@ -4203,7 +4206,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:84",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#84",
       "status": "tied",
       "tagged": 0
     },
@@ -4217,7 +4220,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:85",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#85",
       "status": "open",
       "tagged": 0
     },
@@ -4231,7 +4234,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:86",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#86",
       "status": "tied",
       "tagged": 0
     },
@@ -4245,7 +4248,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:87",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#87",
       "status": "open",
       "tagged": 0
     },
@@ -4261,7 +4264,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/acoustics/muffler.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustics/muffler.fea#1",
       "status": "tied",
       "tagged": 0
     },
@@ -4276,7 +4279,7 @@
       ],
       "partial": 6,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/acoustics/cabin-modes.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustics/cabin-modes.fea#1",
       "status": "tied",
       "tagged": 0
     },
@@ -4293,7 +4296,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/acoustics/speaker.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustics/speaker.fea#1",
       "status": "tied",
       "tagged": 0
     },
@@ -4309,7 +4312,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/acoustics/room.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustics/room.fea#1",
       "status": "tied",
       "tagged": 0
     },
@@ -4326,7 +4329,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/fluid-flow/cold-plate.fea:1",
+      "source": "internal:site-plan/physics/studies/fluid-flow/cold-plate.fea#1",
       "status": "fail",
       "tagged": 0
     },
@@ -4340,7 +4343,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/fluid-flow/cold-plate-sweep.fea:1",
+      "source": "internal:site-plan/physics/studies/fluid-flow/cold-plate-sweep.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4355,7 +4358,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:82",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#82",
       "status": "open",
       "tagged": 0
     },
@@ -4371,7 +4374,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:83",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#83",
       "status": "tied",
       "tagged": 0
     },
@@ -4386,7 +4389,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:84",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#84",
       "status": "tied",
       "tagged": 0
     },
@@ -4400,7 +4403,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:85",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#85",
       "status": "open",
       "tagged": 0
     },
@@ -4414,7 +4417,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:86",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#86",
       "status": "tied",
       "tagged": 0
     },
@@ -4430,7 +4433,7 @@
       ],
       "partial": 3,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/electromagnetic/induction-hardening.fea:1",
+      "source": "internal:site-plan/physics/studies/electromagnetic/induction-hardening.fea#1",
       "status": "fail",
       "tagged": 0
     },
@@ -4445,7 +4448,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/electromagnetic/ev-busbar.fea:1",
+      "source": "internal:site-plan/physics/studies/electromagnetic/ev-busbar.fea#1",
       "status": "tied",
       "tagged": 0
     },
@@ -4460,7 +4463,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/electromagnetic/current-sensor.fea:1",
+      "source": "internal:site-plan/physics/studies/electromagnetic/current-sensor.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4475,7 +4478,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/electromagnetic/hv-electrode.fea:1",
+      "source": "internal:site-plan/physics/studies/electromagnetic/hv-electrode.fea#1",
       "status": "tied",
       "tagged": 0
     },
@@ -4489,7 +4492,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/cantilever-fine.fea:1",
+      "source": "internal:site-plan/physics/studies/cantilever-fine.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4504,7 +4507,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/beam-modes.fea:1",
+      "source": "internal:site-plan/physics/studies/beam-modes.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4518,7 +4521,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/buckling.fea:1",
+      "source": "internal:site-plan/physics/studies/buckling.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4533,7 +4536,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/random.fea:1",
+      "source": "internal:site-plan/physics/studies/random.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4548,7 +4551,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/heatsink-steady.fea:1",
+      "source": "internal:site-plan/physics/studies/heatsink-steady.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4562,7 +4565,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/steady-conduction.fea:1",
+      "source": "internal:site-plan/physics/studies/steady-conduction.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4576,7 +4579,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/heated-static.fea:1",
+      "source": "internal:site-plan/physics/studies/heated-static.fea#1",
       "status": "open",
       "tagged": 0
     },
@@ -4591,7 +4594,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/fluid-duct.fea:1",
+      "source": "internal:site-plan/physics/studies/fluid-duct.fea#1",
       "status": "tied",
       "tagged": 0
     },
@@ -4606,7 +4609,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/studies/acoustic-duct.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustic-duct.fea#1",
       "status": "tied",
       "tagged": 0
     },
@@ -4620,7 +4623,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/runs.md:60",
+      "source": "internal:site-plan/physics/runs#60",
       "status": "open",
       "tagged": 0
     },
@@ -4638,7 +4641,7 @@
       ],
       "partial": 28,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/structural/index.md:22",
+      "source": "internal:site-plan/physics/structural/index#22",
       "status": "tied",
       "tagged": 0
     },
@@ -4652,7 +4655,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/structural/index.md:23",
+      "source": "internal:site-plan/physics/structural/index#23",
       "status": "open",
       "tagged": 0
     },
@@ -4668,7 +4671,7 @@
       ],
       "partial": 10,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/structural/index.md:24",
+      "source": "internal:site-plan/physics/structural/index#24",
       "status": "tied",
       "tagged": 0
     },
@@ -4685,7 +4688,7 @@
       ],
       "partial": 6,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/structural/index.md:25",
+      "source": "internal:site-plan/physics/structural/index#25",
       "status": "tied",
       "tagged": 0
     },
@@ -4701,7 +4704,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/structural/index.md:26",
+      "source": "internal:site-plan/physics/structural/index#26",
       "status": "tied",
       "tagged": 0
     },
@@ -4715,7 +4718,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/structural/index.md:27",
+      "source": "internal:site-plan/physics/structural/index#27",
       "status": "open",
       "tagged": 0
     },
@@ -4727,11 +4730,11 @@
       "maps": [
         "FEA-STRUCTURAL-PUBLIC-001/large_deformation",
         "FEA-STRUCTURAL-PUBLIC-001/shells_and_beams_run",
-        "excluded: hexahedral meshing and fatigue (owner 2026-10-20)"
+        "excluded: hexahedral meshing and fatigue"
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/structural/index.md:55",
+      "source": "internal:site-plan/physics/structural/index#55",
       "status": "open",
       "tagged": 0
     },
@@ -4745,7 +4748,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/structural/index.md:50",
+      "source": "internal:site-plan/physics/structural/index#50",
       "status": "open",
       "tagged": 0
     },
@@ -4760,7 +4763,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/thermal/index.md:7",
+      "source": "internal:site-plan/physics/thermal/index#7",
       "status": "tied",
       "tagged": 0
     },
@@ -4775,7 +4778,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/thermal/index.md:10",
+      "source": "internal:site-plan/physics/thermal/index#10",
       "status": "tied",
       "tagged": 0
     },
@@ -4791,7 +4794,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/thermal/index.md:12",
+      "source": "internal:site-plan/physics/thermal/index#12",
       "status": "tied",
       "tagged": 0
     },
@@ -4806,7 +4809,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:7",
+      "source": "internal:site-plan/physics/electromagnetic/index#7",
       "status": "fail",
       "tagged": 0
     },
@@ -4822,7 +4825,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:9",
+      "source": "internal:site-plan/physics/electromagnetic/index#9",
       "status": "tied",
       "tagged": 0
     },
@@ -4838,7 +4841,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:10",
+      "source": "internal:site-plan/physics/electromagnetic/index#10",
       "status": "tied",
       "tagged": 0
     },
@@ -4852,7 +4855,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:18",
+      "source": "internal:site-plan/physics/electromagnetic/index#18",
       "status": "open",
       "tagged": 0
     },
@@ -4870,7 +4873,7 @@
       ],
       "partial": 4,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:14",
+      "source": "internal:site-plan/physics/electromagnetic/index#14",
       "status": "tied",
       "tagged": 0
     },
@@ -4888,7 +4891,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/runs.md:70",
+      "source": "internal:site-plan/physics/runs#70",
       "status": "open",
       "tagged": 0
     },
@@ -4902,7 +4905,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/runs.md:15",
+      "source": "internal:site-plan/physics/runs#15",
       "status": "open",
       "tagged": 0
     },
@@ -4916,7 +4919,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/runs.md:45",
+      "source": "internal:site-plan/physics/runs#45",
       "status": "open",
       "tagged": 0
     },
@@ -4931,7 +4934,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/website/physics/runs.md:36",
+      "source": "internal:site-plan/physics/runs#36",
       "status": "open",
       "tagged": 0
     },
@@ -4946,7 +4949,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:7",
+      "source": "internal:distilled/14-claim-dependencies/evidence#7",
       "status": "open",
       "tagged": 0
     },
@@ -4960,7 +4963,7 @@
       ],
       "partial": 1,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:9",
+      "source": "internal:distilled/14-claim-dependencies/evidence#9",
       "status": "tied",
       "tagged": 0
     },
@@ -4975,7 +4978,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:10",
+      "source": "internal:distilled/14-claim-dependencies/evidence#10",
       "status": "open",
       "tagged": 0
     },
@@ -4989,7 +4992,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:12",
+      "source": "internal:distilled/14-claim-dependencies/evidence#12",
       "status": "open",
       "tagged": 0
     },
@@ -5003,7 +5006,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:15",
+      "source": "internal:distilled/14-claim-dependencies/evidence#15",
       "status": "open",
       "tagged": 0
     },
@@ -5017,7 +5020,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:22",
+      "source": "internal:distilled/14-claim-dependencies/evidence#22",
       "status": "open",
       "tagged": 0
     },
@@ -5031,7 +5034,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:21",
+      "source": "internal:distilled/14-claim-dependencies/evidence#21",
       "status": "excluded",
       "tagged": 0
     },
@@ -5045,7 +5048,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/docs-drift.md:1",
+      "source": "internal:distilled/14-claim-dependencies/docs-drift#1",
       "status": "open",
       "tagged": 0
     },
@@ -5059,7 +5062,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/runtime-defects.md:332",
+      "source": "internal:distilled/14-claim-dependencies/runtime-defects#332",
       "status": "open",
       "tagged": 0
     },
@@ -5073,7 +5076,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/runtime-defects.md:333",
+      "source": "internal:distilled/14-claim-dependencies/runtime-defects#333",
       "status": "open",
       "tagged": 0
     },
@@ -5089,7 +5092,7 @@
       ],
       "partial": 2,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:24",
+      "source": "internal:distilled/14-claim-dependencies/simulation#24",
       "status": "tied",
       "tagged": 0
     },
@@ -5103,7 +5106,7 @@
       ],
       "partial": 0,
       "pass": 0,
-      "source": "sister-comms/2026-11-05-fea-to-private-simulation-pages-plan.md:30",
+      "source": "internal:sister-comms/2026-11-05-fea-to-private-simulation-pages-plan#30",
       "status": "open",
       "tagged": 0
     },
@@ -5121,7 +5124,7 @@
       ],
       "partial": 5,
       "pass": 0,
-      "source": "oct-13-2026/distilled/14-claim-dependencies/cad-and-pcb.md:102",
+      "source": "internal:distilled/14-claim-dependencies/cad-and-pcb#102",
       "status": "tied",
       "tagged": 0
     }

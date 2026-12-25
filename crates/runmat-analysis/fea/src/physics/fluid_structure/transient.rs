@@ -165,6 +165,7 @@ impl FluidStructureProblem<'_> {
                 signals: f.signals,
                 excitations: f.excitations,
                 policy: f.policy,
+                turbulence: None,
             },
             ProjectionSample::TimeSeconds {
                 value: time_s,

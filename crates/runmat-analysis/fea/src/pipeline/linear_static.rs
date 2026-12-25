@@ -1,3 +1,4 @@
+mod load_balance;
 mod original_fields;
 pub use original_fields::original_static_displacement_source;
 use runmat_analysis_core::{
@@ -515,6 +516,12 @@ where
         None => crate::contracts::StaticOperatorProof::SparseCholesky,
     };
     drop(phase_clock);
+    load_balance::require_loaded_solution(
+        execution_step.step_id.as_str(),
+        &excitations,
+        &summary.physical_load,
+        &solve_result.solution,
+    )?;
     let phase_clock = crate::progress::phase_timer("structural_static.balance_and_reactions");
     let static_balance = if awaited_solid {
         solve::recover_static_balance_with_owner(
@@ -561,6 +568,13 @@ where
             options.solver_mesh.as_ref(),
         )
         .map_err(FeaRunError::from)?;
+    let structural_load_balance = load_balance::structural_load_balance(
+        &excitations,
+        &summary.spatial_projection_evidence,
+        executed_constraint_plan,
+        &structural_constraint_result,
+        options.solver_mesh.as_ref(),
+    )?;
     let structural_connector_result =
         crate::connectors::CanonicalStructuralConnectorResult::recover_static(
             match summary.structural_connector_plan.clone() {
@@ -830,6 +844,7 @@ where
         structural_static_balance: Some(Box::new(static_balance.evidence)),
         structural_constraint_result: Some(Box::new(structural_constraint_result)),
         structural_connector_result: Some(Box::new(structural_connector_result)),
+        structural_load_balance: Some(Box::new(structural_load_balance)),
         observations,
         observation_histories: Vec::new(),
         series_reductions: Vec::new(),

@@ -27,6 +27,7 @@ pub mod lanczos;
 pub mod gmres;
 mod minres;
 pub mod pcg;
+pub mod stall;
 mod sync;
 pub mod usage;
 
@@ -137,6 +138,9 @@ pub struct KrylovOptions {
     /// MINRES/BiCGStab: extra true-residual verification rounds after the recursive residual
     /// converges. PCG and GMRES certify convergence on a formed residual by construction.
     pub max_verification_rounds: usize,
+    /// PCG: end a solve that stops approaching the tolerance (see [`stall`]) with flag 3 and a
+    /// [`KrylovReport::stall`] diagnosis. `None` (the default) keeps MATLAB semantics.
+    pub stall: Option<stall::StallWindow>,
 }
 
 impl Default for KrylovOptions {
@@ -149,6 +153,7 @@ impl Default for KrylovOptions {
             record_history: false,
             max_stagnation_steps: 3,
             max_verification_rounds: 5,
+            stall: None,
         }
     }
 }
@@ -171,6 +176,8 @@ pub struct KrylovReport {
     pub preconditioner_applications: usize,
     /// PCG only: extreme Ritz values of `M⁻¹A` from the final Lanczos segment (an estimate).
     pub spectrum: Option<lanczos::PcgSpectrumEstimate>,
+    /// PCG with [`KrylovOptions::stall`]: why the monitor ended the solve, if it did.
+    pub stall: Option<stall::StallReport>,
 }
 
 impl KrylovReport {

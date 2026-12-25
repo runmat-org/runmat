@@ -397,12 +397,15 @@ fn accept(
     options: DelaunayVolumeSliverOptions,
     cancellation: &dyn MeshingCancellationSignal,
 ) -> Result<(), DelaunayVolumeSliverError> {
-    let change = {
+    let (change, bounds) = {
         let mut trial = state.trial();
+        let start = trial.topology().active_edits().len();
         candidate.replay(&mut trial, options, cancellation)?;
-        trial.commit_prepared(cancellation)?
+        let bounds = trial.topology().edit_bounds(start);
+        (trial.commit_prepared(cancellation)?, bounds)
     };
     state.rebase_committed(change);
+    state.note_repair_change(bounds);
     mutations.extend(candidate.mutations);
     Ok(())
 }

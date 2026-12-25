@@ -51,6 +51,47 @@ impl GeometrySceneScalarLegend {
             + usize::from(self.below.is_some())
             + usize::from(self.note.is_some())
     }
+
+    /// The note as the legend draws it on a plot `plot_width` points wide at `font_scale`:
+    /// wrapped to the panel's width, one string per line. Empty without a note.
+    pub fn note_rows(&self, plot_width: f32, font_scale: f32) -> Vec<String> {
+        let panel = ScalarLegendPanel::for_plot(plot_width, font_scale, 0);
+        self.note
+            .as_deref()
+            .map(|note| wrap_note(note, panel.width, panel.label_points))
+            .unwrap_or_default()
+    }
+
+    /// Text lines under the range on a plot `plot_width` points wide at `font_scale`: one per
+    /// overflow and the note's wrapped lines.
+    pub fn lines_under_range(&self, plot_width: f32, font_scale: f32) -> usize {
+        usize::from(self.above.is_some())
+            + usize::from(self.below.is_some())
+            + self.note_rows(plot_width, font_scale).len()
+    }
+}
+
+/// `note` broken at spaces into lines no wider than `width` points in text `text_points` high.
+/// Widths are estimated at the widest average glyph of the proportional font (0.6 em), so a
+/// line never runs past the panel; a word longer than a line keeps a line of its own.
+pub fn wrap_note(note: &str, width: f32, text_points: f32) -> Vec<String> {
+    let per_line = ((width / (0.6 * text_points.max(1.0))).floor() as usize).max(1);
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in note.split_whitespace() {
+        let fits = line.chars().count() + 1 + word.chars().count() <= per_line;
+        if !line.is_empty() && !fits {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
 }
 
 /// Size of the legend's label and range values, in points, before the overlay's font scale.
@@ -158,5 +199,38 @@ mod tests {
         // A fixed range that the result leaves on both sides adds two lines above the note.
         let overflowing = exported_footprint(1200, 750, ppp, 3);
         assert!(overflowing.height_share > noted.height_share);
+    }
+}
+
+#[cfg(test)]
+mod note_wrap_tests {
+    use super::*;
+
+    /// At a large text scale the note wraps to the panel's width instead of running left over
+    /// the plot, and the panel grows by the extra lines.
+    #[test]
+    fn a_long_note_wraps_to_the_panel_width_at_large_text_scales() {
+        let mut legend =
+            GeometrySceneScalarLegend::of_data("Displacement".into(), "mm".into(), 0.0, 1.0);
+        legend.note = Some(
+            "Assessment: peak displacement 0.84 mm is within the 1 mm limit at the load case"
+                .into(),
+        );
+        for scale in [1.0_f32, 1.3, 1.6, 2.0] {
+            let panel = ScalarLegendPanel::for_plot(960.0, scale, 0);
+            let rows = legend.note_rows(960.0, scale);
+            assert!(!rows.is_empty());
+            for row in &rows {
+                let estimate = row.chars().count() as f32 * 0.6 * panel.label_points;
+                assert!(
+                    estimate <= panel.width + 1e-3,
+                    "{scale}: `{row}` is {estimate} of {}",
+                    panel.width
+                );
+            }
+            assert_eq!(rows.join(" "), legend.note.clone().unwrap());
+            assert_eq!(legend.lines_under_range(960.0, scale), rows.len());
+        }
+        assert!(legend.note_rows(960.0, 1.6).len() > legend.note_rows(960.0, 1.0).len());
     }
 }

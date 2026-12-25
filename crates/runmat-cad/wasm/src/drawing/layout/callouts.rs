@@ -402,6 +402,20 @@ pub fn draw(ctx: &mut Ctx<'_>, views: &[ViewPlan]) {
                 register(ctx, &id, &prims, b);
                 ctx.push(prims);
             }
+            // A placed angular dimension draws its arc through the place, not a leader to a face.
+            "dimension"
+                if style == "angular"
+                    && manual.is_some_and(|at| {
+                        super::angular::arc_through(ctx, v, &id, &aid, &t, at).is_some()
+                    }) =>
+            {
+                let at = manual.expect("a place");
+                let (prims, b) =
+                    super::angular::arc_through(ctx, v, &id, &aid, &t, at).expect("an arc");
+                ctx.out.placed.insert(id.clone(), at);
+                register(ctx, &id, &prims, b);
+                ctx.push(prims);
+            }
             _ => {
                 // Hole callouts, diameter and radius dimensions, angular dimensions, weld
                 // symbols, datum targets and leadered notes read on a leader.
@@ -799,6 +813,8 @@ fn occurrence_box(ctx: &Ctx<'_>, v: &ViewPlan, occurrence: &Value) -> Option<Box
         return None;
     }
     let data = &display["data"];
+    // An exploded view draws its moved occurrences at their exploded transforms.
+    let moved = &ctx.data["hlr"][v.name.as_str()]["exploded"]["occurrences"];
     // The occurrence itself, or everything under it when it is a sub-assembly (which has no
     // prototype of its own).
     let under = format!("{path}/");
@@ -820,7 +836,12 @@ fn occurrence_box(ctx: &Ctx<'_>, v: &ViewPlan, occurrence: &Value) -> Option<Box
             &proto["bounds"]
         };
         let (lo, hi) = (floats(&bounds["min"]), floats(&bounds["max"]));
-        let t = floats(&occ["transform"]);
+        let t = floats(
+            occ["path"]
+                .as_str()
+                .and_then(|p| moved.get(p))
+                .unwrap_or(&occ["transform"]),
+        );
         if lo.len() < 3 || hi.len() < 3 || t.len() < 12 {
             continue;
         }

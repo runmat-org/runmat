@@ -1,6 +1,7 @@
 """Write the build-and-test matrix for this CI run to GITHUB_OUTPUT.
 
-The macOS test suites run only when RELEASE_CANDIDATE is "true".
+The macOS test suites run only when RELEASE_CANDIDATE is "true" (a Release
+workflow call, a workflow_dispatch run or a push to main; see ci.yml).
 Every other entry always runs.
 """
 

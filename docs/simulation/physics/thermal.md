@@ -136,6 +136,7 @@ registered mesh-backed branches.
 
 ```fea
 model heated_part {
+    thermal { reference_temperature = 293.15 K }
     assign material.aluminum to geometry.part.region.body
 
     constraint sink_temperature {
@@ -161,7 +162,10 @@ study steady_temperature {
 }
 ```
 
-The solid material must provide thermal conductivity. Density and specific heat are also required
+Every thermal analysis needs the model's `thermal { reference_temperature = … }` block. It sets
+the starting temperature of every node that no initial condition or prescribed temperature sets. RunMat does not take it
+from a material, so a thermal study without the block fails the check and names the block. The
+solid material must provide thermal conductivity. Density and specific heat are also required
 when the capacity operator participates. `thermal.temperature` is an essential constraint;
 `thermal.heat_flux` and `thermal.convection` are natural boundaries.
 

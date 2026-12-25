@@ -23,6 +23,7 @@ fn node(identity: u8, coordinates_m: [f64; 3]) -> DelaunayVolumeNode {
 
 pub(super) fn metric() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -221,6 +222,7 @@ fn treatment_is_a_checked_noop_and_rejects_tampering() {
     let initial_quality = quality(&topology, &provenance);
     let permissive_options = DelaunayVolumeQualityOptions {
         minimum_metric_scaled_jacobian: 1.0e-8,
+        minimum_dihedral_degrees: 0.0,
         ..quality_options()
     };
     let permissive_quality = evaluate_delaunay_volume_quality(

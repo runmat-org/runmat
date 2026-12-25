@@ -248,6 +248,7 @@ fn evaluator(fixture: &Fixture) -> PortableExactEvaluator<'_> {
 
 fn request() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

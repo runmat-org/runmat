@@ -183,13 +183,14 @@ pub(super) fn converge_volume_quality(
         let shape_violation = state.quality().worst(QualityObjective::Shape).is_some();
         let mut repair_step = None;
         if schedule.should_repair(refinement, shape_violation) {
-            let repaired = repair.attempt(state, remaining_optimization, &mut rejected)?;
+            let mut repaired = repair.attempt(state, remaining_optimization, &mut rejected)?;
             remaining_optimization =
                 remaining_optimization.saturating_sub(repaired.mutations.len() as u64);
+            let changes = repaired.state.take_repair_changes();
             let step = if repaired.mutations.is_empty() {
                 RepairStep::Unchanged
             } else {
-                search.repaired();
+                search.repaired(&changes, repaired.state.topology());
                 RepairStep::Changed
             };
             quality_mutations.extend(

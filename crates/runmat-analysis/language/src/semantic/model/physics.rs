@@ -38,7 +38,9 @@ pub(super) fn lower(
         };
         match kind {
             FeaModelDefinitionKind::Load => {
-                if !is_applied_excitation(statements) {
+                if !is_applied_excitation(statements)
+                    && !super::excitations::is_structural_pressure_block(statements)
+                {
                     if let Some(value) =
                         boundary(declaration, bound, tables, name, statements, diagnostics)
                     {
@@ -92,9 +94,7 @@ fn boundary(
         diagnostics,
     )?;
     let supported = match kind {
-        "structural.pressure" | "thermal.heat_flux" | "fluid.outlet_pressure" => {
-            &["target", "value"][..]
-        }
+        "thermal.heat_flux" | "fluid.outlet_pressure" => &["target", "value"][..],
         "thermal.convection" => &["target", "ambient_temperature", "coefficient"][..],
         "thermal.radiation" => &["target", "ambient_temperature", "emissivity"][..],
         "acoustic.impedance" => &["target", "impedance"][..],
@@ -112,15 +112,6 @@ fn boundary(
     };
     validate_assignments(declaration, body, supported, diagnostics);
     let kind = match kind {
-        "structural.pressure" => AuthoredBoundaryKind::StructuralPressure {
-            value: PrescribedValue::Constant(Pressure::new(required_quantity(
-                declaration,
-                body,
-                "value",
-                PhysicalDimension::PRESSURE,
-                diagnostics,
-            )?)),
-        },
         "thermal.heat_flux" => AuthoredBoundaryKind::ThermalHeatFlux {
             value: PrescribedValue::Constant(HeatFlux::new(required_quantity(
                 declaration,

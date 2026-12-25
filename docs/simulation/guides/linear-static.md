@@ -124,6 +124,15 @@ where $\mathbf r_c$ are the support reactions. Once the part is supported, $\mat
 
 The factorization must also fit the memory ceiling, and on a worker pool the memory the pool reserved for the run when it admitted the multigrid plan. When it does not, the run is refused, and the error names both the rigidity refusal and the memory shortfall.
 
+While conjugate gradients run, the solver watches the relative residual. It groups the iterations into windows of $W = \min(\max(10\,\lceil n^{1/3}\rceil,\ 100),\ 2000)$ iterations for $n$ unknowns, and stops the solve when the residual stops approaching the tolerance:
+
+- The best residual of a whole window is less than 1% below the best residual before it (stagnation).
+- The rate of the last window projects past the iteration limit of $\min(\max(2n,\ 256),\ 100\,000)$ iterations. When a sparse Cholesky factorization fits in half of the machine's memory, the limit is lower: the number of iterations that cost as many floating-point operations as the factorization, estimated from $n$ and the number of stored nonzeros.
+- The residual grows to a million times its best value, or is not a number (divergence).
+- The preconditioner breaks down.
+
+The run then checks the stiffness matrix for unknowns without stiffness and for bodies that the supports leave free to move. A free body is named with its free motion, such as `rotation about x`, in an `FEA_SOLVER_FREE_DOFS` error. Otherwise, when a sparse Cholesky factorization of the system fits in half of the machine's memory, the factorization solves the system and the run result carries an `FEA_SOLVER_FALLBACK_DIRECT` warning that says why conjugate gradients stopped. When it does not fit, the run fails with the stop reason (`FEA_SOLVER_STAGNATED`, `FEA_SOLVER_TOLERANCE_OUT_OF_REACH`, `FEA_SOLVER_DIVERGED` or `FEA_SOLVER_PRECONDITIONER_BREAKDOWN`) and the residual it reached.
+
 **Stress recovery.** Stress follows from the solved displacements, $\boldsymbol\sigma = \mathbf D\,\mathbf B_e\,\mathbf u_e$, at the four Gauss points of each element. The element stress is their volume-weighted average; the nodal stress extrapolates the Gauss-point values to the nodes and averages them between neighboring elements of the same material. The von Mises stress combines the components into one scalar, $\sigma_{vm} = \sqrt{\tfrac32\,\mathbf s : \mathbf s}$, where $\mathbf s$ is the deviatoric stress. The [structural physics reference](../physics/structural.md) covers the other structural procedures.
 
 ## Solution

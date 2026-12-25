@@ -85,6 +85,7 @@ pub(in crate::cdt::volume_sliver) fn quality(
     topology: &DelaunayVolumeTopology,
 ) -> DelaunayVolumeQuality {
     let metric = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

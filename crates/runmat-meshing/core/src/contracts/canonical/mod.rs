@@ -17,6 +17,7 @@ mod error;
 mod evidence;
 mod failure;
 mod identity;
+mod boundary_layers;
 mod lineage;
 mod manifest;
 mod metric;
@@ -44,6 +45,7 @@ pub use artifact_types::{
     TETRAHEDRON_MIDSIDE_EDGE_CORNERS,
 };
 pub use authoring::MeshDefinition;
+pub use boundary_layers::{validate_boundary_layers, MeshBoundaryLayerControl};
 pub use cancellation::{CancellationPolicy, MeshingCancellationSignal, NeverCancelled};
 pub use chunk::{
     build_chunked_stage_payload, build_chunked_stage_payload_with_cancellation,
@@ -85,7 +87,12 @@ pub use manifest::{
 };
 pub use metric::{
     MetricCombinationRule, MetricContribution, MetricContributionScope, MetricFieldRequest,
-    MetricSourceKind, MetricTensor3,
+    MetricSourceKind, MetricTensor3, MetricWallLayer, MAXIMUM_WALL_LAYERS,
+    MAXIMUM_WALL_LAYER_GROWTH,
+};
+pub use request::{
+    validate_non_orthogonality_cap, FLOW_NON_ORTHOGONALITY_CAP_DEGREES,
+    MAXIMUM_NON_ORTHOGONALITY_CAP_DEGREES, MINIMUM_NON_ORTHOGONALITY_CAP_DEGREES,
 };
 pub use request::{
     AlgorithmVersionSet, CurveQualityTargets, ElementOrder, MeshDimension,

@@ -39,18 +39,21 @@ pub(super) fn lower(
         };
         match kind {
             FeaModelDefinitionKind::Load => {
-                if is_applied_load(statements) {
-                    if let Some((signal, excitation)) =
-                        load(declaration, bound, name, statements, diagnostics)
-                    {
-                        match signal {
-                            LoweredLoadSignal::Concrete(signal) => signals.push(*signal),
-                            LoweredLoadSignal::Parameterized(signal) => {
-                                parameterized_signals.push(*signal)
-                            }
+                let lowered = if is_applied_load(statements) {
+                    load(declaration, bound, name, statements, diagnostics)
+                } else if is_structural_pressure_block(statements) {
+                    structural_pressure_block(declaration, bound, name, statements, diagnostics)
+                } else {
+                    None
+                };
+                if let Some((signal, excitation)) = lowered {
+                    match signal {
+                        LoweredLoadSignal::Concrete(signal) => signals.push(*signal),
+                        LoweredLoadSignal::Parameterized(signal) => {
+                            parameterized_signals.push(*signal)
                         }
-                        excitations.push(excitation);
                     }
+                    excitations.push(excitation);
                 }
             }
             FeaModelDefinitionKind::LoadCase => {
@@ -334,6 +337,42 @@ fn is_applied_load(statements: &[crate::CheckedFeaStatement]) -> bool {
     )
 }
 
+/// `load <name> { structural.pressure { target = …  value = … } }`: the block form of
+/// `pressure on <target> = <value>`. Both forms lower to the same pressure excitation, so the
+/// structural load compiler applies, integrates and reports either one.
+pub(super) fn is_structural_pressure_block(statements: &[crate::CheckedFeaStatement]) -> bool {
+    matches!(
+        statements,
+        [crate::CheckedFeaStatement {
+            kind: CheckedFeaStatementKind::Block { header, .. },
+            ..
+        }] if header.trim() == "structural.pressure"
+    )
+}
+
+fn structural_pressure_block(
+    declaration: &CheckedFeaDeclaration,
+    bound: &BoundFeaProgram,
+    name: &str,
+    statements: &[crate::CheckedFeaStatement],
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) -> Option<(LoweredLoadSignal, AuthoredExcitation)> {
+    let (_, body) = sole_kind_block(declaration, statements, "load", diagnostics)?;
+    validate_assignments(declaration, body, &["target", "value"], diagnostics);
+    let target = required_assignment(declaration, body, "target", diagnostics)?;
+    let value = required_assignment(declaration, body, "value", diagnostics)?;
+    applied_load(
+        declaration,
+        bound,
+        name,
+        "pressure",
+        target,
+        value,
+        statements[0].span,
+        diagnostics,
+    )
+}
+
 fn load(
     declaration: &CheckedFeaDeclaration,
     bound: &BoundFeaProgram,
@@ -364,7 +403,30 @@ fn load(
         );
         return None;
     };
-    let (kind, quantity) = kind_policy(declaration, kind, statement.span, diagnostics)?;
+    applied_load(
+        declaration,
+        bound,
+        name,
+        kind,
+        target,
+        value,
+        statement.span,
+        diagnostics,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn applied_load(
+    declaration: &CheckedFeaDeclaration,
+    bound: &BoundFeaProgram,
+    name: &str,
+    kind: &str,
+    target: &CheckedExpression,
+    value: &CheckedExpression,
+    span: runmat_types::Span,
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) -> Option<(LoweredLoadSignal, AuthoredExcitation)> {
+    let (kind, quantity) = kind_policy(declaration, kind, span, diagnostics)?;
     // `heat_generation on <solid> = <W>` is a total heat rate, distributed uniformly over the
     // region's meshed volume when the study compiles; W/m^3 stays a density.
     let total_heat_rate = kind == AuthoredExcitationKind::HeatGeneration

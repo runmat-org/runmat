@@ -105,6 +105,42 @@ pub(super) fn admit_root(
     })
 }
 
+/// Assesses the default study's check-time estimate against the memory this machine budgets a
+/// run, before any mesh. A study above the budget is refused with a typed capacity error that
+/// states what it needs, the budget, how it was derived and a coarser mesh estimated to fit. A
+/// study within the budget but above the memory free now runs; its heads-up is logged as a
+/// warning (hosts show it from the execution choices before Run). A study without an estimate, or
+/// a machine whose memory cannot be read, is not refused here; execution admits the exact plan
+/// again after meshing.
+pub(super) fn refuse_unfit_memory(
+    source: &runmat_core::CheckedFeaSessionSource,
+) -> Result<(), super::FeaExecutionError> {
+    let Some(budget) = crate::machine_capacity::run_memory_budget() else {
+        return Ok(());
+    };
+    match source.fea_memory_assessment(&budget)? {
+        runmat_core::FeaMemoryAssessment::Fits => Ok(()),
+        runmat_core::FeaMemoryAssessment::HeadsUp(heads_up) => {
+            tracing::warn!(
+                code = runmat_core::MEMORY_HEADS_UP_CODE,
+                required_bytes = heads_up.required_bytes,
+                free_bytes = heads_up.free_bytes,
+                budget_bytes = heads_up.budget.admitted_bytes,
+                "{}",
+                heads_up.message()
+            );
+            Ok(())
+        }
+        runmat_core::FeaMemoryAssessment::Refused(refusal) => Err(refusal
+            .operation_error(
+                "fea.run_study",
+                "1",
+                &runmat_runtime::operations::OperationContext::new(None, None),
+            )
+            .into()),
+    }
+}
+
 /// A root admitted to run: its scope, the options frozen to its allocation and its run id.
 pub(super) struct AdmittedRoot {
     pub scope: FeaRunScope,

@@ -1,12 +1,16 @@
 [package]
 name = "runmat-aot"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "RunMat native AOT archive, target, and system-link orchestration"
-homepage = "https://runmat.com"
+description = "Links compiled RunMat programs with the RunMat runtime archive into standalone native executables"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/compile"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-aot"
+keywords = ["runmat", "matlab", "aot", "compiler", "linker"]
+categories = ["compilers", "development-tools::build-utils"]
 build = "build.rs"
 
 [dependencies]

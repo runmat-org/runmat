@@ -3,6 +3,7 @@ use crate::cdt::{DelaunayVolumeMeshOptions, DelaunayVolumeQualityOptions};
 use runmat_meshing_size::metric::{MetricCombinationRule, MetricFieldRequest, MetricTensor3};
 pub(in crate::cdt) fn metric_request() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

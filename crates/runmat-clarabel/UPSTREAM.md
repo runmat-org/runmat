@@ -2,7 +2,7 @@
 
 This publishable `runmat-clarabel` package retains Clarabel.rs's source layout,
 numerical implementations, upstream authors and Apache-2.0 license. The RunMat
-package version is 0.7.1; the numerical upstream release is **Clarabel 0.11.1**.
+package version follows RunMat releases; the numerical upstream release is **Clarabel 0.11.1**.
 The original solver banner/version remains 0.11.1, not the RunMat package version.
 
 Upstream: https://github.com/oxfordcontrol/Clarabel.rs/tree/v0.11.1

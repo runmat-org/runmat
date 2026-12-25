@@ -272,15 +272,13 @@ pub(super) fn lock_change(
     })
 }
 
-/// The ECO lines a run selected: its `changes` value holds Outline node ids
-/// (`eco:<line>`, `eco-back:<line>`), as a list or as one text with the ids separated by
-/// commas (an agent's proposal gives each field one text). Line ids hold no commas.
-fn selected_lines(values: &serde_json::Map<String, Value>, prefix: &str) -> BTreeSet<String> {
-    strings(values.get("changes"))
+/// Checklist fields accept a list or one comma-separated string. Row ids hold no commas.
+fn selected_lines(changes: &[String]) -> impl Iterator<Item = &str> {
+    changes
         .iter()
         .flat_map(|text| text.split(','))
-        .filter_map(|id| id.trim().strip_prefix(prefix).map(str::to_owned))
-        .collect()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
 }
 
 pub(super) fn strings(v: Option<&Value>) -> Vec<String> {
@@ -363,7 +361,11 @@ fn update_board(project: &Project, request: &EditRequest) -> Result<EditOutput, 
     let board = project.board().expect("read");
     let run = EcoSettings::from_values(&request.values);
     let (plan, _) = plans(project, board, Some(&run));
-    let selected = selected_lines(&request.values, "eco:");
+    // An explicit checklist can be narrower than the current Outline selection.
+    let checklist = request.values.get("changes").map(|v| strings(Some(v)));
+    let selected = selected_lines(checklist.as_deref().unwrap_or(&request.selection))
+        .map(|id| id.strip_prefix("eco:").unwrap_or(id).to_owned())
+        .collect();
     refuse(&plan, board, &selected)?;
     let options = ApplyOptions {
         remove_orphaned_copper: flag(&request.values, "remove_orphaned_copper", false),
@@ -458,7 +460,9 @@ fn update_schematic(project: &Project, request: &EditRequest) -> Result<EditOutp
     let layout = project.layout_or_err()?;
     let board = project.board().expect("read");
     let plan = eco::back_annotate(&project.schematic(), board, &board.sync.options);
-    let selected = selected_lines(&request.values, "eco-back:");
+    let selected = selected_lines(&strings(request.values.get("changes")))
+        .filter_map(|id| id.strip_prefix("eco-back:").map(str::to_owned))
+        .collect();
     refuse(&plan, board, &selected)?;
     let mut design = project.design.clone();
     let mut lock = project.lock.clone();

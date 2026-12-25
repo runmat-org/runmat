@@ -448,6 +448,8 @@ mod tests {
                 continuity_relative: 0.0,
                 flux_constitutive_relative: 0.0,
             },
+            turbulence: None,
+            convection_factors: None,
         };
         let counts = [2, 2, 7, 2, 7, 7];
         let entity_counts = RecoveredFieldEntityCounts {

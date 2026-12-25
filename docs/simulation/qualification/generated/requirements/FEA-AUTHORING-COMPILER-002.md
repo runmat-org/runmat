@@ -168,7 +168,7 @@ Evidence kind: SemanticRealization. Criterion: The compiler requests imported sy
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:modules]::compiler_rejects_imports_outside_the_declared_source_root` (crates/runmat-analysis/language/tests/modules.rs:109) - An import that escapes the declared source root is rejected with fea.module.invalid_path; cycle and digest retention are covered by sibling tests. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:modules]::compiler_rejects_imports_outside_the_declared_source_root` (crates/runmat-analysis/language/tests/modules.rs:206) - An import that escapes the declared source root is rejected with fea.module.invalid_path; cycle and digest retention are covered by sibling tests. |
 
 ## binding_pass
 
@@ -192,7 +192,7 @@ Evidence kind: SemanticRealization. Criterion: Each geometry declaration becomes
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::constructed_and_derived_geometry_lower_parameterized_feature_graphs` (crates/runmat-analysis/language/tests/programs.rs:589) - Constructed and derived geometry lower parameterized feature graphs.<br>`runmat-analysis-language[test:programs]::generated_geometry_freezes_function_provenance_and_typed_arguments` (crates/runmat-analysis/language/tests/programs.rs:667) - Generated geometry freezes imported-function provenance and typed arguments; constructed, derived and file-import lowering are other cases. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::constructed_and_derived_geometry_lower_parameterized_feature_graphs` (crates/runmat-analysis/language/tests/programs.rs:606) - Constructed and derived geometry lower parameterized feature graphs.<br>`runmat-analysis-language[test:programs]::generated_geometry_freezes_function_provenance_and_typed_arguments` (crates/runmat-analysis/language/tests/programs.rs:684) - Generated geometry freezes imported-function provenance and typed arguments; constructed, derived and file-import lowering are other cases. |
 
 ## physical_lowering
 
@@ -200,7 +200,7 @@ Evidence kind: SemanticRealization. Criterion: Materials, assignments, constrain
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::material_lowering_rejects_unknown_members_instead_of_dropping_them` (crates/runmat-analysis/language/tests/programs.rs:255) - Material lowering rejects unknown members instead of dropping them; loads, constraints, interfaces and signals lowering are not covered here. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:programs]::material_lowering_rejects_unknown_members_instead_of_dropping_them` (crates/runmat-analysis/language/tests/programs.rs:260) - Material lowering rejects unknown members instead of dropping them; loads, constraints, interfaces and signals lowering are not covered here. |
 
 ## study_and_sweep_lowering
 
@@ -208,7 +208,7 @@ Evidence kind: SemanticRealization. Criterion: The compiler binds model paramete
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::study_rejects_mesh_lineage_mismatch_and_out_of_bounds_model_constants` (crates/runmat-analysis/language/tests/studies.rs:299) - Mesh-lineage mismatch and out-of-bounds model constants are rejected when a study binds geometry and mesh; sweep lowering is covered elsewhere. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::study_rejects_mesh_lineage_mismatch_and_out_of_bounds_model_constants` (crates/runmat-analysis/language/tests/studies.rs:297) - Mesh-lineage mismatch and out-of-bounds model constants are rejected when a study binds geometry and mesh; sweep lowering is covered elsewhere. |
 
 ## output_lowering
 

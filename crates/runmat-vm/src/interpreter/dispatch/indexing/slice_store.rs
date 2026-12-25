@@ -60,20 +60,27 @@ pub(super) async fn dispatch(
             ))?;
             let base = match base {
                 Value::Tensor(empty)
-                    if !delete && empty.shape() == [0, 0] && matches!(rhs, Value::Cell(_)) =>
+                    if !delete
+                        && empty.shape() == [0, 0]
+                        && empty.numeric_dtype() == runmat_value::NumericDType::F64
+                        && matches!(rhs, Value::Cell(_)) =>
                 {
                     Value::Cell(runmat_value::CellArray::new(Vec::new(), 0, 0).map_err(
                         |error| crate::interpreter::errors::mex("ShapeMismatch", &error),
                     )?)
                 }
                 Value::Bool(flag) => Value::LogicalArray(
-                    runmat_value::LogicalArray::new(vec![u8::from(flag)], vec![1usize, 1usize])
-                        .map_err(|error| {
-                            crate::interpreter::errors::mex("ShapeMismatch", &error)
-                        })?,
+                    runmat_runtime::indexing::value::logical_scalar_array_in_context(
+                        Some(runtime),
+                        flag,
+                    )?,
                 ),
                 Value::Complex(re, im) => Value::ComplexTensor(
-                    runmat_runtime::indexing::value::complex_scalar_tensor(re, im)?,
+                    runmat_runtime::indexing::value::complex_scalar_tensor_in_context(
+                        Some(runtime),
+                        re,
+                        im,
+                    )?,
                 ),
                 value @ (Value::Num(_) | Value::Int(_)) => Value::Tensor(
                     runmat_runtime::indexing::value::numeric_scalar_tensor_in_context(

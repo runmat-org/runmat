@@ -365,6 +365,20 @@
           "target": "MeshingRequest.size_controls",
           "validation": "validate_size_controls and resolved canonical request validation"
         },
+        "boundary_layers": {
+          "default": "empty wall-layer control list",
+          "target": "MeshingRequest.boundary_layers, resolved to MeshingRequest.metric.wall_layers per face",
+          "validation": "validate_boundary_layers, MetricWallLayer::validate and resolved canonical request validation",
+          "positive_coverage": "language.tests.mesh_size_controls.boundary_layer_blocks_lower_to_ordered_face_controls_with_a_default_growth",
+          "negative_coverage": "language.tests.mesh_size_controls.boundary_layer_blocks_reject_non_face_regions_bad_values_and_conflicts"
+        },
+        "maximum_non_orthogonality_degrees": {
+          "default": "None, except 70 degrees on a solid mesh used by a fluid, conjugate heat transfer or fluid-structure interaction study",
+          "target": "MeshingRequest.quality.volume.maximum_non_orthogonality_degrees, the volume mesher's non-orthogonality repair target",
+          "validation": "validate_non_orthogonality_cap: 45 to 89 degrees",
+          "positive_coverage": "language.tests.mesh_size_controls.maximum_non_orthogonality_lowers_to_the_volume_cap",
+          "negative_coverage": "language.tests.mesh_size_controls.maximum_non_orthogonality_outside_45_to_89_degrees_is_rejected"
+        },
         "cancellation": {
           "disposition": "execution_policy",
           "identity": "physical attempt identity"

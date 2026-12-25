@@ -8,7 +8,7 @@ Evidence kind: PhysicalBalance. Criterion: Evaluate one original oriented owner-
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| incompressible_laminar_steady | canonical_tetrahedra | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::physics::cfd::canonical::tests::affine_skew_face_velocity_and_nonzero_convection_are_consistent` (crates/runmat-analysis/fea/src/physics/cfd/canonical/tests.rs:94) - Independent affine skew-face flux and integrated nonzero advection; no general nonlinear field-convergence credit. |
+| incompressible_laminar_steady | canonical_tetrahedra | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::physics::cfd::canonical::tests::affine_skew_face_velocity_and_nonzero_convection_are_consistent` (crates/runmat-analysis/fea/src/physics/cfd/canonical/tests.rs:75) - Independent affine skew-face flux and integrated nonzero advection; no general nonlinear field-convergence credit. |
 | incompressible_laminar_transient | canonical_tetrahedra | numerical_kernel | OPEN |  |
 | incompressible_laminar_steady | canonical_tetrahedra | native_process | OPEN |  |
 | incompressible_laminar_transient | canonical_tetrahedra | native_process | OPEN |  |

@@ -55,6 +55,9 @@ echo "Setting bindings/ts package version to ${VERSION}..."
   npm version "$VERSION" --no-git-tag-version --allow-same-version
 )
 
+echo "Refreshing the docs/simulation copies the analysis crates publish..."
+python3 scripts/distribution/sync-analysis-crate-docs.py
+
 node scripts/verify-release-version.mjs "$VERSION"
 cargo check -q --locked
 
