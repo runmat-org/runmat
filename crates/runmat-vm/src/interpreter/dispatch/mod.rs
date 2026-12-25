@@ -632,7 +632,10 @@ impl SequenceState {
             }
             windows.push((*slot, window));
         }
-        windows.sort_unstable_by_key(|(_, window)| std::cmp::Reverse(window.start));
+        // An empty expansion shares its start with the next argument.
+        // Extract the populated range first so the overlap check sees
+        // the empty range ending exactly at that boundary.
+        windows.sort_unstable_by_key(|(_, window)| std::cmp::Reverse((window.start, window.len)));
         for pair in windows.windows(2) {
             let later = pair[0].1;
             let earlier = pair[1].1;

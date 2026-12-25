@@ -9,6 +9,9 @@ fn nd_cell_expansion_uses_shared_selector_semantics_in_calls_and_aggregates() {
         assert(isequal([C{2,:}], [2 4 6 8]));
         assert(isequal(C{2,2,2,1}, 8));
         assert(isequal(pair(C{1,1,1}, C{2,2,2}), [1 8]));
+        E = {};
+        assert(isequal(pair(E{:}, C{1,1,:}, E{:}), [1 5]));
+        assert(isequal(horzcat(E{:}, C{1,1,:}, E{:}, E{:}, C{2,2,:}), [1 5 4 8]));
         function result = pair(a,b)
           result = [a b];
         end";
