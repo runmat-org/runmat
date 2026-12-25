@@ -743,6 +743,13 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let exported = match exported_files(&result) {
+        Ok(files) => files,
+        Err(e) => {
+            tell!(io, "{e}");
+            return ExitCode::FAILURE;
+        }
+    };
     // A fabrication set goes to its settings' folder beside the board unless --out names one.
     let out = out.unwrap_or_else(|| match result["fabrication"]["folder"].as_str() {
         Some(folder) => file.parent().unwrap_or(Path::new(".")).join(folder),
@@ -763,12 +770,8 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
         tell!(io, "{}: {e}", out.display());
         return ExitCode::FAILURE;
     }
-    for f in result["files"].as_array().into_iter().flatten() {
-        let name = f["name"].as_str().unwrap_or("export");
-        let written = exported_bytes(f).and_then(|bytes| {
-            write_under(&out, Path::new(name), &bytes).map_err(|e| e.to_string())
-        });
-        let path = match written {
+    for (name, bytes) in exported {
+        let path = match write_under(&out, Path::new(name), &bytes) {
             Ok(path) => path,
             Err(e) => {
                 tell!(io, "{name}: {e}");
@@ -781,6 +784,20 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
         tell!(io, "note: {}", n.as_str().unwrap_or(""));
     }
     ExitCode::SUCCESS
+}
+
+/// The name and bytes of every exported file, before the first is written.
+fn exported_files(result: &Value) -> Result<Vec<(&str, Vec<u8>)>, String> {
+    let files = result["files"].as_array().into_iter().flatten();
+    files
+        .map(|file| {
+            let name = file["name"].as_str().unwrap_or("export");
+            match exported_bytes(file) {
+                Ok(bytes) => Ok((name, bytes)),
+                Err(e) => Err(format!("{name}: {e}")),
+            }
+        })
+        .collect()
 }
 
 /// The bytes of one exported file. A file whose content is missing or damaged is an error, and
@@ -799,8 +816,23 @@ fn exported_bytes(file: &Value) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod export_tests {
-    use super::exported_bytes;
+    use super::{exported_bytes, exported_files};
     use serde_json::json;
+
+    #[test]
+    fn a_damaged_file_stops_the_export_before_any_is_written() {
+        let whole = json!({ "name": "a.step", "content": "solid" });
+        let damaged = json!({ "name": "b.stl", "encoding": "base64", "content": "A*" });
+        assert_eq!(
+            exported_files(&json!({ "files": [whole] })),
+            Ok(vec![("a.step", b"solid".to_vec())])
+        );
+        let error = exported_files(&json!({ "files": [whole, damaged] })).unwrap_err();
+        assert!(
+            error.starts_with("b.stl: ") && error.contains("damaged"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn a_damaged_export_is_an_error_and_not_an_empty_file() {
