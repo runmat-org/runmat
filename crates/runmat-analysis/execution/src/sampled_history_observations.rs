@@ -7,15 +7,18 @@ use crate::{
     import_observation_assembly, import_observation_history_checkpoint_task,
     import_observation_history_finalization_task, import_observation_partition_contribution,
     import_reduced_observation, prepare_analysis_objects, prepare_observation_assembly,
-    prepare_observation_fanout, prepare_observation_history_checkpoint_task,
-    prepare_observation_history_finalization_task, prepare_observation_reduction,
-    AnalysisBridgeError, AnalysisBridgeResult, AnalysisHostWorkload, AnalysisOutputPolicy,
-    ImportedObservationHistoryCheckpointTask, ImportedObservationHistoryFinalization,
-    ImportedObservationPartitionContribution, ImportedObservations, ImportedReducedObservation,
-    ObservationAssemblyPreparation, ObservationHistoryCheckpointPreparation,
-    ObservationHistoryFinalizationPreparation, ObservationHistoryFinalizationSource,
-    ObservationPreparation, ObservationReductionPreparation, PreparedAnalysisObjects,
-    PreparedObservationPartition,
+    prepare_observation_history_checkpoint_task, prepare_observation_history_finalization_task,
+    prepare_observation_reduction, AnalysisBridgeError, AnalysisBridgeResult, AnalysisHostWorkload,
+    AnalysisOutputPolicy, ImportedObservationHistoryCheckpointTask,
+    ImportedObservationHistoryFinalization, ImportedObservationPartitionContribution,
+    ImportedObservations, ImportedReducedObservation, ObservationAssemblyPreparation,
+    ObservationHistoryCheckpointPreparation, ObservationHistoryFinalizationPreparation,
+    ObservationHistoryFinalizationSource, ObservationPreparation, ObservationReductionPreparation,
+    PreparedAnalysisObjects, PreparedObservationPartition,
+};
+use crate::{
+    observation_evaluation::{admit_history_observation, ThermalHistoryAdmission},
+    observation_partition::prepare_admitted_observation_fanout,
 };
 use runmat_analysis_core::{ObservationId, ObservationRequest, ProcedureStep};
 use runmat_analysis_fea::{
@@ -77,6 +80,8 @@ fn is_history(step: &ProcedureStep, id: &ObservationId) -> bool {
 
 #[derive(Default)]
 pub(crate) struct SampledHistoryWorkflow {
+    /// Checks of the complete history that hold for each of its samples.
+    admission: Option<ThermalHistoryAdmission>,
     sample_ordinal: usize,
     prepared_sample: Option<usize>,
     source_request: Option<ObservationEvaluationRequest>,
@@ -289,20 +294,26 @@ impl SampledHistoryWorkflow {
         let policy = context.output_policy();
         let (preparation, coordinate) =
             context.observation_preparation(source, self.sample_ordinal)?;
-        let fanout = prepare_observation_fanout(source, preparation, coordinate, None)?;
-        // A volume-mesh admission resolved its plan from this same catalog; reuse it.
-        let catalog = match &fanout.volume_mesh {
-            Some(authority) => authority.catalog().clone(),
-            None => context.field_catalog()?,
-        };
-        let catalog_objects = prepare_analysis_objects(
-            Kind::ObservationFieldCatalog,
-            catalog.identity(),
-            &catalog.canonical_bytes()?,
-            policy.chunk_bytes(),
-            ObjectNamespace::InputValue,
-            policy.inventory_limits(),
-        )?;
+        let admitted = admit_history_observation(&preparation, &mut self.admission)?;
+        let fanout =
+            prepare_admitted_observation_fanout(source, preparation, admitted, coordinate, None)?;
+        // The samples of a history read one catalog; a sample with equal objects keeps it.
+        if self.catalog_objects.as_ref() != Some(&fanout.source_catalog) {
+            // A volume-mesh admission resolved its plan from this same catalog; reuse it.
+            let catalog = match &fanout.volume_mesh {
+                Some(authority) => authority.catalog().clone(),
+                None => context.field_catalog()?,
+            };
+            self.catalog_objects = Some(prepare_analysis_objects(
+                Kind::ObservationFieldCatalog,
+                catalog.identity(),
+                &catalog.canonical_bytes()?,
+                policy.chunk_bytes(),
+                ObjectNamespace::InputValue,
+                policy.inventory_limits(),
+            )?);
+            self.catalog = Some(catalog);
+        }
         self.plans = fanout
             .partitions
             .iter()
@@ -317,8 +328,6 @@ impl SampledHistoryWorkflow {
         self.source_request = Some(fanout.source_request);
         self.volume_mesh = fanout.volume_mesh;
         self.prepared_sample = Some(self.sample_ordinal);
-        self.catalog = Some(catalog);
-        self.catalog_objects = Some(catalog_objects);
         Ok(())
     }
 

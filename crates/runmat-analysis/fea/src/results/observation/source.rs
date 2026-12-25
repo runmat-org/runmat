@@ -94,7 +94,10 @@ pub(super) use thermal::ThermalFieldSourceAuthority;
 mod sampled;
 mod volume_mesh;
 pub(crate) use sampled::validate_sampled_authority;
-pub use thermal::resources::thermal_source_validation_resident_bytes;
+pub(in crate::results::observation) use thermal::resources::require_no_face_topology;
+pub use thermal::resources::{
+    thermal_history_validation_resident_bytes, thermal_source_validation_resident_bytes,
+};
 pub(crate) use volume_mesh::validate_volume_mesh_authority;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,7 +233,7 @@ impl ObservationFieldSelection {
         Self::thermal_validated_metadata(manifest, projection_digest, sample_ordinal, selected)
     }
 
-    fn thermal_validated_metadata(
+    pub(in crate::results::observation) fn thermal_validated_metadata(
         manifest: &ThermalSolverResultManifest,
         projection_digest: Digest,
         sample_ordinal: usize,

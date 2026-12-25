@@ -45,14 +45,14 @@ pub use topology::resources::{
 pub use topology::structural_observation_derivation_work_upper_bound;
 
 pub use source::{
-    thermal_source_validation_resident_bytes, ObservationFieldSelection,
-    ObservationFieldSelectionIdentity, ObservationFieldSource,
+    thermal_history_validation_resident_bytes, thermal_source_validation_resident_bytes,
+    ObservationFieldSelection, ObservationFieldSelectionIdentity, ObservationFieldSource,
 };
 
 pub(crate) use acceleration::governed_extrema_device_resident_bytes;
 pub use catalog::{
     ObservationFieldCatalog, ObservationFieldCatalogSource, ObservationSelectionCoordinate,
-    VolumeMeshObservationAuthority,
+    ThermalObservationAuthority, VolumeMeshObservationAuthority,
 };
 pub(crate) use contract::OBSERVATION_LIMITS;
 

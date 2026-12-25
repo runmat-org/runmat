@@ -112,5 +112,6 @@ pub(super) fn admit_sampled(
         mesh: Some(mesh),
         accelerator_requests: Vec::new(),
         volume_mesh: None,
+        source_workspace: ObservationPartitionSourceWorkspace::InputEnvelope,
     })
 }

@@ -78,5 +78,6 @@ pub(super) fn admit_volume_mesh(
         mesh: Some(mesh),
         accelerator_requests: Vec::new(),
         volume_mesh: Some(authority),
+        source_workspace: ObservationPartitionSourceWorkspace::InputEnvelope,
     })
 }

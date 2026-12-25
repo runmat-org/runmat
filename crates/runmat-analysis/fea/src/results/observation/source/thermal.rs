@@ -89,6 +89,10 @@ impl<'a> ThermalFieldSourceAuthority<'a> {
         self.construction_resident_bytes
     }
 
+    pub(in crate::results::observation) fn projection_digest(&self) -> Digest {
+        self.projection.projection_digest
+    }
+
     pub(in crate::results::observation) fn selection(
         &self,
         ordinal: usize,

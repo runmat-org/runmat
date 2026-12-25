@@ -170,6 +170,16 @@ pub fn prepare_observation_fanout(
     event_attribution: Option<ObservationEventAttribution>,
 ) -> AnalysisBridgeResult<PreparedObservationFanout> {
     let admitted = admit_observation(&preparation)?;
+    prepare_admitted_observation_fanout(source, preparation, admitted, sample, event_attribution)
+}
+
+pub(crate) fn prepare_admitted_observation_fanout(
+    source: &impl CacheImport,
+    preparation: ObservationPreparation,
+    admitted: AdmittedObservation,
+    sample: RecoveredFieldSample,
+    event_attribution: Option<ObservationEventAttribution>,
+) -> AnalysisBridgeResult<PreparedObservationFanout> {
     if let Some(attribution) = event_attribution {
         attribution
             .validate()
@@ -321,7 +331,7 @@ pub fn prepare_observation_fanout(
         ObjectNamespace::InputValue,
         preparation.inventory_limits,
     )?;
-    let source_workspace = observation_partition_source_workspace(&preparation, &admitted)?;
+    let source_workspace = admitted.source_workspace;
     let prepared = fan_out(
         local_execution,
         &imported,
@@ -651,34 +661,6 @@ pub fn import_reduced_observation(
         objects,
         producer: prepared.host.workload.identity,
     })
-}
-
-/// Worker storage of the partition's source, read by the same law the worker re-derives.
-fn observation_partition_source_workspace(
-    preparation: &ObservationPreparation,
-    admitted: &AdmittedObservation,
-) -> AnalysisBridgeResult<ObservationPartitionSourceWorkspace> {
-    match (
-        &admitted.workload,
-        &preparation.source,
-        admitted.mesh.as_ref(),
-    ) {
-        (
-            super::observation_source::AdmittedObservationWorkload::Thermal(workload),
-            crate::ObservationPublishedSource::Thermal { manifest, .. },
-            Some(mesh),
-        ) => ObservationPartitionSourceWorkspace::thermal(
-            workload,
-            manifest,
-            &admitted.request.plan,
-            mesh,
-        )
-        .map_err(|error| AnalysisBridgeError::Invalid(error.to_string())),
-        (super::observation_source::AdmittedObservationWorkload::Thermal(_), _, _) => Err(
-            AnalysisBridgeError::Identity("thermal observation requires its manifest and mesh"),
-        ),
-        _ => Ok(ObservationPartitionSourceWorkspace::InputEnvelope),
-    }
 }
 
 struct PartitionWork {

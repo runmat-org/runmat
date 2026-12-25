@@ -85,6 +85,23 @@ impl ObservationPartitionSourceWorkspace {
         .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))
     }
 
+    /// [`Self::thermal`] for every sample of one history. Each sample's plan is checked when
+    /// its fields are selected.
+    pub fn thermal_history(
+        workload: &crate::execution::ThermalWorkload,
+        manifest: &crate::execution::ThermalSolverResultManifest,
+        mesh: &runmat_meshing_core::SolverMeshArtifact,
+    ) -> Result<Self, ResourcePlanningError> {
+        crate::results::observation::thermal_history_validation_resident_bytes(
+            workload,
+            manifest,
+            mesh,
+            u64::MAX,
+        )
+        .map(Self::Counted)
+        .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))
+    }
+
     fn resident_bytes(
         self,
         inputs: &PreparedInputResourceFacts,

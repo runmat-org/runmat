@@ -74,11 +74,28 @@ pub fn thermal_source_validation_resident_bytes(
     mesh: &SolverMeshArtifact,
     maximum_resident_bytes: u64,
 ) -> AnalysisExecutionResult<u64> {
-    // Thermal sources publish node and element fields; a face topology is never derived.
+    require_no_face_topology(plan)?;
+    thermal_history_validation_resident_bytes(workload, manifest, mesh, maximum_resident_bytes)
+}
+
+/// Thermal sources publish node and element fields; a face topology is never derived.
+pub(in crate::results::observation) fn require_no_face_topology(
+    plan: &crate::results::observation::ResolvedObservationPlan,
+) -> AnalysisExecutionResult<()> {
     if crate::results::observation::distributed::source_selection::observation_topology_faces(plan)
     {
         return Err(invalid("thermal observations select no faces or cells"));
     }
+    Ok(())
+}
+
+/// [`thermal_source_validation_resident_bytes`] of every plan without a face topology.
+pub fn thermal_history_validation_resident_bytes(
+    workload: &ThermalWorkload,
+    manifest: &ThermalSolverResultManifest,
+    mesh: &SolverMeshArtifact,
+    maximum_resident_bytes: u64,
+) -> AnalysisExecutionResult<u64> {
     let construction =
         construction_resident_bytes_admitted(workload, manifest, mesh, maximum_resident_bytes)?;
     let derivation =

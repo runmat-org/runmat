@@ -15,8 +15,10 @@ use crate::results::field::RecoveredFieldArtifactManifest;
 mod entry_history;
 mod sampled;
 mod selection;
+mod thermal_admission;
 mod volume_mesh;
 pub use selection::ObservationSelectionCoordinate;
+pub use thermal_admission::ThermalObservationAuthority;
 pub use volume_mesh::VolumeMeshObservationAuthority;
 
 const PREFIX: &[u8] = b"runmat-observation-field-catalog/v1\0";

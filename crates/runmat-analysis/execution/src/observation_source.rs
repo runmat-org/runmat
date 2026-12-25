@@ -111,6 +111,7 @@ impl ObservationWorkloadSource {
     }
 }
 
+#[derive(Clone)]
 pub(crate) enum AdmittedObservationWorkload {
     Linear(StructuralLinearWorkload),
     NonlinearSolid(Box<NonlinearSolidWorkload>),

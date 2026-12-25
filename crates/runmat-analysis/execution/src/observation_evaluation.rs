@@ -3,6 +3,7 @@ use runmat_analysis_fea::execution::{
     AnalysisNumericalObjectKind, AnalysisWorkKind, FieldRecoveryRequest, FieldRecoverySource,
     ObservationEvaluationRequest, SequenceIdentity, StepIdentity, ThermalSolverResultManifest,
 };
+use runmat_analysis_fea::planning::resource::ObservationPartitionSourceWorkspace;
 use runmat_analysis_fea::results::field::StructuralRecoveredFieldTopology;
 use runmat_analysis_fea::results::observation::{
     resolve_structural_observation_plan, ObservationArtifactManifest, ObservationFieldCatalog,
@@ -100,6 +101,8 @@ pub(crate) struct AdmittedObservation {
     /// The sealed catalog/plan pair of a volume-mesh source, carried to publication.
     pub volume_mesh:
         Option<runmat_analysis_fea::results::observation::VolumeMeshObservationAuthority>,
+    /// Worker storage of the source, read by the same law the worker re-derives.
+    pub source_workspace: ObservationPartitionSourceWorkspace,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +111,22 @@ pub struct ImportedObservations {
     pub catalog_objects: ImportedAnalysisPartition,
     pub output: AnalysisOutputRoot,
     pub access: ArtifactAccess,
+}
+
+pub(crate) use thermal::ThermalHistoryAdmission;
+
+/// Admit one sample of a history. Checks of the complete thermal history stay in `retained`
+/// for its next sample.
+pub(crate) fn admit_history_observation(
+    preparation: &ObservationPreparation,
+    retained: &mut Option<ThermalHistoryAdmission>,
+) -> AnalysisBridgeResult<AdmittedObservation> {
+    match &preparation.source {
+        ObservationPublishedSource::Thermal { .. } => {
+            thermal::admit_thermal_retained(preparation, retained)
+        }
+        _ => admit_observation(preparation),
+    }
 }
 
 pub(crate) fn admit_observation(
@@ -301,6 +320,7 @@ fn admit_structural(
         mesh,
         accelerator_requests: preparation.accelerator_requests.clone(),
         volume_mesh: None,
+        source_workspace: ObservationPartitionSourceWorkspace::InputEnvelope,
     })
 }
 
