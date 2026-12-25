@@ -3,7 +3,7 @@
 //! A change outside the item statements (a package, a net, the sync section, an ECO's
 //! reprint) makes the session read the layout whole, with items numbered afresh. The fills
 //! depend on geometry, not on ids, so the old and new readings are compared statement by
-//! statement: an item statement whose text is in both is the same copper, and every other
+//! statement: an item statement whose text and net are in both is the same copper, and every other
 //! item, in either reading, marks its box dirty on its layers. A footprint whose package
 //! definition changed is dirty though its statement is not. A change to the outline,
 //! stack-up, regions, limits, rules or a net's class is dirty everywhere.
@@ -45,13 +45,23 @@ pub(super) fn whole_dirty(
     if !same_ground {
         return FillDirty::everywhere();
     }
-    let texts = |p: &ParsedBoard, src: &str| -> Vec<(ItemId, String)> {
+    // A track's or via's statement leaves out its net: the route around it names it.
+    let texts = |p: &ParsedBoard, b: &Board, src: &str| -> Vec<(ItemId, String)> {
+        let net = |id: &ItemId| {
+            let track = b.tracks.get(id).and_then(|t| t.net);
+            let net = track.or_else(|| b.vias.get(id).and_then(|v| v.net));
+            net.map_or("", |n| b.net_name(n))
+        };
         p.statements
             .iter()
-            .filter_map(|s| Some((s.item?, src.get(s.span.start..s.span.end)?.to_owned())))
+            .filter_map(|s| {
+                let id = s.item?;
+                let text = src.get(s.span.start..s.span.end)?;
+                Some((id, format!("{}\n{text}", net(&id))))
+            })
             .collect()
     };
-    let (old_items, new_items) = (texts(old, old_text), texts(new, new_text));
+    let (old_items, new_items) = (texts(old, ob, old_text), texts(new, nb, new_text));
     let mut count: HashMap<&str, i64> = HashMap::new();
     for (_, t) in &new_items {
         *count.entry(t.as_str()).or_default() += 1;

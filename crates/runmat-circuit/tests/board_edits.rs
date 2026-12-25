@@ -232,3 +232,24 @@ fn a_pad_added_before_another_leaves_its_missing_spokes_reported() {
     assert_eq!(missing.len(), before, "it is still there");
     assert_eq!(rows(board(&session), "min-spokes"), missing);
 }
+
+#[test]
+fn a_pour_stays_clear_of_a_via_that_a_whole_read_gives_another_net() {
+    let (mut session, mut files) = open_project("io/io", |t| t);
+    let via = "            { id = 61, at = [16, 25] mm, size = 0.5 mm, drill = 0.25 mm },\n";
+    let text = files[LAYOUT].replacen(via, "", 1);
+    let ground = "            { id = 192, at = [20, 23] mm";
+    let given = text.replacen(ground, &format!("{via}{ground}"), 1);
+    assert_eq!(
+        given.len(),
+        files[LAYOUT].len(),
+        "the via is among the ground net's"
+    );
+    // A package changes with it, so the layout is read whole.
+    let given = given.replacen("at = [-0.3775, 0] mm", "at = [-0.3780, 0] mm", 1);
+    files.insert(LAYOUT.into(), given);
+    recompile(&mut session, &files);
+    assert!(session.timings.whole);
+    let pours = |board: &BoardIndex| serde_json::to_value(&board.zones).unwrap();
+    assert!(pours(board(&session)) == pours(&fresh(&files)), "the pours");
+}

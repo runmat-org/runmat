@@ -247,7 +247,7 @@ fn check(session: &Session, what: &str) {
     }
 }
 
-/// `edits` random edits of `layout`, each checked. An edit the reader refuses, or reads whole, is
+/// `edits` random edits of `layout`, each checked. An edit the reader refuses is
 /// left out; every fifth goes back to an earlier text.
 fn run(files: &mut Files, layout: &str, seed: u64, edits: usize) {
     let mut random = Random(seed);
@@ -278,11 +278,16 @@ fn run(files: &mut Files, layout: &str, seed: u64, edits: usize) {
         files.insert(layout.to_owned(), text.clone());
         let out = session.compile(layout, &text, files, &options);
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
-        if session.timings.whole {
-            continue;
-        }
         done += 1;
-        check(&session, &format!("seed {seed}, edit {done} ({what})"));
+        let how = if session.timings.whole {
+            "read whole"
+        } else {
+            "patched"
+        };
+        check(
+            &session,
+            &format!("seed {seed}, edit {done} ({what}, {how})"),
+        );
         past.push(text);
     }
 }
