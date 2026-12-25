@@ -17,6 +17,25 @@ pub(super) async fn run(
     input: ThermalWorkload,
     mesh: &SolverMeshArtifact,
 ) -> CompletedThermalStudy {
+    let mut observations =
+        super::super::thermal::authored_observations(PartialAccessPolicy::ManifestAndChunks);
+    if input.procedure == runmat_analysis_fea::ThermalProcedureControl::Steady {
+        for request in &mut observations {
+            if let ObservationRequest::History(spec) = request {
+                spec.sampling = SamplingPolicy::Final;
+                spec.reduction = None;
+                *request = ObservationRequest::Field(spec.clone());
+            }
+        }
+    }
+    run_with_observations(input, mesh, observations).await
+}
+
+pub(in super::super) async fn run_with_observations(
+    input: ThermalWorkload,
+    mesh: &SolverMeshArtifact,
+    observations: Vec<ObservationRequest>,
+) -> CompletedThermalStudy {
     let mut model = input.model;
     let step = &mut model.sequence.steps[0];
     for criterion in &mut step.accuracy.criteria {
@@ -39,17 +58,7 @@ pub(super) async fn run(
         tolerance: AccuracyTolerance::Relative(0.1),
         mandatory: true,
     });
-    step.observations =
-        super::super::thermal::authored_observations(PartialAccessPolicy::ManifestAndChunks);
-    if input.procedure == runmat_analysis_fea::ThermalProcedureControl::Steady {
-        for request in &mut step.observations {
-            if let ObservationRequest::History(spec) = request {
-                spec.sampling = SamplingPolicy::Final;
-                spec.reduction = None;
-                *request = ObservationRequest::Field(spec.clone());
-            }
-        }
-    }
+    step.observations = observations;
     let ceiling = step.accuracy.resources.resident_byte_budget();
     let wall = step.accuracy.resources.maximum_wall_time_milliseconds;
     let compiled = CompiledAnalysisStudy {

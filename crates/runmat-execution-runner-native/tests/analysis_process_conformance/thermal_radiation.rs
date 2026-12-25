@@ -9,7 +9,7 @@ use runmat_meshing_core::SolverMeshArtifact;
 #[path = "thermal_radiation/fields.rs"]
 mod fields;
 #[path = "thermal_radiation/lifecycle.rs"]
-mod lifecycle;
+pub(super) mod lifecycle;
 
 pub(super) async fn run() {
     run_intervals(&[8, 16, 32]).await;

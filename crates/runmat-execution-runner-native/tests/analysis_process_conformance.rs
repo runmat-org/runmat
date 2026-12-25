@@ -118,6 +118,8 @@ mod thermal;
 mod thermal_prestress;
 #[path = "analysis_process_conformance/thermal_radiation.rs"]
 mod thermal_radiation;
+#[path = "analysis_process_conformance/thermal_joint.rs"]
+mod thermal_joint;
 #[path = "analysis_process_conformance/transient.rs"]
 mod transient;
 use publication_chain::{success_response, PublicationChainDriver};
@@ -269,6 +271,10 @@ async fn parent() {
         thermal_radiation::run().await;
         return;
     }
+    if std::env::args_os().any(|argument| argument == "--thermal-joint-only") {
+        thermal_joint::run().await;
+        return;
+    }
     if std::env::args_os().any(|argument| argument == "--electrothermal-only") {
         electrothermal::run().await;
         return;
@@ -356,6 +362,7 @@ async fn parent() {
     config.worker_capabilities = capabilities();
     let session = NativeProgramSession::new(config).unwrap();
     thermal::run(&session).await;
+    thermal_joint::run().await;
     thermal_prestress::run_local().await;
     let mut store = session.object_store();
     program.write_to(&mut store).unwrap();
