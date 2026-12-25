@@ -189,6 +189,11 @@ fn fopen_all_lists_handles() {
 
     let list_eval = run_evaluate(&[Value::from("all")]).expect("fopen all");
     let list = list_eval.as_list().expect("list result");
+    let implicit = run_evaluate(&[]).expect("fopen list");
+    assert_eq!(
+        implicit.as_list().unwrap().handles.materialize_f64(),
+        list.handles.materialize_f64()
+    );
     assert!(!list.handles.materialize_f64().is_empty());
     assert!(list
         .handles

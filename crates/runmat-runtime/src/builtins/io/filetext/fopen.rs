@@ -195,7 +195,7 @@ fn preflight_form(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<
         }
         return Ok(());
     }
-    if args.len() > 4 {
+    if !runmat_builtins::FOPEN_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(fopen_error_with_detail(
             &FOPEN_ERROR_INVALID_INPUT,
             "too many input arguments",

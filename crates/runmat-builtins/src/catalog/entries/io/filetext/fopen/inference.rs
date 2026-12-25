@@ -45,7 +45,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    if request.arguments.len() > 4
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
         || form == Form::Query && request.arguments.len() != 1
         || form == Form::List && request.arguments.len() > 2
     {

@@ -5,7 +5,6 @@
 //! extension-gated. The implementation integrates with the shared file registry
 //! managed by `fopen` and always executes on the host.
 
-#[cfg(test)]
 use runmat_builtins::FCLOSE_DESCRIPTOR;
 use runmat_builtins::{
     BuiltinErrorDescriptor, FCLOSE_CELL_ID_EXTENSION, FCLOSE_ERROR_INTERNAL,
@@ -153,7 +152,10 @@ fn preflight_fclose_outputs() -> BuiltinResult<()> {
     let Some(count) = crate::output_count::current_output_count() else {
         return Ok(());
     };
-    if count > 2 {
+    if FCLOSE_DESCRIPTOR
+        .output_limit(None)
+        .is_some_and(|limit| count > limit)
+    {
         return Err(fclose_error_with_detail(
             &FCLOSE_ERROR_INVALID_INPUT,
             "too many output arguments",

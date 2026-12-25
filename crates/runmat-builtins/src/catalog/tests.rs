@@ -1179,6 +1179,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         }
     }
     for (name, min, max, outputs) in [
+        ("fopen", 0, 4, 4),
+        ("fclose", 0, 1, 2),
         ("mtree", 1, 2, 1),
         ("mtree.subsref", 2, 2, 1),
         ("corpusLanguage", 1, 1, 1),
@@ -1319,6 +1321,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                     .diagnostics
                     .iter()
                     .any(|d| matches!(d.severity, InferenceSeverity::Error));
+                if matches!(name, "fopen" | "fclose") {
+                    assert_eq!(
+                        entry.descriptor.accepts_counts(inputs, requested),
+                        !rejected,
+                        "{name}({inputs}) -> {requested}"
+                    );
+                }
                 assert_eq!(
                     rejected,
                     inputs < min

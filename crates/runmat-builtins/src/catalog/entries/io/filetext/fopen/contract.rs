@@ -286,7 +286,7 @@ pub const FOPEN_INPUTS_LIST_ALL_MACHINEFMT: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-pub const FOPEN_SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
+pub const FOPEN_SIGNATURES: [BuiltinSignatureDescriptor; 13] = [
     BuiltinSignatureDescriptor {
         label: "fid = fopen(filename)",
         inputs: &FOPEN_INPUTS_OPEN_FILE,
@@ -345,6 +345,11 @@ pub const FOPEN_SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
     BuiltinSignatureDescriptor {
         label: "[fids, names, machinefmts, encodings] = fopen(\"all\", machinefmt)",
         inputs: &FOPEN_INPUTS_LIST_ALL_MACHINEFMT,
+        outputs: &FOPEN_OUTPUT_HANDLES_NAMES_MACHINEFMTS_ENCODINGS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[fids, names, machinefmts, encodings] = fopen()",
+        inputs: &[],
         outputs: &FOPEN_OUTPUT_HANDLES_NAMES_MACHINEFMTS_ENCODINGS,
     },
 ];

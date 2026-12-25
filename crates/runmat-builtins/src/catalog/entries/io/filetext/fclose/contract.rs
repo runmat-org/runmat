@@ -148,7 +148,7 @@ pub const FCLOSE_INPUTS_ALL: [BuiltinParamDescriptor; 1] = [BuiltinParamDescript
     description: "Close all open user file identifiers.",
 }];
 
-pub const FCLOSE_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+pub const FCLOSE_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "status = fclose()",
         inputs: &FCLOSE_INPUTS_NONE,
@@ -167,6 +167,11 @@ pub const FCLOSE_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "[status, msg] = fclose(...)",
         inputs: &FCLOSE_INPUTS_FID,
+        outputs: &FCLOSE_OUTPUT_MESSAGE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[status, msg] = fclose()",
+        inputs: &FCLOSE_INPUTS_NONE,
         outputs: &FCLOSE_OUTPUT_MESSAGE,
     },
 ];
