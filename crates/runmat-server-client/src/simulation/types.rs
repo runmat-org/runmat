@@ -70,6 +70,10 @@ pub struct SimulationLease {
     pub expires_at: DateTime<Utc>,
     pub heartbeat_seconds: u64,
     pub waived: bool,
+    /// The plan doesn't meter simulation: usage is recorded and nothing is charged.
+    /// Older servers don't send the field.
+    #[serde(default)]
+    pub unmetered: bool,
 }
 
 /// Replaying a start returns the original attempt, including its terminal state.
@@ -133,5 +137,9 @@ pub struct SimulationReceipt {
     pub estimate_ops: Option<OperationCount>,
     pub charged_ops: OperationTotal,
     pub waived: bool,
+    /// The run started on a plan that doesn't meter simulation; `charged_ops` is zero.
+    /// Older servers don't send the field.
+    #[serde(default)]
+    pub unmetered: bool,
     pub settled_at: DateTime<Utc>,
 }

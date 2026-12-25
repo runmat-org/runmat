@@ -10,6 +10,8 @@ use uuid::Uuid;
 enum Step {
     /// Answer one request as the lease server would.
     Serve,
+    /// Answer one request as the lease server does for a plan that doesn't meter simulation.
+    ServeUnmetered,
     /// Answer one request with this status and body.
     Answer(&'static str, &'static str),
     /// Close the port (connections are refused) for this long, then listen again.
@@ -94,6 +96,16 @@ fn served(path: &str, body: &serde_json::Value) -> String {
     }
 }
 
+/// The same answer for a plan that doesn't meter simulation: the receipt charges nothing.
+fn unmetered_answer(path: &str, body: &serde_json::Value) -> String {
+    let mut answer: serde_json::Value = serde_json::from_str(&served(path, body)).unwrap();
+    if path.ends_with("/settle") {
+        answer["unmetered"] = true.into();
+        answer["chargedOps"] = "0".into();
+    }
+    answer.to_string()
+}
+
 /// Run `script` on one port, returning the port and every request received.
 async fn scripted(script: Vec<Step>) -> (String, tokio::task::JoinHandle<Seen>) {
     let mut listener = Some(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
@@ -101,6 +113,7 @@ async fn scripted(script: Vec<Step>) -> (String, tokio::task::JoinHandle<Seen>) 
     let handle = tokio::spawn(async move {
         let mut seen = Vec::new();
         for step in script {
+            let unmetered = matches!(step, Step::ServeUnmetered);
             let answer = match step {
                 Step::Down(duration) => {
                     drop(listener.take());
@@ -108,13 +121,14 @@ async fn scripted(script: Vec<Step>) -> (String, tokio::task::JoinHandle<Seen>) 
                     listener = Some(tokio::net::TcpListener::bind(address).await.unwrap());
                     continue;
                 }
-                Step::Serve => None,
+                Step::Serve | Step::ServeUnmetered => None,
                 Step::Answer(status, body) => Some((status, body)),
             };
             let (mut socket, _) = listener.as_ref().unwrap().accept().await.unwrap();
             let (path, body) = read_request(&mut socket).await;
             let (status, reply) = match answer {
                 Some((status, body)) => (status, body.to_owned()),
+                None if unmetered => ("200 OK", unmetered_answer(&path, &body)),
                 None => ("200 OK", served(&path, &body)),
             };
             let reply = format!(
@@ -307,4 +321,14 @@ async fn the_fake_server_receipt_is_a_valid_receipt() {
         .await
         .unwrap();
     assert_eq!(totals(&handle.await.unwrap()), [(true, 420)]);
+}
+
+#[tokio::test]
+async fn a_finished_run_on_an_unmetered_plan_settles() {
+    let (server, handle) = scripted(vec![Step::ServeUnmetered, Step::ServeUnmetered]).await;
+    let mut session = session(&server);
+    let mut lease = lease("2099-01-01T00:00:00Z");
+    session.usage(&mut lease, &usage(100)).await.unwrap();
+    session.settle(&lease, &settlement(420)).await.unwrap();
+    assert_eq!(totals(&handle.await.unwrap()), [(false, 100), (true, 420)]);
 }

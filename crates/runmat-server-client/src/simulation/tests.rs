@@ -5,6 +5,7 @@ use runmat_simulation_usage::{CompletedUsage, MeasurementVersion, OperationCount
 use serde_json::{json, Value};
 
 mod driver;
+mod unmetered;
 
 fn count(value: u64) -> OperationCount {
     OperationCount::from_operations(value)

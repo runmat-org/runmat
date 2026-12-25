@@ -234,7 +234,7 @@ impl SimulationLeaseClient {
             || receipt.granted_ops > receipt.budget_ops
             || total > runmat_simulation_usage::OperationTotal::from(receipt.granted_ops)
             || receipt.charged_ops
-                != if receipt.waived {
+                != if receipt.waived || receipt.unmetered {
                     runmat_simulation_usage::OperationTotal::ZERO
                 } else {
                     total
