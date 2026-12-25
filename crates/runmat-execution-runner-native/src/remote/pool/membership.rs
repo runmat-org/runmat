@@ -160,10 +160,17 @@ impl RemotePoolDriver {
                 .applied_software_readiness
                 .lock()
                 .expect("worker readiness registry poisoned");
+            // Locked over the whole loop, so that no worker becomes held between check and command.
+            let held = self
+                .awaiting_retirement
+                .lock()
+                .expect("late retirement registry poisoned");
             let mut driver = self.driver.lock().expect("remote driver poisoned");
             let mut actions = Vec::new();
             for (worker_id, capabilities) in observed {
-                if applied.contains(&worker_id) {
+                // The driver ignores a held worker's readiness: the next round after its proof
+                // applies it.
+                if applied.contains(&worker_id) || held.contains_key(&worker_id) {
                     continue;
                 }
                 actions.extend(

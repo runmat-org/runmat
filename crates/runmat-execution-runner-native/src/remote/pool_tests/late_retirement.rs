@@ -37,6 +37,8 @@ struct LateProofWorker {
     executions: AtomicUsize,
     acknowledgements: AtomicUsize,
     cancelled: Notify,
+    /// The worker's software readiness is known.
+    ready: AtomicBool,
 }
 
 #[async_trait]
@@ -82,6 +84,11 @@ impl RemoteWorkerChannel for LateProofWorker {
             ));
         }
         self.original.acknowledge_physical_retirement(request).await
+    }
+    fn verified_software_capabilities(&self) -> Option<BTreeSet<Capability>> {
+        self.ready
+            .load(Ordering::Acquire)
+            .then(super::super::worker_protocol::software_capabilities)
     }
     fn node_identity(&self) -> &str {
         self.original.node_identity()
@@ -181,6 +188,7 @@ fn wrap(
         executions: AtomicUsize::new(0),
         acknowledgements: AtomicUsize::new(0),
         cancelled: Notify::new(),
+        ready: AtomicBool::new(false),
     })
 }
 
@@ -465,6 +473,35 @@ async fn a_task_submitted_after_the_pool_was_refreshed_waits_for_the_proof() {
     assert_eq!(bench.executions(), 1, "the second task waits for the proof");
     bench.prove();
     answer(second).await.unwrap();
+    assert_eq!(bench.executions(), 2);
+}
+
+#[tokio::test]
+async fn readiness_first_seen_while_waiting_counts_after_the_proof() {
+    let bench = Bench::new("readiness", Answer::Original, Proof::Late).await;
+    answer(bench.submit("first", RetryPolicy::Never).await)
+        .await
+        .unwrap();
+    bench.worker.ready.store(true, Ordering::Release);
+    let pool = &bench.pool;
+    pool.refresh_worker_software_capabilities().await.unwrap();
+    bench.prove();
+    bench.until(WorkerLifecycle::Ready).await;
+    pool.refresh_worker_software_capabilities().await.unwrap();
+
+    let (program, artifact_id) = program().await;
+    let task_id = TaskId::derive(&[bench.scope.bytes(), b"needs software"]);
+    let mut submission = submission(bench.scope, bench.pool_id, task_id, artifact_id);
+    let software = super::super::worker_protocol::software_capabilities();
+    assert!(!software.is_empty());
+    submission
+        .request
+        .resources
+        .required_capabilities
+        .extend(software);
+    answer(pool.submit(submission, program).unwrap())
+        .await
+        .unwrap();
     assert_eq!(bench.executions(), 2);
 }
 
