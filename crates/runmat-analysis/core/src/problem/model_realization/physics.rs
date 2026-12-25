@@ -121,7 +121,7 @@ pub(super) fn extend_model_physics(
         source
             .initial_conditions
             .iter()
-            .map(|value| realize_initial_condition(value, target, targets))
+            .filter_map(|value| realize_initial_condition(value, target, targets).transpose())
             .collect::<Result<Vec<_>, _>>()?,
     );
     Ok(())
@@ -292,11 +292,13 @@ fn realize_excitation(
     })
 }
 
+/// The condition bound to the step that starts from it, or `None` when every step selects other
+/// conditions: an unselected declaration has no effect on the solve.
 fn realize_initial_condition(
     value: &AuthoredInitialCondition,
     model: &AnalysisModel,
     targets: &TargetResolver<'_>,
-) -> Result<InitialCondition, AnalysisModelRealizationError> {
+) -> Result<Option<InitialCondition>, AnalysisModelRealizationError> {
     let activation = model
         .sequence
         .steps
@@ -308,6 +310,9 @@ fn realize_initial_condition(
         })
         .map(|step| step.step_id.0.as_str())
         .collect::<Vec<_>>();
+    if activation.is_empty() {
+        return Ok(None);
+    }
     let [step_id] = activation.as_slice() else {
         return Err(AnalysisModelRealizationError::InitialConditionActivation(
             value.initial_condition_id.clone(),
@@ -330,7 +335,7 @@ fn realize_initial_condition(
             })
         };
     }
-    Ok(match &value.kind {
+    Ok(Some(match &value.kind {
         AuthoredInitialConditionKind::Displacement(initial) => condition!(Displacement, initial),
         AuthoredInitialConditionKind::Velocity(initial) => condition!(Velocity, initial),
         AuthoredInitialConditionKind::AngularVelocity(initial) => {
@@ -348,5 +353,5 @@ fn realize_initial_condition(
         }
         AuthoredInitialConditionKind::FluidPressure(initial) => condition!(FluidPressure, initial),
         AuthoredInitialConditionKind::FluidVelocity(initial) => condition!(FluidVelocity, initial),
-    })
+    }))
 }

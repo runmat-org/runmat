@@ -60,6 +60,7 @@ impl std::fmt::Display for AdmissionIssue {
 impl std::error::Error for AdmissionIssue {}
 
 pub const FAMILY_PROCEDURE_CODE: &str = "fea.admission.family_procedure";
+pub const INITIAL_CONDITION_CONFLICT_CODE: &str = "fea.admission.initial_condition_conflict";
 pub const PROCEDURE_GRAPH_CODE: &str = "fea.admission.procedure_graph";
 
 pub const FLUID_PERIODIC: StaticRule = StaticRule {
@@ -285,11 +286,57 @@ fn admit_constraints(
     }
 }
 
+/// Two conditions that set one quantity of one target to different values leave a step without a
+/// single starting state. The step names the one it starts from.
+fn admit_unambiguous_initial_conditions(
+    realized: &RealizedStudy,
+    issues: &mut Vec<AdmissionIssue>,
+) {
+    use runmat_analysis_core::{AuthoredInitialConditionTarget, StepObjectRef};
+    let conditions = std::iter::once(&realized.model)
+        .chain(&realized.included_models)
+        .flat_map(|model| &model.initial_conditions)
+        .collect::<Vec<_>>();
+    for step in &realized.sequence.steps {
+        let active = conditions
+            .iter()
+            .filter(|condition| {
+                step.object_is_active(&StepObjectRef::InitialCondition(
+                    condition.initial_condition_id.clone(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (index, first) in active.iter().enumerate() {
+            let Some(second) = active[index + 1..].iter().find(|second| {
+                std::mem::discriminant(&first.kind) == std::mem::discriminant(&second.kind)
+                    && first.kind != second.kind
+                    && (first.target == second.target
+                        || first.target == AuthoredInitialConditionTarget::WholeModel
+                        || second.target == AuthoredInitialConditionTarget::WholeModel)
+            }) else {
+                continue;
+            };
+            issues.push(AdmissionIssue {
+                code: INITIAL_CONDITION_CONFLICT_CODE,
+                pending: None,
+                message: format!(
+                    "analysis `{}`: initial conditions `{first}` and `{second}` set the same quantity on the same region to different values; list the one the step starts from, for example `initial_conditions = [model.initial.{first}]`",
+                    step.step_id.as_str(),
+                    first = first.initial_condition_id,
+                    second = second.initial_condition_id,
+                ),
+            });
+            return;
+        }
+    }
+}
+
 fn admit_initial_conditions(
     realized: &RealizedStudy,
     family: AdmittedFamily,
     issues: &mut Vec<AdmissionIssue>,
 ) {
+    admit_unambiguous_initial_conditions(realized, issues);
     let conditions = &realized.model.initial_conditions;
     if family == AdmittedFamily::Fluid {
         if let Some(step) = realized.sequence.steps.iter().find(|step| {
@@ -415,15 +462,25 @@ fn admit_interfaces(
     }
 }
 
-/// A flow step starts fresh. A transient conjugate heat transfer step may also select its
-/// authored initial temperature (`initial_conditions = [model.initial.<name>]`), the one
-/// state a conjugate warm-up starts from.
+/// A flow step starts fresh. A transient step may also select its authored initial state
+/// (`initial_conditions = [model.initial.<name>]`): the velocity and pressure of a flow, or the
+/// temperature a conjugate warm-up starts from.
 pub(crate) fn fluid_step_initial_selection_supported(
     step: &runmat_analysis_core::ProcedureStep,
 ) -> bool {
-    use runmat_analysis_core::StepObjectRef;
+    use runmat_analysis_core::{ActivationLifecycle, StateKind, StateSource, StepObjectRef};
     if step.state_inputs.is_empty() && step.activations.is_empty() {
         return true;
+    }
+    if step.family == PhysicsFamily::Fluid {
+        return step.procedure == AnalysisProcedure::TransientResponse
+            && matches!(step.state_inputs.as_slice(), [input]
+                if input.source == StateSource::InitialConditions
+                    && input.required_kind == StateKind::Fluid)
+            && step.activations.iter().all(|activation| {
+                matches!(activation.object, StepObjectRef::InitialCondition(_))
+                    && activation.lifecycle == ActivationLifecycle::Activate
+            });
     }
     step.family == PhysicsFamily::Coupled(CoupledPhysicsFamily::ConjugateHeatTransfer)
         && step.procedure == AnalysisProcedure::TransientResponse
@@ -926,10 +983,10 @@ mod tests {
 
     /// A transient conjugate heat transfer step that selects its authored initial temperature
     /// (`initial_conditions = [model.initial.<name>]`) is admitted: run requires that
-    /// temperature, so it must not also reject the step that names it. Other seeded flow steps
-    /// stay closed.
+    /// temperature, so it must not also reject the step that names it. A transient flow that
+    /// selects its initial velocity is admitted too. Other seeded flow steps stay closed.
     #[test]
-    fn seeded_transient_conjugate_heat_is_admitted_and_other_seeded_flow_is_not() {
+    fn seeded_transient_flow_is_admitted_and_other_seeded_flow_is_not() {
         use runmat_analysis_core::{
             ActivationLifecycle, CoupledPhysicsFamily, InitialStateConflictPolicy, StateInput,
             StateKind, StateSource, StateUse, StepObjectActivation, StepObjectRef,
@@ -970,6 +1027,11 @@ mod tests {
             family(seed(conjugate.clone(), StateKind::Thermal)).unwrap(),
             AdmittedFamily::Fluid
         );
+        let flow = timed(ProcedureStep::fluid_static("flow"));
+        assert_eq!(
+            family(seed(flow.clone(), StateKind::Fluid)).unwrap(),
+            AdmittedFamily::Fluid
+        );
         let steady = ProcedureStep::coupled(
             "operating_point",
             CoupledPhysicsFamily::ConjugateHeatTransfer,
@@ -978,7 +1040,8 @@ mod tests {
         for closed in [
             seed(conjugate, StateKind::Fluid),
             seed(steady, StateKind::Thermal),
-            seed(timed(ProcedureStep::fluid_static("flow")), StateKind::Fluid),
+            seed(flow, StateKind::Thermal),
+            seed(ProcedureStep::fluid_static("flow"), StateKind::Fluid),
         ] {
             assert_eq!(
                 family(closed).unwrap_err().code,

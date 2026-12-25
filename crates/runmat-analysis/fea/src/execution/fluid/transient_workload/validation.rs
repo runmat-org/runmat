@@ -45,8 +45,7 @@ impl FluidTransientWorkload {
             )
             || step.settings != ProcedureSettings::None
             || step.restart != RestartPolicy::Fresh
-            || !step.activations.is_empty()
-            || !step.state_inputs.is_empty()
+            || !crate::admission::fluid_step_initial_selection_supported(step)
             || step.state_outputs.len() != 1
             || step.state_outputs.iter().any(|o| {
                 o.kind != StateKind::Fluid

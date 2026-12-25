@@ -519,7 +519,7 @@ where
     };
     drop(phase_clock);
     load_balance::require_loaded_solution(
-        execution_step.step_id.as_str(),
+        execution_step,
         &excitations,
         &summary.physical_load,
         &solve_result.solution,

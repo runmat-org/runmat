@@ -380,3 +380,290 @@ fn a_structural_transient_runs_from_a_selected_initial_state() {
         assert_close(*selected, *unselected, 1.0e-12 * largest);
     }
 }
+
+/// The bar held at one end, with an axial pull and its own weight: 77 kN/m³ · 0.01 m³ = 770 N.
+const PULL_AND_WEIGHT: &str = "
+    constraint clamp { structural.fixed { target = geometry.bar.region.end_a } }
+    load pull { force on geometry.bar.region.end_b = [1000, 0, 0] N }
+    load weight { body_force on geometry.bar.region.body = [0, -77, 0] kN/m^3 }
+    load_case pulled { include load.pull }
+    load_case weighed { include load.weight }";
+
+fn static_step(inside: &str, beside: &str) -> String {
+    format!(
+        "    analysis response {{
+        structural static {{
+            {inside}
+        }}
+        {beside}
+    }}
+    output displacement = analysis.response.field.node.displacement"
+    )
+}
+
+fn assert_applied(study: &str, expected: [f64; 3]) {
+    let payload = solved(&bar(PULL_AND_WEIGHT, study));
+    let applied = &payload["load_balance"][0]["applied_force_n"];
+    for (axis, expected) in expected.into_iter().enumerate() {
+        assert_close(applied[axis].as_f64().unwrap(), expected, 1.0e-6);
+    }
+}
+
+#[test]
+fn a_step_applies_the_load_cases_it_lists_beside_or_inside_its_procedure() {
+    let weight = "load_cases = [load_case.weighed]";
+    assert_applied(&static_step("", ""), [1000.0, -770.0, 0.0]);
+    assert_applied(&static_step(weight, ""), [0.0, -770.0, 0.0]);
+    assert_applied(&static_step("", weight), [0.0, -770.0, 0.0]);
+}
+
+#[test]
+fn an_empty_load_case_list_applies_no_load_beside_or_inside_the_procedure() {
+    // A static step without any load stops with its own message; the pull and the weight are gone.
+    for (inside, beside) in [("load_cases = []", ""), ("", "load_cases = []")] {
+        let (success, stdout, stderr) =
+            command("run", &bar(PULL_AND_WEIGHT, &static_step(inside, beside)));
+        assert!(!success, "{stdout}");
+        assert!(stderr.contains("applies no load"), "{stderr}");
+        assert!(
+            stderr.contains("`load_cases = []`") && stderr.contains("remove the line"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_selected_initial_condition_starts_the_step_from_beside_the_procedure() {
+    let payload = solved(&bar(
+        INSULATED,
+        &warm_up("", "initial_conditions = [model.initial.hot]"),
+    ));
+    assert_close(measured(&payload), WARMED_K, 1.0e-6);
+}
+
+#[test]
+fn a_condition_selected_beside_a_steady_step_keeps_what_heats_the_bar() {
+    let model = format!("{HOT}{VOLTAGE}{HELD_AND_COOLED}");
+    let study = steady_step("electrothermal steady", "").replacen(
+        "    }\n    output",
+        &format!("        {SELECTED}\n    }}\n    output"),
+        1,
+    );
+    assert!(study.contains(SELECTED));
+    assert_close(
+        case_measured(&solved(&bar(&model, &study))),
+        held_and_cooled_mean_k(100_000.0 + JOULE_W_PER_M3),
+        LINEAR_SOLVE_K,
+    );
+}
+
+#[test]
+fn a_structural_transient_starts_from_the_condition_it_selects() {
+    // A bar pushed sideways, free to slide on its symmetry plane. The motion is linear in the
+    // start, so an initial 1 m/s along the slide adds v·t to every node, whatever the bar does
+    // under the push. The model also declares a temperature, which this step doesn't select.
+    let model = "
+    constraint slide { structural.symmetry { target = geometry.bar.region.end_a } }
+    load push { force on geometry.bar.region.end_b = [0, 100000, 0] N }
+    load_case pushed { include load.push }
+    initial at_rest {
+        structural.velocity { target = whole_model; uniform = [0 m/s, 0 m/s, 0 m/s]; frame = global }
+    }
+    initial moving {
+        structural.velocity { target = whole_model; uniform = [0 m/s, 1 m/s, 0 m/s]; frame = global }
+    }
+    initial room_temperature {
+        thermal.temperature { target = geometry.bar.region.body; uniform = 293.15 K }
+    }";
+    let end = 1.0e-3;
+    let from = |inside: &str, beside: &str| {
+        let study = push(inside, beside).replace("end_time = 2 ms", "end_time = 1 ms");
+        displacements(&bar(model, &study), &[end]).remove(0)
+    };
+    let resting = from("", "initial_conditions = [model.initial.at_rest]");
+    let moving = "initial_conditions = [model.initial.moving]";
+    for (inside, beside) in [(moving, ""), ("", moving)] {
+        let moved = from(inside, beside);
+        assert_eq!(moved.len(), resting.len());
+        for (moved, resting) in moved.iter().zip(&resting) {
+            assert_close(moved[0] - resting[0], 0.0, 1.0e-6 * end);
+            assert_close(moved[1] - resting[1], end, 1.0e-6 * end);
+            assert_close(moved[2] - resting[2], 0.0, 1.0e-6 * end);
+        }
+    }
+}
+
+#[test]
+fn a_sudden_pull_on_a_resting_bar_peaks_at_twice_the_static_stretch() {
+    // Without damping the free end swings between 0 and 2·F·L/(E·A) with the period 4·L/c,
+    // c = sqrt(E/ρ), so it peaks at 2·L/c = 0.396 ms. The swing is a triangle in time: rounding
+    // its tip over one element, a tenth of the bar, takes 2.5 % off the peak, and the nearest
+    // 0.02 ms step another 2.5 %. Together they move the peak by up to 0.04 ms.
+    let model = "
+    constraint clamp { structural.fixed { target = geometry.bar.region.end_a } }
+    load pull { force on geometry.bar.region.end_b = [1000, 0, 0] N }
+    load_case pulled { include load.pull }
+    initial at_rest {
+        structural.velocity { target = whole_model; uniform = [0 m/s, 0 m/s, 0 m/s]; frame = global }
+    }";
+    let study = push("", "initial_conditions = [model.initial.at_rest]")
+        .replace("end_time = 2 ms", "end_time = 0.8 ms")
+        .replace("time_step = 0.2 ms", "time_step = 0.02 ms");
+    let times: Vec<f64> = (1..=40).map(|step| f64::from(step) * 2.0e-5).collect();
+    let (time, stretch) = times
+        .iter()
+        .zip(displacements(&bar(model, &study), &times))
+        .map(|(time, nodes)| (*time, nodes.iter().map(|node| node[0]).fold(0.0, f64::max)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    let peak = 2.0 * 1000.0 / (200.0e9 * 0.01);
+    assert_close(stretch, peak, 0.05 * peak);
+    assert_close(time, 2.0 / (200.0e9_f64 / 7850.0).sqrt(), 4.0e-5);
+}
+
+/// Copper on steel, heated by nothing: `initial` declares the starts and `select` picks from them.
+fn stacked(initial: &str, select: &str) -> Vec<f64> {
+    let example = repository().join("docs/simulation/examples/two-material-conduction.fea");
+    let example = fs::read_to_string(example).unwrap();
+    let (setup, _) = example.split_once("    constraint hot {").unwrap();
+    let mean = |region: &str| {
+        format!(
+            "
+    output {region} = mean(analysis.settle.field.node.temperature, over = geometry.stack.region.{region})
+    assessment {region}_level {{ value = output.{region}; maximum = 1000 K; evidence = authored_samples }}"
+        )
+    };
+    let payload = solved(&format!(
+        "{setup}    load insulated {{
+        thermal.heat_flux {{ target = geometry.stack.region.hot_face; value = 0 W/m^2 }}
+    }}
+    {initial}
+}}
+study settle {{
+    geometry = geometry.stack
+    mesh = mesh.stack
+    model = model.stacked_conduction
+    analysis settle {{
+        thermal transient {{ start_time = 0 s; end_time = 1 ms; time_step = 0.5 ms }}
+        {select}
+    }}{}{}
+}}
+",
+        mean("copper"),
+        mean("steel")
+    ));
+    payload["assessments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["result"]["measured"]["value_si"].as_f64().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_condition_that_no_step_selects_leaves_no_trace_on_another_body() {
+    let start = |name: &str, region: &str, kelvin: u32| {
+        format!(
+            "
+    initial {name} {{
+        thermal.temperature {{ target = geometry.stack.region.{region}; uniform = {kelvin} K }}
+    }}"
+        )
+    };
+    let warm = start("warm", "copper", 400);
+    let alone = stacked(&warm, "");
+    let selected = stacked(
+        &format!("{warm}{}", start("tepid", "steel", 350)),
+        "initial_conditions = [model.initial.warm]",
+    );
+    assert_eq!(selected, alone);
+    // The steel starts at its 300 K reference temperature, not at the 350 K of the other condition.
+    assert!(selected[1] < 350.0, "{selected:?}");
+}
+
+#[test]
+fn choosing_load_cases_keeps_the_initial_condition_and_the_held_face() {
+    // Without the heat load the bar stays at its 400 K start, held at 400 K at one end.
+    let model = format!(
+        "{INSULATED}\n    constraint held {{ thermal.temperature {{ target = geometry.bar.region.end_a; value = 400 K }} }}"
+    );
+    let payload = solved(&bar(&model, &warm_up("", "load_cases = []")));
+    assert_close(measured(&payload), 400.0, 1.0e-6);
+}
+
+#[test]
+fn the_step_decides_between_two_initial_conditions_on_one_body() {
+    let model = format!(
+        "{INSULATED}\n    initial cold {{ thermal.temperature {{ target = geometry.bar.region.body; uniform = 300 K }} }}"
+    );
+    for (inside, beside) in [
+        ("initial_conditions = [model.initial.cold]", ""),
+        ("", "initial_conditions = [model.initial.cold]"),
+    ] {
+        let payload = solved(&bar(&model, &warm_up(inside, beside)));
+        assert_close(measured(&payload), WARMED_K - 100.0, 1.0e-6);
+    }
+    for verb in ["check", "run"] {
+        let (success, stdout, _) = command(verb, &bar(&model, &warm_up("", "")));
+        assert!(!success, "{stdout}");
+        assert!(
+            stdout.contains("fea.admission.initial_condition_conflict"),
+            "{stdout}"
+        );
+    }
+}
+
+#[test]
+fn a_static_step_solves_the_same_with_a_start_it_does_not_have() {
+    let model = "
+    constraint clamp { structural.fixed { target = geometry.bar.region.end_a } }
+    initial bent {
+        structural.displacement { target = whole_model; uniform = [0 mm, 5 mm, 0 mm]; frame = global }
+    }
+    load pull { force on geometry.bar.region.end_b = [1000, 0, 0] N }
+    load_case pulled { include load.pull }";
+    let largest = |beside: &str| {
+        let study = format!(
+            "{}
+    output largest = max(magnitude(output.displacement), over = geometry.bar.region.body)
+    assessment level {{ value = output.largest; maximum = 1 m; evidence = authored_samples }}",
+            static_step("", beside)
+        );
+        measured(&solved(&bar(model, &study)))
+    };
+    // F·L/(E·A) = 1000 N · 1 m / (200 GPa · 0.01 m²); the clamp holds back a little of it.
+    let plain = largest("");
+    assert_close(plain, 5.0e-7, 1.0e-8);
+    assert_close(
+        largest("initial_conditions = [model.initial.bent]"),
+        plain,
+        1.0e-12 * plain,
+    );
+}
+
+#[test]
+fn an_acoustic_transient_says_that_it_starts_from_rest() {
+    let example = repository().join("docs/simulation/examples/acoustic-duct-pulse.fea");
+    let source = fs::read_to_string(example).unwrap();
+    let selected = source
+        .replacen(
+            "    constraint drive {",
+            "    initial start { acoustic.pressure { target = whole_model; uniform = 1 Pa } }
+    constraint drive {",
+            1,
+        )
+        .replacen(
+            "time_step = 10 us } }",
+            "time_step = 10 us }
+        initial_conditions = [model.initial.start] }",
+            1,
+        );
+    assert!(selected.contains("initial start") && selected.contains("[model.initial.start]"));
+    let (success, stdout, stderr) = command("check", &selected);
+    let text = format!("{stdout}\n{stderr}");
+    assert!(!success, "{text}");
+    assert!(
+        text.contains("acoustic transients start from rest"),
+        "{text}"
+    );
+}

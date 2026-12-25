@@ -1,9 +1,10 @@
 use super::{header::ProcedureHeader, lower::error, values};
 use crate::{CheckedExpressionKind, CheckedFeaDeclaration, CheckedFeaStatement, FeaDiagnostic};
 use runmat_analysis_core::{
-    physics_family_can_consume_state, ActivationLifecycle, AuthoredInitialConditionKind,
-    AuthoredModel, InitialStateConflictPolicy, ProcedureStep, StateInput, StateKind, StateSource,
-    StateUse, StepObjectActivation, StepObjectRef,
+    physics_family_can_consume_state, ActivationLifecycle, AnalysisProcedure,
+    AuthoredInitialConditionKind, AuthoredModel, CoupledPhysicsFamily, InitialStateConflictPolicy,
+    PhysicsFamily, ProcedureStep, StateInput, StateKind, StateSource, StateUse,
+    StepObjectActivation, StepObjectRef,
 };
 use std::collections::HashSet;
 
@@ -36,6 +37,24 @@ pub(super) fn bind(
         );
         return None;
     }
+    let starts_from_state = match initial_state_use(&step) {
+        InitialStateUse::Selected => true,
+        InitialStateUse::Unused => false,
+        InitialStateUse::Unsupported => {
+            error(
+                declaration,
+                expression.span,
+                format!(
+                    "analysis `{}`: `{} {}` starts unloaded and undeformed and cannot start from an initial condition; remove `initial_conditions` from the step, and give its study a model that declares no `initial` block",
+                    step.step_id.as_str(),
+                    procedure.family,
+                    procedure.procedure
+                ),
+                diagnostics,
+            );
+            return None;
+        }
+    };
     let mut ids = HashSet::new();
     let mut state_kinds = HashSet::new();
     for reference in references {
@@ -67,12 +86,15 @@ pub(super) fn bind(
                 declaration,
                 reference.span,
                 format!(
-                    "procedure `{} {}` cannot consume initial state {:?}",
-                    procedure.family, procedure.procedure, state_kind
+                    "analysis `{}`: procedure `{} {}` cannot consume initial state {:?}; remove `model.initial.{id}` from `initial_conditions`",
+                    step.step_id.as_str(), procedure.family, procedure.procedure, state_kind
                 ),
                 diagnostics,
             );
             return None;
+        }
+        if !starts_from_state {
+            continue;
         }
         step.activations.push(StepObjectActivation {
             object: StepObjectRef::InitialCondition(id.clone()),
@@ -89,6 +111,40 @@ pub(super) fn bind(
         }
     }
     Some(step)
+}
+
+enum InitialStateUse {
+    /// The step starts from the listed conditions.
+    Selected,
+    /// The step has the same solution with or without the list, or its admission refuses every
+    /// declared initial condition; the lowered step carries no selection.
+    Unused,
+    /// The solution depends on the start, and the solver cannot take one.
+    Unsupported,
+}
+
+fn initial_state_use(step: &ProcedureStep) -> InitialStateUse {
+    match (step.family, step.procedure) {
+        (
+            PhysicsFamily::Structural
+            | PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical),
+            AnalysisProcedure::Nonlinear,
+        ) => InitialStateUse::Unsupported,
+        // Both refuse declared initial conditions at admission, with the reason.
+        (PhysicsFamily::Acoustic, _)
+        | (PhysicsFamily::Coupled(CoupledPhysicsFamily::FluidStructureInteraction), _) => {
+            InitialStateUse::Unused
+        }
+        // A steady heat step iterates from its initial temperature.
+        (
+            PhysicsFamily::Thermal | PhysicsFamily::Coupled(CoupledPhysicsFamily::Electrothermal),
+            _,
+        )
+        | (_, AnalysisProcedure::TransientResponse | AnalysisProcedure::Impact) => {
+            InitialStateUse::Selected
+        }
+        _ => InitialStateUse::Unused,
+    }
 }
 
 fn state_binding(kind: &AuthoredInitialConditionKind) -> (StateKind, &'static str) {

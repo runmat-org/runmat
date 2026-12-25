@@ -10,6 +10,7 @@ mod modal_reduction;
 mod output;
 mod prestressed_harmonic;
 mod requirements;
+mod step_members;
 mod study;
 mod thermal_preload;
 mod turbulence;

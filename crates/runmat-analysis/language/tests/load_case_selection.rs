@@ -1,5 +1,7 @@
 pub mod support;
-use runmat_analysis_core::{ExcitationCaseId, ExcitationCaseSelection, StepObjectRef};
+use runmat_analysis_core::{
+    ExcitationCaseId, ExcitationCaseSelection, ProcedureStep, StepObjectRef,
+};
 use runmat_analysis_language::*;
 use support::{source_module, TestHost};
 
@@ -92,5 +94,131 @@ fn load_case_selection_rejects_invalid_or_ambiguous_lists() {
     ] {
         let checked = check(&SOURCE.replace("load_cases = [load_case.service]", replacement));
         assert!(!checked.is_valid(), "accepted {replacement}");
+    }
+}
+
+/// `SOURCE` with the last analysis replaced by `analysis`.
+fn with_loaded_step(analysis: &str) -> String {
+    let step = "analysis loaded { structural static { load_cases = [load_case.service] } }";
+    assert!(SOURCE.contains(step));
+    SOURCE.replace(step, analysis)
+}
+
+#[test]
+fn load_cases_beside_the_procedure_select_the_same_loads_as_inside_it() {
+    let checked = check(&with_loaded_step(
+        "analysis loaded {\n        structural static {}\n        load_cases = [load_case.service]\n    }",
+    ));
+    assert!(checked.is_valid(), "{:#?}", checked.diagnostics);
+    let resolved = checked
+        .resolve_study("project/main.fea", "selected")
+        .unwrap();
+    let realized = resolved
+        .study
+        .realize_with_models(&resolved.models, &resolved.geometry, &[])
+        .unwrap();
+    assert_eq!(
+        realized.sequence.steps[2].excitation_case_selection,
+        ExcitationCaseSelection::Only(vec![ExcitationCaseId("load_case.service".into())])
+    );
+}
+
+#[test]
+fn a_step_refuses_a_repeated_selection_and_an_unknown_name_in_either_place() {
+    for (analysis, message) in [
+        (
+            "analysis loaded {\n structural static { load_cases = [load_case.service] }\n load_cases = [load_case.service]\n }",
+            "`load_cases` is set more than once for this step",
+        ),
+        (
+            "analysis loaded {\n structural static {}\n load_cases = [load_case.absent]\n }",
+            "load case `load_case.absent` must resolve uniquely in the study model",
+        ),
+        (
+            "analysis loaded {\n structural static { load_cases = [load_case.absent] }\n }",
+            "load case `load_case.absent` must resolve uniquely in the study model",
+        ),
+        (
+            "analysis loaded {\n structural static {}\n initial_conditions = [model.initial.absent]\n }",
+            "model has no initial condition `absent`",
+        ),
+    ] {
+        let checked = check(&with_loaded_step(analysis));
+        assert!(
+            checked
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains(message)),
+            "{analysis}: {:#?}",
+            checked.diagnostics
+        );
+    }
+}
+
+const DISPLACED: &str = "initial displaced { structural.displacement { target = whole_model; uniform = [0 m, 0.001 m, 0 m]; frame = global } }";
+
+/// The third step of `SOURCE` written as `analysis`, in a model that declares a start displacement.
+fn step_with_a_declared_start(analysis: &str) -> Result<ProcedureStep, Vec<FeaDiagnostic>> {
+    let source = with_loaded_step(analysis).replace(
+        "load_case service {",
+        &format!("{DISPLACED}\n    load_case service {{"),
+    );
+    let checked = check(&source);
+    if !checked.is_valid() {
+        return Err(checked.diagnostics);
+    }
+    let resolved = checked
+        .resolve_study("project/main.fea", "selected")
+        .unwrap();
+    let realized = resolved
+        .study
+        .realize_with_models(&resolved.models, &resolved.geometry, &[])
+        .unwrap();
+    Ok(realized.sequence.steps[2].clone())
+}
+
+#[test]
+fn a_step_that_has_no_start_compiles_the_same_with_and_without_initial_conditions() {
+    let line = "initial_conditions = [model.initial.displaced]";
+    for procedure in [
+        "structural static { HERE }",
+        "structural modal { modes = 1\n HERE }",
+        "structural harmonic { frequencies = [10] Hz\n HERE }",
+        "thermomechanical steady { HERE }",
+    ] {
+        let step = |inside: &str, beside: &str| {
+            step_with_a_declared_start(&format!(
+                "analysis loaded {{\n {}\n {beside}\n }}",
+                procedure.replace("HERE", inside)
+            ))
+            .unwrap_or_else(|diagnostics| panic!("{procedure}: {diagnostics:#?}"))
+        };
+        let plain = step("", "");
+        assert_eq!(step(line, ""), plain, "{procedure}");
+        assert_eq!(step("", line), plain, "{procedure}");
+    }
+}
+
+#[test]
+fn a_nonlinear_step_refuses_a_selected_start_and_names_the_line() {
+    for family in ["structural", "thermomechanical"] {
+        let domain = "start_load_factor = 0\n end_load_factor = 1";
+        let line = "initial_conditions = [model.initial.displaced]";
+        for analysis in [
+            format!("analysis loaded {{\n {family} nonlinear {{ {domain}\n {line} }}\n }}"),
+            format!("analysis loaded {{\n {family} nonlinear {{ {domain} }}\n {line}\n }}"),
+        ] {
+            let diagnostics = step_with_a_declared_start(&analysis).unwrap_err();
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.message.contains(&format!(
+                        "analysis `loaded`: `{family} nonlinear` starts unloaded and undeformed"
+                    )) && diagnostic
+                        .message
+                        .contains("remove `initial_conditions`")),
+                "{analysis}: {diagnostics:#?}"
+            );
+        }
     }
 }

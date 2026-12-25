@@ -201,7 +201,7 @@ impl<'a> FluidTransientBlock<'a> {
             || model.constraints.len() != input.constraints.len()
         {
             Some("constraints")
-        } else if !step.activations.is_empty() {
+        } else if !crate::admission::fluid_step_initial_selection_supported(step) {
             Some("step activations")
         } else {
             None

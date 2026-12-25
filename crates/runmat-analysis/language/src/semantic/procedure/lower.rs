@@ -67,13 +67,19 @@ pub fn lower_study(
         let Some(procedure) = procedure_block(declaration, statements, diagnostics) else {
             continue;
         };
-        let Some(selection) =
-            super::load_cases::lower(declaration, procedure.1, models, diagnostics)
+        let Some(written) = super::step_members::procedure_statements(
+            declaration,
+            statements,
+            procedure.1,
+            diagnostics,
+        ) else {
+            continue;
+        };
+        let Some(selection) = super::load_cases::lower(declaration, &written, models, diagnostics)
         else {
             continue;
         };
-        let procedure_statements = procedure
-            .1
+        let procedure_statements = written
             .iter()
             .filter(|statement| !super::load_cases::is_selection(statement))
             .cloned()

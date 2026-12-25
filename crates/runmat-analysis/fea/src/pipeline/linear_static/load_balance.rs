@@ -2,6 +2,7 @@
 //! a static step actually loads the structure.
 use std::collections::BTreeSet;
 
+use runmat_analysis_core::{ExcitationCaseSelection, ProcedureStep};
 use runmat_meshing_core::SolverMeshArtifact;
 
 use crate::{
@@ -133,7 +134,7 @@ pub(super) fn structural_load_balance(
 /// solution is a real result: a fully restrained body under thermal strain, or a load applied
 /// only on supported degrees of freedom, carries its load in the reactions.
 pub(super) fn require_loaded_solution(
-    step_id: &str,
+    step: &ProcedureStep,
     excitations: &RealizedExcitations,
     physical_load: &[f64],
     solution: &[f64],
@@ -146,8 +147,20 @@ pub(super) fn require_loaded_solution(
     {
         return Ok(());
     }
+    let step_id = step.step_id.as_str();
+    let remedy = match &step.excitation_case_selection {
+        ExcitationCaseSelection::All => "Check that each load targets a loaded region; write a load as zero explicitly to run an unloaded step".to_owned(),
+        ExcitationCaseSelection::Only(cases) => {
+            let cases = cases
+                .iter()
+                .map(|case| case.0.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("The step writes `load_cases = [{cases}]`: list a load case that loads the structure, or remove the line to apply every load")
+        }
+    };
     Err(FeaRunError::InvalidModel(format!(
-        "static step `{step_id}` applies no load: no load, prescribed displacement or thermal strain reaches the structure, so every displacement is zero. Check that each load targets a loaded region; write a load as zero explicitly to run an unloaded step"
+        "static step `{step_id}` applies no load: no load, prescribed displacement or thermal strain reaches the structure, so every displacement is zero. {remedy}"
     )))
 }
 

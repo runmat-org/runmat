@@ -1,4 +1,4 @@
-//! The loads a flow step selects.
+//! The loads and the start a flow step selects.
 use super::mass_flow::signed_histories;
 use super::*;
 use crate::execution::{FluidTransientCheckpoint, FluidTransientWorkload};
@@ -56,4 +56,23 @@ fn a_flow_step_applies_the_load_cases_it_lists() {
     two.model.sequence.steps[0].excitation_case_selection =
         ExcitationCaseSelection::Only(vec![listed]);
     assert_eq!(solved(&two, &mesh), expected);
+}
+
+#[test]
+fn a_flow_step_starts_from_the_velocity_it_selects() {
+    let (declared, mesh) = signed_histories();
+    let mut selected = declared.clone();
+    let step = &mut selected.model.sequence.steps[0];
+    step.state_inputs.push(StateInput {
+        input_id: "initial_fluid".into(),
+        required_kind: StateKind::Fluid,
+        source: StateSource::InitialConditions,
+        use_as: StateUse::PhysicalInitialState,
+        conflict: InitialStateConflictPolicy::Reject,
+    });
+    step.activations.push(StepObjectActivation {
+        object: StepObjectRef::InitialCondition("original-u".into()),
+        lifecycle: ActivationLifecycle::Activate,
+    });
+    assert_eq!(solved(&selected, &mesh), solved(&declared, &mesh));
 }
