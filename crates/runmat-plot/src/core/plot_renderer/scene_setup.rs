@@ -233,14 +233,8 @@ impl PlotRenderer {
         self.rebuild_geometry_scene_nodes(&geometry_scene);
 
         if preserved_camera.is_none() {
-            let mut camera = Camera::new();
-            if Self::bounds_are_finite(geometry_scene.bounds) {
-                camera.target = geometry_scene.bounds.center();
-                camera.up = Vec3::Z;
-                camera.position = camera.target + Vec3::new(1.0, -1.0, 1.0);
-                camera.fit_bounds(geometry_scene.bounds.min, geometry_scene.bounds.max);
-            }
-            self.axes_cameras[0] = camera;
+            let aspect = self.geometry_fit_aspect();
+            self.axes_cameras[0] = Self::opening_geometry_camera(geometry_scene.bounds, aspect);
         }
         self.camera_auto_fit = false;
         self.needs_update = true;

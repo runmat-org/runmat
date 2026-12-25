@@ -3,6 +3,7 @@ use glam::Vec3;
 use runmat_plot::{
     core::{camera::ProjectionType, CameraViewPreset, PlotRenderer},
     event::FigureScene,
+    geometry_scene::GeometryScene,
     plots::{Figure, MeshPlot},
 };
 
@@ -101,14 +102,7 @@ async fn imported_geometry_remains_spatial_after_fit_and_reset() {
     assert!(!renderer.axes_has_3d_content(0));
 }
 
-/// A geometry scene is true-scale: fitting a 180 x 50 x 10 box keeps its proportions (one scale
-/// on every axis) instead of stretching each extent to a cube.
-#[tokio::test]
-async fn geometry_scene_fit_keeps_true_proportions() {
-    if std::env::var("RUNMAT_PLOT_FORCE_GPU_TESTS").as_deref() != Ok("1") {
-        eprintln!("set RUNMAT_PLOT_FORCE_GPU_TESTS=1 to exercise the real renderer");
-        return;
-    }
+async fn renderer_of_size(width: u32, height: u32) -> PlotRenderer {
     let instance = wgpu::Instance::default();
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions::default())
@@ -121,16 +115,19 @@ async fn geometry_scene_fit_keeps_true_proportions() {
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format: wgpu::TextureFormat::Rgba8Unorm,
-        width: 760,
-        height: 475,
+        width,
+        height,
         present_mode: wgpu::PresentMode::Fifo,
         alpha_mode: wgpu::CompositeAlphaMode::Auto,
         view_formats: vec![],
         desired_maximum_frame_latency: 2,
     };
     let access = runmat_accelerate_api::WgpuDeviceAccess::new(device, queue);
-    let mut renderer = PlotRenderer::new(access, config).await.unwrap();
-    let (x, y, z) = (180.0, 50.0, 10.0);
+    PlotRenderer::new(access, config).await.unwrap()
+}
+
+/// A box of `x` by `y` by `z` with one corner at the origin.
+fn box_scene(x: f32, y: f32, z: f32) -> GeometryScene {
     let corners: Vec<Vec3> = (0..8)
         .map(|i| {
             Vec3::new(
@@ -154,9 +151,22 @@ async fn geometry_scene_fit_keeps_true_proportions() {
         .collect();
     let mut figure = Figure::new();
     figure.add_mesh_plot(MeshPlot::new(corners, triangles).unwrap());
-    let scene = FigureScene::capture(&figure)
+    FigureScene::capture(&figure)
         .into_geometry_scene("box".to_string(), 1)
-        .unwrap();
+        .unwrap()
+}
+
+/// A geometry scene is true-scale: fitting a 180 x 50 x 10 box keeps its proportions (one scale
+/// on every axis) instead of stretching each extent to a cube.
+#[tokio::test]
+async fn geometry_scene_fit_keeps_true_proportions() {
+    if std::env::var("RUNMAT_PLOT_FORCE_GPU_TESTS").as_deref() != Ok("1") {
+        eprintln!("set RUNMAT_PLOT_FORCE_GPU_TESTS=1 to exercise the real renderer");
+        return;
+    }
+    let mut renderer = renderer_of_size(760, 475).await;
+    let (x, y, z) = (180.0, 50.0, 10.0);
+    let scene = box_scene(x, y, z);
     renderer.set_geometry_scene(scene);
     renderer.fit_extents();
     let camera = renderer.axes_camera(0).unwrap();
@@ -170,4 +180,54 @@ async fn geometry_scene_fit_keeps_true_proportions() {
     let scaled = Vec3::new(x, y, z) * s;
     assert!((scaled.x / scaled.y - x / y).abs() < 1e-4, "{scaled:?}");
     assert!((scaled.y / scaled.z - y / z).abs() < 1e-4, "{scaled:?}");
+}
+
+/// The box's corners as the renderer's camera shows them, in view coordinates: -1 to 1 is inside.
+fn corners_in_view(renderer: &PlotRenderer, size: Vec3) -> Vec<glam::Vec2> {
+    let view = renderer.axes_camera(0).unwrap().clone().view_proj_matrix();
+    (0..8)
+        .map(|i| {
+            let corner = Vec3::new((i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2 & 1) as f32);
+            view.project_point3(corner * size).truncate()
+        })
+        .collect()
+}
+
+/// Opening a model, Fit and the perspective preset show it alike and whole on a narrow view, and a
+/// new window size keeps the camera the person set.
+#[tokio::test]
+async fn a_narrow_view_opens_and_fits_alike_and_resizing_keeps_a_turned_camera() {
+    if std::env::var("RUNMAT_PLOT_FORCE_GPU_TESTS").as_deref() != Ok("1") {
+        eprintln!("set RUNMAT_PLOT_FORCE_GPU_TESTS=1 to exercise the real renderer");
+        return;
+    }
+    let size = Vec3::new(1.0, 0.1, 0.1);
+    let mut renderer = renderer_of_size(450, 800).await;
+    renderer.set_geometry_scene(box_scene(size.x, size.y, size.z));
+    let opened = corners_in_view(&renderer, size);
+    assert!(opened.iter().all(|c| c.abs().max_element() <= 0.93));
+    renderer.fit_extents();
+    let fitted = corners_in_view(&renderer, size);
+    renderer.set_camera_view_preset(CameraViewPreset::Perspective);
+    let preset = corners_in_view(&renderer, size);
+    for ((opened, fitted), preset) in opened.iter().zip(&fitted).zip(&preset) {
+        assert!((*opened - *fitted).length() < 1e-4, "{opened} {fitted}");
+        assert!((*opened - *preset).length() < 1e-4, "{opened} {preset}");
+    }
+
+    let camera = renderer.axes_camera_mut(0).unwrap();
+    camera.position += Vec3::new(0.3, 0.2, -0.1);
+    camera.mark_dirty();
+    renderer.note_axes_camera_interaction(0);
+    let turned = renderer.axes_camera(0).unwrap().clone();
+    for (width, height) in [(1600, 900), (300, 900)] {
+        renderer.wgpu_renderer.surface_config.width = width;
+        renderer.wgpu_renderer.surface_config.height = height;
+        renderer.set_geometry_scene(box_scene(size.x, size.y, size.z));
+        let camera = renderer.axes_camera(0).unwrap();
+        assert_eq!(camera.position, turned.position);
+        assert_eq!(camera.target, turned.target);
+        assert_eq!(camera.up, turned.up);
+        assert_eq!(camera.zoom, turned.zoom);
+    }
 }

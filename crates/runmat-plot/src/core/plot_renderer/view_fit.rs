@@ -54,6 +54,32 @@ impl PlotRenderer {
         }
     }
 
+    /// The aspect ratio a geometry scene opens and is fitted for. A surface narrower than the
+    /// default view needs the camera further back, or the model runs out at its sides; a wider one
+    /// keeps the default framing. View presets keep the camera's own aspect ratio, which drawing
+    /// sets to the plot's.
+    pub(super) fn geometry_fit_aspect(&self) -> f32 {
+        let surface = &self.wgpu_renderer.surface_config;
+        Self::fit_aspect((surface.width, surface.height))
+    }
+
+    fn fit_aspect((width, height): (u32, u32)) -> f32 {
+        (width.max(1) as f32 / height.max(1) as f32).min(Camera::new().aspect_ratio)
+    }
+
+    /// The camera a geometry scene opens with, `bounds` framed for `aspect`.
+    pub(super) fn opening_geometry_camera(bounds: BoundingBox, aspect: f32) -> Camera {
+        let mut camera = Camera::new();
+        camera.update_aspect_ratio(aspect);
+        if Self::bounds_are_finite(bounds) {
+            camera.target = bounds.center();
+            camera.up = Vec3::Z;
+            camera.position = camera.target + Vec3::new(1.0, -1.0, 1.0);
+            camera.fit_bounds(bounds.min, bounds.max);
+        }
+        camera
+    }
+
     /// Fit camera to show all data.
     ///
     /// Returns `true` if a fit was applied (i.e. bounds existed).
@@ -72,6 +98,9 @@ impl PlotRenderer {
             cam.target = center * cam.axis_scale;
             cam.up = Vec3::Z;
             cam.position = cam.target + self.default_3d_view_direction(0);
+            if self.last_geometry_scene.is_some() {
+                cam.update_aspect_ratio(self.geometry_fit_aspect());
+            }
             cam.fit_bounds(bounds.min, bounds.max);
             if let Some(axis_cam) = self.axes_cameras.get_mut(0) {
                 *axis_cam = cam;
@@ -416,5 +445,72 @@ impl PlotRenderer {
             triangle_count: total_triangles,
             render_time_ms: render_time,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The eight corners of `bounds` as `camera` shows them on a surface of `surface` pixels, in
+    /// view coordinates: -1 to 1 is inside.
+    fn corners(camera: &Camera, bounds: BoundingBox, surface: (u32, u32)) -> Vec<glam::Vec2> {
+        let mut camera = camera.clone();
+        camera.update_aspect_ratio(surface.0 as f32 / surface.1 as f32);
+        let view = camera.view_proj_matrix();
+        (0..8)
+            .map(|corner| {
+                let pick =
+                    |bit: usize, axis: usize| [bounds.min, bounds.max][corner >> bit & 1][axis];
+                view.project_point3(Vec3::new(pick(0, 0), pick(1, 1), pick(2, 2)))
+                    .truncate()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_model_opens_whole_on_a_narrow_surface() {
+        let beam = BoundingBox::new(Vec3::ZERO, Vec3::new(1.0, 0.1, 0.1));
+        let cube = BoundingBox::new(Vec3::ZERO, Vec3::ONE);
+        for bounds in [beam, cube] {
+            for surface in [
+                (1600, 900),
+                (1200, 900),
+                (900, 900),
+                (900, 1600),
+                (447, 559),
+                (212, 620),
+                (2400, 900),
+            ] {
+                let camera = PlotRenderer::opening_geometry_camera(
+                    bounds,
+                    PlotRenderer::fit_aspect(surface),
+                );
+                for corner in corners(&camera, bounds, surface) {
+                    assert!(corner.abs().max_element() <= 0.93, "{surface:?}: {corner}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wide_surface_keeps_the_default_framing() {
+        let bounds = BoundingBox::new(Vec3::ZERO, Vec3::new(1.0, 0.1, 0.1));
+        let mut default = Camera::new();
+        default.target = bounds.center();
+        default.up = Vec3::Z;
+        default.position = default.target + Vec3::new(1.0, -1.0, 1.0);
+        default.fit_bounds(bounds.min, bounds.max);
+        for surface in [(1600, 900), (1920, 1080), (2400, 900)] {
+            let camera =
+                PlotRenderer::opening_geometry_camera(bounds, PlotRenderer::fit_aspect(surface));
+            assert_eq!(camera.position, default.position, "{surface:?}");
+            assert_eq!(camera.target, default.target);
+            assert_eq!(camera.aspect_ratio, default.aspect_ratio);
+            assert_eq!(
+                format!("{:?}", camera.projection),
+                format!("{:?}", default.projection)
+            );
+        }
     }
 }
