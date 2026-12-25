@@ -241,20 +241,10 @@ fn resolve_cell_subscript_components_in_context(
     components: &[crate::object::indexing::ObjectIndexComponent],
 ) -> Result<runmat_value::ExactArrayStorage<usize>, RuntimeError> {
     use crate::object::indexing::ObjectIndexComponent;
-    let shape = cell.shape.to_vec();
     let rank = components.len();
-    let mut dims = Vec::with_capacity(rank);
-    for k in 0..rank {
-        let dim = if k + 1 < rank {
-            shape.get(k).copied().unwrap_or(1)
-        } else {
-            shape[k.min(shape.len())..]
-                .iter()
-                .product::<usize>()
-                .max(if k < shape.len() { 0 } else { 1 })
-        };
-        dims.push(dim);
-    }
+    let dims = (0..rank)
+        .map(|axis| cell_selector_extent(cell, rank, axis))
+        .collect::<Result<Vec<_>, _>>()?;
     let count_at = |axis: usize| match &components[axis] {
         ObjectIndexComponent::Colon => dims[axis],
         ObjectIndexComponent::End => 1,

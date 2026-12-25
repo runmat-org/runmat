@@ -95,3 +95,11 @@ fn oversized_multi_subscript_brace_selection_is_an_error() {
     let error = interpret(&bytecode).expect_err("selection count overflows");
     assert_eq!(error.identifier(), Some("RunMat:ShapeOverflow"));
 }
+
+#[test]
+fn oversized_collapsed_cell_extent_is_an_error() {
+    let source = "s.c = cell(0,2^32,2^32); s.c{[],1} = 1;";
+    let bytecode = compile_source(source).expect("source compiles");
+    let error = interpret(&bytecode).expect_err("collapsed extent overflows");
+    assert!(error.message().contains("size"), "{error:?}");
+}
