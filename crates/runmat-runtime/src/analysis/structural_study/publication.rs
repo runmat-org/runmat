@@ -8,6 +8,7 @@ use runmat_analysis_fea::execution::{
 use runmat_analysis_fea::{
     admission::{THERMAL_INPUT_NOT_USED_CODE, THERMAL_STRAIN_REFERENCE_CODE},
     diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity, THERMAL_JOINT_SIDE_CODE},
+    results::observation::POINT_ON_PART_BORDER_CODE,
 };
 
 use crate::operations::{
@@ -182,6 +183,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
     let mut original_sources = BTreeMap::new();
     let several_steps = authored_steps.len() > 1;
     let mut movement_warnings = Vec::new();
+    let mut border_points = Vec::new();
     // Loaded once, at the first frequency sweep step: the render topology its record saves.
     let mut frequency_render_topology = None;
     for (ordinal, authored) in authored_steps.into_iter().enumerate() {
@@ -231,17 +233,25 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             }
         };
         if let Some(standard) = run.standard_persistence.clone() {
+            let of_step = |warning: &FeaDiagnostic| {
+                let mut warning = warning.clone();
+                if several_steps {
+                    let step = authored.procedure_step.step_id.as_str();
+                    warning.message = format!("Step `{step}`: {}", warning.message);
+                }
+                warning
+            };
             movement_warnings.extend(
-                crate::analysis::assessment::movement::diagnostics(&standard.run.diagnostics).map(
-                    |warning| {
-                        let mut warning = warning.clone();
-                        if several_steps {
-                            let step = authored.procedure_step.step_id.as_str();
-                            warning.message = format!("Step `{step}`: {}", warning.message);
-                        }
-                        warning
-                    },
-                ),
+                crate::analysis::assessment::movement::diagnostics(&standard.run.diagnostics)
+                    .map(of_step),
+            );
+            border_points.extend(
+                standard
+                    .run
+                    .diagnostics
+                    .iter()
+                    .filter(|diagnostic| diagnostic.code == POINT_ON_PART_BORDER_CODE)
+                    .map(of_step),
             );
             runs_to_persist.push(standard);
         }
@@ -509,6 +519,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
                 .into_iter()
                 .chain(joint_sides)
                 .chain(thermal_stress)
+                .chain(border_points)
                 .collect(),
         },
     );

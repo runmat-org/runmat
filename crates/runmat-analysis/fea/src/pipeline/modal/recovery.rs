@@ -364,6 +364,7 @@ pub(super) fn recover_modal_core(
     };
     run.observation_histories = evaluated_histories.histories;
     run.series_reductions = evaluated_histories.series_reductions;
+    run.diagnostics.extend(evaluated_histories.border_points);
 
     emit_phase(
         "fea.run_modal",

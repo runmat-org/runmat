@@ -2,10 +2,12 @@ use runmat_analysis_core::{AnalysisModel, ObservationId, SamplingPolicy};
 use runmat_meshing_core::SolverMeshArtifact;
 
 use crate::{
+    diagnostics::FeaDiagnostic,
     results::field::{RecoveredFieldCatalog, RecoveredFieldSample},
     topology::AnalysisProjection,
 };
 
+use super::border_point::BorderPoints;
 use super::contract::{
     materialized_field_location, ObservationError, ObservationResult, ResolvedObservation,
     ResolvedObservationPlan, ResolvedObservationTarget,
@@ -36,6 +38,21 @@ pub fn evaluate_structural_observations(
 ) -> Result<Vec<ObservationResult>, ObservationError> {
     let topology = ObservationTopology::derive(model, mesh)?;
     evaluate_observations_for_topology(plan, &topology, fields)
+}
+
+/// The same results, with a warning for each point output on the border of parts that differ.
+pub(crate) fn evaluate_structural_observations_with_borders(
+    plan: &ResolvedObservationPlan,
+    model: &AnalysisModel,
+    mesh: Option<&SolverMeshArtifact>,
+    fields: &RecoveredFieldCatalog,
+) -> Result<(Vec<ObservationResult>, Vec<FeaDiagnostic>), ObservationError> {
+    let topology = ObservationTopology::derive(model, mesh)?;
+    let results = evaluate_observations_for_topology(plan, &topology, fields)?;
+    let definitions = fields.fields().iter().map(|field| field.definition());
+    let mut borders = BorderPoints::find(plan, model, &topology, definitions)?;
+    borders.compare_state(fields);
+    Ok((results, borders.diagnostics(&[])))
 }
 
 pub(super) fn evaluate_observations_for_topology(

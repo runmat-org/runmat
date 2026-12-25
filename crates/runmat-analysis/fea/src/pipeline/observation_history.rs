@@ -5,6 +5,7 @@ use runmat_analysis_core::{
 use runmat_meshing_core::SolverMeshArtifact;
 
 use crate::{
+    diagnostics::FeaDiagnostic,
     results::{
         field::{
             RecoveredField, RecoveredFieldCatalog, RecoveredFieldDefinition,
@@ -16,7 +17,7 @@ use crate::{
             reduce_observation_history, resolve_observation_plan,
             resolve_structural_observation_plan,
             resolve_structural_observation_plan_with_connectors, sample_matches_policy,
-            BoundedObservationHistory, ObservationError, ObservationEventAttribution,
+            BorderPoints, BoundedObservationHistory, ObservationError, ObservationEventAttribution,
             ObservationExecutionPolicy, ObservationHistory, ObservationLimits, ObservationTopology,
             SeriesReductionResult,
         },
@@ -55,6 +56,8 @@ pub(crate) enum HistoryTopology<'a> {
 pub(crate) struct EvaluatedObservationHistories {
     pub histories: Vec<ObservationHistory>,
     pub series_reductions: Vec<SeriesReductionResult>,
+    /// Warnings of point outputs on the border of parts; empty for a topology without its model.
+    pub border_points: Vec<FeaDiagnostic>,
 }
 
 pub(crate) fn evaluate_field_histories(
@@ -69,10 +72,7 @@ pub(crate) fn evaluate_field_histories(
         .observations
         .retain(|request| matches!(request, ObservationRequest::History(_)));
     if history_step.observations.is_empty() {
-        return Ok(EvaluatedObservationHistories {
-            histories: Vec::new(),
-            series_reductions: Vec::new(),
-        });
+        return Ok(EvaluatedObservationHistories::default());
     }
     if events.is_none()
         && history_step.observations.iter().any(|request| {
@@ -129,7 +129,7 @@ pub(crate) fn evaluate_field_histories(
             .map_err(|error| ObservationError::Invalid(error.to_string()))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let (plan, topology_digest, entity_counts) = match topology {
+    let (plan, topology_digest, entity_counts, mut borders) = match topology {
         HistoryTopology::Solid(projection) => {
             let topology = ObservationTopology::from_projection(projection)?;
             (
@@ -141,6 +141,7 @@ pub(crate) fn evaluate_field_histories(
                 )?,
                 projection.projection_digest,
                 topology.entity_counts(),
+                BorderPoints::default(),
             )
         }
         HistoryTopology::Structural {
@@ -177,7 +178,8 @@ pub(crate) fn evaluate_field_histories(
                     ObservationLimits::default(),
                 )?
             };
-            (plan, topology.digest(), entity_counts)
+            let borders = BorderPoints::find(&plan, model, &topology, &definitions)?;
+            (plan, topology.digest(), entity_counts, borders)
         }
     };
     let mut histories = plan
@@ -235,6 +237,7 @@ pub(crate) fn evaluate_field_histories(
                         }
                     };
                     history.push_event(sample)?;
+                    borders.compare(observation_id, &catalog, coordinate);
                 }
             } else if sample_matches_policy(&observation.spec.sampling, coordinate)? {
                 let result = match topology {
@@ -257,6 +260,7 @@ pub(crate) fn evaluate_field_histories(
                     }
                 };
                 history.push(coordinate, result)?;
+                borders.compare(observation_id, &catalog, coordinate);
             }
         }
     }
@@ -283,6 +287,7 @@ pub(crate) fn evaluate_field_histories(
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(EvaluatedObservationHistories {
+        border_points: borders.diagnostics(&series_reductions),
         histories,
         series_reductions,
     })

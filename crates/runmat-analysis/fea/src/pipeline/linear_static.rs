@@ -656,7 +656,7 @@ where
     let thermo_mechanical_diagnostics = thermo_mechanical_fields.diagnostics;
     drop(phase_clock);
     let phase_clock = crate::progress::phase_timer("structural_static.observations");
-    let observations = observations::evaluate(
+    let (observations, border_points) = observations::evaluate(
         observations::StaticObservationInputs {
             model,
             step: execution_step,
@@ -832,6 +832,7 @@ where
         &structural_connector_result.plan,
         &solve_result.solution,
     ));
+    diagnostics.extend(border_points);
 
     emit_phase(
         "fea.run_linear_static",

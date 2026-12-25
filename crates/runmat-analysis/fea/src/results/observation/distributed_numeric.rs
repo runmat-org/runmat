@@ -260,7 +260,7 @@ pub(super) fn paired_boundary_contribution(
             ObservationError::Invalid("resolved boundary-face index is out of bounds".into())
         })?;
         let scalar = |value: &[f64]| -> Result<f64, ObservationError> {
-            match project_observation_value(field, value, observation)?.as_slice() {
+            match project_observation_value(field.definition, value, observation)?.as_slice() {
                 [value] if value.is_finite() => Ok(*value),
                 _ => Err(ObservationError::Invalid(
                     "a paired reduction reads one finite real value per face".into(),
@@ -382,7 +382,7 @@ pub(super) fn interpolate_values(
             .map(CompensatedSum::total)
             .collect::<Vec<_>>();
         values.extend(project_observation_value(
-            field,
+            field.definition,
             &interpolated,
             observation,
         )?);
@@ -410,7 +410,11 @@ pub(super) fn select_values(
         let value = field.value(index).ok_or(ObservationError::Identity(
             "observation source partition is missing an owned field entity",
         ))?;
-        selected.extend(project_observation_value(field, value, observation)?);
+        selected.extend(project_observation_value(
+            field.definition,
+            value,
+            observation,
+        )?);
     }
     Ok(selected)
 }
@@ -480,14 +484,14 @@ fn project_component(
     }
 }
 
-fn project_observation_value(
-    field: &ObservedField<'_>,
+pub(super) fn project_observation_value(
+    definition: &RecoveredFieldDefinition,
     value: &[f64],
     observation: &ResolvedObservation,
 ) -> Result<Vec<f64>, ObservationError> {
     use crate::results::field::RecoveredFieldNumericRepresentation;
 
-    let represented = match field.definition.numeric_representation() {
+    let represented = match definition.numeric_representation() {
         RecoveredFieldNumericRepresentation::Real
             if observation.spec.complex_representation == ComplexRepresentation::Real =>
         {
@@ -530,7 +534,7 @@ fn project_observation_value(
     };
     project_component(
         &represented,
-        field.definition.quantity(),
+        definition.quantity(),
         observation.component,
         observation.spec.complex_representation == ComplexRepresentation::Complex,
     )
@@ -585,7 +589,7 @@ pub(super) fn weighted_volume_contribution(
                     .ok_or(ObservationError::Identity(
                         "observation source partition is missing an owned element field value",
                     ))?;
-                let projected = project_observation_value(field, value, observation)?;
+                let projected = project_observation_value(field.definition, value, observation)?;
                 accumulate_volume_reduction(
                     &mut accumulator,
                     operation,
@@ -626,7 +630,7 @@ pub(super) fn weighted_boundary_contribution(
             let value = field.value(*owner).ok_or(ObservationError::Identity(
                 "observation source partition is missing the face owner's element value",
             ))?;
-            let projected = project_observation_value(field, value, observation)?;
+            let projected = project_observation_value(field.definition, value, observation)?;
             let mut area_vector = [0.0; 3];
             let mut area = 0.0;
             let mut centroid = [0.0; 3];
@@ -706,7 +710,7 @@ pub(super) fn discrete_reaction_contribution(
         let value = field.value(node_index).ok_or(ObservationError::Identity(
             "reaction reduction is missing an owned nodal value",
         ))?;
-        let projected = project_observation_value(field, value, observation)?;
+        let projected = project_observation_value(field.definition, value, observation)?;
         let vector = weighted_vector(&projected, 1.0)?;
         let contribution = match operation {
             SpatialReduction::Resultant => vector,
@@ -1041,7 +1045,7 @@ fn interpolate_and_project(
             *interpolated += nodal * shape;
         }
     }
-    project_observation_value(field, &interpolated, observation)
+    project_observation_value(field.definition, &interpolated, observation)
 }
 
 pub(super) fn reduction_operation(

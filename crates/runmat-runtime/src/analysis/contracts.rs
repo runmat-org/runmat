@@ -1949,8 +1949,9 @@ pub struct AnalysisStudyRunData {
     /// study, which name the body whose temperature its outputs over a joint give, and what the
     /// thermal stress of a step does not use: thermal inputs of the model
     /// (`FEA_THERMAL_INPUT_NOT_USED`) and a model reference temperature that differs from a
-    /// material's (`FEA_THERMAL_STRAIN_REFERENCE`). With several steps a movement warning names
-    /// its step.
+    /// material's (`FEA_THERMAL_STRAIN_REFERENCE`), and the point outputs on the border of parts
+    /// with different values, which name the part read (`FEA_POINT_ON_PART_BORDER`). With several
+    /// steps a movement or border warning names its step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<FeaDiagnostic>,
 }

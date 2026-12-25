@@ -22,6 +22,8 @@ mod closure;
 #[path = "typed_fea_geometry_cli/assessments.rs"]
 mod assessments;
 
+#[path = "typed_fea_geometry_cli/border_points.rs"]
+mod border_points;
 #[path = "typed_fea_geometry_cli/electrical.rs"]
 mod electrical;
 #[path = "typed_fea_geometry_cli/flat_pattern.rs"]

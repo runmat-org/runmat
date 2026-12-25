@@ -104,6 +104,22 @@ impl AnalysisProjection {
         Ok(parts)
     }
 
+    /// Every element a physical point touches, in element order: one inside an element, several on
+    /// a shared face, edge or node. `locate_volume_point` reads the one with the lowest identity.
+    pub(crate) fn volume_elements_at(
+        &self,
+        position_m: [f64; 3],
+    ) -> Result<Vec<usize>, super::AnalysisProjectionError> {
+        let mut touching = Vec::new();
+        for (index, element) in self.elements.iter().enumerate() {
+            super::storage::check_cancelled()?;
+            if locate_in_element(self, element, position_m)?.is_some() {
+                touching.push(index);
+            }
+        }
+        Ok(touching)
+    }
+
     /// Requested output heap; trial geometry and ownership use fixed stack storage.
     pub fn volume_point_location_resident_bytes(
         &self,

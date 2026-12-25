@@ -8,6 +8,7 @@ use crate::{
     connectors::CanonicalStructuralConnectorResult,
     constraints::{CanonicalStructuralConstraintPlan, CanonicalStructuralConstraintResult},
     contracts::FeaRunError,
+    diagnostics::FeaDiagnostic,
     post::{
         fields::take_structural_observable_fields, recover_connector_observable_fields,
         recover_constraint_group_observable_fields,
@@ -15,7 +16,8 @@ use crate::{
     results::{
         field::{RecoveredFieldCatalog, StructuralRecoveredFieldTopology},
         observation::{
-            evaluate_structural_observations, resolve_structural_observation_plan_with_connectors,
+            evaluate_structural_observations_with_borders,
+            resolve_structural_observation_plan_with_connectors,
             structural_observation_derivation_work_upper_bound, ObservationLimits,
             ObservationResult,
         },
@@ -45,14 +47,14 @@ pub(super) async fn evaluate<O, F, A>(
     input: StaticObservationInputs<'_>,
     fields: &mut Vec<AnalysisField>,
     before: Option<&mut O>,
-) -> Result<Vec<ObservationResult>, A>
+) -> Result<(Vec<ObservationResult>, Vec<FeaDiagnostic>), A>
 where
     O: FnMut(NumericalCapacityPhase, OperationCount) -> F,
     F: std::future::Future<Output = Result<(), A>>,
     A: From<FeaRunError>,
 {
     if input.step.observations.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     if let Some(before) = before {
         let work = postsolve_work_upper_bound(input.mesh)?;
@@ -96,13 +98,14 @@ where
         ObservationLimits::default(),
     )
     .map_err(FeaRunError::from)?;
-    let observations = evaluate_structural_observations(&plan, input.model, input.mesh, &catalog)
-        .map_err(FeaRunError::from)?;
+    let evaluated =
+        evaluate_structural_observations_with_borders(&plan, input.model, input.mesh, &catalog)
+            .map_err(FeaRunError::from)?;
     fields.extend(
         catalog
             .into_fields()
             .into_iter()
             .map(|field| field.into_storage()),
     );
-    Ok(observations)
+    Ok(evaluated)
 }

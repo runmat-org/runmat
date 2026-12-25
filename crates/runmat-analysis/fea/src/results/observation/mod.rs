@@ -6,6 +6,9 @@
 
 mod acceleration;
 mod acceleration_evidence;
+mod border_point;
+pub(crate) use border_point::BorderPoints;
+pub use border_point::POINT_ON_PART_BORDER_CODE;
 mod catalog;
 mod contract;
 mod distributed;
@@ -74,6 +77,7 @@ pub use distributed::{
     ObservationPartitionPayload, ObservationPartitionPayloadCapacity,
     SolidObservationSourceSelection,
 };
+pub(crate) use evaluate::evaluate_structural_observations_with_borders;
 pub use evaluate::{
     authored_histories_sample, authored_observations_sample, evaluate_observation_event_sample,
     evaluate_observation_sample, evaluate_observations,

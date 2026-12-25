@@ -456,6 +456,7 @@ pub(super) fn finish_transient_run(
     };
     run.observation_histories = evaluated_histories.histories;
     run.series_reductions = evaluated_histories.series_reductions;
+    run.diagnostics.extend(evaluated_histories.border_points);
 
     emit_phase(
         "fea.run_transient",

@@ -22,8 +22,8 @@ use crate::{
             RecoveredFieldSample, StructuralRecoveredFieldTopology,
         },
         observation::{
-            evaluate_structural_observations, resolve_structural_observation_plan_with_connectors,
-            ObservationLimits,
+            evaluate_structural_observations_with_borders,
+            resolve_structural_observation_plan_with_connectors, ObservationLimits,
         },
     },
 };
@@ -146,8 +146,11 @@ pub(super) fn evaluate(
         ObservationLimits::default(),
     )
     .map_err(error)?;
-    run.observations = evaluate_structural_observations(&plan, input.model, input.mesh, &catalog)
-        .map_err(error)?;
+    let (observations, border_points) =
+        evaluate_structural_observations_with_borders(&plan, input.model, input.mesh, &catalog)
+            .map_err(error)?;
+    run.observations = observations;
+    run.diagnostics.extend(border_points);
     Ok(())
 }
 
