@@ -28,11 +28,10 @@ fn busy_process() {
     spin()
 }
 
-/// The script of a run that keeps `cores` cores busy. It first lifts the limit on the threads
-/// of the user, which counts what else this user runs on the machine.
+/// The script of a run that keeps `cores` cores busy.
 fn busy(cores: usize) -> String {
     format!(
-        "ulimit -S -u \"$(ulimit -H -u)\"\nexport {BUSY}={cores}\nexec '{}' --exact busy_process --nocapture",
+        "export {BUSY}={cores}\nexec '{}' --exact busy_process --nocapture",
         std::env::current_exe().unwrap().display()
     )
 }

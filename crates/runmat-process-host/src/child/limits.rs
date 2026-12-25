@@ -7,6 +7,8 @@ pub struct ResourceLimits {
     pub memory_bytes: Option<u64>,
     /// Processor time of one process, added up over all cores it uses.
     pub cpu_seconds: Option<u64>,
+    /// On Windows the processes of the owned tree. On Linux all threads of the user, whatever
+    /// started them: the machine-wide number that the child may not exceed. Unused on macOS.
     pub process_count: Option<u64>,
 }
 

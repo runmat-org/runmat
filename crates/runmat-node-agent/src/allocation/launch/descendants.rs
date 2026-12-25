@@ -121,6 +121,11 @@ impl Descendants {
         }
     }
 
+    /// How many processes the run had when its members were last observed, leader included.
+    pub(super) fn process_count(&self) -> u64 {
+        self.members.len() as u64 + 1
+    }
+
     /// Stop the leader and all members, so that none starts another process unseen.
     pub(super) fn stop(&mut self, table: &mut ProcessTable, leader: u32) {
         if cfg!(windows) {

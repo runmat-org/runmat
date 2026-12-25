@@ -31,6 +31,7 @@ pub struct AllocationProcesses {
 struct ManagedProcess {
     child: ChildProcess,
     process_id: u32,
+    run_id: String,
     fencing_token: u64,
     expires_at_millis: i64,
     maximum_memory_bytes: u64,
@@ -445,6 +446,7 @@ impl AllocationProcesses {
             ManagedProcess {
                 child,
                 process_id,
+                run_id: allocation.run_id.clone(),
                 fencing_token: allocation.fencing_token,
                 expires_at_millis: allocation.expires_at_millis,
                 maximum_memory_bytes: allocation.resources.memory_bytes,
@@ -665,6 +667,13 @@ impl AllocationProcesses {
                 .is_some_and(|bytes| bytes > process.maximum_memory_bytes)
             {
                 "the process used more memory than its run asked for".to_owned()
+            } else if process.descendants.process_count() > maximum_run_processes() {
+                format!(
+                    "run {} was ended: it had {} processes at once, and one run may have {} on this machine; threads do not count",
+                    process.run_id,
+                    process.descendants.process_count(),
+                    maximum_run_processes()
+                )
             } else {
                 continue;
             };
@@ -788,8 +797,22 @@ fn allocation_limits(allocation: &NodeAllocation) -> ResourceLimits {
             allocation.resources.maximum_wall_millis,
             machine_processor_count(),
         )),
-        process_count: Some(64),
+        // Windows counts the processes of the run, as the node agent does elsewhere. The limit
+        // of a Unix system counts all threads of the user, also those of other runs and
+        // programs, so the one the administrator chose stays as it is.
+        process_count: cfg!(windows).then(maximum_run_processes),
     }
+}
+
+/// The processes one run may have at once on this machine, a guard against a program that
+/// starts processes without end. Threads do not count: a solver starts several for each core.
+///
+/// A run has at most one worker process for each core. Each of them may hold a Python, a MEX
+/// and a native library host and run a shell command, which leaves some room for others.
+pub fn maximum_run_processes() -> u64 {
+    machine_processor_count()
+        .saturating_mul(8)
+        .saturating_add(64)
 }
 
 /// How much later than the clock the processor time may run out. The clock ends a run at its
