@@ -106,9 +106,14 @@ async fn which_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRes
     let name = name.ok_or_else(|| which_error(&WHICH_ERROR_ARG_COUNT_MIN))?;
     let matches = search_matches(&name, &options).await?;
     if matches.is_empty() {
-        return Ok(Value::CharArray(CharArray::new_row(&format!(
-            "'{name}' not found."
-        ))));
+        if crate::output_count::current_output_count() == Some(0) {
+            crate::console::record_console_line(
+                crate::console::ConsoleStream::Stdout,
+                format!("'{name}' not found."),
+            )?;
+            return Ok(Value::output_list(Vec::new()));
+        }
+        return Ok(Value::CharArray(CharArray::new_row("")));
     }
 
     if options.all {

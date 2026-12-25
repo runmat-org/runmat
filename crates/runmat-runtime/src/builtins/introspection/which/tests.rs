@@ -317,21 +317,21 @@ fn which_all_keeps_distinct_definitions_at_the_same_display_path() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn which_not_found_message() {
+fn which_missing_result_is_empty_text() {
     let (_guard, _lock) = test_guard();
     let value = which_builtin(vec![Value::from("definitely_missing")]).expect("which");
     let text = String::try_from(&value).expect("string");
-    assert_eq!(text, "'definitely_missing' not found.");
+    assert!(text.is_empty());
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn which_all_without_matches_returns_char_notice() {
+fn which_all_without_matches_returns_empty_text() {
     let (_guard, _lock) = test_guard();
     let value =
         which_builtin(vec![Value::from("-all"), Value::from("definitely_missing")]).expect("which");
     let text = String::try_from(&value).expect("char row, not a cell");
-    assert_eq!(text, "'definitely_missing' not found.");
+    assert!(text.is_empty());
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

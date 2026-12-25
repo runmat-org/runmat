@@ -20,7 +20,7 @@ pub(super) const WHICH_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentatio
             paragraphs: &[
                 r####"Names can be supplied as character vectors or string scalars. Calling `which` with no name raises `which: not enough input arguments`."####,
                 r####"`which name` without options returns the first candidate observed for an ordinary dynamic-name call. Workspace variables precede function candidates. Registered constructors can precede native, semantic, and source fallbacks; an exact executable builtin binding wins a same-name constructor collision. Otherwise the runtime observes native modules, semantic functions (including selected local/private bindings), `.m` source, and builtin bindings in call-route order. Presentation-only class folders and other files follow executable candidates."####,
-                r####"`which(name, "-all")` (or `which("-all", name)`) returns a cell array of the selected candidate followed by ordered shadowed candidates, without duplicate displayed entries. When nothing matches, even `-all` returns the character row `'<name>' not found.` Ordinary lookup stops at the first match; `-all` continues through later candidates."####,
+                r####"`which(name, "-all")` (or `which("-all", name)`) returns a cell array of the selected candidate followed by ordered shadowed candidates, without duplicate displayed entries. An assigned result is an empty character vector when no candidate matches. Ordinary lookup stops at the first match. `-all` continues through later candidates."####,
                 r####"`which(..., "-builtin")` restricts the search to builtin functions. `"-var"` restricts to workspace variables, and `"-file"` restricts the search to files, classes, and folders."####,
                 r####"Package-qualified names like `pkg.func` map to `+pkg` folders in the current path search. Registered class constructors and public static methods are observed where their dynamic-call routes apply; class candidates also include `@ClassName` folders and `.m` files containing `classdef`. An unqualified instance-method call can depend on receiver arguments, so a bare name alone cannot identify every method dispatch."####,
                 r####"Relative paths are resolved against the current working directory. Absolute paths and paths beginning with `~` or drive letters are honoured directly."####,
@@ -84,7 +84,7 @@ Expected display: //runmat/overrides/fft.m"####,
     },
     BuiltinExample {
         id: "typed-all-no-match",
-        title: "report no match with -all",
+        title: "Check for an empty result with -all",
         program: "p = which('__runmat_which_documentation_no_match__', '-all')",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
@@ -92,14 +92,14 @@ Expected display: //runmat/overrides/fft.m"####,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
-            source: "assert(strcmp(p, \"'__runmat_which_documentation_no_match__' not found.\"));",
+            source: "assert(ischar(p) && isempty(p));",
         },
     }],
     example_exemption: None,
     faqs: &[
         BuiltinDocumentationFaq {
             question: r####"What happens when nothing is found?"####,
-            answer: r####"`which` returns the character vector `'<name>' not found.`, including when `-all` is requested."####,
+            answer: r####"Use `isempty(which(name))` to check for a missing name. With no output argument, `which` displays a notice."####,
         },
         BuiltinDocumentationFaq {
             question: r####"Are method lookups supported?"####,

@@ -43,6 +43,8 @@ pub(super) fn infer_which(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
             .push(argument_error("RM.WHICH.ARG_COUNT", "expected a name", 0));
     }
     let mut known_name_before = false;
+    let mut mode = None;
+    let mut unresolved = false;
     for (index, arg) in request.arguments.iter().enumerate() {
         let invalid = !matches!(
             arg.kind,
@@ -59,15 +61,44 @@ pub(super) fn infer_which(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
                 .push(argument_error(code, message, index));
             continue;
         }
-        if request
+        let Some(text) = request
             .literals
             .literal_args
             .get(index)
             .and_then(crate::catalog::inference::literal_text)
-            .is_some_and(|text| which_option_token(&text).is_none())
-        {
-            known_name_before = true;
+        else {
+            unresolved = true;
+            continue;
+        };
+        match which_option_token(text) {
+            None if known_name_before => result.diagnostics.push(argument_error(
+                "RM.WHICH.ARG_COUNT_MAX",
+                "expected one name",
+                index,
+            )),
+            None => known_name_before = true,
+            Some(WhichOptionToken::All) => (),
+            Some(WhichOptionToken::Unrecognized) => result.diagnostics.push(argument_error(
+                "RM.WHICH.OPTION_UNRECOGNIZED",
+                "unknown search option",
+                index,
+            )),
+            Some(filter) if mode.is_some_and(|old| old != filter) => {
+                result.diagnostics.push(argument_error(
+                    "RM.WHICH.OPTION_CONFLICT",
+                    "conflicting search filters",
+                    index,
+                ))
+            }
+            Some(filter) => mode = Some(filter),
         }
+    }
+    if !known_name_before && !unresolved && result.diagnostics.is_empty() {
+        result.diagnostics.push(argument_error(
+            "RM.WHICH.ARG_COUNT_MIN",
+            "expected a name",
+            0,
+        ));
     }
     result
 }

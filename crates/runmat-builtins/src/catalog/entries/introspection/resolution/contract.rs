@@ -63,9 +63,9 @@ const WHICH_SIG_NAME_OPTION_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
         name: "option",
         ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Optional mode filter (-all|-builtin|-var|-file).",
+        description: "Search flags with at most one distinct mode filter.",
     },
 ];
 
@@ -93,7 +93,7 @@ const WHICH_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
         outputs: &WHICH_OUTPUT_SINGLE,
     },
     BuiltinSignatureDescriptor {
-        label: "result = which(name, option)",
+        label: "result = which(name, options...)",
         inputs: &WHICH_SIG_NAME_OPTION_INPUTS,
         outputs: &WHICH_OUTPUT_SINGLE,
     },

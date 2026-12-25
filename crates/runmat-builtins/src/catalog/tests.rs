@@ -1104,6 +1104,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "parquetwrite",
         "spreadsheetImportOptions",
         "setvaropts",
+        "which",
         "addGroup",
         "addSetting",
         "memmapfile",
@@ -1123,6 +1124,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                 let expected = match name {
                     "parquetread" | "memmapfile" => !inputs.is_multiple_of(2) && outputs <= 1,
                     "parquetwrite" => inputs >= 2 && inputs.is_multiple_of(2) && outputs == 0,
+                    "which" => inputs >= 1 && outputs <= 1,
                     "setvaropts" => inputs >= 3 && outputs <= 1,
                     "addGroup" | "addSetting" | "varfun" | "rowfun" => {
                         inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 1

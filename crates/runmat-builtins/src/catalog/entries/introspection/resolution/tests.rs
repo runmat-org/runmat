@@ -112,6 +112,31 @@ fn which_all_remains_dynamic_when_option_is_source_known() {
     };
     let result = inference::infer_which(&request, &WHICH_CATALOG_ENTRY);
     assert_eq!(result.outputs[0].kind, ValueKindFact::Unknown);
+    for (args, valid) in [
+        (["-builtin", "-builtin", "sin"], true),
+        (["-all", "-file", "sin"], true),
+        (["-builtin", "-file", "sin"], false),
+        (["-all", "sin", "cos"], false),
+        (["-all", "-file", "-file"], false),
+        (["-all", "-bad", "sin"], false),
+    ] {
+        let probe = CallRequest {
+            arguments: vec![ValueFact::scalar(ValueKindFact::String); args.len()],
+            literals: LiteralContext::new(
+                args.iter()
+                    .map(|v| LiteralValue::String((*v).into()))
+                    .collect(),
+            ),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        assert_eq!(
+            inference::infer_which(&probe, &WHICH_CATALOG_ENTRY)
+                .diagnostics
+                .is_empty(),
+            valid,
+            "{args:?}"
+        );
+    }
     assert_eq!(result.outputs[0].residency, ResidencyFact::Host);
 }
 
