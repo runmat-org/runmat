@@ -497,7 +497,7 @@ impl LocalSupervisorClient {
 }
 
 /// Longest wait for the supervisor's named pipe to take another client.
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 const PIPE_FREE_WAIT: Duration = Duration::from_secs(5);
 
 /// Windows' ERROR_PIPE_BUSY: the pipe exists and every instance has a client. The supervisor
