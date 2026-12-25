@@ -194,10 +194,8 @@ fn whole(session: &Session) -> (Fills, Drc, CircuitIndex) {
     let drc = Drc::run(&board, &rules, &pairs, &reports);
     let mut index = schematic.index.clone();
     add_board(&mut index, &board, &rules, &drc);
-    // A patch keeps the change plans while no part's identity, nets or room changed, so where they
-    // would put a new part is as of then. Review and apply work the plans out afresh.
-    index.eco = state.index.eco.clone();
-    index.back_annotation = state.index.back_annotation.clone();
+    let plans = crate::runtime::plans(&schematic.project, &board, None);
+    add_eco(&mut index, &plans.0, &plans.1, &board);
     (fills(&board), drc, index)
 }
 
@@ -351,4 +349,16 @@ fn random_edits_of_a_board_with_pours_equal_the_whole_check() {
     };
     let (mut files, _) = crate::fixture::large_files(&params);
     run(&mut files, crate::fixture::LARGE_LAYOUT, 13, 25);
+}
+
+#[test]
+fn random_edits_with_schematic_changes_pending_equal_the_whole_check() {
+    let (mut files, layout) = read("tests/projects/io", "io");
+    // C3 is not on the board yet: its change says where it would go.
+    let text = &files[&layout];
+    let kept = |l: &&str| !l.trim_start().starts_with("footprint C3 ");
+    let without: String = text.split_inclusive('\n').filter(kept).collect();
+    assert_ne!(&without, text, "C3 was on the board");
+    files.insert(layout.clone(), without);
+    run(&mut files, &layout, 17, 12);
 }

@@ -492,7 +492,8 @@ impl Session {
         let mut removed: Vec<BItem> = Vec::new();
         let mut dirty = FillDirty::default();
         let reach = rules.max_clearance() + crate::geom::mm(1.0);
-        // ECO compares footprints' identity, values and nets, and which room holds each.
+        // Which changes are pending depends on footprints' identity, values and nets, and which room
+        // holds each.
         let rooms_of = |b: &Board, f: &crate::layout::Footprint| -> Vec<bool> {
             b.rooms
                 .iter()
@@ -588,7 +589,11 @@ impl Session {
         self.timings.drc = t.elapsed();
         let s = self.schematic.as_ref().expect("synced");
         let t = now();
+        // A pending change lists the copper it touches and where a new part would go, so it follows
+        // every edit. With none pending, copper and places alone can't make one.
+        let pending = !(plans.0.changes.is_empty() && plans.1.changes.is_empty());
         let plans = if footprints_changed
+            || pending
             || options.eco != self.board.as_ref().and_then(|b| b.eco.clone())
         {
             super::plans(&s.project, board, options.eco.as_ref())

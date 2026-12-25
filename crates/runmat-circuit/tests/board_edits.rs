@@ -1,7 +1,7 @@
 //! What an edit leaves on the board is what the edited files compile to: the checks and the
 //! designators beside the edit are worked out again, not kept from before it.
 
-use runmat_circuit::index::{BoardIndex, CheckRow};
+use runmat_circuit::index::{BoardIndex, CheckRow, CircuitIndex, EcoImpact};
 use runmat_circuit::runtime::{self, CompileOptions, EditRequest, Files, Session};
 
 const LAYOUT: &str = "/p/board.circuit.layout";
@@ -11,10 +11,24 @@ fn board(session: &Session) -> &BoardIndex {
     index.board.as_ref().expect("has a board")
 }
 
+/// What the files compile to with nothing kept.
+fn compiled(files: &Files) -> CircuitIndex {
+    let out = runtime::compile(LAYOUT, &files[LAYOUT], files, &CompileOptions::default());
+    out.index.expect("compiles")
+}
+
 /// The board the files compile to with nothing kept.
 fn fresh(files: &Files) -> BoardIndex {
-    let out = runtime::compile(LAYOUT, &files[LAYOUT], files, &CompileOptions::default());
-    out.index.expect("compiles").board.expect("has a board")
+    compiled(files).board.expect("has a board")
+}
+
+/// What the pending schematic change `id` touches on the board.
+fn impact<'a>(index: &'a CircuitIndex, id: &str) -> &'a EcoImpact {
+    let mut rows = index.eco.groups.iter().flat_map(|g| &g.rows);
+    &rows
+        .find(|r| r.id == id)
+        .expect("the change is pending")
+        .impact
 }
 
 fn rows<'a>(board: &'a BoardIndex, code: &str) -> Vec<&'a CheckRow> {
@@ -177,6 +191,26 @@ fn a_part_moved_beside_another_moves_its_designator() {
 }
 
 #[test]
+fn a_pending_part_is_offered_the_place_a_moved_part_leaves() {
+    // The schematic's C3 is not on the board yet: its change says where it would go.
+    let (mut session, mut files) = open_project("io/io", |t| {
+        let kept = |l: &&str| !l.trim_start().starts_with("footprint C3 ");
+        t.split_inclusive('\n').filter(kept).collect()
+    });
+    let place = |index: &CircuitIndex| {
+        let place = impact(index, "add_component:/ch[0]/CF").placement.clone();
+        let place = place.expect("a place for it");
+        (place.x_mm, place.y_mm)
+    };
+    let first = place(session.index().unwrap());
+    // Its channel's room is full until U1 makes way.
+    drag(&mut session, &mut files, "U1", 1.0, 0.0);
+    let whole = place(&compiled(&files));
+    assert_ne!(whole, first, "there is space in the room now");
+    assert_eq!(place(session.index().unwrap()), whole);
+}
+
+#[test]
 fn a_piece_of_a_pour_goes_with_the_via_that_held_it() {
     // A ground pour on the back, around one ground via.
     let outline = "[[-10, -7], [-7.5, -7], [-7.5, -4.5], [-10, -4.5]] mm";
@@ -252,4 +286,21 @@ fn a_pour_stays_clear_of_a_via_that_a_whole_read_gives_another_net() {
     assert!(session.timings.whole);
     let pours = |board: &BoardIndex| serde_json::to_value(&board.zones).unwrap();
     assert!(pours(board(&session)) == pours(&fresh(&files)), "the pours");
+}
+
+#[test]
+fn a_pending_net_change_lists_the_copper_the_net_has_now() {
+    // The schematic calls the board's `-5V` net `VNEG`: the change lists the net's tracks.
+    let (mut session, mut files) = open_project("io/io", |t| t);
+    let renamed = "rename_net:-5V";
+    let before = impact(session.index().unwrap(), renamed).tracks;
+    let text = &files[LAYOUT];
+    let route = text.find("    route \"-5V\" = {").expect("its route");
+    let at = route + text[route..].find("            { id = ").expect("a track");
+    let track = text[at..at + text[at..].find('\n').unwrap() + 1].to_owned();
+    retype(&mut session, &mut files, &track, "");
+    let whole = compiled(&files);
+    assert_eq!(impact(&whole, renamed).tracks, before - 1, "one is deleted");
+    let now = impact(session.index().unwrap(), renamed);
+    assert_eq!(now, impact(&whole, renamed));
 }
