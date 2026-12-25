@@ -7,9 +7,9 @@ use crate::{
 };
 use runmat_analysis_core::{
     validate_model, AnalysisConstraint, AnalysisModel, AnalysisProcedure, CoordinateFrame,
-    CoupledPhysicsFamily, ExcitationCaseActivation, ExcitationCaseSelection, IndependentDomain,
-    PhysicsFamily, ProcedureSettings, ProcedureStepId, RestartPolicy, SolutionSpace,
-    StateCompleteness, StateKind, StatePersistence,
+    CoupledPhysicsFamily, ExcitationCaseActivation, IndependentDomain, PhysicsFamily,
+    ProcedureSettings, ProcedureStepId, RestartPolicy, SolutionSpace, StateCompleteness, StateKind,
+    StatePersistence,
 };
 use runmat_canonical_codec::{
     decode_contract, encode_contract, serialized_materialization_resident_bytes_estimate,
@@ -202,7 +202,6 @@ impl FluidSteadyWorkload {
             || step.independent_domain != IndependentDomain::Static
             || step.settings != ProcedureSettings::None
             || step.restart != RestartPolicy::Fresh
-            || step.excitation_case_selection != ExcitationCaseSelection::All
             || !step.activations.is_empty()
             || !step.state_inputs.is_empty()
             || step.state_outputs.len() != 1
@@ -295,7 +294,6 @@ impl FluidSteadyWorkload {
             || step.solution_space != SolutionSpace::Direct
             || step.settings != ProcedureSettings::None
             || step.restart != RestartPolicy::Fresh
-            || step.excitation_case_selection != ExcitationCaseSelection::All
             || !crate::admission::fluid_step_initial_selection_supported(step)
             || step.state_outputs.is_empty()
             || step.state_outputs.iter().any(|output| {
@@ -390,7 +388,6 @@ impl FluidSteadyWorkload {
             || step.solution_space != SolutionSpace::Direct
             || step.settings != ProcedureSettings::None
             || step.restart != RestartPolicy::Fresh
-            || step.excitation_case_selection != ExcitationCaseSelection::All
             || !step.activations.is_empty()
             || !step.state_inputs.is_empty()
             || step.state_outputs.is_empty()

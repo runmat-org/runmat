@@ -4,8 +4,9 @@ use crate::execution::{
     FluidTransientBlockWorkload, FluidTransientCheckpoint, FluidTransientWorkload,
 };
 
-#[test]
-fn signed_source_reports_fit_full_original_history_profiles() {
+/// A channel whose inlet and outlet velocities are the loads of one load case and whose start is
+/// the initial velocity `original-u`.
+pub(super) fn signed_histories() -> (FluidTransientWorkload, SolverMeshArtifact) {
     let f =
         crate::physics::cfd::canonical::qualification::mass_flow::accelerating(2, 0.001, 0.01, 1.0);
     let (steady, _) = authored();
@@ -54,7 +55,13 @@ fn signed_source_reports_fit_full_original_history_profiles() {
         geometry_policy: crate::physics::cfd::canonical::qualification::fixture::geometry_policy(),
         initial_fields: Vec::new(),
     };
-    let prepared = workload.prepare(&f.mesh).unwrap();
+    (workload, f.mesh)
+}
+
+#[test]
+fn signed_source_reports_fit_full_original_history_profiles() {
+    let (workload, mesh) = signed_histories();
+    let prepared = workload.prepare(&mesh).unwrap();
     let bound = prepared.result_encoding_profile().unwrap();
     let result = prepared.execute().unwrap();
     let actual = runmat_canonical_codec::profile_serialized(&result, super::super::LIMITS).unwrap();
@@ -64,14 +71,14 @@ fn signed_source_reports_fit_full_original_history_profiles() {
             <= bound.materialization_resident_bytes_estimate
     );
     let request = FluidTransientBlockWorkload {
-        predecessor: workload.initial_checkpoint(&f.mesh).unwrap(),
+        predecessor: workload.initial_checkpoint(&mesh).unwrap(),
         workload: workload.clone(),
         end_interval: 3,
     };
-    let original = request.execute(&f.mesh).unwrap();
+    let original = request.execute(&mesh).unwrap();
     let cold = FluidTransientCheckpoint::from_canonical_bytes(&original.canonical_bytes().unwrap())
         .unwrap();
-    cold.recover(&workload, &f.mesh).unwrap();
+    cold.recover(&workload, &mesh).unwrap();
     assert_eq!(
         cold.retained_results().collect::<Vec<_>>(),
         original.retained_results().collect::<Vec<_>>()

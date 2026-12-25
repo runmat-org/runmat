@@ -111,7 +111,7 @@ impl PreparedFluidTransient<'_> {
         let authorities = crate::physics::cfd::canonical::potential_boundary_authorities(
             &source.constraints,
             &model.boundaries,
-            &model.excitations,
+            &source.excitations,
         );
         let original = super::super::profile::original_block_profile(
             source.topology.cells.len(),
@@ -138,7 +138,7 @@ impl PreparedFluidTransient<'_> {
         let authorities = crate::physics::cfd::canonical::potential_boundary_authorities(
             &source.constraints,
             &model.boundaries,
-            &model.excitations,
+            &source.excitations,
         );
         let original = super::super::profile::original_block_profile(
             source.topology.cells.len(),

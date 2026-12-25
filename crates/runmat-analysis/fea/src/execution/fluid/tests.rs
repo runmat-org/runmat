@@ -684,6 +684,7 @@ mod transient_workload;
 
 mod mass_flow;
 mod pressure_drop;
+mod step_selection;
 
 /// Calibration probe (ignored): the steady-fluid reservation pieces for a channel on an
 /// `RM_DIAG_N`³-hexahedra slab (Tet4 cells), then optionally the solve's process peak RSS.

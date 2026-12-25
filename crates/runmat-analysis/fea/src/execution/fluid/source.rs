@@ -252,9 +252,10 @@ impl PreparedFluidSource {
             })
             .cloned()
             .collect();
-        let excitations = model
-            .excitations
-            .iter()
+        // A flow workload owns exactly one step; its `load_cases` select the flow's loads.
+        let excitations = crate::excitation::active_actions(model, model.sequence.steps.first())
+            .map_err(invalid)?
+            .map(|active| active.action)
             .filter(|a| !coupled || crate::physics::cfd::canonical::supports_action(a))
             .cloned()
             .collect();

@@ -27,7 +27,7 @@ pub(super) fn complete_profile(
     let authorities = crate::physics::cfd::canonical::potential_boundary_authorities(
         &source.constraints,
         &p.workload.model.boundaries,
-        &p.workload.model.excitations,
+        &source.excitations,
     );
     // One single-interval block per interval is the maximum ledger/container inventory.
     // Original arrays and boundary metadata use the shared actual block profile.

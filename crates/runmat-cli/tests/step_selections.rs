@@ -98,6 +98,8 @@ fn in_project(source: &str, script: &str, args: &[&str]) -> (bool, String, Strin
         "geometry/bar.step",
         "geometry/stacked-blocks.step",
         "two-material-conduction.materials.module",
+        "geometry/duct.step",
+        "acoustic-duct-pulse.materials.module",
     ] {
         fs::copy(examples.join(file), project.join(file)).unwrap();
     }
