@@ -26,18 +26,12 @@ match the state type and solution space of the consuming procedure.
 | `fluid.velocity` | vector velocity | fluid region or whole model |
 
 ```fea
-model warmed_part {
+model released_part {
     initial at_rest {
         structural.velocity {
             target = whole_model
             uniform = [0 m/s, 0 m/s, 0 m/s]
             frame = global
-        }
-    }
-    initial room_temperature {
-        thermal.temperature {
-            target = geometry.part.region.body
-            uniform = 293.15 K
         }
     }
 }
@@ -50,21 +44,23 @@ unique `model.initial.<name>` references:
 study release_test {
     geometry = geometry.part
     mesh = mesh.part
-    model = model.warmed_part
+    model = model.released_part
 
     analysis response {
         structural transient {
             start_time = 0 s
             end_time = 20 ms
             time_step = 0.1 ms
-            initial_conditions = [model.initial.at_rest]
         }
+        initial_conditions = [model.initial.at_rest]
     }
 }
 ```
 
 The compiler checks that the procedure's physics family can consume every selected state kind and
-rejects duplicate references. An unselected declaration has no effect on the solve.
+rejects duplicate references. Write `initial_conditions` after the procedure's closing brace. In
+RunMat 0.7.8 and earlier, declare only the conditions that the study uses: every declared condition
+takes effect.
 
 ## What exact value sources can an initial condition use?
 
