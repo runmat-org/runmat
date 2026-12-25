@@ -11,9 +11,9 @@ use crate::{
 };
 use runmat_analysis_core::{
     AuthoredOutput, AuthoredOutputDisplay, AuthoredOutputType, AuthoredOutputValue, DisplayRange,
-    DisplayUnitSource, ProcedureStep, DISPLAY_PRECISION_DIGITS,
+    DisplayUnitSource, ObservationQuantity, ProcedureStep, DISPLAY_PRECISION_DIGITS,
 };
-use runmat_types::physical::parse_unit_expression;
+use runmat_types::physical::{parse_unit_expression, DynamicDimension, QuantityKind};
 use runmat_types::PhysicalDimension;
 use runmat_types::Span;
 use std::collections::BTreeMap;
@@ -126,7 +126,7 @@ pub(super) fn lower_displays(
                 AuthoredOutputDisplay::unit_only(&output.output_id, DisplayUnitSource::Si)
             });
             if display.unit.is_none() {
-                if let Some(unit) = units::authored_unit(sources, dimension) {
+                if let Some(unit) = units::authored_unit(sources, dimension.dimension()) {
                     display.unit = Some(unit);
                     display.unit_source = DisplayUnitSource::Study;
                 }
@@ -145,11 +145,11 @@ pub(super) fn lower_displays(
         .collect()
 }
 
-/// The physical dimension of each field output, by output id.
+/// The dimension of each field output, by output id, with the kind of quantity where it has one.
 fn field_dimensions<'a>(
     outputs: &'a [AuthoredOutput],
     steps: &[ProcedureStep],
-) -> BTreeMap<&'a str, PhysicalDimension> {
+) -> BTreeMap<&'a str, DynamicDimension> {
     let Ok(types) = runmat_analysis_core::authored_output_types(outputs, steps) else {
         return BTreeMap::new();
     };
@@ -159,9 +159,9 @@ fn field_dimensions<'a>(
             AuthoredOutputType::Field { value, .. } => Some((
                 output.output_id.as_str(),
                 match value {
-                    AuthoredOutputValue::Physical(quantity) => quantity.physical_dimension(),
-                    AuthoredOutputValue::Derived(dimension) => dimension.dimension(),
-                    AuthoredOutputValue::Dimensionless => PhysicalDimension::DIMENSIONLESS,
+                    AuthoredOutputValue::Physical(quantity) => described(*quantity),
+                    AuthoredOutputValue::Derived(dimension) => *dimension,
+                    AuthoredOutputValue::Dimensionless => PhysicalDimension::DIMENSIONLESS.into(),
                 },
             )),
             _ => None,
@@ -169,11 +169,26 @@ fn field_dimensions<'a>(
         .collect()
 }
 
+fn described(quantity: ObservationQuantity) -> DynamicDimension {
+    quantity
+        .quantity_descriptor()
+        .unwrap_or_else(|| quantity.physical_dimension().into())
+}
+
+/// What to write in place of a unit that does not measure the field. An energy density has the
+/// dimension of a pressure and gets no advice.
+fn unit_advice(descriptor: DynamicDimension) -> &'static str {
+    match descriptor.kind() {
+        Some(QuantityKind::Pressure) => "; use a stress or pressure unit such as `MPa`",
+        _ => "",
+    }
+}
+
 fn lower_members(
     declaration: &CheckedFeaDeclaration,
     span: Span,
     output: &str,
-    dimension: PhysicalDimension,
+    descriptor: DynamicDimension,
     statements: &[CheckedFeaStatement],
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> Option<AuthoredOutputDisplay> {
@@ -235,10 +250,12 @@ fn lower_members(
     }
     let unit = members
         .get(FeaContextualWord::Unit.as_source())
-        .and_then(|(value, _)| display_unit(declaration, value, dimension, diagnostics));
+        .and_then(|(value, _)| display_unit(declaration, value, descriptor, diagnostics));
     let range = members
         .get(FeaContextualWord::Range.as_source())
-        .and_then(|(value, _)| display_range(declaration, value, dimension, diagnostics));
+        .and_then(|(value, _)| {
+            display_range(declaration, value, descriptor.dimension(), diagnostics)
+        });
     let precision = members
         .get(FeaContextualWord::Precision.as_source())
         .and_then(|(value, _)| display_precision(declaration, value, diagnostics));
@@ -271,7 +288,7 @@ fn lower_members(
 fn display_unit(
     declaration: &CheckedFeaDeclaration,
     value: &CheckedExpression,
-    dimension: PhysicalDimension,
+    descriptor: DynamicDimension,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> Option<String> {
     let symbol = match &value.kind {
@@ -288,13 +305,16 @@ fn display_unit(
         }
     };
     match parse_unit_expression(symbol) {
-        Ok(unit) if unit.dimension() == dimension => Some(symbol.trim().to_string()),
+        Ok(unit) if unit.dimension() == descriptor.dimension() => Some(symbol.trim().to_string()),
         Ok(_) => {
             error(
                 declaration,
                 "fea.semantic.display_unit",
                 value.span,
-                format!("display unit `{symbol}` does not measure this field's quantity"),
+                format!(
+                    "display unit `{symbol}` does not measure this field's quantity{}",
+                    unit_advice(descriptor)
+                ),
                 diagnostics,
             );
             None
@@ -404,4 +424,31 @@ fn error(
             span,
         }),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_analysis_core::SOURCE_QUANTITIES;
+
+    #[test]
+    fn only_a_stress_or_pressure_is_sent_to_a_stress_unit() {
+        use ObservationQuantity as Q;
+        let advised = |quantity| !unit_advice(described(quantity)).is_empty();
+        for quantity in [Q::Stress, Q::ShellVonMises, Q::FluidPressure] {
+            assert!(advised(quantity), "{quantity:?}");
+        }
+        for quantity in [Q::StrainEnergyDensity, Q::ElectricEnergyDensity] {
+            assert_eq!(quantity.physical_dimension(), PhysicalDimension::PRESSURE);
+            assert!(!advised(quantity), "{quantity:?}");
+        }
+        for row in SOURCE_QUANTITIES {
+            assert!(
+                !advised(row.quantity)
+                    || row.quantity.physical_dimension() == PhysicalDimension::PRESSURE,
+                "{}",
+                row.name
+            );
+        }
+    }
 }

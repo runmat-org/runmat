@@ -146,7 +146,6 @@ pub(crate) fn quantity_unit(quantity: ObservationQuantity) -> &'static str {
         | Q::VonMisesStress
         | Q::BeamBendingStress
         | Q::BeamTorsionStress
-        // The surface stress of the shell, not a force per length.
         | Q::ShellVonMises
         | Q::AcousticPressure
         | Q::FluidPressure

@@ -38,11 +38,6 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "its recovered definition declares the strain energy quantity",
     ),
     (
-        "structural.shell_von_mises",
-        "Pa",
-        "the values are the surface stress; the quantity's dimension is a force per length",
-    ),
-    (
         "transient.energy_balance_residual.0",
         "J",
         "a balance in joules; the quantity also covers ratios",
@@ -594,9 +589,7 @@ fn every_quantity_unit_measures_its_quantity() {
     let quantities = published()
         .into_iter()
         .map(|(_, layout)| layout.quantity)
-        .chain(SOURCE_QUANTITIES.iter().map(|row| row.quantity))
-        // The shell's surface stress is in pascals; its dimension is a force per length.
-        .filter(|quantity| *quantity != Q::ShellVonMises);
+        .chain(SOURCE_QUANTITIES.iter().map(|row| row.quantity));
     for quantity in quantities {
         let unit = quantity_unit(quantity);
         assert_eq!(

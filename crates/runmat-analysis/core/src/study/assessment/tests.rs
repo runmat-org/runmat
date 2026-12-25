@@ -286,3 +286,40 @@ fn invalid_values_and_overflow_remain_serializable_indeterminate_results() {
         Some(AssessmentIssue::ComparisonUncertain)
     );
 }
+
+/// A strip 0.2 m wide and 10 mm thick that carries 20 kN along its length is at
+/// 20 kN / (0.2 m * 10 mm) = 10 MPa.
+#[test]
+fn a_shell_von_mises_stress_is_compared_with_a_limit_in_pascals() {
+    let stress = 20.0e3 / (0.2 * 0.01);
+    let quantity = |dimension, value| {
+        AssessmentQuantity::try_from_descriptor(dimension, value)
+            .expect("checked finite assessment quantity")
+    };
+    let measured = AssessmentMeasurement {
+        quantity: quantity(
+            crate::ObservationQuantity::ShellVonMises
+                .quantity_descriptor()
+                .unwrap(),
+            stress,
+        ),
+        ..measure(0.0)
+    };
+    let mut definition = assessment(AssessmentEvidenceRequirement::AuthoredSamples);
+    let mut evaluate = |dimension: PhysicalDimension, bound| {
+        definition.rule = AssessmentRule::Maximum {
+            bound: quantity(dimension.into(), bound),
+        };
+        evaluate_assessment(&definition, Some(measured))
+    };
+    let pressure = PhysicalDimension::PRESSURE;
+    assert_eq!(evaluate(pressure, 10.1e6).status, AssessmentStatus::Passed);
+    assert_eq!(evaluate(pressure, 9.9e6).status, AssessmentStatus::Failed);
+    let force_per_length = PhysicalDimension::FORCE
+        .divide(PhysicalDimension::LENGTH)
+        .unwrap();
+    assert_eq!(
+        evaluate(force_per_length, 10.1e6).issue,
+        Some(AssessmentIssue::DimensionMismatch)
+    );
+}

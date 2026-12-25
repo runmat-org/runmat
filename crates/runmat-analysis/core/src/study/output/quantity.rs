@@ -230,6 +230,7 @@ impl ObservationQuantity {
             | Self::VonMisesStress
             | Self::BeamBendingStress
             | Self::BeamTorsionStress
+            | Self::ShellVonMises
             | Self::AcousticPressure
             | Self::FluidPressure
             | Self::WallShearStress
@@ -260,7 +261,6 @@ impl ObservationQuantity {
                 D::FORCE.divide(D::LENGTH).expect("static dimension")
             }
             Self::ShellBendingMoment => D::MOMENT.divide(D::LENGTH).expect("static dimension"),
-            Self::ShellVonMises => D::FORCE.divide(D::LENGTH).expect("static dimension"),
             Self::Temperature => D::TEMPERATURE,
             Self::TemperatureGradient => {
                 D::TEMPERATURE.divide(D::LENGTH).expect("static dimension")
@@ -321,6 +321,7 @@ impl ObservationQuantity {
             | Self::VonMisesStress
             | Self::BeamBendingStress
             | Self::BeamTorsionStress
+            | Self::ShellVonMises
             | Self::AcousticPressure
             | Self::FluidPressure
             | Self::WallShearStress

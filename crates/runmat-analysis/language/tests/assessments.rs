@@ -118,6 +118,51 @@ fn a_limit_on_a_point_of_a_transient_names_its_times() {
     );
 }
 
+/// The von Mises stress on a shell's surface is a stress: a limit and a display unit are written
+/// in MPa, and a force per length is refused by name.
+#[test]
+fn a_shell_von_mises_stress_is_read_in_a_stress_unit() {
+    let study = |limit: &str, unit: &str| {
+        BASE.replace(
+            "magnitude(analysis.response.field.node.displacement)",
+            "analysis.response.field.element.shell_von_mises",
+        )
+        .replace(
+            "    assessment deflection",
+            &format!(
+                "    output skin = analysis.response.field.element.shell_von_mises\n    \
+                 display skin {{ unit = \"{unit}\" }}\n    assessment deflection"
+            ),
+        )
+        .replace("1 mm", limit)
+    };
+    let errors = |source: &str| -> Vec<_> {
+        check(source)
+            .diagnostics
+            .into_iter()
+            .filter(|d| d.severity == FeaDiagnosticSeverity::Error)
+            .map(|d| (d.code.to_string(), d.message))
+            .collect()
+    };
+    assert_eq!(errors(&study("250 MPa", "MPa")), []);
+    let limit = errors(&study("250 kN/m", "MPa"));
+    assert!(
+        limit[0]
+            .1
+            .contains("assessment `deflection` has an invalid or dimensionally incompatible bound"),
+        "{limit:?}"
+    );
+    assert_eq!(
+        errors(&study("250 MPa", "kN/m")),
+        [(
+            "fea.semantic.display_unit".to_string(),
+            "display unit `kN/m` does not measure this field's quantity; use a stress or pressure \
+             unit such as `MPa`"
+                .to_string()
+        )]
+    );
+}
+
 #[test]
 fn imported_assessment_requires_a_complete_logical_record() {
     use runmat_types::{OperationParameter, OperationParameterArity, OperationTypePattern};
