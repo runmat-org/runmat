@@ -97,18 +97,15 @@ pub fn complex_structural_field_layout(
         .into_iter()
         .map(|definition| (definition.field_id().to_owned(), definition))
         .collect::<BTreeMap<_, _>>();
-    for field_id in [
-        FEA_FIELD_STRUCTURAL_REACTION_FORCE,
-        FEA_FIELD_STRUCTURAL_REACTION_MOMENT,
-    ] {
-        if field_id == FEA_FIELD_STRUCTURAL_REACTION_MOMENT && !cardinality.has_rotational_dofs {
-            continue;
-        }
-        definitions.push(complex_definition(declarations.get(field_id).ok_or_else(
-            || ComplexStructuralFieldRecoveryError::MissingDefinition {
-                field_id: field_id.to_owned(),
-            },
-        )?)?);
+    definitions.push(complex_definition(
+        declarations
+            .get(FEA_FIELD_STRUCTURAL_REACTION_FORCE)
+            .ok_or_else(|| ComplexStructuralFieldRecoveryError::MissingDefinition {
+                field_id: FEA_FIELD_STRUCTURAL_REACTION_FORCE.to_owned(),
+            })?,
+    )?);
+    if cardinality.has_rotational_dofs {
+        definitions.push(nodal_reaction_moment_definition()?);
     }
     if cardinality.constraint_groups > 0 {
         for field_id in [
@@ -157,6 +154,19 @@ fn complex_definition(
         definition.location(),
         definition.entity_domain(),
         definition.value_shape().clone(),
+        RecoveredFieldNumericRepresentation::ComplexInterleaved,
+    )
+}
+
+/// The nodal reaction moment of beams and shells. The real observable catalog holds reaction
+/// moments per constraint only, so this recovery owns the nodal phasor it publishes.
+fn nodal_reaction_moment_definition() -> Result<RecoveredFieldDefinition, RecoveredFieldError> {
+    RecoveredFieldDefinition::new(
+        FEA_FIELD_STRUCTURAL_REACTION_MOMENT,
+        ObservationQuantity::ReactionMoment,
+        FieldLocation::Node,
+        crate::results::field::RecoveredFieldEntityDomain::Nodes,
+        runmat_analysis_core::ObservationValueShape::Vector3,
         RecoveredFieldNumericRepresentation::ComplexInterleaved,
     )
 }
@@ -381,6 +391,33 @@ pub(super) fn interleave(
 mod tests {
     use super::*;
     use crate::fixtures::FixtureId;
+
+    #[test]
+    fn beams_and_shells_publish_the_nodal_reaction_moment_phasor() {
+        let moment = |has_rotational_dofs| {
+            complex_structural_field_layout(ComplexStructuralFieldCardinality {
+                nodes: 3,
+                volume_elements: 0,
+                beam_elements: 2,
+                shell_elements: 0,
+                connectors: 0,
+                constraint_groups: 0,
+                has_rotational_dofs,
+            })
+            .unwrap()
+            .definitions
+            .into_iter()
+            .find(|definition| definition.field_id() == FEA_FIELD_STRUCTURAL_REACTION_MOMENT)
+        };
+        let definition = moment(true).unwrap();
+        assert_eq!(definition.quantity(), ObservationQuantity::ReactionMoment);
+        assert_eq!(definition.location(), FieldLocation::Node);
+        assert_eq!(
+            definition.numeric_representation(),
+            RecoveredFieldNumericRepresentation::ComplexInterleaved
+        );
+        assert!(moment(false).is_none());
+    }
 
     #[test]
     fn complex_recovery_uses_canonical_interleaved_fields() {
