@@ -25,7 +25,7 @@ use runmat_analysis_core::{
 use runmat_meshing_core::SolverMeshArtifact;
 mod joint;
 pub(super) use joint::admit_outputs as admit_joint_outputs;
-pub use joint::joint_side_statements;
+pub use joint::{joint_point_outputs, joint_side_statements};
 mod profile;
 #[cfg(test)]
 mod body_output_tests;

@@ -563,6 +563,38 @@ fn a_mean_over_the_solid_and_the_fluid_is_refused_beside_a_resistive_wall() {
 }
 
 #[test]
+fn only_outputs_with_a_point_on_the_wall_name_both_bodies() {
+    let mut solved = solve(case([3, 10, 2], resistive()));
+    let position = |y: f64| Position::new([1.03, y, 0.21]);
+    let point = |y: f64| ObservationTarget::Point {
+        position: position(y),
+    };
+    let path = |heights: &[f64]| ObservationTarget::Path {
+        positions: heights.iter().copied().map(position).collect(),
+    };
+    solved.case.model.sequence.steps[0].observations = [
+        ("on", point(PLATE)),
+        ("above", point(PLATE + 0.01)),
+        ("below", point(PLATE - 0.01)),
+        ("through", path(&[PLATE + 0.01, PLATE, PLATE - 0.01])),
+        ("beside", path(&[PLATE + 0.01, PLATE - 0.01])),
+    ]
+    .map(|(id, target)| temperature(id, target, None))
+    .to_vec();
+    let points =
+        joint_point_outputs(&solved.case.model, &solved.case.mesh, &solved.fields).unwrap();
+    let named = points.keys().map(|id| id.0.as_str()).collect::<Vec<_>>();
+    assert_eq!(named, ["on", "through"]);
+    for point in points.values() {
+        assert_eq!((point.shown.len(), point.other.len()), (1, 1));
+        assert_ne!(point.shown, point.other);
+        // The names are those of the statement about the wall: the solid is shown.
+        let statement = solved.statements().remove(0);
+        assert!(statement.contains(&format!("give the temperature of `{}`", point.shown[0])));
+    }
+}
+
+#[test]
 fn the_wall_shear_stress_is_read_over_a_resistive_wall() {
     let solved = solve(case([3, 10, 2], resistive()));
     let ObservationRequest::Reduction(mut spec) = temperature(

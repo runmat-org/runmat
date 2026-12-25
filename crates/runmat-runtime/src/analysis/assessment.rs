@@ -49,6 +49,10 @@ pub struct PublishedStudyAssessment {
     /// marks them. The result, its factor and the verdict do not change.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub movement_warnings: Vec<MovementWarning>,
+    /// Why the assessment gives no verdict although its output has a value: the value belongs to
+    /// one side of a joint with a thermal resistance and cannot vouch for the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict_withheld: Option<String>,
 }
 
 impl PublishedStudyAssessment {
@@ -107,6 +111,7 @@ pub(crate) mod summary_line;
 mod judged_samples;
 mod last_value;
 pub use judged_samples::{moment as judged_moment, JudgedSamples};
+mod joint_point;
 mod unsettled_peak;
 pub use unsettled_peak::UnsettledPeak;
 mod reassessment;
@@ -573,7 +578,9 @@ pub(in crate::analysis) fn evaluate_with_source(
             last_value_only,
             judged_samples,
             movement_warnings: movement_warnings.cloned().unwrap_or_default(),
+            verdict_withheld: None,
         };
+        joint_point::withhold(&mut report);
         report.unsettled_peak = unsettled_peak::of(&report, producer);
         report.summary_line =
             summary_line::published_line(&report, producer, &observations, &compiled.displays);
@@ -657,6 +664,7 @@ fn assess_per_mode(
             entity: None,
             source_field_id: Some(modes.field_id),
             recovery_difference: None,
+            joint_point: None,
         },
     )))
 }

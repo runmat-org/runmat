@@ -38,7 +38,7 @@ use field_catalog::{bind_field, validate_field_catalog};
 mod connectors;
 use connectors::{compile_connector_observation_plan, resolve_connector_target};
 mod joint;
-pub(crate) use joint::outputs_on_joint;
+pub(crate) use joint::{joint_points, outputs_on_joint};
 pub use joint::JointRefusal;
 mod targets;
 use targets::resolve_target;

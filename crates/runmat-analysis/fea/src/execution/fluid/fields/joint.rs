@@ -4,7 +4,9 @@
 use super::*;
 use crate::diagnostics::{thermal::ThermalDiagnosticMessage, FeaDiagnostic, FeaDiagnosticSeverity};
 use crate::physics::{conjugate_heat::ConjugateHeatResult, thermal::joint_side, thermal_interface};
-use runmat_analysis_core::AnalysisModel;
+use crate::results::assessment::JointPoint;
+use runmat_analysis_core::{AnalysisModel, ObservationId, ObservationTarget};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct SecondSideField {
     pub(super) definition: RecoveredFieldDefinition,
@@ -158,6 +160,87 @@ pub fn joint_side_statements(
             .diagnostic(FeaDiagnosticSeverity::Warning)
         })
         .collect())
+}
+
+/// The temperature outputs with a point on a finite-conductance joint of a conjugate study, and
+/// the bodies that meet there. Such an output gives the temperature of the shown body, so it
+/// cannot say whether the other one keeps a limit.
+pub fn joint_point_outputs(
+    model: &AnalysisModel,
+    mesh: &SolverMeshArtifact,
+    fields: &[RecoveredField],
+) -> AnalysisExecutionResult<BTreeMap<ObservationId, JointPoint>> {
+    use crate::results::observation::{joint_points, resolve_observation_plan};
+    let mut outputs = BTreeMap::new();
+    let Some(side) = fields
+        .iter()
+        .map(|field| field.definition().support())
+        .find(|support| support.is_interface_side())
+    else {
+        return Ok(outputs);
+    };
+    let RecoveredFieldSupport::InterfaceSide {
+        regions,
+        interfaces,
+        ..
+    } = side
+    else {
+        return Ok(outputs);
+    };
+    // A transient run repeats each definition at every retained time.
+    let mut definitions = Vec::<RecoveredFieldDefinition>::new();
+    for field in fields {
+        if !definitions.contains(field.definition()) {
+            definitions.push(field.definition().clone());
+        }
+    }
+    let projection = AnalysisProjection::derive(mesh).map_err(invalid)?;
+    for step in &model.sequence.steps {
+        let mut step = step.clone();
+        step.observations.retain(|request| {
+            request.spec().is_some_and(|spec| {
+                spec.quantity == ObservationQuantity::Temperature
+                    && matches!(
+                        spec.target,
+                        ObservationTarget::Point { .. } | ObservationTarget::Path { .. }
+                    )
+            })
+        });
+        if step.observations.is_empty() {
+            continue;
+        }
+        let plan = resolve_observation_plan(&step, &projection, &definitions, Default::default())
+            .map_err(invalid)?;
+        for (output, points) in joint_points(&plan, &projection, side).map_err(invalid)? {
+            let mut names = [BTreeSet::new(), BTreeSet::new()];
+            for face in &projection.boundary_faces {
+                let joined = face.role == runmat_meshing_core::BoundaryFaceRole::ConformalInterface
+                    && face
+                        .provenance
+                        .iter()
+                        .any(|entity| interfaces.binary_search(entity).is_ok());
+                if !joined
+                    || !points
+                        .iter()
+                        .any(|nodes| nodes.iter().all(|node| face.node_indices.contains(node)))
+                {
+                    continue;
+                }
+                for &element in &face.adjacent_element_indices {
+                    let element = &projection.elements[element];
+                    let second = regions.binary_search(&element.region_id).is_ok();
+                    names[usize::from(second)].insert(joint_side::body_name(
+                        model,
+                        &element.region_id,
+                        &element.provenance,
+                    ));
+                }
+            }
+            let [shown, other] = names.map(|names| names.into_iter().collect());
+            outputs.insert(output.clone(), JointPoint { shown, other });
+        }
+    }
+    Ok(outputs)
 }
 
 /// Refuses, before the solve, an output whose side of a finite-conductance interface is

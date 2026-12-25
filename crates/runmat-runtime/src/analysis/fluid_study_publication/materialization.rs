@@ -36,6 +36,12 @@ pub(super) fn admit(
         fields.fields(),
     )
     .map_err(|e| e.to_string())?;
+    let joint_points = runmat_analysis_fea::execution::joint_point_outputs(
+        &completed.workload().model,
+        mesh,
+        fields.fields(),
+    )
+    .map_err(|e| e.to_string())?;
     let solved = fields.fields().iter();
     let solved: Vec<_> = solved
         .map(|field| (field.definition().clone(), field.sample()))
@@ -99,6 +105,12 @@ pub(super) fn admit(
         effective_memory_ceiling_bytes: None,
         static_solve_path: None,
     };
+    let mut observation_scalars =
+        runmat_analysis_fea::results::assessment::scalar_observation_inventory(&run);
+    observation_scalars.retain_mut(|evidence| {
+        evidence.joint_point = joint_points.get(&evidence.observation_id).cloned();
+        evidence.joint_point.is_some()
+    });
     let result = AnalysisRunResult {
         run_id: run_id.into(),
         run,
@@ -108,7 +120,7 @@ pub(super) fn admit(
         thermal_results: None,
         transient_results: None,
         nonlinear_results: None,
-        observation_scalars: Vec::new(),
+        observation_scalars,
         model_validity: QualityGate::Pass,
         solver_convergence: accuracy.solver_convergence,
         result_quality: accuracy.result_quality,

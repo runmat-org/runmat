@@ -110,7 +110,7 @@ pub use partition::{
 pub use publish::publish_observation;
 #[cfg(test)]
 pub(crate) use resolve::verify_observation_plan;
-pub(crate) use resolve::{bind_request_field, outputs_on_joint};
+pub(crate) use resolve::{bind_request_field, joint_points, outputs_on_joint};
 pub use resolve::{
     resolve_observation_plan, resolve_structural_observation_plan,
     resolve_structural_observation_plan_with_connectors, JointRefusal,

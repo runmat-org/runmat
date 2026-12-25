@@ -419,7 +419,13 @@ fn print_summary(
         }
         if let Some(reason) = &assessment.last_value_only {
             println!("    {reason}");
-        } else if let Some(issue) = &assessment.result.issue {
+        }
+        if let Some(reason) = &assessment.verdict_withheld {
+            println!("    {reason}");
+        }
+        let explained =
+            assessment.last_value_only.is_some() || assessment.verdict_withheld.is_some();
+        if let Some(issue) = assessment.result.issue.filter(|_| !explained) {
             println!("    evidence: {issue:?}");
         }
         if let Some(diagnostic) = &assessment.function_execution_diagnostic {

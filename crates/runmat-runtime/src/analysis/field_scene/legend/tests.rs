@@ -37,6 +37,7 @@ fn assessment(rule: AssessmentRule, measured: f64) -> PublishedStudyAssessment {
         last_value_only: None,
         judged_samples: None,
         movement_warnings: Vec::new(),
+        verdict_withheld: None,
     }
 }
 
@@ -198,6 +199,7 @@ fn yaw_arm_stress() -> PublishedStudyAssessment {
             entity: None,
             source_field_id: Some("structural.von_mises".into()),
             recovery_difference: None,
+            joint_point: None,
         },
     );
     stress

@@ -204,6 +204,36 @@ pub(crate) fn outputs_on_joint<'a>(
     Ok(outputs)
 }
 
+/// For each temperature output of `plan` with a point on a joint, the nodes such points depend
+/// on. `side` is the field with the second side's temperature.
+pub(crate) fn joint_points<'p>(
+    plan: &'p ResolvedObservationPlan,
+    projection: &AnalysisProjection,
+    side: &RecoveredFieldSupport,
+) -> Result<Vec<(&'p ObservationId, Vec<Vec<usize>>)>, ObservationError> {
+    let RecoveredFieldSupport::InterfaceSide { interfaces, .. } = side else {
+        return Ok(Vec::new());
+    };
+    let joint = joint_nodes(projection, interfaces)?;
+    let mut outputs = Vec::new();
+    for observation in &plan.observations {
+        let ResolvedObservationTarget::Points { samples } = &observation.target else {
+            continue;
+        };
+        let points = samples
+            .iter()
+            .filter(|sample| on_joint(sample, &joint))
+            .map(|sample| {
+                weighted_nodes(&sample.source_node_indices, &sample.shape_values).collect()
+            })
+            .collect::<Vec<_>>();
+        if !points.is_empty() {
+            outputs.push((&observation.spec.observation_id, points));
+        }
+    }
+    Ok(outputs)
+}
+
 /// The nodes a point's value depends on.
 fn weighted_nodes<'a>(
     nodes: &'a [usize],
@@ -219,6 +249,14 @@ fn weighted_nodes<'a>(
 fn lies_on_joint(joint: &[bool], weighted: impl Iterator<Item = usize>) -> bool {
     let mut weighted = weighted.peekable();
     weighted.peek().is_some() && weighted.all(|node| joint[node])
+}
+
+/// Whether both bodies of a joint touch the point.
+fn on_joint(sample: &ResolvedObservationPoint, joint: &[bool]) -> bool {
+    lies_on_joint(
+        joint,
+        weighted_nodes(&sample.source_node_indices, &sample.shape_values),
+    )
 }
 
 fn joint_nodes(

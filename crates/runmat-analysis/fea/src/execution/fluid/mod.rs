@@ -11,7 +11,8 @@ mod profile;
 mod result;
 pub(crate) use fields::field_definition_inventory as coupled_fluid_field_definition_inventory;
 pub use fields::{
-    fluid_native_field_definition_inventory, fluid_native_field_definitions, joint_side_statements,
+    fluid_native_field_definition_inventory, fluid_native_field_definitions, joint_point_outputs,
+    joint_side_statements,
 };
 mod checkpoint;
 mod source;

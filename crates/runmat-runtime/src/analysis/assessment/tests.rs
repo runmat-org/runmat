@@ -200,6 +200,7 @@ fn the_assessment_line_reads_the_display_and_enters_no_identity() {
             entity: None,
             source_field_id: None,
             recovery_difference: None,
+            joint_point: None,
         },
     );
     let identity =
@@ -415,6 +416,7 @@ fn only_a_maximum_above_the_threshold_is_reported_as_not_settled() {
                 entity: None,
                 source_field_id: Some("structural.von_mises".into()),
                 recovery_difference,
+                joint_point: None,
             },
         ),
         function_execution_identity: None,
@@ -424,6 +426,7 @@ fn only_a_maximum_above_the_threshold_is_reported_as_not_settled() {
         last_value_only: None,
         judged_samples: None,
         movement_warnings: Vec::new(),
+        verdict_withheld: None,
     };
     let above = unsettled_peak::UNSETTLED_DIFFERENCE + 0.01;
     let maximum = producer(AuthoredSpatialReduction::Maximum);
@@ -438,4 +441,76 @@ fn only_a_maximum_above_the_threshold_is_reported_as_not_settled() {
     assert_eq!(unsettled_peak::of(&report(None), &maximum), None);
     let minimum = producer(AuthoredSpatialReduction::Minimum);
     assert_eq!(unsettled_peak::of(&report(Some(above)), &minimum), None);
+}
+
+/// A value on a joint cannot pass a limit for the side it does not show; a broken limit stays
+/// broken, and a value read elsewhere keeps its verdict.
+#[test]
+fn a_limit_on_a_joint_point_gives_no_verdict_and_says_why() {
+    let (compiled, _, definition) = fixture();
+    let withheld = |status, issue, on_joint: bool| {
+        let mut report = PublishedStudyAssessment {
+            definition: definition.clone(),
+            result: AssessmentResult {
+                assessment_id: definition.assessment_id.clone(),
+                output_id: definition.output_id.clone(),
+                status,
+                measured: None,
+                issue,
+            },
+            study_definition: compiled.definition_digest().unwrap(),
+            run_id: None,
+            evidence: Some(ScalarObservationEvidence {
+                observation_id: runmat_analysis_core::ObservationId("wall".into()),
+                value: 393.0,
+                source_identity: Digest::sha256("wall"),
+                sample: None,
+                entity: None,
+                source_field_id: Some("cht.temperature".into()),
+                recovery_difference: None,
+                joint_point: on_joint.then(|| {
+                    runmat_analysis_fea::results::assessment::JointPoint {
+                        shown: vec!["plate".into()],
+                        other: vec!["coolant".into()],
+                    }
+                }),
+            }),
+            function_execution_identity: None,
+            function_execution_diagnostic: None,
+            summary_line: None,
+            unsettled_peak: None,
+            last_value_only: None,
+            judged_samples: None,
+            movement_warnings: Vec::new(),
+            verdict_withheld: None,
+        };
+        joint_point::withhold(&mut report);
+        (
+            report.result.status,
+            report.result.issue,
+            report.verdict_withheld,
+        )
+    };
+    let uncertain = Some(AssessmentIssue::ComparisonUncertain);
+    let function = Some(AssessmentIssue::FunctionExecutionUnavailable);
+    for (status, issue) in [
+        (AssessmentStatus::Passed, None),
+        (AssessmentStatus::Indeterminate, function),
+    ] {
+        let (status, issue, reason) = withheld(status, issue, true);
+        assert_eq!(
+            (status, issue),
+            (AssessmentStatus::Indeterminate, uncertain)
+        );
+        let reason = reason.unwrap();
+        assert!(reason.contains("`plate`") && reason.contains("`coolant`"));
+    }
+    let unavailable = Some(AssessmentIssue::NumericalEvidenceUnavailable);
+    for (status, issue, on_joint) in [
+        (AssessmentStatus::Failed, None, true),
+        (AssessmentStatus::Indeterminate, unavailable, true),
+        (AssessmentStatus::Passed, None, false),
+    ] {
+        assert_eq!(withheld(status, issue, on_joint), (status, issue, None));
+    }
 }

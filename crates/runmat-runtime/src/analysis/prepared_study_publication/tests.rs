@@ -80,6 +80,7 @@ fn fixture() -> (
         last_value_only: None,
         judged_samples: None,
         movement_warnings: Vec::new(),
+        verdict_withheld: None,
     }];
     let store = Arc::new(super::super::storage::InMemoryAnalysisArtifactStore::new());
     let mut run = super::super::analysis_run_linear_static_with_options(

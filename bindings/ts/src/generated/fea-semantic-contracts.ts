@@ -2412,10 +2412,9 @@ export interface JohnsonCookSoftening {
   heat_fraction: number;
 }
 
-export interface JudgedSamples {
-  count: WireU32;
-  at_start?: boolean;
-  message: string;
+export interface JointPoint {
+  shown: string[];
+  other: string[];
 }
 
 export interface Length {
@@ -3111,6 +3110,7 @@ export interface PublishedStudyAssessment {
   last_value_only?: string;
   judged_samples?: JudgedSamples;
   movement_warnings?: MovementWarning[];
+  verdict_withheld?: string;
 }
 
 export interface PublishedStudyReassessment {
@@ -3431,6 +3431,7 @@ export interface ScalarObservationEvidence {
   entity: ObservationEntity | null;
   source_field_id: string | null;
   recovery_difference?: number;
+  joint_point?: JointPoint;
 }
 
 export interface SecondMomentOfArea {

@@ -29,6 +29,20 @@ pub struct ScalarObservationEvidence {
     /// to the observation or the run holds no integration-point stress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_difference: Option<f64>,
+    /// Set when the value is read at a point on a joint with a thermal resistance, where the
+    /// temperature has two values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joint_point: Option<JointPoint>,
+}
+
+/// The bodies that meet at a point on a joint with a thermal resistance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JointPoint {
+    /// The bodies whose temperature the value is.
+    pub shown: Vec<String>,
+    /// The bodies on the other side, whose temperature there differs.
+    pub other: Vec<String>,
 }
 
 /// Project an already admitted scalar result without reducing or gathering numerical fields.
@@ -50,6 +64,7 @@ pub fn scalar_observation_evidence(
         entity: observation.entities.first().cloned(),
         source_field_id: observation.source_field_id.clone(),
         recovery_difference: None,
+        joint_point: None,
     })
 }
 
@@ -104,5 +119,6 @@ pub fn scalar_series_evidence(series: &SeriesReductionResult) -> Option<ScalarOb
         // A series reduces an observation history across samples, not one run field.
         source_field_id: None,
         recovery_difference: None,
+        joint_point: None,
     })
 }

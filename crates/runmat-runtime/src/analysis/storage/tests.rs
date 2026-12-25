@@ -30,6 +30,7 @@ fn scalar_evidence_is_derived_and_authenticated_before_metadata_reads() {
         entity: None,
         source_field_id: None,
         recovery_difference: None,
+        joint_point: None,
     };
     run.observation_scalars.push(forged.clone());
     let mut artifact = prepare_run_artifact(&run, Utc::now().to_rfc3339())
