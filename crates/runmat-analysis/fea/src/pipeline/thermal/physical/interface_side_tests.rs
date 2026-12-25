@@ -221,6 +221,7 @@ fn outputs([bottom, top]: [&str; 2]) -> Vec<ObservationRequest> {
         temperature("top_mean", body(top), Some(SpatialReduction::Average)),
         temperature("below", point(SPLIT - 0.03), None),
         temperature("above", point(SPLIT + 0.03), None),
+        temperature("on_joint", point(SPLIT), None),
     ]
 }
 
@@ -246,6 +247,12 @@ fn steady_outputs_read_each_body_on_its_own_side_in_either_order() {
                 top((1.0 + SPLIT) / 2.0),
                 bottom(SPLIT - 0.03),
                 top(SPLIT + 0.03),
+                // The first side: the body whose region sorts first, `lower`.
+                if order[0] == "lower" {
+                    bottom(SPLIT)
+                } else {
+                    top(SPLIT)
+                },
             ]) {
                 close(result, expected, 1e-7 * HOT);
             }
@@ -286,7 +293,8 @@ fn transient_outputs_follow_a_block_charging_through_the_joint() {
             let results = observe(&mesh, &input, outputs(order));
             let top = HOT - (HOT - INITIAL) * (1.0 + dt / tau).powi(-STEPS);
             assert!(HOT - top > 10.0);
-            for (result, expected) in results.iter().zip([HOT, HOT, top, top, HOT, top]) {
+            let on_joint = if order[0] == "lower" { HOT } else { top };
+            for (result, expected) in results.iter().zip([HOT, HOT, top, top, HOT, top, on_joint]) {
                 close(result, expected, 0.05);
             }
         }
@@ -307,9 +315,6 @@ fn outputs_without_one_side_are_refused_before_the_solve_and_name_both_bodies() 
     let average = Some(SpatialReduction::Average);
     let joint = || face(&mesh, "interface_lower_upper");
     let whole = ObservationTarget::Spatial(ExcitationTarget::WholeModel);
-    let on_joint = ObservationTarget::Point {
-        position: Position::new([0.2, SPLIT, 0.2]),
-    };
     let mut flux = temperature("joint_flux", joint(), Some(SpatialReduction::NormalFlux));
     let ObservationRequest::Reduction(spec) = &mut flux else {
         unreachable!()
@@ -320,10 +325,6 @@ fn outputs_without_one_side_are_refused_before_the_solve_and_name_both_bodies() 
     for (request, says) in [
         (
             temperature("joint_mean", joint(), average),
-            "the joint itself",
-        ),
-        (
-            temperature("joint_probe", on_joint, None),
             "the joint itself",
         ),
         (temperature("overall", whole, average), "both sides"),

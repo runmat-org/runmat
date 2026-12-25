@@ -3,9 +3,9 @@
 //! The temperature jumps across such a joint, so each of its nodes carries two values: the
 //! complete temperature field holds the first side's, the interface-side field the second
 //! body's. A target reads the side of the bodies it belongs to. A target whose side cannot be
-//! determined is refused and both sides are named. In a conjugate study an output over the joint
-//! reads the first side, the solid at a wetted wall, and the run states which body that is and how
-//! far the other lies from it.
+//! determined is refused and both sides are named. A point exactly on the joint reads the first
+//! side, and the run states which body that is. In a conjugate study every output over the joint
+//! does so; the first side is the solid at a wetted wall.
 use super::*;
 use crate::results::field::RecoveredFieldSupport;
 use runmat_meshing_core::{BoundaryFaceRole, PersistentEntityId};
@@ -121,7 +121,9 @@ pub(super) fn field_for_target<'a>(
         Ok(Side::First) => Ok(bound),
         Ok(Side::Second) => Ok(side),
         Err(ObservationError::JointSide(refusal))
-            if *joint_reads_first_side && refusal.has_first_side_value(spec) =>
+            if *joint_reads_first_side
+                && !matches!(target, ResolvedObservationTarget::Points { .. })
+                && refusal.has_first_side_value(spec) =>
         {
             Ok(bound)
         }
@@ -186,9 +188,11 @@ impl Joint<'_> {
                     .map(|(&node, _)| node)
                     .peekable();
                 if weighted.peek().is_some() && weighted.clone().all(|node| self.nodes[node]) {
-                    return Err(self.refuse(Ambiguity::Joint));
+                    // Both bodies touch it, so the element it was found in says nothing.
+                    reach.first_at_joint = true;
+                } else {
+                    self.touch(&mut reach, sample.source_element_index, weighted);
                 }
-                self.touch(&mut reach, sample.source_element_index, weighted);
             }
             return self.decide(&reach);
         }
