@@ -5267,6 +5267,51 @@ pub fn figure_handles() -> Vec<FigureHandle> {
     reg.figures.keys().copied().collect()
 }
 
+/// Capture leases under the registry lock. Reusing a figure number after
+/// this read must never redirect the result to a different figure.
+pub(crate) fn root_figure_receivers(
+    current_only: bool,
+    builtin: &'static str,
+) -> BuiltinResult<Vec<GraphicsReceiverRef>> {
+    let reg = registry();
+    let mut entries: Vec<_> = reg
+        .figures
+        .iter()
+        .filter(|(handle, _)| !current_only || **handle == reg.current)
+        .collect();
+    entries.sort_by_key(|(handle, _)| handle.as_u32());
+    entries
+        .into_iter()
+        .map(|(_, state)| {
+            state
+                .figure_receiver
+                .clone()
+                .ok_or_else(|| super::plotting_error(builtin, "missing figure identity"))
+        })
+        .collect()
+}
+
+pub(crate) fn figure_objects(
+    receivers: Vec<GraphicsReceiverRef>,
+    column: bool,
+    runtime: Option<&crate::context::RuntimeContext>,
+    builtin: &'static str,
+) -> BuiltinResult<runmat_value::Value> {
+    use runmat_value::{ObjectArray, Value};
+    let len = receivers.len();
+    let mut values = Vec::with_capacity(len);
+    for receiver in receivers {
+        values.push(retain_figure_object(receiver, runtime, builtin)?);
+    }
+    if len == 1 {
+        return Ok(values.pop().expect("one figure"));
+    }
+    let shape = if column { vec![len, 1] } else { vec![1, len] };
+    ObjectArray::new(runmat_types::standard::FIGURE.display_name(), values, shape)
+        .map(Value::ObjectArray)
+        .map_err(|msg| super::plotting_error(builtin, msg))
+}
+
 pub fn root_figure_handles() -> Vec<FigureHandle> {
     let mut handles = figure_handles();
     handles.sort_by_key(|handle| handle.as_u32());

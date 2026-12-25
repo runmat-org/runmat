@@ -63,11 +63,10 @@ use set_preflight::{
 
 use super::point::{marker_area_points2_to_diameter_px, marker_diameter_px_to_area_points2};
 use super::state::{
-    axes_handle_exists, axes_metadata_snapshot, current_figure_handle_if_exists,
-    decode_axes_handle, figure_handle_exists, legend_entries_snapshot, present_figure_update,
-    root_default_properties, root_default_property, root_figure_handles, root_show_hidden_handles,
-    root_units, set_root_default_property, set_root_show_hidden_handles, set_root_units,
-    FigureHandle, PlotObjectKind, RootPropertyValue,
+    axes_handle_exists, axes_metadata_snapshot, decode_axes_handle, figure_handle_exists,
+    legend_entries_snapshot, present_figure_update, root_default_properties, root_default_property,
+    root_show_hidden_handles, root_units, set_root_default_property, set_root_show_hidden_handles,
+    set_root_units, FigureHandle, PlotObjectKind, RootPropertyValue,
 };
 use super::style::{
     color_from_name_or_token, parse_color_value, parse_handle_visibility, value_as_bool,
@@ -671,8 +670,8 @@ fn get_root_property(property: Option<&str>, builtin: &'static str) -> BuiltinRe
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
             st.insert("Handle", Value::Num(0.0));
             st.insert("Type", Value::String("root".into()));
-            st.insert("CurrentFigure", current_root_figure_value());
-            st.insert("Children", root_children_value());
+            st.insert("CurrentFigure", root_figures(true, builtin)?);
+            st.insert("Children", root_figures(false, builtin)?);
             st.insert("Parent", empty_handle_value());
             st.insert("ScreenSize", root_screen_size_value());
             st.insert("MonitorPositions", root_screen_size_value());
@@ -688,8 +687,8 @@ fn get_root_property(property: Option<&str>, builtin: &'static str) -> BuiltinRe
         }
         Some("handle") => Ok(Value::Num(0.0)),
         Some("type") => Ok(Value::String("root".into())),
-        Some("currentfigure") => Ok(current_root_figure_value()),
-        Some("children") => Ok(root_children_value()),
+        Some("currentfigure") => root_figures(true, builtin),
+        Some("children") => root_figures(false, builtin),
         Some("parent") => Ok(empty_handle_value()),
         Some("screensize") => Ok(root_screen_size_value()),
         Some("monitorpositions") => Ok(root_screen_size_value()),
@@ -778,18 +777,16 @@ fn apply_root_property(
     }
 }
 
-fn current_root_figure_value() -> Value {
-    current_figure_handle_if_exists()
-        .map(|handle| Value::Num(handle.as_u32() as f64))
-        .unwrap_or_else(empty_handle_value)
-}
-
-fn root_children_value() -> Value {
-    handles_value(
-        root_figure_handles()
-            .into_iter()
-            .map(|handle| handle.as_u32() as f64)
-            .collect(),
+fn root_figures(current_only: bool, builtin: &'static str) -> BuiltinResult<Value> {
+    let receivers = super::state::root_figure_receivers(current_only, builtin)?;
+    if receivers.is_empty() {
+        return Ok(empty_handle_value());
+    }
+    super::state::figure_objects(
+        receivers,
+        true,
+        crate::context::legacy::active().as_ref(),
+        builtin,
     )
 }
 

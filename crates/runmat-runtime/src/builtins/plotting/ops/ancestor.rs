@@ -65,14 +65,15 @@ fn ancestor_impl(
     };
 
     match &args[0] {
-        Value::Tensor(tensor) => ancestor_array(tensor, &types, toplevel),
+        Value::Tensor(tensor) => ancestor_array(tensor, &types, toplevel, runtime),
         value @ Value::HandleObject(_) => ancestor_object(runtime, value, &types, toplevel),
-        value => Ok(
-            match scalar_handle(value).and_then(|handle| ancestor_scalar(handle, &types, toplevel))
-            {
-                Some(handle) => Value::Num(handle),
-                None => empty_handle_array(),
-            },
+        value => ancestor_result(
+            scalar_handle(value)
+                .and_then(|h| ancestor_scalar(h, &types, toplevel))
+                .into_iter()
+                .collect(),
+            false,
+            runtime,
         ),
     }
 }
@@ -150,32 +151,53 @@ fn ancestor_array(
     tensor: &Tensor,
     types: &TypeSelector,
     toplevel: bool,
+    runtime: Option<&RuntimeContext>,
 ) -> crate::BuiltinResult<Value> {
     if tensor.numeric_dtype() != NumericDType::F64 {
         return Ok(empty_handle_array());
     }
     let values = tensor_utils::tensor_values_f64_cow(tensor);
-    if values.len() == 1 {
-        return Ok(match ancestor_scalar(values[0], types, toplevel) {
-            Some(handle) => Value::Num(handle),
-            None => empty_handle_array(),
-        });
-    }
-
-    let data: Vec<f64> = values
+    let matches = values
         .iter()
-        .filter_map(|&handle| ancestor_scalar(handle, types, toplevel))
+        .filter_map(|&h| ancestor_scalar(h, types, toplevel))
         .collect();
-    if data.is_empty() {
+    ancestor_result(matches, values.len() != 1, runtime)
+}
+
+fn ancestor_result(
+    matches: Vec<AncestorCandidate>,
+    array: bool,
+    runtime: Option<&RuntimeContext>,
+) -> crate::BuiltinResult<Value> {
+    if matches.is_empty() {
         return Ok(empty_handle_array());
     }
+    if matches.iter().all(|m| m.kind == AncestorKind::Figure) {
+        let receivers = matches
+            .iter()
+            .map(|m| {
+                super::state::figure_graphics_receiver(FigureHandle::from(m.handle as u32))
+                    .map_err(|_| invalid_argument("figure identity is unavailable"))?
+                    .ok_or_else(|| invalid_argument("figure is no longer available"))
+            })
+            .collect::<crate::BuiltinResult<Vec<_>>>()?;
+        return super::state::figure_objects(receivers, false, runtime, BUILTIN_NAME);
+    }
+    if !array {
+        return Ok(Value::Num(matches[0].handle));
+    }
+    let data: Vec<_> = matches.into_iter().map(|m| m.handle).collect();
     let len = data.len();
     Ok(Value::Tensor(
         Tensor::new(data, vec![1, len]).expect("ancestor handle row"),
     ))
 }
 
-fn ancestor_scalar(handle_value: f64, types: &TypeSelector, toplevel: bool) -> Option<f64> {
+fn ancestor_scalar(
+    handle_value: f64,
+    types: &TypeSelector,
+    toplevel: bool,
+) -> Option<AncestorCandidate> {
     let handle = resolve_plot_handle(&Value::Num(handle_value), BUILTIN_NAME).ok()?;
     if !ancestor_handle_exists(&handle) {
         return None;
@@ -186,12 +208,12 @@ fn ancestor_scalar(handle_value: f64, types: &TypeSelector, toplevel: bool) -> O
             .iter()
             .rev()
             .find(|candidate| types.matches(candidate.kind))
-            .map(|candidate| candidate.handle)
+            .copied()
     } else {
         chain
             .iter()
             .find(|candidate| types.matches(candidate.kind))
-            .map(|candidate| candidate.handle)
+            .copied()
     }
 }
 
@@ -455,7 +477,7 @@ mod tests {
 
         let axes = current_axes_state();
         let axes_handle = encode_axes_handle(axes.handle, axes.active_index);
-        let figure_handle = axes.handle.as_u32() as f64;
+        let figure_handle = super::super::gcf::gcf_builtin().unwrap();
 
         assert_eq!(
             ancestor_builtin(
@@ -488,7 +510,7 @@ mod tests {
                 ])
             )
             .unwrap(),
-            Value::Num(figure_handle)
+            figure_handle
         );
         assert_eq!(
             ancestor_builtin(
@@ -512,7 +534,7 @@ mod tests {
         .unwrap();
         let axes = current_axes_state();
         let axes_handle = encode_axes_handle(axes.handle, axes.active_index);
-        let figure_handle = axes.handle.as_u32() as f64;
+        let figure_handle = super::super::gcf::gcf_builtin().unwrap();
         let types = CellArray::new(
             vec![Value::String("axes".into()), Value::String("figure".into())],
             1,
@@ -541,7 +563,7 @@ mod tests {
                 ])
             )
             .unwrap(),
-            Value::Num(figure_handle)
+            figure_handle
         );
     }
 
