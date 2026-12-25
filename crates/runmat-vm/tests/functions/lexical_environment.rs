@@ -115,7 +115,7 @@ fn recursive_nested_handles_keep_each_activation_isolated() {
 
 #[test]
 fn nested_handles_can_be_made_before_their_shared_variables_are_set() {
-    for handle in ["@bump", "@() bump()", "@(varargin) bump()"] {
+    for handle in ["@bump", "@() bump()", "@(varargin) bump()", "@(~) bump()"] {
         let values = execute_source(&format!(
             r#"
             result = outer();
@@ -138,7 +138,7 @@ fn nested_handles_can_be_made_before_their_shared_variables_are_set() {
 fn shared_variables_that_are_still_unset_fail_where_they_are_read() {
     let values = execute_source(
         r#"
-        result = [called() captured()];
+        result = [called() captured() by_name()];
         function y = called()
             h = @bump;
             try
@@ -163,8 +163,23 @@ fn shared_variables_that_are_still_unset_fail_where_they_are_read() {
                 z = total;
             end
         end
+        function y = by_name()
+            if false, total = 0; end
+            try
+                h = @() eval('total') + read(); y = 1;
+            catch e
+                y = 10 * contains(e.message, 'total');
+            end
+            total = 0;
+            function z = read()
+                z = total;
+            end
+        end
         "#,
     );
     let sums = format!("{values:?}");
-    assert!(sums.contains("10.0, 10.0"), "unexpected values: {sums}");
+    assert!(
+        sums.contains("10.0, 10.0, 10.0"),
+        "unexpected values: {sums}"
+    );
 }

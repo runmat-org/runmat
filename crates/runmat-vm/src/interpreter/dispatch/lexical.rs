@@ -113,17 +113,41 @@ pub(super) fn unset_load_only_fills_a_handle(
         .map(|binding| binding.kind);
     match kind {
         Some(LexicalBindingKind::Inherited) => true,
-        Some(LexicalBindingKind::Transit) => target.instructions.iter().all(|instr| match instr {
-            // The nested callee refreshes its own slots from the live bindings.
-            Instr::CallSemanticNestedFunctionMulti { .. }
-            | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. } => true,
-            other => {
-                let mut reads_copy = false;
-                other.visit_vm_slot_accesses(|slot, _| reads_copy |= slot == copy);
-                !reads_copy
-            }
-        }),
+        Some(LexicalBindingKind::Transit) => target
+            .instructions
+            .iter()
+            .all(|instr| cannot_read_copy(instr, copy)),
         Some(LexicalBindingKind::Owned) | None => false,
+    }
+}
+
+/// Accepts only instructions that read no workspace name, as `eval` could, and not this slot.
+fn cannot_read_copy(instr: &crate::bytecode::Instr, copy: usize) -> bool {
+    use crate::bytecode::Instr;
+    match instr {
+        // The nested callee refreshes its own slots from the live bindings.
+        Instr::CallSemanticNestedFunctionMulti { .. }
+        | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. } => true,
+        Instr::LoadConst(_)
+        | Instr::LoadInt(_)
+        | Instr::LoadBool(_)
+        | Instr::LoadString(_)
+        | Instr::LoadCharRow(_)
+        | Instr::LoadVar(_)
+        | Instr::LoadLocal(_)
+        | Instr::StoreVar(_)
+        | Instr::StoreLocal(_)
+        | Instr::CaptureCallOutputSequence
+        | Instr::CaptureScalarSequence
+        | Instr::CaptureReturnedOutputsSequence { .. }
+        | Instr::Pop
+        | Instr::Return
+        | Instr::ReturnValue => {
+            let mut reads_copy = false;
+            instr.visit_vm_slot_accesses(|slot, _| reads_copy |= slot == copy);
+            !reads_copy
+        }
+        _ => false,
     }
 }
 
