@@ -105,12 +105,30 @@ fn unknown_outputs(
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() < 2 {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-GRPSTATS-ARITY",
             "expected data and grouping variables",
             0,
         ));
+    } else if request
+        .outputs
+        .requested
+        .known_count()
+        .is_some_and(|n| !entry.descriptor.accepts_counts(request.arguments.len(), n))
+    {
+        return unknown_outputs(
+            request,
+            entry,
+            vec![argument_error(
+                "RM-GRPSTATS-OUTPUT-COUNT",
+                "the default statistic returns one result",
+                0,
+            )],
+        );
     }
     match request.arguments.first().map(|fact| &fact.kind) {
         Some(ValueKindFact::Object(object))

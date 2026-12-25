@@ -52,8 +52,21 @@ const GRPSTATS_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     },
     BuiltinSignatureDescriptor {
         label: "[stats1, ..., statsN] = grpstats(X, group, whichstats)",
-        inputs: &GRPSTATS_INPUTS,
-        outputs: &OUTPUT,
+        inputs: &[
+            GRPSTATS_INPUTS[0],
+            GRPSTATS_INPUTS[1],
+            BuiltinParamDescriptor {
+                arity: BuiltinParamArity::Required,
+                default: None,
+                ..GRPSTATS_INPUTS[2]
+            },
+            GRPSTATS_INPUTS[3],
+        ],
+        outputs: &[BuiltinParamDescriptor {
+            arity: BuiltinParamArity::Variadic,
+            description: "One result per selected statistic.",
+            ..OUTPUT[0]
+        }],
     },
 ];
 

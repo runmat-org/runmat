@@ -73,12 +73,12 @@ const NETWORK_RESULT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Predicted network scores in the selected output axis convention.",
 };
-const NETWORK_STATE: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "state",
+const NETWORK_TAIL: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "additionalOutputs",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
+    arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Updated dlnetwork state, when requested and supported.",
+    description: "Additional selected network results and optional final network state.",
 };
 
 const RESPONSE_ONLY: [BuiltinParamDescriptor; 1] = [RESPONSE];
@@ -87,7 +87,7 @@ const LABEL_ONLY: [BuiltinParamDescriptor; 1] = [LABEL];
 const LABEL_SCORE: [BuiltinParamDescriptor; 2] = [LABEL, SCORE];
 const TREE_OUTPUTS: [BuiltinParamDescriptor; 4] = [LABEL, SCORE, NODE, CLASS_NUMBER];
 const NETWORK_ONLY: [BuiltinParamDescriptor; 1] = [NETWORK_RESULT];
-const NETWORK_WITH_STATE: [BuiltinParamDescriptor; 2] = [NETWORK_RESULT, NETWORK_STATE];
+const NETWORK_WITH_STATE: [BuiltinParamDescriptor; 2] = [NETWORK_RESULT, NETWORK_TAIL];
 
 const SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
@@ -126,7 +126,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
         outputs: &NETWORK_ONLY,
     },
     BuiltinSignatureDescriptor {
-        label: "[Y,state] = predict(dlnetwork, X)",
+        label: "[Y1,...,YK,state] = predict(dlnetwork, X, ...)",
         inputs: &INPUTS_WITH_OPTIONS,
         outputs: &NETWORK_WITH_STATE,
     },

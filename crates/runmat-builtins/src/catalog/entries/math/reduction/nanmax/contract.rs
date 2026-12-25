@@ -141,7 +141,7 @@ const NANMAX_INPUTS_A_EMPTY_DIM: [BuiltinParamDescriptor; 3] = [
     NANMAX_MAX_PARAM_DIM,
 ];
 
-const NANMAX_SIGNATURES: [BuiltinSignatureDescriptor; 14] = [
+const NANMAX_SIGNATURES: [BuiltinSignatureDescriptor; 15] = [
     BuiltinSignatureDescriptor {
         label: "M = nanmax(A)",
         inputs: &NANMAX_INPUTS_A,
@@ -211,6 +211,18 @@ const NANMAX_SIGNATURES: [BuiltinSignatureDescriptor; 14] = [
         label: "M = nanmax(A, B, \"ComparisonMethod\", method)",
         inputs: &NANMAX_MAX_INPUTS_A_B_COMPARISON,
         outputs: &NANMAX_MAX_OUTPUT_M,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[M, I] = nanmax(A, [], dim, flag, \"ComparisonMethod\", method)",
+        inputs: &[
+            NANMAX_MAX_PARAM_A,
+            NANMAX_MAX_PARAM_EMPTY,
+            NANMAX_MAX_PARAM_DIM,
+            NANMAX_MAX_PARAM_REDUCTION_FLAG,
+            NANMAX_MAX_PARAM_COMPARISON_NAME,
+            NANMAX_MAX_PARAM_COMPARISON_VALUE,
+        ],
+        outputs: &NANMAX_MAX_OUTPUT_MI,
     },
 ];
 

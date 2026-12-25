@@ -101,7 +101,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             supports_state: false,
         }
         | ModelKind::Unsupported => 1,
-        ModelKind::Unknown => 4,
+        // An unresolved model can be a network with multiple output layers.
+        ModelKind::Unknown => requested.unwrap_or(1),
     };
     if requested.is_some_and(|count| count > max_outputs) {
         diagnostics.push(argument_error(

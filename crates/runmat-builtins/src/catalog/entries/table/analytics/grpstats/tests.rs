@@ -125,6 +125,13 @@ fn matrix_default_and_literal_statistics_have_precise_output_classes() {
 
 #[test]
 fn known_statistic_list_checks_output_count_without_guessing_unknown_lists() {
+    assert!(ENTRY.descriptor.accepts_counts(3, 2));
+    assert!(!ENTRY.descriptor.accepts_counts(2, 2));
+    assert!(
+        !infer_catalog_call(&ENTRY, &call(vec![unknown(), unknown()], vec![], 2))
+            .diagnostics
+            .is_empty()
+    );
     let args = vec![numeric(), unknown(), unknown()];
     let literals = vec![
         LiteralValue::Unknown,

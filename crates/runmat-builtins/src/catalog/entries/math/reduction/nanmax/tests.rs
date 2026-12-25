@@ -45,6 +45,10 @@ fn canonical_binding_and_independent_examples_are_explicit() {
 #[test]
 fn omit_nan_maximum_retains_host_boundary_and_pairwise_output_bound() {
     let a = numeric(NumericClass::Single, &[2, 3]);
+    for n in [5, 6] {
+        assert!(NANMAX_DESCRIPTOR.accepts_counts(n, 2));
+        assert!(!NANMAX_DESCRIPTOR.accepts_counts(n, 3));
+    }
     let result = invoke(vec![a.clone()], vec![LiteralValue::Unknown], 1);
     assert!(result.diagnostics.is_empty());
     assert_eq!(

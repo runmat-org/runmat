@@ -90,6 +90,14 @@ fn network_with_layer(layer: crate::DeepLearningLayerKind) -> ValueFact {
 
 #[test]
 fn typed_statistical_model_identity_controls_output_arity() {
+    assert!(PREDICT_DESCRIPTOR.accepts_counts(4, 5));
+    let unresolved = infer(
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        predictors(NumericClass::Single),
+        5,
+    );
+    assert!(unresolved.diagnostics.is_empty() && unresolved.dynamic_outputs);
+    assert_eq!(unresolved.outputs.len(), 5);
     let linear = infer(
         model(runmat_types::standard::LINEAR_MODEL),
         predictors(NumericClass::Double),
