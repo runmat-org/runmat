@@ -217,6 +217,15 @@ impl ObjectArrayBuilder {
     }
 
     pub fn try_push(&mut self, value: Value) -> Result<(), ObjectArrayElementError> {
+        self.try_push_with_handles(value, |_| None)
+    }
+
+    /// Consult the live handle target only for a potential subclass element.
+    pub fn try_push_with_handles(
+        &mut self,
+        value: Value,
+        resolve: impl FnOnce(&Value) -> Option<std::rc::Rc<crate::SelectedObjectClassFacts>>,
+    ) -> Result<(), ObjectArrayElementError> {
         if self.data.initialized().len() == self.data.expected_len() {
             return Err(ObjectArrayElementError {
                 kind: ObjectArrayBuildError::Capacity,
@@ -228,7 +237,12 @@ impl ObjectArrayBuilder {
         let admitted = if let Some(family) = self.family {
             admission::validate_builtin_family_value(family, &value, self.class_name.as_identity())
         } else {
-            admission::validate_value(&value, self.class_name.as_identity(), &mut storage_kind)
+            admission::validate_with_handle(
+                &value,
+                self.class_name.as_identity(),
+                &mut storage_kind,
+                resolve,
+            )
         };
         if let Err(message) = admitted {
             return Err(ObjectArrayElementError {

@@ -67,11 +67,21 @@ fn registered_plain_and_package_sources_execute_their_exact_constructor_bodies()
             "classdef ImplicitPeer < ImplicitBase\nend",
         )
         .expect("derived source");
+        std::fs::write(
+            directory.path().join("UnrelatedPeer.m"),
+            "classdef UnrelatedPeer < handle & matlab.mixin.Heterogeneous\nend",
+        )
+        .expect("unrelated source");
         let _cwd = crate::tests::push_cwd(directory.path());
 
         let mut cold = RunMatSession::with_options(false, false).expect("VM session");
         let outcome = crate::execute_text_request_for_testing(
-            &mut cold, "x=feval('ImplicitChild'); assert(x.n==7); f=str2func('ImplicitChild'); y=f(); assert(y.n==7); z=ImplicitPeer(); x.n=9; x.copyTo(z); assert(z.n==9);",
+            &mut cold, "x=feval('ImplicitChild'); assert(x.n==7); f=str2func('ImplicitChild'); y=f(); assert(y.n==7); z=ImplicitPeer(); x.n=9; x.copyTo(z); assert(z.n==9);
+            a=x; a(1)=z; assert(isa(a,'ImplicitPeer'));
+            a(2)=x; assert(strcmp(class(a),'ImplicitBase'));
+            a(3)=z; assert(isa(a(2),'ImplicitChild')); z.n=13; assert(a(1).n==13 && a(3).n==13);
+            b=[x z]; assert(strcmp(class(b),'ImplicitBase')); b([1 2])=a([1 2]); assert(b(1).n==13);
+            other=UnrelatedPeer(); rejected=false; try; a(2)=other; catch; rejected=true; end; assert(rejected && a(2).n==9);",
         ).expect("default constructor source execution");
         assert!(
             outcome.error.is_none(),

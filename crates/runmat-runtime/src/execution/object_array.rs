@@ -72,3 +72,51 @@ fn build_error(runtime: Option<&RuntimeContext>, source: ObjectArrayBuildError) 
         ),
     }
 }
+
+/// Concatenation and indexed assignment must agree on a declared ancestor.
+/// Retained products prevent later search path changes from granting membership.
+pub(crate) fn common_authored_class<'a>(
+    values: impl Iterator<Item = &'a Value> + Clone,
+) -> Result<Option<runmat_types::ClassIdentity>, RuntimeError> {
+    use crate::object::protocol::selected_receiver_facts;
+    fn elements(value: &Value) -> &[Value] {
+        match value {
+            Value::ObjectArray(array) if !array.is_empty() => array.data(),
+            _ => std::slice::from_ref(value),
+        }
+    }
+    let Some(first) = values.clone().next() else {
+        return Ok(None);
+    };
+    let Some(facts) = selected_receiver_facts(&elements(first)[0])? else {
+        return Ok(None);
+    };
+    let mixin = runmat_types::standard::MIXIN_HETEROGENEOUS.owned();
+    'candidate: for candidate in facts.ancestry() {
+        if candidate == &mixin || !facts.declarations().inherits_from(candidate, &mixin) {
+            continue;
+        }
+        let Some(definition) = facts.declarations().class_declarations().get(candidate) else {
+            continue;
+        };
+        for value in values.clone() {
+            let Some(declared) = crate::object::indexing::class_name_from_base(value) else {
+                return Ok(None);
+            };
+            for leaf in elements(value) {
+                let Some(item) = selected_receiver_facts(leaf)? else {
+                    return Ok(None);
+                };
+                let view = crate::class_registry::checked_receiver_facts(&item)?;
+                if !view.class_is_or_subclass(item.class(), declared)
+                    || !view.class_is_or_subclass(declared, candidate)
+                    || item.declarations().class_declarations().get(candidate) != Some(definition)
+                {
+                    continue 'candidate;
+                }
+            }
+        }
+        return Ok(Some(candidate.clone()));
+    }
+    Ok(None)
+}

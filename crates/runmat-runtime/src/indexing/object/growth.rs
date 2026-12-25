@@ -79,11 +79,18 @@ pub(super) fn assign(
             .data()
             .iter()
             .all(|value| ObjectArray::builtin_layer_leaf(value).is_some());
+    let rhs_class = crate::object::indexing::class_name_from_base(rhs);
+    let common = if !builtin_layers && rhs_class.is_some_and(|name| name != array.class_name()) {
+        crate::execution::object_array::require_array_class(rhs)?;
+        crate::execution::object_array::common_authored_class([&source, rhs].into_iter())?
+    } else {
+        None
+    };
     let valid_rhs_class = |class: &runmat_types::ClassIdentity| {
         if builtin_layers {
             is_current_builtin_layer_class(runtime, class)
         } else {
-            class == array.class_name()
+            class == array.class_name() || common.is_some()
         }
     };
     let rhs_array = match rhs {
@@ -103,7 +110,13 @@ pub(super) fn assign(
     };
     let scalar = match (rhs_array, builtin_layers) {
         (Some(_), _) => None,
-        (None, false) => Some(super::assignment_scalar(rhs, array.class_name())?),
+        (None, false) => {
+            let expected = common
+                .as_ref()
+                .and(rhs_class)
+                .unwrap_or_else(|| array.class_name());
+            Some(super::assignment_scalar(rhs, expected)?)
+        }
         (None, true) => {
             let value = match rhs {
                 Value::ObjectArray(array) if array.len() == 1 => &array.data()[0],
@@ -163,6 +176,8 @@ pub(super) fn assign(
             .ok_or_else(invalid_layer_assignment)?
         };
         Class::BuiltinFamily(runmat_value::BuiltinObjectArrayFamily::Layer, common)
+    } else if let Some(ancestor) = &common {
+        Class::Name(ancestor.display_name())
     } else {
         Class::Owner(array.class_name_owner())
     };

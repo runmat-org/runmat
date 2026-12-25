@@ -65,7 +65,7 @@ impl ObjectArray {
         data: OutputListStorage,
         shape: SharedShape,
     ) -> Result<Self, String> {
-        Self::from_shared_storage(class_name.into(), data, shape, None)
+        Self::from_shared_storage(class_name.into(), data, shape, None, |_| None)
     }
 
     /// Publish a builtin Layer-family array, retaining the concrete children.
@@ -88,7 +88,17 @@ impl ObjectArray {
         data: OutputListStorage,
         shape: SharedShape,
     ) -> Result<Self, String> {
-        Self::from_shared_storage(class_name, data, shape, Some(family))
+        Self::from_shared_storage(class_name, data, shape, Some(family), |_| None)
+    }
+
+    /// Validate subclass handles against the selected declarations on their live targets.
+    pub fn from_shared_storage_with_handles(
+        class_name: SharedClassIdentity,
+        data: OutputListStorage,
+        shape: SharedShape,
+        resolve: impl Fn(&Value) -> Option<Rc<SelectedObjectClassFacts>>,
+    ) -> Result<Self, String> {
+        Self::from_shared_storage(class_name, data, shape, None, resolve)
     }
 
     fn from_shared_storage(
@@ -96,6 +106,7 @@ impl ObjectArray {
         data: OutputListStorage,
         shape: SharedShape,
         family: Option<BuiltinObjectArrayFamily>,
+        resolve: impl Fn(&Value) -> Option<Rc<SelectedObjectClassFacts>>,
     ) -> Result<Self, String> {
         if !data.is_shallow_clone() {
             return Err("object array requires shared slot storage".into());
@@ -110,7 +121,12 @@ impl ObjectArray {
         } else {
             let mut kind = None;
             for child in &data {
-                admission::validate_value(child, class_name.as_identity(), &mut kind)?;
+                admission::validate_with_handle(
+                    child,
+                    class_name.as_identity(),
+                    &mut kind,
+                    &resolve,
+                )?;
             }
         }
         Ok(Self {
@@ -171,9 +187,11 @@ impl ObjectArray {
     /// single concrete subclass. Never infer the array's methods from that leaf.
     pub fn has_subclass_elements(&self) -> bool {
         self.builtin_family_for_projection().is_none()
-            && self.data().iter().any(
-                |item| matches!(item,Value::Object(obj) if obj.class_name()!=self.class_name()),
-            )
+            && self.data().iter().any(|item| match item {
+                Value::Object(obj) => obj.class_name() != self.class_name(),
+                Value::HandleObject(h) => h.class_name.as_identity() != self.class_name(),
+                _ => false,
+            })
     }
 
     pub fn class_name(&self) -> &ClassIdentity {

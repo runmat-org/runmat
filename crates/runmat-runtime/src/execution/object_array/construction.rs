@@ -303,14 +303,18 @@ impl<'a> ObjectArrayConstruction<'a> {
     pub(crate) fn push(&mut self, value: Value) -> Result<(), RuntimeError> {
         self.checkpoint()?;
         match &mut self.builder {
-            Builder::Exact(builder) => builder.try_push(value).map_err(|e| {
-                let (kind, message, _value) = e.into_parts();
-                crate::runtime_error::semantic_error_with_source(
-                    "ObjectArrayConstruction",
-                    message,
-                    kind,
-                )
-            }),
+            Builder::Exact(builder) => {
+                builder
+                    .try_push_with_handles(value, handle_facts)
+                    .map_err(|e| {
+                        let (kind, message, _value) = e.into_parts();
+                        crate::runtime_error::semantic_error_with_source(
+                            "ObjectArrayConstruction",
+                            message,
+                            kind,
+                        )
+                    })
+            }
             Builder::Ordinary { data, .. } => {
                 if data.len() == self.count {
                     return Err(build_error(self.runtime, ObjectArrayBuildError::Capacity));
@@ -343,7 +347,7 @@ impl<'a> ObjectArrayConstruction<'a> {
                 let mut array = if let Some(family) = family {
                     ObjectArray::from_shared_family_storage_unbounded(family, class, data, shape)
                 } else {
-                    ObjectArray::from_shared_storage_unbounded(class, data, shape)
+                    ObjectArray::from_shared_storage_with_handles(class, data, shape, handle_facts)
                 }
                 .map_err(|e| crate::runtime_error::semantic_error("ObjectArrayConstruction", e))?;
                 array = array
@@ -372,4 +376,10 @@ impl<'a> ObjectArrayConstruction<'a> {
             None => RootedValue::new(value).map_err(|e| e.into_runtime_error()),
         }
     }
+}
+
+fn handle_facts(value: &Value) -> Option<std::rc::Rc<runmat_value::SelectedObjectClassFacts>> {
+    crate::object::protocol::selected_receiver_facts(value)
+        .ok()
+        .flatten()
 }

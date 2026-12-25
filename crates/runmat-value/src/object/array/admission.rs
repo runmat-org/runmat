@@ -252,6 +252,15 @@ pub(super) fn validate_value(
     class_name: &ClassIdentity,
     storage_kind: &mut Option<StorageKind>,
 ) -> Result<(), String> {
+    validate_with_handle(value, class_name, storage_kind, |_| None)
+}
+
+pub(super) fn validate_with_handle(
+    value: &Value,
+    class_name: &ClassIdentity,
+    storage_kind: &mut Option<StorageKind>,
+    resolve: impl FnOnce(&Value) -> Option<Rc<SelectedObjectClassFacts>>,
+) -> Result<(), String> {
     let (element_class, element_kind) = match value {
         Value::Object(object) => (object.class_name(), StorageKind::Value),
         Value::HandleObject(handle) => (handle.class_name.as_identity(), StorageKind::Handle),
@@ -262,18 +271,26 @@ pub(super) fn validate_value(
         }
         _ => return Err("object array elements must be value or handle objects".into()),
     };
-    if element_class != class_name
-        && !matches!(value,Value::Object(obj)
-        if obj.selected_class().is_some_and(|facts| {
-            let declarations=facts.declarations();
-            facts.class()==element_class && declarations.inherits_from(element_class,class_name)
-            && !class_name.is(runmat_types::standard::MIXIN_HETEROGENEOUS)
-            && declarations.inherits_from(class_name,&runmat_types::standard::MIXIN_HETEROGENEOUS.owned())
-        }))
-    {
-        return Err(format!(
-            "object array element class '{element_class}' does not match '{class_name}'"
-        ));
+    if element_class != class_name {
+        let selected = match value {
+            Value::Object(object) => object.selected_class().cloned(),
+            Value::HandleObject(handle) if handle.valid => {
+                resolve(value).filter(|f| f.is_handle_class())
+            }
+            _ => None,
+        };
+        let mixin = runmat_types::standard::MIXIN_HETEROGENEOUS.owned();
+        if !selected.is_some_and(|facts| {
+            let declarations = facts.declarations();
+            facts.class() == element_class
+                && declarations.inherits_from(element_class, class_name)
+                && class_name != &mixin
+                && declarations.inherits_from(class_name, &mixin)
+        }) {
+            return Err(format!(
+                "object array element class '{element_class}' does not match '{class_name}'"
+            ));
+        }
     }
     if storage_kind
         .replace(element_kind)

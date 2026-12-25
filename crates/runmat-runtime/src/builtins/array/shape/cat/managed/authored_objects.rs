@@ -48,44 +48,6 @@ pub(in crate::builtins::array::shape::cat) fn authored_object_class(
     Some(class.clone())
 }
 
-// Walk the selected declarations, so a same-named class loaded later
-// cannot grant a new ancestor to an existing object.
-fn common_class(values: FunctionArgumentView<'_>) -> BuiltinResult<Option<ClassIdentity>> {
-    let Some(first) = values.iter().find(|v| !is_empty_double(v)) else {
-        return Ok(None);
-    };
-    let Some(facts) = crate::object::protocol::selected_receiver_facts(first)? else {
-        return Ok(None);
-    };
-    let mixin = runmat_types::standard::MIXIN_HETEROGENEOUS.owned();
-    for candidate in facts.ancestry() {
-        if candidate == &mixin || !facts.declarations().inherits_from(candidate, &mixin) {
-            continue;
-        }
-        let mut common = true;
-        for v in values {
-            if is_empty_double(v) {
-                continue;
-            }
-            let Some(item) = crate::object::protocol::selected_receiver_facts(v)? else {
-                return Ok(None);
-            };
-            let view = crate::class_registry::checked_receiver_facts(&item)?;
-            if !view.class_is_or_subclass(item.class(), candidate)
-                || item.declarations().class_declarations().get(candidate)
-                    != facts.declarations().class_declarations().get(candidate)
-            {
-                common = false;
-                break;
-            }
-        }
-        if common {
-            return Ok(Some(candidate.clone()));
-        }
-    }
-    Ok(None)
-}
-
 pub(in crate::builtins::array::shape::cat) fn authored_objects(
     runtime: Option<&RuntimeContext>,
     dim_zero: usize,
@@ -110,7 +72,10 @@ pub(in crate::builtins::array::shape::cat) fn authored_objects(
                 }
             }
             Some(_) => {
-                let ancestor = common_class(values)?.ok_or_else(class_error)?;
+                let ancestor = crate::execution::object_array::common_authored_class(
+                    values.into_iter().filter(|v| !is_empty_double(v)),
+                )?
+                .ok_or_else(class_error)?;
                 let geometry = inspect_geometry(dim_zero, values)?;
                 return concatenate_objects(
                     runtime,
