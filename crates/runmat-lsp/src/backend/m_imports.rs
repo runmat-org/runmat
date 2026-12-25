@@ -215,25 +215,37 @@ mod tests {
         assert_eq!(server.m_import_diagnostics(&uri, source).await.len(), 1);
     }
 
+    /// `C:/…` and `/…` name a file as written. A leading `//` names the project root, the folder
+    /// that holds `runmat.toml`, so `//server/share/…` is a folder of the project, not a network
+    /// share.
     #[test]
     fn a_typed_drive_path_is_located_as_written() {
-        let open = BTreeMap::new();
+        let part = "part B01 {\n    input width : length = 2 mm\n}\n";
+        let open = BTreeMap::from([
+            ("/w/runmat.toml".to_string(), String::new()),
+            ("/w/B01.part".to_string(), part.to_string()),
+            ("/w/server/share/B01.part".to_string(), part.to_string()),
+        ]);
         // The importer and the root share one form, so the check runs the same on every platform.
         let files = ProjectFiles {
             files: ImportFiles { open: &open },
             root: Some(PathBuf::from("/w")),
         };
-        for from in [
-            "C:/parts/B01.part",
-            "//server/share/B01.part",
-            "/w/B01.part",
+        let importer = "/w/scripts/check.m";
+        for from in ["C:/parts/B01.part", "/w/B01.part"] {
+            assert_eq!(files.locate(importer, from).as_deref(), Some(from));
+        }
+        for (from, file) in [
+            ("/w/B01.part", "/w/B01.part"),
+            ("//B01.part", "/w/B01.part"),
+            ("//server/share/B01.part", "/w/server/share/B01.part"),
         ] {
             assert_eq!(
-                files.locate("/w/scripts/check.m", from).as_deref(),
-                Some(from)
+                runmat_cad::m_import::target(&files, importer, from).as_deref(),
+                Ok(file)
             );
         }
         // A relative path still can't leave the project.
-        assert_eq!(files.locate("/w/scripts/check.m", "../../B01.part"), None);
+        assert_eq!(files.locate(importer, "../../B01.part"), None);
     }
 }
