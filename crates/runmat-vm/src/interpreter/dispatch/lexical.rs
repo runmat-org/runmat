@@ -140,6 +140,16 @@ fn cannot_read_copy(instr: &crate::bytecode::Instr, copy: usize) -> bool {
         | Instr::CaptureCallOutputSequence
         | Instr::CaptureScalarSequence
         | Instr::CaptureReturnedOutputsSequence { .. }
+        | Instr::Equal
+        | Instr::CreateRange(_)
+        | Instr::BeginOutputAssignment { .. }
+        | Instr::BeginSequenceOutputTarget { .. }
+        | Instr::BeginPreparedIndexSelectors { .. }
+        | Instr::FinishCellContentsSequenceOutputTarget { .. }
+        | Instr::LoadPreparedOutputCardinality
+        | Instr::CommitPreparedOutputTargets { .. }
+        | Instr::Jump(_)
+        | Instr::JumpIfFalse(_)
         | Instr::Pop
         | Instr::Return
         | Instr::ReturnValue => {
