@@ -39,7 +39,7 @@ fn leading_axes_handle_targets_that_axes() {
         ))
         .unwrap();
         assert_eq!(enabled, expected);
-        assert_eq!(box_of(ax1), Value::Bool(expected));
+        assert_eq!(box_of(ax1), Value::String(mode.into()));
         // RunMat axes start with Box on, so the untouched axes keep their
         // own state rather than a fixed default.
         assert_eq!(box_of(ax2), ax2_before);

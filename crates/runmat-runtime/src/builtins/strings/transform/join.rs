@@ -1081,7 +1081,13 @@ pub(crate) mod tests {
             BuiltinIntegerInputAvailability::RunMatOnly
         );
         assert_eq!(JOIN_EXTENSIONS.len(), 3);
-        assert_eq!(JOIN_DESCRIPTOR.signatures.len(), 4);
+        let (text, lookup): (Vec<_>, Vec<_>) = JOIN_DESCRIPTOR
+            .signatures
+            .iter()
+            .partition(|signature| signature.outputs.len() == 1);
+        assert_eq!(text.len(), 4);
+        assert_eq!(lookup.len(), 1);
+        assert_eq!(lookup[0].outputs[1].name, "iright");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
