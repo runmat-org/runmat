@@ -1,7 +1,7 @@
 //! Authored time coordinates, events and observations; no numerical integration here.
 use super::{invalid, AnalysisExecutionResult};
 use crate::excitation::{
-    time_breakpoints, ProcedureTimeGrid, ProcedureTimeSchedule, TimeScheduleError,
+    written_time_breakpoints, ProcedureTimeGrid, ProcedureTimeSchedule, TimeScheduleError,
 };
 use runmat_analysis_core::{
     AnalysisModel, AnalysisProcedure, IndependentDomain, ObservationRequest, ProcedureStep,
@@ -85,7 +85,7 @@ impl FluidTransientSchedule {
         }
         let grid = ProcedureTimeGrid::from_interval_count(step, interval_count).map_err(invalid)?;
         let events =
-            time_breakpoints(model, step, grid.start_s(), grid.end_s()).map_err(invalid)?;
+            written_time_breakpoints(model, step, grid.start_s(), grid.end_s()).map_err(invalid)?;
         let required = crate::pipeline::required_bounded_time_history_samples(step, maximum)
             .map_err(invalid)?;
         let schedule = ProcedureTimeSchedule::merge(grid.points_s(), &events, &required, maximum)

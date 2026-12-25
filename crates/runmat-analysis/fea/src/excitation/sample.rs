@@ -60,7 +60,10 @@ impl ExcitationSamplePoint<'_> {
 }
 
 mod time_events;
-pub(crate) use time_events::{time_breakpoints, time_breakpoints_profiled, time_jumps};
+pub(crate) use time_events::{
+    time_breakpoints, time_breakpoints_profiled, time_jumps, transient_start,
+    written_time_breakpoints,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SampledValue {
@@ -233,7 +236,7 @@ fn sample_table<Q>(
         ));
     }
     // Generic interpolation now runs under the retained typed axis header.
-    let x = x.canonical_value();
+    let x = one_sided_knot(knots, x.canonical_value(), approach);
     if knots.is_empty()
         || knots.iter().any(|knot| !knot.abscissa.is_finite())
         || knots
@@ -259,7 +262,14 @@ fn sample_table<Q>(
         };
     }
     match knots.binary_search_by(|knot| knot.abscissa.total_cmp(&x)) {
-        Ok(index) => sample_exact_knot(knots, index, approach, extrapolation, &component),
+        Ok(index) => sample_exact_knot(
+            knots,
+            index,
+            approach,
+            interpolation,
+            extrapolation,
+            &component,
+        ),
         Err(right) => {
             // Between knots the signal is continuous, so both limits are its interpolated value.
             let left = right - 1;
@@ -305,6 +315,53 @@ fn outgoing_ordinate<Q>(knot: &SignalKnot<Q>) -> &SignalOrdinate<Q> {
     }
 }
 
+/// The value a table approaches from before knot `index`. A `left_endpoint` table keeps the
+/// value of the knot before until it reaches this one.
+fn left_limit<Q>(
+    knots: &[SignalKnot<Q>],
+    index: usize,
+    interpolation: SignalInterpolation,
+) -> &SignalOrdinate<Q> {
+    match (&knots[index].value, interpolation) {
+        (SignalKnotValue::Continuous(_), SignalInterpolation::LeftEndpoint) if index > 0 => {
+            outgoing_ordinate(&knots[index - 1])
+        }
+        _ => incoming_ordinate(&knots[index]),
+    }
+}
+
+/// The value a table has just after knot `index`. A `right_endpoint` table takes the value of
+/// the knot after as soon as it has passed this one.
+fn right_limit<Q>(
+    knots: &[SignalKnot<Q>],
+    index: usize,
+    interpolation: SignalInterpolation,
+) -> &SignalOrdinate<Q> {
+    match (&knots[index].value, interpolation) {
+        (SignalKnotValue::Continuous(_), SignalInterpolation::RightEndpoint)
+            if index + 1 < knots.len() =>
+        {
+            incoming_ordinate(&knots[index + 1])
+        }
+        _ => outgoing_ordinate(&knots[index]),
+    }
+}
+
+/// The knot a one-sided sample at `x` means. A schedule reads times that differ by rounding only
+/// (0.3 s and 300 ms) as one, so the knot of a second signal can miss that time in the last bit.
+fn one_sided_knot<Q>(knots: &[SignalKnot<Q>], x: f64, approach: SignalSampleApproach) -> f64 {
+    if approach == SignalSampleApproach::At {
+        return x;
+    }
+    let after = knots.partition_point(|knot| knot.abscissa < x);
+    knots[after.saturating_sub(1)..knots.len().min(after + 1)]
+        .iter()
+        .map(|knot| knot.abscissa)
+        .filter(|knot| super::time_grid::same_time(*knot, x, x.abs()))
+        .min_by(|left, right| (left - x).abs().total_cmp(&(right - x).abs()))
+        .unwrap_or(x)
+}
+
 /// A time schedule samples every signal on the same side of a jump, also a signal whose table
 /// starts or ends there. Outside its table a signal has its extrapolated value. A table that
 /// rejects extrapolation has no value before its start; at its end it keeps the last value,
@@ -313,6 +370,7 @@ fn sample_exact_knot<Q>(
     knots: &[SignalKnot<Q>],
     index: usize,
     approach: SignalSampleApproach,
+    interpolation: SignalInterpolation,
     extrapolation: SignalExtrapolation,
     component: &impl Fn(&Q) -> f64,
 ) -> Result<SampledValue, RealizationError> {
@@ -332,8 +390,8 @@ fn sample_exact_knot<Q>(
     }
     let ordinate = match approach {
         SignalSampleApproach::At => point_ordinate(knot),
-        SignalSampleApproach::LeftLimit => incoming_ordinate(knot),
-        SignalSampleApproach::RightLimit => outgoing_ordinate(knot),
+        SignalSampleApproach::LeftLimit => left_limit(knots, index, interpolation),
+        SignalSampleApproach::RightLimit => right_limit(knots, index, interpolation),
     };
     ordinate_value(ordinate, component)
 }

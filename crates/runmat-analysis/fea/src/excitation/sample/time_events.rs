@@ -1,5 +1,6 @@
 //! Counted original active signal events; no private hash inventory or growing event buffer.
 use super::*;
+use runmat_analysis_core::{SignalValue, TabulatedSignal};
 
 pub(crate) fn time_breakpoints(
     model: &AnalysisModel,
@@ -15,6 +16,50 @@ pub(crate) fn time_breakpoints(
         step.accuracy.resources.resident_byte_budget(),
     )
     .map(|(points, _)| points)
+}
+
+/// [`time_breakpoints`] without the changes of tables that are constant between their times.
+/// The flow procedures sample those tables at the ends of their steps.
+pub(crate) fn written_time_breakpoints(
+    model: &AnalysisModel,
+    step: &ProcedureStep,
+    start_time_s: f64,
+    end_time_s: f64,
+) -> Result<Vec<f64>, RealizationError> {
+    collect_events(
+        model,
+        step,
+        start_time_s,
+        end_time_s,
+        step.accuracy.resources.resident_byte_budget(),
+        TimeEvents::WrittenBreakpoints,
+    )
+    .map(|(points, _)| points)
+}
+
+/// The sample a transient that starts at `start_time_s` begins with. Nothing before the start
+/// acts, so a signal that changes there begins with its value after the change.
+pub(crate) fn transient_start(
+    model: &AnalysisModel,
+    step: &ProcedureStep,
+    start_time_s: f64,
+) -> Result<ExcitationSamplePoint<'static>, RealizationError> {
+    let (changes, _) = collect_events(
+        model,
+        step,
+        start_time_s.next_down(),
+        start_time_s,
+        step.accuracy.resources.resident_byte_budget(),
+        TimeEvents::ChangesAfter,
+    )?;
+    Ok(ExcitationSamplePoint::TimeSeconds {
+        value: start_time_s,
+        approach: if changes.is_empty() {
+            SignalSampleApproach::At
+        } else {
+            SignalSampleApproach::RightLimit
+        },
+    })
 }
 
 /// The times at which an active signal has two different one-sided values. Unlike
@@ -58,7 +103,11 @@ pub(crate) fn time_breakpoints_profiled(
 enum TimeEvents {
     /// Jumps and the kinks of waveforms.
     Breakpoints,
+    /// Breakpoints without the changes a table has by its interpolation or extrapolation.
+    WrittenBreakpoints,
     Jumps,
+    /// The times of a table whose value just after differs from the value at the time.
+    ChangesAfter,
 }
 
 fn collect_events(
@@ -155,7 +204,14 @@ fn visit_events(
 ) {
     macro_rules! collect {
         ($signal:expr) => {
-            visit_signal_events($signal, start_time_s, end_time_s, kind, visitor)
+            visit_signal_events(
+                $signal,
+                start_time_s,
+                end_time_s,
+                kind,
+                |value| value.canonical_value(),
+                visitor,
+            )
         };
     }
     for signal in &model.signals {
@@ -308,35 +364,85 @@ fn insert_prescribed_id<'a, Q>(
     }
 }
 
-fn visit_signal_events<Q>(
+fn visit_signal_events<Q: PartialEq>(
     signal: &Signal<Q>,
     start: f64,
     end: f64,
     kind: TimeEvents,
+    component: impl Fn(&Q) -> f64,
     visitor: &mut impl FnMut(f64),
 ) {
     match &signal.representation {
         SignalRepresentation::Tabulated(table)
             if table.domain == TabulatedSignalDomain::TimeSeconds =>
         {
-            for value in table.knots.iter().filter_map(|knot| {
-                (knot.abscissa > start
-                    && knot.abscissa <= end
-                    && matches!(knot.value, SignalKnotValue::Jump { .. }))
-                .then_some(knot.abscissa)
-            }) {
-                visitor(value);
+            for (index, knot) in table.knots.iter().enumerate() {
+                if knot.abscissa <= start || knot.abscissa > end {
+                    continue;
+                }
+                let written = matches!(knot.value, SignalKnotValue::Jump { .. });
+                if match kind {
+                    TimeEvents::WrittenBreakpoints => written,
+                    TimeEvents::Breakpoints | TimeEvents::Jumps => {
+                        written || table_changes_at(table, index, &component)
+                    }
+                    TimeEvents::ChangesAfter => {
+                        right_limit(&table.knots, index, table.interpolation)
+                            != point_ordinate(knot)
+                            || (index + 1 == table.knots.len()
+                                && ends_beside_a_value(table, index, &component))
+                    }
+                } {
+                    visitor(knot.abscissa);
+                }
             }
         }
         SignalRepresentation::Waveform(waveform) => {
             for value in super::super::waveform::breakpoints(waveform, start, end) {
-                if kind == TimeEvents::Breakpoints
-                    || super::super::waveform::jumps_at(waveform, value)
-                {
+                if match kind {
+                    TimeEvents::Breakpoints | TimeEvents::WrittenBreakpoints => true,
+                    TimeEvents::Jumps => super::super::waveform::jumps_at(waveform, value),
+                    TimeEvents::ChangesAfter => false,
+                } {
                     visitor(value);
                 }
             }
         }
         _ => {}
+    }
+}
+
+/// Whether a table without a written jump at knot `index` has two values there: a constant value
+/// ends and another begins, or `extrapolation = zero` begins or ends beside a value that isn't
+/// zero.
+fn table_changes_at<Q: PartialEq>(
+    table: &TabulatedSignal<Q>,
+    index: usize,
+    component: &impl Fn(&Q) -> f64,
+) -> bool {
+    let (knots, interpolation) = (&table.knots, table.interpolation);
+    let edge = index == 0 || index + 1 == knots.len();
+    left_limit(knots, index, interpolation) != right_limit(knots, index, interpolation)
+        || (edge && ends_beside_a_value(table, index, component))
+}
+
+fn ends_beside_a_value<Q>(
+    table: &TabulatedSignal<Q>,
+    index: usize,
+    component: &impl Fn(&Q) -> f64,
+) -> bool {
+    table.extrapolation == SignalExtrapolation::Zero
+        && !is_zero(point_ordinate(&table.knots[index]), component)
+}
+
+fn is_zero<Q>(ordinate: &SignalOrdinate<Q>, component: &impl Fn(&Q) -> f64) -> bool {
+    let zero = |value: &SignalValue<Q>| match value {
+        SignalValue::Scalar(value) => component(value) == 0.0,
+        SignalValue::Vector3(values) => values.iter().all(|value| component(value) == 0.0),
+        SignalValue::Tensor { values, .. } => values.iter().all(|value| component(value) == 0.0),
+    };
+    match ordinate {
+        SignalOrdinate::Real(value) => zero(value),
+        SignalOrdinate::Complex { real, imaginary } => zero(real) && zero(imaginary),
     }
 }

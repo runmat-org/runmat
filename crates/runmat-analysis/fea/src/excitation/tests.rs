@@ -6,6 +6,7 @@ mod acoustic_incident_pressure;
 mod charge_density;
 mod magnetic_volume_current;
 mod prescribed_fluid;
+mod table_changes;
 mod volume_velocity;
 
 use super::{

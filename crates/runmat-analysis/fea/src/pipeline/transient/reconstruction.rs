@@ -6,7 +6,7 @@ use crate::{
         assemble_structural_system_borrowed, AssemblySummary, StructuralFormulationRequirement,
     },
     contracts::{ExecutionBackend, FeaRunError, FeaTransientRunResult},
-    excitation::{realize_step_excitations, ExcitationSamplePoint},
+    excitation::{realize_step_excitations, transient_start, ExcitationSamplePoint},
     execution::{
         StructuralTransientCheckpointScope, StructuralTransientCheckpointScopeInput,
         StructuralTransientNumericalReceipt, StructuralTransientSolverResult,
@@ -130,15 +130,15 @@ pub fn recover_completed_transient_run(
     // recovery. The completed numerical result never retains a second history of full operators.
     let mut reassemble = |time_s| {
         super::check_cancelled("fea.run_transient")?;
-        let excitations = realize_step_excitations(
-            &basis.active_model,
-            &basis.execution_step,
-            ExcitationSamplePoint::TimeSeconds {
-                value: time_s,
-                approach: SignalSampleApproach::At,
-            },
-        )
-        .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
+        let point = if time_s == basis.schedule.points[0].time_s.canonical_value() {
+            transient_start(&basis.active_model, &basis.execution_step, time_s)
+                .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?
+        } else {
+            ExcitationSamplePoint::time(time_s)
+        };
+        let excitations =
+            realize_step_excitations(&basis.active_model, &basis.execution_step, point)
+                .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
         let summary = assemble_structural_system_borrowed(
             &basis.active_model,
             &excitations,

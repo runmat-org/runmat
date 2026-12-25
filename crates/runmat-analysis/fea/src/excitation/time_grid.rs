@@ -2,6 +2,14 @@ mod schedule;
 use runmat_analysis_core::{IndependentDomain, ProcedureStep};
 pub(crate) use schedule::{ProcedureTimeSchedule, TimeScheduleError};
 
+/// Times closer than this, relative to the largest time of a schedule, are one time.
+const TIME_TOLERANCE: f64 = 1e-12;
+
+/// Whether two authored or computed times differ by rounding only.
+pub(crate) fn same_time(left_s: f64, right_s: f64, scale_s: f64) -> bool {
+    (left_s - right_s).abs() <= TIME_TOLERANCE * scale_s
+}
+
 /// A numerical sampling grid derived from the physical time domain authored on a procedure step.
 ///
 /// This type deliberately does not accept a caller-provided time increment. The procedure step is

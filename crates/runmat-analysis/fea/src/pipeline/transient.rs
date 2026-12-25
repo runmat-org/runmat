@@ -12,7 +12,7 @@ use crate::{
         FEA_FIELD_STRUCTURAL_REACTION_FORCE, FEA_FIELD_STRUCTURAL_REACTION_MOMENT,
     },
     diagnostics::builders::{extend_common_run_diagnostics, CommonRunDiagnosticInputs},
-    excitation::{realize_step_excitations, ExcitationSamplePoint, StructuralMotionSet},
+    excitation::{realize_step_excitations, transient_start, StructuralMotionSet},
     execution::{
         StructuralTransientBlockRequest, StructuralTransientCheckpoint,
         StructuralTransientCheckpointScope, StructuralTransientCheckpointScopeInput,
@@ -170,12 +170,10 @@ fn assemble_transient_block_basis(
         ..
     } = prepared;
     let start_time_s = schedule.points[0].time_s.canonical_value();
-    let excitations = realize_step_excitations(
-        &active_model,
-        &execution_step,
-        ExcitationSamplePoint::time(start_time_s),
-    )
-    .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
+    let start = transient_start(&active_model, &execution_step, start_time_s)
+        .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
+    let excitations = realize_step_excitations(&active_model, &execution_step, start)
+        .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
     let initial_assembly = assemble_structural_system_borrowed(
         &active_model,
         &excitations,
@@ -493,12 +491,10 @@ fn execute_transient_with_fields(
         Some(5),
     );
     check_cancelled("fea.run_transient")?;
-    let excitations = realize_step_excitations(
-        &active_model,
-        execution_step,
-        ExcitationSamplePoint::time(start_time_s),
-    )
-    .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
+    let start = transient_start(&active_model, execution_step, start_time_s)
+        .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
+    let excitations = realize_step_excitations(&active_model, execution_step, start)
+        .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
     emit_phase(
         "fea.run_transient",
         FeaProgressPhase::ModelAssembly,

@@ -39,9 +39,12 @@ pub(crate) use sample::{
     sample_prescribed_current, sample_prescribed_heat_flux, sample_prescribed_potential,
     sample_prescribed_pressure, sample_prescribed_temperature,
     sample_prescribed_temperature_difference, sample_prescribed_velocity, sample_signal,
-    time_breakpoints, time_breakpoints_profiled, time_jumps, ExcitationSamplePoint,
+    time_breakpoints, time_breakpoints_profiled, time_jumps, transient_start,
+    written_time_breakpoints, ExcitationSamplePoint,
 };
-pub(crate) use time_grid::{ProcedureTimeGrid, ProcedureTimeSchedule, TimeScheduleError};
+pub(crate) use time_grid::{
+    same_time, ProcedureTimeGrid, ProcedureTimeSchedule, TimeScheduleError,
+};
 
 #[cfg(test)]
 mod selection_tests;

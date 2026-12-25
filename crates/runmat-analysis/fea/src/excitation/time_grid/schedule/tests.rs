@@ -96,3 +96,16 @@ fn exact_heap_inventory_and_both_ceilings_reject_before_allocation() {
     }
     assert!(super::union::resident_bytes(usize::MAX, 1).is_err());
 }
+
+#[test]
+fn a_required_time_beside_an_event_keeps_both_sides_of_the_event() {
+    let event = 0.3_f64;
+    for required in [event.next_down(), event, event.next_up()] {
+        let schedule =
+            ProcedureTimeSchedule::merge(&[0., 0.5, 1.], &[event], &[required], 9).unwrap();
+        assert_eq!(schedule.points_s().len(), 4);
+        assert_eq!(schedule.arrival(1), SignalSampleApproach::LeftLimit);
+        assert_eq!(schedule.departure(1), SignalSampleApproach::RightLimit);
+        assert_eq!(schedule.arrival(2), SignalSampleApproach::At);
+    }
+}

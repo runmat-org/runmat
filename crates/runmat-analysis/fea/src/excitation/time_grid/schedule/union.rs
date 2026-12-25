@@ -18,7 +18,7 @@ impl<'a> OrderedUnion<'a> {
         Self {
             sources,
             positions: [0; 3],
-            tolerance: 1e-12 * scale,
+            tolerance: super::super::TIME_TOLERANCE * scale,
         }
     }
 }

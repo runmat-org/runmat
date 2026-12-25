@@ -54,10 +54,16 @@ impl ProcedureTimeSchedule {
         &self.points_s
     }
     pub(crate) fn arrival(&self, ordinal: usize) -> SignalSampleApproach {
-        if self
-            .events_s
-            .binary_search_by(|e| e.total_cmp(&self.points_s[ordinal]))
-            .is_ok()
+        let time_s = self.points_s[ordinal];
+        let scale_s = self.points_s[0]
+            .abs()
+            .max(self.points_s[self.points_s.len() - 1].abs());
+        // A required time names the point it shares with an event, so the two can differ in the
+        // last bit.
+        let after = self.events_s.partition_point(|event| *event < time_s);
+        if self.events_s[after.saturating_sub(1)..self.events_s.len().min(after + 1)]
+            .iter()
+            .any(|event| super::same_time(*event, time_s, scale_s))
         {
             SignalSampleApproach::LeftLimit
         } else {

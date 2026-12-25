@@ -1,6 +1,7 @@
 use runmat_analysis_core::SignalSampleApproach;
 use thiserror::Error;
 
+use crate::excitation::same_time;
 use crate::execution::{
     StructuralTransientContinuationApproach, StructuralTransientSchedule,
     StructuralTransientScheduleArrival, StructuralTransientSchedulePoint,
@@ -74,14 +75,21 @@ pub(crate) fn canonical_transient_step_boundaries(
             .canonical_value()
             .total_cmp(&right.time_s.canonical_value())
     });
+    let scale_s = start_time_s.abs().max(end_time_s.abs());
     let mut canonical: Vec<TransientStepBoundary> = Vec::with_capacity(boundaries.len());
     for boundary in boundaries {
+        // Times that differ by rounding only are one boundary: no step is that short. A required
+        // sample keeps its own time, by which its result is found.
         if let Some(previous) = canonical.last_mut().filter(|previous| {
-            previous.time_s.canonical_value().to_bits()
-                == boundary.time_s.canonical_value().to_bits()
+            same_time(
+                previous.time_s.canonical_value(),
+                boundary.time_s.canonical_value(),
+                scale_s,
+            )
         }) {
-            if boundary.kind == TransientStepBoundaryKind::SignalDiscontinuity {
-                previous.kind = boundary.kind;
+            match boundary.kind {
+                TransientStepBoundaryKind::SignalDiscontinuity => previous.kind = boundary.kind,
+                TransientStepBoundaryKind::RequiredSample => previous.time_s = boundary.time_s,
             }
         } else {
             canonical.push(boundary);
@@ -207,6 +215,21 @@ mod tests {
             next_step_boundary(0.0, 0.5, 1.0, &coincident),
             (0.25, SignalSampleApproach::LeftLimit)
         );
+    }
+
+    #[test]
+    fn times_that_differ_by_rounding_are_one_boundary() {
+        let time = 0.3_f64;
+        let events = [time.next_down(), time];
+        for required in [time.next_down(), time, time.next_up()] {
+            let boundaries =
+                canonical_transient_step_boundaries(&events, &[required], 0.0, 1.0).unwrap();
+            assert_eq!(boundaries.len(), 1);
+            assert_eq!(
+                next_step_boundary(0.0, 0.5, 1.0, &boundaries),
+                (required, SignalSampleApproach::LeftLimit)
+            );
+        }
     }
 
     #[test]
