@@ -308,7 +308,7 @@ impl DynamicValueEvaluator for MFunctions<'_> {
         let f = self.resolve(&call.function)?;
         let ordered = self.ordered(&f, args)?;
         let key = dynamic_cache_key(call, args, &self.contract(call));
-        if let Some(hit) = self.cache.borrow().get(&key) {
+        if let Some(hit) = self.cache.borrow().get(&key).filter(|_| !call.volatile) {
             return hit.clone().map(|value| DynamicOutput::Double { value });
         }
         let sources = joined(self.sources(&f));
