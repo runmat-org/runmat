@@ -272,6 +272,9 @@ to meet the study tolerance. Also inspect the original cell momentum and face-fl
 residuals and independently validate velocity, pressure and wall shear under refinement. A small
 residual does not establish spatial accuracy.
 
+Where flow enters at the same speed right up to a wall, the highest pressure in that corner rises
+with every finer mesh. Use `pressure_drop` for the pressure loss instead of the highest pressure.
+
 See [fluid constraints](../constraints/fluid), [fluid loads](../loads/fluid),
 [conjugate heat transfer](./conjugate-heat-transfer),
 [fluid–structure interaction](./fluid-structure-interaction), and [current status](../validation/status.md).
