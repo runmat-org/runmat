@@ -1980,6 +1980,43 @@ fn execute_path_request_calls_package_functions_without_parentheses() {
 }
 
 #[test]
+fn execute_path_request_prefers_variables_and_classes_to_package_functions() {
+    let _guard = cwd_lock();
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    std::fs::create_dir_all(tmp.path().join("+pkg")).expect("create package dir");
+    std::fs::create_dir_all(tmp.path().join("+C")).expect("create second package dir");
+    for (file, text) in [
+        (
+            "runmat.toml",
+            "[package]\nname = \"demo\"\n\n[sources]\nroots = [\".\"]\n",
+        ),
+        ("+pkg/answer.m", "function y = answer()\ny = 42;\nend\n"),
+        ("+C/answer.m", "function y = answer()\ny = 42;\nend\n"),
+        (
+            "C.m",
+            "classdef C\nproperties (Constant)\nanswer = 3;\nend\nend\n",
+        ),
+        ("seed.m", "pkg.answer = 4;\n"),
+        (
+            "main.m",
+            "from_class = C.answer;\nrun('seed.m');\nfrom_variable = pkg.answer;\n",
+        ),
+    ] {
+        std::fs::write(tmp.path().join(file), text).expect("write project file");
+    }
+
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let _cwd = push_cwd(tmp.path());
+    let outcome = execute_path_request(&mut session, "main.m").expect("exec");
+    for (name, expected) in [("from_class", 3.0), ("from_variable", 4.0)] {
+        assert!(
+            outcome_has_named_upsert(&outcome, name, &runmat_value::Value::Num(expected)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn execute_path_request_supports_mfilename_for_private_package_and_class_folder_helpers() {
     let _guard = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
