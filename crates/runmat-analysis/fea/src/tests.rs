@@ -77,6 +77,7 @@ mod border_point;
 mod closely_spaced_modes;
 mod column_buckling;
 mod connector_qualification;
+mod moment_balance;
 mod pressure_combined_load;
 mod prestressed_frequency;
 pub(crate) mod random_response_portable;

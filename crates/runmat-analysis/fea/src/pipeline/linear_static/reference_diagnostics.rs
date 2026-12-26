@@ -193,111 +193,7 @@ pub(super) fn structural_beam_closed_form_diagnostic(
     })
 }
 
-pub(super) fn structural_moment_balance_diagnostic(
-    model: &AnalysisModel,
-    excitations: &RealizedExcitations,
-    fields: &[AnalysisField],
-) -> Option<FeaDiagnostic> {
-    let requested = requested_moment_vector(model, excitations);
-    let requested_norm = vector3_norm(requested);
-    if requested_norm <= 0.0 {
-        return None;
-    }
-    let reaction_values = field_values(fields, FEA_FIELD_STRUCTURAL_REACTION_MOMENT)?;
-
-    let reaction = vector3_sum(reaction_values);
-    let reaction_norm = vector3_norm(reaction);
-    let realized_norm = reaction_norm;
-    let balance = [
-        reaction[0] + requested[0],
-        reaction[1] + requested[1],
-        reaction[2] + requested[2],
-    ];
-    let balance_residual_ratio = vector3_norm(balance) / requested_norm.max(1.0e-18);
-    let realization_ratio = realized_norm / requested_norm.max(1.0e-18);
-
-    Some(FeaDiagnostic {
-        code: "FEA_STRUCTURAL_MOMENT_BALANCE".to_string(),
-        severity: if balance_residual_ratio <= 1.0e-6 && realization_ratio.is_finite() {
-            FeaDiagnosticSeverity::Info
-        } else {
-            FeaDiagnosticSeverity::Warning
-        },
-        message: format!(
-            "structural_reaction_moment_norm_n_m={} structural_moment_requested_norm_n_m={} structural_moment_realized_norm_n_m={} structural_moment_realization_ratio={} structural_moment_balance_residual_ratio={}",
-            reaction_norm,
-            requested_norm,
-            realized_norm,
-            realization_ratio,
-            balance_residual_ratio
-        ),
-    })
-}
-
-fn requested_moment_vector(model: &AnalysisModel, excitations: &RealizedExcitations) -> [f64; 3] {
-    let mut out = [0.0_f64; 3];
-    for load in excitations.iter() {
-        match load.kind {
-            RealizedExcitationKind::Moment(value) => {
-                for (total, value) in out.iter_mut().zip(value.real) {
-                    *total += value;
-                }
-            }
-            RealizedExcitationKind::Force(value) => {
-                let Some(region_id) = load.target.solver_region_id() else {
-                    continue;
-                };
-                if let Some(force_moment) =
-                    structural_force_moment_about_reaction_origin(model, region_id, value.real)
-                {
-                    out[0] += force_moment[0];
-                    out[1] += force_moment[1];
-                    out[2] += force_moment[2];
-                }
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-fn structural_force_moment_about_reaction_origin(
-    model: &AnalysisModel,
-    region_id: &str,
-    force: [f64; 3],
-) -> Option<[f64; 3]> {
-    let structural = model.structural.as_ref()?;
-    let origin = model
-        .constraints
-        .iter()
-        .filter_map(|constraint| constraint.structural())
-        .find_map(|constraint| {
-            if !matches!(constraint.kind, StructuralConstraintKind::Fixed { .. }) {
-                return None;
-            }
-            let target = constraint.kind.target()?;
-            structural_node_coordinates(structural, &target.region_id)
-        })
-        .or_else(|| {
-            structural
-                .nodes
-                .first()
-                .map(|node| node.coordinates_m.canonical_value())
-        })?;
-    let target = structural_node_coordinates(structural, region_id)?;
-    let r = [
-        target[0] - origin[0],
-        target[1] - origin[1],
-        target[2] - origin[2],
-    ];
-    Some([
-        r[1] * force[2] - r[2] * force[1],
-        r[2] * force[0] - r[0] * force[2],
-        r[0] * force[1] - r[1] * force[0],
-    ])
-}
-
-fn structural_node_coordinates(
+pub(super) fn structural_node_coordinates(
     structural: &runmat_analysis_core::StructuralModel,
     region_id: &str,
 ) -> Option<[f64; 3]> {
@@ -309,17 +205,7 @@ fn structural_node_coordinates(
         .map(|node| node.coordinates_m.canonical_value())
 }
 
-fn vector3_sum(values: &[f64]) -> [f64; 3] {
-    let mut out = [0.0_f64; 3];
-    for components in values.chunks_exact(VECTOR_COMPONENT_COUNT) {
-        out[0] += components[0];
-        out[1] += components[1];
-        out[2] += components[2];
-    }
-    out
-}
-
-fn vector3_norm(values: [f64; 3]) -> f64 {
+pub(super) fn vector3_norm(values: [f64; 3]) -> f64 {
     (values[0] * values[0] + values[1] * values[1] + values[2] * values[2]).sqrt()
 }
 
@@ -343,7 +229,7 @@ fn vector_relative_error(observed: &[f64], expected: &[f64]) -> f64 {
     max_error / max_expected.max(1.0e-18)
 }
 
-fn field_values<'a>(fields: &'a [AnalysisField], field_id: &str) -> Option<&'a [f64]> {
+pub(super) fn field_values<'a>(fields: &'a [AnalysisField], field_id: &str) -> Option<&'a [f64]> {
     fields
         .iter()
         .find(|field| field.field_id == field_id)

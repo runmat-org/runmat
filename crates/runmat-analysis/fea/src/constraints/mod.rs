@@ -42,6 +42,7 @@ mod rank;
 mod reaction;
 mod result;
 mod result_state;
+pub(crate) use result_state::nodal_motion;
 mod row;
 mod target;
 mod vector;

@@ -35,6 +35,29 @@ pub(super) struct ResolvedModelConstraintState {
     pub nodes: BTreeMap<StableDigest, ConstraintNodeState>,
 }
 
+/// Coordinates and translations of the structural nodes at a solver state, by node identity.
+pub(crate) fn nodal_motion(
+    plan: &CanonicalStructuralConstraintPlan,
+    model: &AnalysisModel,
+    mesh: Option<&SolverMeshArtifact>,
+    solution: &[f64],
+) -> Result<BTreeMap<StableDigest, ([f64; 3], [f64; 3])>, ConstraintResultError> {
+    let state = resolve_model_state(plan, model, mesh)?;
+    Ok(state
+        .nodes
+        .into_iter()
+        .map(|(identity, node)| {
+            let translation = std::array::from_fn(|axis| {
+                node.dof_indices[axis].map_or(0.0, |index| solution[index])
+            });
+            (
+                identity,
+                (node.coordinates_m.canonical_value(), translation),
+            )
+        })
+        .collect())
+}
+
 pub(super) fn resolve_model_state(
     plan: &CanonicalStructuralConstraintPlan,
     model: &AnalysisModel,

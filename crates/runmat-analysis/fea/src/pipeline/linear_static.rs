@@ -1,4 +1,5 @@
 mod load_balance;
+mod moment_balance;
 mod motion;
 pub use motion::{BLOCK_MOTION_CODE, LARGE_MOVEMENT_CODE};
 mod original_fields;
@@ -14,7 +15,7 @@ mod solve;
 mod static_diagnostics;
 use reference_diagnostics::{
     scalar_field_value, structural_beam_closed_form_diagnostic,
-    structural_moment_balance_diagnostic, structural_reference_kinematics_diagnostic,
+    structural_reference_kinematics_diagnostic,
 };
 mod static_thermomechanical;
 mod thermal_state;
@@ -800,10 +801,19 @@ where
             recovery_metrics.element_geometry_coverage_ratio
         ),
     });
-    if let Some(moment_balance) = structural_moment_balance_diagnostic(model, &excitations, &fields)
-    {
-        diagnostics.push(moment_balance);
-    }
+    diagnostics.extend(moment_balance::structural_moment_balance_diagnostic(
+        &moment_balance::MomentBalanceInputs {
+            model,
+            excitations: &excitations,
+            evidence: &summary.spatial_projection_evidence,
+            constraints: &structural_constraint_result,
+            connectors: &structural_connector_result,
+            constraint_plan: executed_constraint_plan,
+            mesh: options.solver_mesh.as_ref(),
+            solution: &solve_result.solution,
+        },
+        &fields,
+    )?);
     if let Some(beam_closed_form) =
         structural_beam_closed_form_diagnostic(model, &excitations, &fields)
     {
