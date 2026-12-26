@@ -680,12 +680,12 @@ fn validate_static_contract(
         ));
     }
     // An audited opaque generator may also have effects the analysis cannot see through
-    // (interop calls) and the suspension of those calls; its sampling evaluates it twice and
-    // fails on a bitwise difference.
+    // (interop calls); its sampling evaluates it twice and fails on a bitwise difference.
     let opaque = matches!(invocation.effects, GeneratorEffectPolicy::OpaqueAudited);
     let admitted = |effect: &runmat_types::EffectKind| {
         effect.is_side_effect_free()
-            || (*effect == runmat_types::EffectKind::MaySuspend && function.cooperative_suspension)
+            // Sampling awaits the function, so waiting for its own computation is admitted.
+            || *effect == runmat_types::EffectKind::MaySuspend
             || (opaque && function.effects.admits_under_opaque_audit(*effect))
     };
     if !function.effects.0.iter().all(admitted) {
@@ -1382,7 +1382,7 @@ mod tests {
     }
 
     #[test]
-    fn numerical_suspension_requires_proof_and_never_covers_ambient_effects() {
+    fn suspension_is_admitted_and_never_covers_ambient_effects() {
         let PhysicalSignal::Force(signal) = signal() else {
             unreachable!()
         };
@@ -1391,15 +1391,6 @@ mod tests {
         };
         let mut facts = analysis();
         facts.effects.0.insert(EffectKind::MaySuspend);
-        assert!(validate_static_contract(
-            &generator.invocation,
-            &facts,
-            0,
-            GeneratorOutputDomain::Real,
-            &BTreeSet::new()
-        )
-        .is_err());
-        facts.cooperative_suspension = true;
         assert!(validate_static_contract(
             &generator.invocation,
             &facts,
@@ -1438,7 +1429,6 @@ mod tests {
             ambient.effects.0.insert(effect);
             // An interop call suspends its caller while the interop code runs.
             ambient.effects.0.insert(EffectKind::MaySuspend);
-            ambient.cooperative_suspension = false;
             assert_eq!(
                 validate_static_contract(
                     &opaque,

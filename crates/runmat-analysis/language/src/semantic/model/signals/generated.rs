@@ -141,9 +141,10 @@ fn validate_callable(
     allow_opaque: bool,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> GeneratorEffectPolicy {
+    // Sampling awaits the function, so a call that may wait for its own computation is as
+    // reproducible as one that never waits.
     let admitted = |effect: &runmat_types::EffectKind| {
-        effect.is_side_effect_free()
-            || (*effect == runmat_types::EffectKind::MaySuspend && facts.cooperative_suspension)
+        effect.is_side_effect_free() || *effect == runmat_types::EffectKind::MaySuspend
     };
     let observable = facts
         .effects
