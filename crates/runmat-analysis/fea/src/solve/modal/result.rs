@@ -33,4 +33,10 @@ pub struct ModalSolveResult {
     /// still unresolved: the boundary cluster needs more vectors than the plan reserved.
     #[serde(default)]
     pub boundary_unresolved_at_capacity: Option<usize>,
+    /// Modes the completeness count still finds below the highest returned one after the search
+    /// reached the admitted subspace dimension.
+    #[serde(default)]
+    pub missing_modes: Option<crate::solve::MissingModes>,
+    /// What the search can give when its higher modes missed the study's accuracy.
+    pub inaccurate_modes: Option<crate::solve::InaccurateModes>,
 }

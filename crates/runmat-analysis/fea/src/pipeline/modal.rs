@@ -311,6 +311,12 @@ fn execute_modal_core(
     check_cancelled("fea.run_modal")?;
 
     let mut diagnostics = modal.diagnostics.clone();
+    if let Some(missing) = modal.missing_modes {
+        return Err(FeaRunError::MissingModes(missing));
+    }
+    if let Some(inaccurate) = modal.inaccurate_modes {
+        return Err(FeaRunError::InaccurateModes(inaccurate));
+    }
     if let Some(admitted) = modal.boundary_unresolved_at_capacity {
         return Err(FeaRunError::Resource(
             crate::planning::resource::ResourcePlanningError::ModalSubspaceCapacity {

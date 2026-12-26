@@ -157,6 +157,20 @@ pub(super) fn map_fea_run_error(
             message,
             model_details(),
         ),
+        // The message says how many modes are missing, or how many the study can give.
+        FeaRunError::MissingModes(_) | FeaRunError::InaccurateModes(_) => operation_error(
+            operation.name(),
+            operation.version(),
+            context,
+            OperationErrorSpec {
+                error_code: operation.assembly_error_code(),
+                error_type: OperationErrorType::Validation,
+                retryable: false,
+                severity: OperationErrorSeverity::Error,
+            },
+            err.to_string(),
+            model_details(),
+        ),
         FeaRunError::FormulationAdmission(error) => operation_error(
             operation.name(),
             operation.version(),

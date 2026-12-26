@@ -30,6 +30,10 @@ pub enum FeaRunError {
     SolverFormulationCompatibility(#[from] SolverFormulationCompatibilityError),
     #[error(transparent)]
     AcceleratorRequired(#[from] super::accelerator_admission::AcceleratorRequiredError),
+    #[error(transparent)]
+    MissingModes(#[from] crate::solve::MissingModes),
+    #[error(transparent)]
+    InaccurateModes(#[from] crate::solve::InaccurateModes),
     #[error("FEA_CANCELLED: execution cancelled by user")]
     Cancelled,
 }

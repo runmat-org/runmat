@@ -17,6 +17,8 @@ pub mod general;
 pub(crate) mod krylov;
 pub mod linear;
 pub mod modal;
+pub(crate) mod mode_count;
+pub use mode_count::{CountedModes, InaccurateModes, MissingModes};
 pub mod nonlinear;
 pub mod preconditioner;
 pub(crate) mod sparse_direct;
