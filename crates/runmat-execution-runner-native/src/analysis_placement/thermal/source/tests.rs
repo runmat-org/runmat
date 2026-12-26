@@ -7,6 +7,7 @@ use crate::StructuralSequenceExecutionPolicy;
 use runmat_execution::{resource::ResourceRequest, task::RetryPolicy};
 use runmat_meshing_core::ElementOrder;
 mod observation_queries;
+mod one_replay;
 mod publication_admission;
 mod standalone_publication;
 
@@ -155,7 +156,7 @@ fn run(observation_policy: Option<runmat_analysis_core::PartialAccessPolicy>, or
     let source = RetainedThermalSource {
         inventory_limits: completed.thermal.output_policy().inventory_limits(),
         catalog: root.catalog,
-        completed: completed.thermal,
+        completed: retained::RetainedCompletion::new(completed.thermal),
         store: pool.store.clone(),
         objects: root
             .objects
@@ -200,7 +201,7 @@ fn run(observation_policy: Option<runmat_analysis_core::PartialAccessPolicy>, or
     for capacity in [true, false] {
         let rejecting = RetainedThermalSource {
             inventory_limits: source.inventory_limits,
-            completed: source.completed.clone(),
+            completed: retained::RetainedCompletion::new(source.completed.clone()),
             catalog: source.catalog.clone(),
             objects: source.objects.clone(),
             store: RejectingThermalObjects { capacity },

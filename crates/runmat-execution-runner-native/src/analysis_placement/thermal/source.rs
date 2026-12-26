@@ -1,9 +1,7 @@
 //! Authenticated bridge-to-runtime boundary, without a runtime artifact dependency.
 use std::collections::BTreeMap;
 
-use runmat_analysis_execution::{
-    import_thermal_study_completion, prepare_thermal_study_root, CompletedThermalStudy,
-};
+use runmat_analysis_execution::{prepare_thermal_study_root, CompletedThermalStudy};
 use runmat_analysis_fea::results::field::RecoveredFieldPartition;
 use runmat_execution::{
     value::{PublishedObjectSource, ValueRef},
@@ -16,6 +14,7 @@ use runmat_runtime::analysis::{
 
 mod authentication;
 mod observations;
+mod retained;
 #[cfg(test)]
 use runmat_execution_artifact::cache::FilesystemObjectStore;
 #[cfg(test)]
@@ -23,7 +22,7 @@ mod tests;
 
 struct RetainedThermalSource<S> {
     inventory_limits: runmat_execution_artifact::object::ObjectInventoryLimits,
-    completed: CompletedThermalStudy,
+    completed: retained::RetainedCompletion,
     catalog: runmat_execution::value::PublishedObjectCatalog,
     store: S,
     objects: BTreeMap<Digest, Vec<u8>>,
@@ -262,7 +261,7 @@ pub(crate) fn convert(
             .into_iter()
             .map(|object| (object.descriptor.digest, object.bytes))
             .collect(),
-        completed,
+        completed: retained::RetainedCompletion::new(completed),
         store,
     };
     let dto = completion(&source.completed)?;
@@ -280,7 +279,7 @@ pub fn thermal_study_completion_from_source(
     let source = RetainedThermalSource {
         inventory_limits: completed.output_policy().inventory_limits(),
         catalog: root.catalog,
-        completed,
+        completed: retained::RetainedCompletion::new(completed),
         store: source,
         objects: BTreeMap::new(),
     };

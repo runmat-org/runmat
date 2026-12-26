@@ -165,7 +165,7 @@ fn check(
     let source = RetainedThermalSource {
         inventory_limits: executed.completed.output_policy().inventory_limits(),
         catalog: root.catalog,
-        completed: executed.completed,
+        completed: retained::RetainedCompletion::new(executed.completed),
         store: pool.store.clone(),
         objects: root
             .objects
@@ -184,7 +184,7 @@ fn check(
         source.completed.result_closures().to_vec(),
     )
     .unwrap();
-    assert!(replay == source.completed);
+    assert!(replay == *source.completed);
     assert_eq!(
         replay.retained_storage_bytes(u64::MAX).unwrap(),
         completion_bytes

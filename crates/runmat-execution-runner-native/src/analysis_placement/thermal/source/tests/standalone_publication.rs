@@ -154,7 +154,7 @@ fn check(order: ElementOrder, transient: bool) {
     let source = RetainedThermalSource {
         inventory_limits: executed.completed.output_policy().inventory_limits(),
         catalog: root.catalog,
-        completed: executed.completed,
+        completed: retained::RetainedCompletion::new(executed.completed),
         store: pool.store.clone(),
         objects: root
             .objects
@@ -208,7 +208,7 @@ fn check(order: ElementOrder, transient: bool) {
     let counted = ThermalStudyObjectSource::new(RetainedThermalSource {
         inventory_limits: source.inventory_limits,
         catalog: source.catalog.clone(),
-        completed: source.completed.clone(),
+        completed: retained::RetainedCompletion::new(source.completed.clone()),
         store: CountedThermalObjects {
             objects: downloaded.clone(),
             reads: reads.clone(),
@@ -273,7 +273,7 @@ fn check(order: ElementOrder, transient: bool) {
     let incomplete = ThermalStudyObjectSource::new(RetainedThermalSource {
         inventory_limits: source.inventory_limits,
         catalog: source.catalog.clone(),
-        completed: source.completed.clone(),
+        completed: retained::RetainedCompletion::new(source.completed.clone()),
         store: missing,
         objects: BTreeMap::new(),
     });

@@ -1,6 +1,7 @@
 //! Compare the original independently replayed completion without projecting a second DTO.
 //! Metadata is borrowed; one original field partition is decoded at a time.
 use super::super::super::source_failure::{artifact, bridge};
+use super::retained::ReplayFailure;
 use super::*;
 use runmat_execution_artifact::ArtifactError;
 use runmat_runtime::analysis::storage::AnalysisPublicationError;
@@ -45,16 +46,15 @@ impl<S: CacheImport> RetainedThermalSource<S> {
         &self,
         candidate: &ThermalStudyCompletion,
     ) -> Result<(), AnalysisPublicationError> {
-        let replay = import_thermal_study_completion(
-            self,
-            self.completed.preparation(),
-            self.completed.result_closures().to_vec(),
-        )
-        .map_err(bridge)?;
-        if replay != self.completed {
-            return Err("thermal completion differs from authenticated replay".into());
-        }
-        validate_completion(&replay, candidate)?;
+        self.completed
+            .replay_once(self)
+            .map_err(|failure| match failure {
+                ReplayFailure::Import(error) => bridge(error),
+                ReplayFailure::Different => {
+                    "thermal completion differs from authenticated replay".into()
+                }
+            })?;
+        validate_completion(&self.completed, candidate)?;
         for reference in &candidate.catalog.objects {
             self.read_catalog_object(reference).map_err(artifact)?;
         }
