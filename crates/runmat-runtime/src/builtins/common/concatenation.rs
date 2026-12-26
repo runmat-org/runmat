@@ -1069,10 +1069,17 @@ pub async fn create_matrix_from_values(
 /// The aggregate owns this structural check after its row expressions have
 /// completed. Numeric/logical geometry gets the matrix-literal diagnostic;
 /// another concatenation domain retains the selected callee's own error.
+/// 0x0, 1x0 and 0x1 operands are skipped in concatenation, as in MATLAB and Octave.
+pub(crate) fn is_ignorable_empty_shape(shape: &[usize]) -> bool {
+    shape.len() <= 2 && shape.iter().product::<usize>() == 0 && shape.iter().sum::<usize>() <= 1
+}
+
 pub(super) fn validate_matrix_row_widths(rows: &[Value]) -> BuiltinResult<()> {
     let mut expected_columns = None;
     for row in rows {
-        if matches!(row, Value::Tensor(value) if value.rows() == 0 && value.cols() == 0) {
+        if matches!(row, Value::Tensor(value) if is_ignorable_empty_shape(value.shape()))
+            || matches!(row, Value::LogicalArray(value) if is_ignorable_empty_shape(&value.shape))
+        {
             continue;
         }
         let Some(columns) = numeric_matrix_columns(row) else {

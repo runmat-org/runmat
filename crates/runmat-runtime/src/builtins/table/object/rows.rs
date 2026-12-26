@@ -94,6 +94,17 @@ pub(crate) fn select_rows(value: &Value, rows: &[usize]) -> BuiltinResult<Value>
     select_rows_in_context(None, value, rows)
 }
 
+/// Reads whole rows of an array of any rank through the canonical index plan.
+fn select_rows_with_plan(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+    rows: &[usize],
+) -> BuiltinResult<Value> {
+    let source = stored_dimensions_borrowed(value);
+    let plan = plan::build_row_selection_plan(runtime, source.as_slice(), rows)?;
+    indexing::read_with_plan_in_context(runtime, value.clone(), &plan)
+}
+
 pub(crate) fn select_rows_in_context(
     runtime: Option<&crate::context::RuntimeContext>,
     value: &Value,
@@ -146,11 +157,11 @@ pub(crate) fn select_rows_in_context(
         Value::SparseTensor(_)
         | Value::StructArray(_)
         | Value::ObjectArray(_)
-        | Value::GpuTensor(_) => {
-            let source = stored_dimensions_borrowed(value);
-            let plan = plan::build_row_selection_plan(runtime, source.as_slice(), rows)?;
-            indexing::read_with_plan_in_context(runtime, value.clone(), &plan)
+        | Value::GpuTensor(_) => select_rows_with_plan(runtime, value, rows),
+        Value::StringArray(array) if array.shape().len() > 2 => {
+            select_rows_with_plan(runtime, value, rows)
         }
+        Value::Cell(cell) if cell.shape.len() > 2 => select_rows_with_plan(runtime, value, rows),
         Value::Tensor(tensor) => {
             let source_rows = tensor.shape().first().copied().unwrap_or(1);
             let lanes = tensor.len().checked_div(source_rows).unwrap_or(0);
@@ -318,8 +329,8 @@ pub(crate) fn select_rows_in_context(
         }
         Value::Cell(cell) => {
             let mut data = Vec::with_capacity(rows.len() * cell.cols);
-            for col in 0..cell.cols {
-                for &row in rows {
+            for &row in rows {
+                for col in 0..cell.cols {
                     data.push(cell.get(row, col).map_err(invalid_index)?);
                 }
             }
@@ -331,6 +342,13 @@ pub(crate) fn select_rows_in_context(
             select_categorical_rows(runtime, obj, rows)
         }
         _ if rows.len() == 1 && rows[0] == 0 => Ok(value.clone()),
+        Value::Complex(..) if rows.is_empty() => ComplexTensor::new(Vec::new(), vec![0, 1])
+            .map(Value::ComplexTensor)
+            .map_err(invalid_variable),
+        Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_) if rows.is_empty() => {
+            let plan = plan::build_row_selection_plan(runtime, &[1, 1], rows)?;
+            indexing::read_with_plan_in_context(runtime, value.clone(), &plan)
+        }
         other => Err(invalid_variable(format!(
             "table: row selection unsupported for variable {__vt_other}",
             __vt_other = crate::value_text!(other)
