@@ -80,6 +80,111 @@ pub(super) fn refresh(
     Ok(false)
 }
 
+/// Whether the load at `pc` only copies an unset shared binding into a new handle whose
+/// function never reads that copy, because it reads the live binding instead.
+pub(super) fn unset_load_only_fills_a_handle(
+    bytecode: &crate::bytecode::Bytecode,
+    registry: &crate::bytecode::FunctionRegistry,
+    pc: usize,
+) -> bool {
+    use crate::bytecode::program::LexicalBindingKind;
+    use crate::bytecode::Instr;
+    let Some(rest) = bytecode.instructions.get(pc..) else {
+        return false;
+    };
+    let loads = rest
+        .iter()
+        .take_while(|instr| matches!(instr, Instr::LoadVar(_)))
+        .count();
+    let Some(Instr::CreateSemanticClosure(function, _, capture_count, _)) = rest.get(loads) else {
+        return false;
+    };
+    let Some(target) = registry.get(*function) else {
+        return false;
+    };
+    if loads == 0 || loads > *capture_count || target.capture_slots.len() != *capture_count {
+        return false;
+    }
+    let copy = target.capture_slots[*capture_count - loads];
+    let kind = target
+        .lexical_binding_slots
+        .iter()
+        .find(|binding| binding.slot == copy)
+        .map(|binding| binding.kind);
+    match kind {
+        Some(LexicalBindingKind::Inherited) => true,
+        Some(LexicalBindingKind::Transit) => target
+            .instructions
+            .iter()
+            .all(|instr| cannot_read_copy(registry, instr, copy)),
+        Some(LexicalBindingKind::Owned) | None => false,
+    }
+}
+
+/// Accepts only instructions that read no workspace name, as `eval` could, and not this slot.
+fn cannot_read_copy(
+    registry: &crate::bytecode::FunctionRegistry,
+    instr: &crate::bytecode::Instr,
+    copy: usize,
+) -> bool {
+    use crate::bytecode::Instr;
+    match instr {
+        // The nested callee refreshes its own slots, but `evalin` in it could read this frame.
+        Instr::CallSemanticNestedFunctionMulti { function, .. }
+        | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { function, .. } => registry
+            .get(*function)
+            .is_some_and(|callee| !callee.instructions.iter().any(evaluates_source)),
+        Instr::LoadConst(_)
+        | Instr::LoadInt(_)
+        | Instr::LoadBool(_)
+        | Instr::LoadString(_)
+        | Instr::LoadCharRow(_)
+        | Instr::LoadVar(_)
+        | Instr::LoadLocal(_)
+        | Instr::StoreVar(_)
+        | Instr::StoreLocal(_)
+        | Instr::CaptureCallOutputSequence
+        | Instr::CaptureScalarSequence
+        | Instr::CaptureReturnedOutputsSequence { .. }
+        | Instr::Equal
+        | Instr::CreateRange(_)
+        | Instr::BeginOutputAssignment { .. }
+        | Instr::BeginSequenceOutputTarget { .. }
+        | Instr::BeginPreparedIndexSelectors { .. }
+        | Instr::FinishCellContentsSequenceOutputTarget { .. }
+        | Instr::LoadPreparedOutputCardinality
+        | Instr::CommitPreparedOutputTargets { .. }
+        | Instr::Jump(_)
+        | Instr::JumpIfFalse(_)
+        | Instr::Pop
+        | Instr::Return
+        | Instr::ReturnValue => {
+            let mut reads_copy = false;
+            instr.visit_vm_slot_accesses(|slot, _| reads_copy |= slot == copy);
+            !reads_copy
+        }
+        _ => false,
+    }
+}
+
+/// Whether the instruction calls `evalin`, `eval` or a similar builtin by its name.
+fn evaluates_source(instr: &crate::bytecode::Instr) -> bool {
+    use crate::bytecode::Instr;
+    match instr {
+        Instr::CallBuiltinMulti(name, ..)
+        | Instr::CallBuiltinMultiUsingOutputSlot(name, ..)
+        | Instr::CallBuiltinExpandMultiOutput(name, ..)
+        | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(name, ..)
+        | Instr::CallWorkspaceFirstMulti { name, .. }
+        | Instr::CallWorkspaceFirstMultiUsingOutputSlot { name, .. }
+        | Instr::CallWorkspaceFirstExpandMultiOutput { name, .. }
+        | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { name, .. } => {
+            crate::call::builtins::is_vm_dynamic_workspace_builtin(name)
+        }
+        _ => false,
+    }
+}
+
 /// Publish only a successful local store through its binding owner. A child
 /// never creates a second cell for an inherited ancestor binding.
 pub(super) fn publish(

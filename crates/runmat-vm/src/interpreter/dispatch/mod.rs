@@ -846,6 +846,7 @@ fn dispatch_immediate(
 ) -> Result<Option<DispatchHandled>, RuntimeError> {
     let DispatchMeta {
         instr,
+        bytecode,
         var_names,
         function_registry,
         current_function_name,
@@ -952,6 +953,12 @@ fn dispatch_immediate(
                 *index,
             )?;
             if !lexical::refresh(context, vars, *index)? {
+                if lexical::unset_load_only_fills_a_handle(bytecode, function_registry, *pc) {
+                    stack.try_push(Value::Num(0.0))?;
+                    return Ok(Some(DispatchHandled::Generic(
+                        DispatchDecision::FallThrough,
+                    )));
+                }
                 return Err(runmat_runtime::runtime_error::unrecognized_name_error(
                     var_names
                         .get(index)

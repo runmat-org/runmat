@@ -1004,7 +1004,6 @@ pub enum Instr {
     },
 }
 
-#[cfg(feature = "native-accel")]
 #[path = "instr/slot_references.rs"]
 mod slot_references;
 #[cfg(feature = "native-accel")]
