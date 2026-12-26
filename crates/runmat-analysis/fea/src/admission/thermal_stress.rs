@@ -351,7 +351,7 @@ fn kelvin(value: f64) -> String {
     format!("{} K", (value * 1.0e9).round() / 1.0e9)
 }
 
-fn selects(step: &ProcedureStep, case: &AuthoredExcitationCase) -> bool {
+pub(super) fn selects(step: &ProcedureStep, case: &AuthoredExcitationCase) -> bool {
     match &step.excitation_case_selection {
         ExcitationCaseSelection::All => true,
         ExcitationCaseSelection::Only(selected) => selected.iter().any(|id| id.0 == case.case_id),

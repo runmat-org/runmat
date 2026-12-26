@@ -197,6 +197,7 @@ pub fn admit_study(
         issues.extend(super::nonlinear_solid::authored_refusal(realized).map(StaticRule::issue));
     }
     admit_conjugate_radiation(realized, &mut issues);
+    issues.extend(super::flow_heat::authored_varying_inputs(realized));
     admit_observations(realized, family, &mut issues);
     if issues.is_empty() {
         Ok(family)

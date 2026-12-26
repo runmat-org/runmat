@@ -1,4 +1,5 @@
 mod electrical;
+mod flow_heat;
 mod fluid;
 mod fluid_solid;
 mod identity;
@@ -25,6 +26,8 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) use electrical::realization as canonical_electrical_realization;
 pub use electrical::{admit_canonical_electrical_static, admit_cross_section_line_parameters};
+pub(crate) use flow_heat::varying_input;
+pub use flow_heat::VARYING_INPUT_CODE;
 pub use fluid::{
     admit_canonical_conjugate_heat_steady, admit_canonical_conjugate_heat_transient,
     admit_canonical_fluid_steady, admit_canonical_fluid_structure_steady,

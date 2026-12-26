@@ -561,3 +561,136 @@ fn thermomechanical_nonlinear_check_admits_exactly_what_the_solver_takes() {
         assert_check_and_run_agree_with(refused, &files, "fea.admission.nonlinear_solid", None);
     }
 }
+
+/// The heated plate beside its coolant, solved over time. `loads` joins the model.
+fn plate_beside_coolant(analysis: &str, loads: &str) -> String {
+    let source = example("cht-plate-channel.fea");
+    let changed = source
+        .replacen(
+            "conjugate_heat_transfer steady {}",
+            &format!("conjugate_heat_transfer {analysis}"),
+            1,
+        )
+        .replacen(
+            "    interface wetted {",
+            &format!("{loads}\n    interface wetted {{"),
+            1,
+        );
+    assert_ne!(changed, source);
+    changed
+}
+
+const OVER_TEN_SECONDS: &str = "transient { start_time = 0 s; end_time = 10 s; time_step = 1 s }";
+const WARM_START: &str =
+    "    initial start { thermal.temperature { target = whole_model; uniform = 293.15 K } }\n";
+
+fn power(samples: &str) -> String {
+    format!(
+        "
+    signal power : heat_generation_density over time {{
+        {samples}
+        interpolation = linear
+        extrapolation = reject
+    }}
+    excitation heater {{
+        heat_generation {{ target = geometry.cell.region.plate; signal = signal.power }}
+    }}
+    load_case running {{ include excitation.heater }}"
+    )
+}
+
+const RAMP: &str =
+    "samples = [{ at = 0 s, value = 0 W/m^3 }, { at = 10 s, value = 1000000 W/m^3 }]";
+const SWITCHED: &str =
+    "samples = [{ at = 0 s, value = 1000000 W/m^3 }, { at = 10 s, value = 0 W/m^3 }]
+        jumps = [{ at = 5 s, left = 1000000 W/m^3, right = 0 W/m^3, continuity = right }]";
+const LEVEL: &str =
+    "samples = [{ at = 0 s, value = 1000000 W/m^3 }, { at = 10 s, value = 1000000 W/m^3 }]";
+
+/// A study of coolant flow and heat takes constant values. `check` and `run` name the load or
+/// constraint that changes over time, and the run stops before it meshes.
+#[test]
+fn flow_and_heat_name_a_load_that_changes_over_time() {
+    let wall = "
+    signal wall : temperature over time {
+        samples = [{ at = 0 s, value = 293.15 K }, { at = 10 s, value = 303.15 K }]
+        interpolation = linear
+        extrapolation = reject
+    }
+    constraint heated_wall {
+        thermal.temperature { target = geometry.cell.region.heater; value = signal.wall }
+    }";
+    let speed = "
+    signal speed : velocity over time {
+        samples = [
+            { at = 0 s, value = [0.01, 0, 0] m/s },
+            { at = 10 s, value = [0.02, 0, 0] m/s }
+        ]
+        interpolation = linear
+        extrapolation = reject
+        frame = global
+    }";
+    let varying_inlet = plate_beside_coolant(OVER_TEN_SECONDS, &format!("{WARM_START}{speed}"))
+        .replacen(
+            "value = [0.01 m/s, 0 m/s, 0 m/s]",
+            "value = signal.speed",
+            1,
+        );
+    for (source, input) in [
+        (
+            plate_beside_coolant(OVER_TEN_SECONDS, &format!("{WARM_START}{}", power(RAMP))),
+            "Load `heater`",
+        ),
+        (
+            plate_beside_coolant(
+                OVER_TEN_SECONDS,
+                &format!("{WARM_START}{}", power(SWITCHED)),
+            ),
+            "Load `heater`",
+        ),
+        (
+            plate_beside_coolant(OVER_TEN_SECONDS, &format!("{WARM_START}{wall}")),
+            "Constraint `heated_wall`",
+        ),
+        (varying_inlet, "Constraint `inlet_flow`"),
+    ] {
+        assert_check_and_run_agree(&source, "fea.admission.varying_input", None);
+        let diagnostics = checked_diagnostics(&source);
+        let sentence = format!(
+            "{input} changes over time, which a study of coolant flow and heat can't use yet. Use a constant value."
+        );
+        assert!(diagnostics.contains(&sentence), "{diagnostics}");
+    }
+}
+
+fn checked_diagnostics(source: &str) -> String {
+    let temp = TempDir::new().unwrap();
+    let project = project_with(&temp, "study.fea", source);
+    json(&runmat(&temp, &project, &["check", "study.fea", "--json"]))["diagnostics"].to_string()
+}
+
+/// A table with one value is a constant load, a load case that isn't applied changes nothing, and
+/// a steady study is checked as before.
+#[test]
+fn flow_and_heat_take_constant_loads_and_leave_out_unused_ones() {
+    let unused = "
+    signal level : heat_generation_density over constant { value = 1000000 W/m^3 }
+    excitation steady_heater {
+        heat_generation { target = geometry.cell.region.plate; signal = signal.level }
+    }
+    load_case level { include excitation.steady_heater }";
+    let one_case = OVER_TEN_SECONDS.replacen(
+        "time_step = 1 s",
+        "time_step = 1 s; load_cases = [model.load_case.level]",
+        1,
+    );
+    for source in [
+        plate_beside_coolant(OVER_TEN_SECONDS, &format!("{WARM_START}{}", power(LEVEL))),
+        plate_beside_coolant(&one_case, &format!("{WARM_START}{}{unused}", power(RAMP))),
+        plate_beside_coolant("steady {}", &power(LEVEL)),
+        plate_beside_coolant("steady {}", &power(RAMP)),
+    ] {
+        let diagnostics = checked_diagnostics(&source);
+        assert_eq!(diagnostics, "[]", "{source}");
+    }
+}

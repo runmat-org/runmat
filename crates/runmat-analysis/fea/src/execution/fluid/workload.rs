@@ -293,6 +293,9 @@ impl FluidSteadyWorkload {
         let transient = match (step.procedure, &step.independent_domain) {
             (AnalysisProcedure::Static, IndependentDomain::Static) => Some(false),
             (AnalysisProcedure::TransientResponse, IndependentDomain::TimeSeconds { .. }) => {
+                if let Some(issue) = admission::varying_input(&self.model, step) {
+                    return Err(invalid(issue.message));
+                }
                 super::FluidTransientSchedule::derive(&self.model, step)?;
                 self.initial_temperature()?;
                 Some(true)
