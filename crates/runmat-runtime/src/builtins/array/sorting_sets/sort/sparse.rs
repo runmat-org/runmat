@@ -52,7 +52,8 @@ pub(super) fn evaluate(
     if dim > 2 {
         return Ok((Value::SparseTensor(matrix), indices_value(indices)?));
     }
-    let mut lines: BTreeMap<usize, Vec<(usize, (f64, f64))>> = BTreeMap::new();
+    type SparseEntry = (usize, (f64, f64));
+    let mut lines: BTreeMap<usize, Vec<SparseEntry>> = BTreeMap::new();
     for col in 0..n {
         for k in matrix.col_ptrs[col]..matrix.col_ptrs[col + 1] {
             let row = matrix.row_indices[k];

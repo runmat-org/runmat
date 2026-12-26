@@ -165,7 +165,7 @@ pub(crate) fn export_scene(
         .figures
         .get(&handle)
         .ok_or(FigureError::StalePlotSnapshot)?;
-    if layout.is_some_and(|id| !state.tiles.as_ref().is_some_and(|t| t.id == id))
+    if layout.is_some_and(|id| state.tiles.as_ref().is_none_or(|t| t.id != id))
         || axes.is_some_and(|i| !state.figure.axes_is_live(i))
     {
         return Err(FigureError::InvalidAxesHandle);

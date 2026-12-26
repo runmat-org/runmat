@@ -166,7 +166,7 @@ async fn uri_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value
         .map(|v| text(v, "destination"))
         .transpose()?
         .unwrap_or_default();
-    let literal = args.len() > 1 && args.len() % 2 == 0;
+    let literal = args.len() > 1 && args.len().is_multiple_of(2);
     let end = args.len() - usize::from(literal);
     if literal && !text(&args[end], "format")?.eq_ignore_ascii_case("literal") {
         return Err(invalid(

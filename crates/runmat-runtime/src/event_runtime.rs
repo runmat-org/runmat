@@ -392,9 +392,10 @@ pub(crate) fn queue_ids() -> Vec<String> {
         registry
             .listeners
             .iter()
-            .filter_map(|((address, key), list)| {
-                (*address == 0 && list.iter().any(|l| l.valid && l.enabled)).then(|| key.clone())
+            .filter(|((address, _), list)| {
+                *address == 0 && list.iter().any(|l| l.valid && l.enabled)
             })
+            .map(|((_, key), _)| key.clone())
             .collect()
     })
 }

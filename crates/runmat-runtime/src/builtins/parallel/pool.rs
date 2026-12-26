@@ -586,7 +586,7 @@ fn queue_argument_error(message: impl ToString) -> crate::RuntimeError {
 async fn store_current_builtin(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<crate::execution::RootedValue> {
-    if args.len() != 0 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+    if !args.is_empty() || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
         return Err(crate::runtime_error::semantic_error(
             "RunMat:parallel:StoreArity",
             "Expected store = getCurrentValueStore()",

@@ -147,7 +147,7 @@ pub async fn polyshape_builtin(
         2 => {
             let x = input(0)?;
             let y = input(1)?;
-            if x.len() != y.len() || (!x.is_empty() && !(is_vector(&x) && is_vector(&y))) {
+            if x.len() != y.len() || (!(x.is_empty() || is_vector(&x) && is_vector(&y))) {
                 return Err(bad("expected equal-length coordinate vectors"));
             }
             let a = tensor_utils::tensor_values_f64_cow(&x);

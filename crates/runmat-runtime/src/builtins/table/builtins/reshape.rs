@@ -135,7 +135,7 @@ impl<'a> Input<'a> {
             let mut fields = vec![];
             for key in [VARIABLE_UNITS, VARIABLE_DESCRIPTIONS] {
                 if let Some(list) = source.fields.get(key).and_then(TextList::read) {
-                    if list.len() == 0 {
+                    if list.is_empty() {
                         continue;
                     }
                     let texts = output

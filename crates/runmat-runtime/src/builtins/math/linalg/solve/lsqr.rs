@@ -48,7 +48,7 @@ enum Operator {
         n: usize,
         values: Vec<(usize, usize, C)>,
     },
-    Inverse(usize, SparseCompleteQr<faer::c64>),
+    Inverse(usize, Box<SparseCompleteQr<faer::c64>>),
     Callback(RepeatableCallable),
 }
 impl Operator {
@@ -88,7 +88,7 @@ impl Operator {
             let a = SparseTensor::new_complex(n, n, ptr, rows, data).map_err(error)?;
             return Ok(Self::Inverse(
                 n,
-                SparseCompleteQr::factor(&a, runtime).await.map_err(error)?,
+                Box::new(SparseCompleteQr::factor(&a, runtime).await.map_err(error)?),
             ));
         }
         let mut values = vec![];

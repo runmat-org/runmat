@@ -28,7 +28,7 @@ impl Ends {
         }
         let values = match value {
             Value::Tensor(t)
-                if t.len() > 0 && t.shape().iter().filter(|&&n| n > 1).count() <= 1 =>
+                if !t.is_empty() && t.shape().iter().filter(|&&n| n > 1).count() <= 1 =>
             {
                 t.materialize_f64()
             }

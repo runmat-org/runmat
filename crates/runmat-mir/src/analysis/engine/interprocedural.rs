@@ -234,8 +234,7 @@ fn solve<const INCREMENTAL: bool>(assembly: &MirAssembly) -> ProgramAnalysis {
             }
             if propagate_capture_observations(
                 assembly,
-                *function,
-                body,
+                (*function, body),
                 &result.final_state,
                 &mut captures,
                 &mut dirty,
@@ -539,8 +538,7 @@ fn join_parameter_observation(
 
 fn propagate_capture_observations(
     assembly: &MirAssembly,
-    parent: FunctionId,
-    parent_body: &MirBody,
+    (parent, parent_body): (FunctionId, &MirBody),
     state: &super::FlowState,
     captures: &mut BTreeMap<FunctionId, Vec<ValueFact>>,
     dirty: &mut BTreeSet<FunctionId>,

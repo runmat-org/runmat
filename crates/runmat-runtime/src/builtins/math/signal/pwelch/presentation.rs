@@ -42,7 +42,11 @@ pub(super) async fn prepare_pwelch_plot(
             )
         } else {
             let i = index - evaluation.columns;
-            let side = if i % 2 == 0 { "lower" } else { "upper" };
+            let side = if i.is_multiple_of(2) {
+                "lower"
+            } else {
+                "upper"
+            };
             (
                 bounds.ok_or_else(|| pwelch_error(&PWELCH_ERROR_INTERNAL))?,
                 i * rows,

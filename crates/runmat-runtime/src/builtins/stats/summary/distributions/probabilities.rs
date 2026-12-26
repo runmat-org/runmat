@@ -107,7 +107,7 @@ async fn evaluate(
     let mut data = Vec::with_capacity(args.x.len());
     for ((x, a), b) in args.x.into_iter().zip(args.a).zip(args.b) {
         data.push(if beta {
-            if a < 0. || b < 0. || x < 0. || x > 1. {
+            if a < 0. || b < 0. || !(x.is_nan() || (0.0..=1.0).contains(&x)) {
                 return Err(normal_error(
                     name,
                     format!("{name}: the first input must be in [0,1] and both shape parameters must be nonnegative"),

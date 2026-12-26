@@ -580,10 +580,11 @@ pub async fn during_wait<F: std::future::Future>(
     runtime: &RuntimeContext,
     future: F,
 ) -> BuiltinResult<F::Output> {
-    if {
+    let no_queues = {
         let _scope = runtime.enter();
         crate::event_runtime::queue_ids().is_empty()
-    } {
+    };
+    if no_queues {
         return Ok(future.await);
     }
     let clock = runtime.service_ports().timing()?.clone();

@@ -91,7 +91,7 @@ pub fn allchild_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
         cols,
     )
     .map(Value::Cell)
-    .map_err(|e| invalid_argument(e.to_string()))
+    .map_err(invalid_argument)
 }
 
 async fn search(
@@ -677,8 +677,8 @@ async fn collect_matches(
                 if let Some(mode) = text_scalar(&value)? {
                     if mode.eq_ignore_ascii_case("off")
                         || (mode.eq_ignore_ascii_case("callback")
-                            && !crate::context::legacy::active()
-                                .is_some_and(|r| r.graphics_callback_mutation().is_some()))
+                            && crate::context::legacy::active()
+                                .is_none_or(|r| r.graphics_callback_mutation().is_none()))
                     {
                         continue;
                     }

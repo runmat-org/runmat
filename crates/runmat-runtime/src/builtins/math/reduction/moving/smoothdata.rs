@@ -88,18 +88,16 @@ pub(super) async fn smoothdata_builtin(
     let mut op = MovingOp::Mean;
     let mut window = None;
     if i < args.len() {
-        match keyword_of(&args[i])?.as_deref() {
-            Some("movmean" | "movmedian") => {
-                if keyword_of(&args[i])?.as_deref() == Some("movmedian") {
-                    op = MovingOp::Median;
-                }
-                i += 1;
-                if i < args.len() && keyword_of(&args[i])?.is_none() {
-                    window = Some(args[i].clone());
-                    i += 1;
-                }
+        let method = keyword_of(&args[i])?;
+        if let Some("movmean" | "movmedian") = method.as_deref() {
+            if method.as_deref() == Some("movmedian") {
+                op = MovingOp::Median;
             }
-            _ => {}
+            i += 1;
+            if i < args.len() && keyword_of(&args[i])?.is_none() {
+                window = Some(args[i].clone());
+                i += 1;
+            }
         }
     }
     let mut factor = None;

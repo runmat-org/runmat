@@ -180,7 +180,7 @@ async fn evaluate_inner(
     let row = legacy
         && !opts.rows
         && match &value {
-            ref input if crate::builtins::array::shape::temporal::supported(input) => {
+            input if crate::builtins::array::shape::temporal::supported(input) => {
                 is_row_vector_shape(
                     crate::builtins::array::shape::temporal::project(input, false)?
                         .0

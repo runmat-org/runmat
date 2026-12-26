@@ -188,8 +188,8 @@ fn calendar_shift(
 ) -> BuiltinResult<(Vec<usize>, Vec<Option<PosixInstant>>)> {
     let interval = Interval::read(step)?;
     let (months, days) = (&interval.months, &interval.days);
-    let month_values = tensor::tensor_values_f64_cow(&months);
-    let day_values = tensor::tensor_values_f64_cow(&days);
+    let month_values = tensor::tensor_values_f64_cow(months);
+    let day_values = tensor::tensor_values_f64_cow(days);
     if month_values.len() != day_values.len() {
         return Err(datetime_error(
             "calendarDuration: month and day components differ in size",

@@ -69,9 +69,9 @@ async fn awgn_builtin(
 ) -> BuiltinResult<Value> {
     let form = runmat_builtins::AWGN_CATALOG_ENTRY.descriptor;
     let outputs = crate::output_count::current_output_count().unwrap_or(1);
-    if !form
+    if form
         .output_limit(Some(args.len()))
-        .is_some_and(|k| outputs <= k)
+        .is_none_or(|k| outputs > k)
     {
         return Err(invalid(NAME,"expected signal, SNR, optional power, stream or seed and units, and at most two outputs"));
     }

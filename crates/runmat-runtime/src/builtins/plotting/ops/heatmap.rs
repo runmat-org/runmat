@@ -128,15 +128,13 @@ async fn render_chart(
     let y_axis = AxisSource::Host(default_axis(rows));
     let color_limits = if integer_color_data {
         Some((0.0, 1.0))
+    } else if let Some(t) = &target {
+        let (handle, axes) = t.coordinates();
+        super::state::axes_metadata_snapshot_for_property(t.authority(), handle, axes)
+            .map_err(|e| super::properties::map_figure_error("confusionchart", e))?
+            .color_limits
     } else {
-        if let Some(t) = &target {
-            let (handle, axes) = t.coordinates();
-            super::state::axes_metadata_snapshot_for_property(t.authority(), handle, axes)
-                .map_err(|e| super::properties::map_figure_error("confusionchart", e))?
-                .color_limits
-        } else {
-            color_limits_snapshot()
-        }
+        color_limits_snapshot()
     };
     let mut surface = super::image::build_indexed_image_surface(
         &SurfaceDataInput::Host(render_data),

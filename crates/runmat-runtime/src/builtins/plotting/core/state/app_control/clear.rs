@@ -363,10 +363,8 @@ fn staged_clear(
                 "retained grid scene exceeds the admitted clear bound",
             ));
         }
-    } else {
-        if let Some(service) = service {
-            admit_clear_scene(runtime, service.as_ref(), selection, original, bytes)?;
-        }
+    } else if let Some(service) = service {
+        admit_clear_scene(runtime, service.as_ref(), selection, original, bytes)?;
     }
     if let Some(service) = service {
         stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;

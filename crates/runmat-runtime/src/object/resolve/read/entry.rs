@@ -72,26 +72,22 @@ pub async fn read_dotted_statement_with_access(
         .map(Some)
 }
 
-pub fn read_dotted_sequence_with_access<'a>(
-    context: &'a crate::context::RuntimeContext,
+pub async fn read_dotted_sequence_with_access(
+    context: &crate::context::RuntimeContext,
     base: Value,
     field: String,
-    caller: Option<&'a str>,
-    access: &'a crate::object::protocol::ObjectAccessContext,
+    caller: Option<&str>,
+    access: &crate::object::protocol::ObjectAccessContext,
     outputs: usize,
-) -> impl std::future::Future<Output = Result<RootedValueSequence, RuntimeError>> + 'a {
-    async move {
-        use crate::object::protocol;
-        if let Some((method, is_static)) = bare_method(&base, &field, access)? {
-            let args = if is_static { Vec::new() } else { vec![base] };
-            let _outputs = crate::output_context::push_output_count(outputs)?;
-            return protocol::invoke_resolved_object_method_in_context(
-                context, &method, args, outputs,
-            )
+) -> Result<RootedValueSequence, RuntimeError> {
+    use crate::object::protocol;
+    if let Some((method, is_static)) = bare_method(&base, &field, access)? {
+        let args = if is_static { Vec::new() } else { vec![base] };
+        let _outputs = crate::output_context::push_output_count(outputs)?;
+        return protocol::invoke_resolved_object_method_in_context(context, &method, args, outputs)
             .await;
-        }
-        read_member_sequence_with_access(Some(context), base, field, false, caller, access).await
     }
+    read_member_sequence_with_access(Some(context), base, field, false, caller, access).await
 }
 
 pub fn read_member_sequence_with_access<'a>(

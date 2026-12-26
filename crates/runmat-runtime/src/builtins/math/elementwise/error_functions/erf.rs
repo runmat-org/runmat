@@ -233,7 +233,7 @@ impl Operation {
         let shape = tensor.shape().to_vec();
         let storage = tensor
             .into_numeric_storage()
-            .map_err(|e| self.error(&self.errors[2], e.to_string()))?;
+            .map_err(|e| self.error(&self.errors[2], e))?;
         let output = match storage {
             NumericStorage::F64(values) => {
                 NumericStorage::F64(values.into_iter().map(self.evaluate).collect())
@@ -251,8 +251,7 @@ impl Operation {
                 ))
             }
         };
-        Tensor::from_numeric_storage(output, shape)
-            .map_err(|e| self.error(&self.errors[2], e.to_string()))
+        Tensor::from_numeric_storage(output, shape).map_err(|e| self.error(&self.errors[2], e))
     }
 }
 fn erf_tensor_into_value(tensor: Tensor) -> Value {

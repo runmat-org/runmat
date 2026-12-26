@@ -114,14 +114,14 @@ fn compare(lhs: &Value, rhs: &Value, invert: bool) -> BuiltinResult<Value> {
     let (lhs_months, lhs_days) = (&a.months, &a.days);
     let (rhs_months, rhs_days) = (&b.months, &b.days);
     let (left_months, right_months, shape) = tensor::binary_numeric_tensors(
-        &lhs_months,
-        &rhs_months,
+        lhs_months,
+        rhs_months,
         "eq",
         super::super::capabilities::BUILTIN_NAME,
     )?;
     let (left_days, right_days, day_shape) = tensor::binary_numeric_tensors(
-        &lhs_days,
-        &rhs_days,
+        lhs_days,
+        rhs_days,
         "eq",
         super::super::capabilities::BUILTIN_NAME,
     )?;

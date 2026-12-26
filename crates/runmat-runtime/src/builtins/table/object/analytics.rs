@@ -624,7 +624,7 @@ pub(in crate::builtins::table) fn groupsummary_impl(
             .iter()
             .filter(|name| !group_names.contains(name))
             .filter(|name| {
-                variables.fields.get(*name).is_some_and(|v| {
+                variables.fields.get(name).is_some_and(|v| {
                     matches!(v, Value::Tensor(_))
                         || (methods
                             .iter()

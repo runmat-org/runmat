@@ -32,7 +32,7 @@ impl Arithmetic {
         let shifted = add_months_clamped(value, months)?;
         if self == Self::Default
             || months == 0
-            || (self == Self::EndQuarter && value.month() % 3 != 0)
+            || (self == Self::EndQuarter && !value.month().is_multiple_of(3))
             || value.day() != days_in_month(value.year(), value.month())?
         {
             return Ok(shifted);

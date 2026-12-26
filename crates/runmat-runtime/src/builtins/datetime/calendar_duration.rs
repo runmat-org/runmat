@@ -805,8 +805,8 @@ pub fn calendar_duration_string_array(value: &Value) -> BuiltinResult<Option<Str
     }
     let interval = Interval::read(value)?;
     let (months, days) = (&interval.months, &interval.days);
-    let months_values = tensor::tensor_values_f64(&months);
-    let day_values = tensor::tensor_values_f64(&days);
+    let months_values = tensor::tensor_values_f64(months);
+    let day_values = tensor::tensor_values_f64(days);
     let texts = months_values
         .iter()
         .zip(day_values.iter())

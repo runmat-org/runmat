@@ -38,7 +38,7 @@ fn reduce_group(op: Operation, values: &mut [f64], zeros: usize) -> f64 {
                 values[k - zeros]
             }
         };
-        return if n % 2 == 0 {
+        return if n.is_multiple_of(2) {
             select(n / 2 - 1).midpoint(select(n / 2))
         } else {
             select(n / 2)

@@ -364,7 +364,7 @@ impl Directory {
             bytes.extend(name.as_bytes());
             bytes.push(0);
         }
-        while bytes.len() % 8 != 0 {
+        while !bytes.len().is_multiple_of(8) {
             bytes.push(0);
         }
         let mut offsets = vec![4, self.names.len() as u32];
