@@ -714,6 +714,23 @@ fn apply_root_property(
 ) -> BuiltinResult<()> {
     match key {
         "currentfigure" => {
+            if let Some(selection) = receiver::select(value, builtin)? {
+                if !matches!(
+                    selection.receiver().kind(),
+                    runmat_value::GraphicsReceiverKind::Figure { .. }
+                ) {
+                    return Err(plotting_error(
+                        builtin,
+                        format!("{builtin}: CurrentFigure must be a figure handle"),
+                    ));
+                }
+                let handle = selection.figure_handle();
+                return super::state::select_current_figure_if_exists_for_property(
+                    &authority.selecting(selection),
+                    handle,
+                )
+                .map_err(|err| map_figure_error(builtin, err));
+            }
             let resolved = resolve_plot_handle(value, builtin)?;
             let PlotHandle::Figure(handle) = resolved else {
                 return Err(plotting_error(
