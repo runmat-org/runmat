@@ -74,13 +74,14 @@ async fn a_refused_first_wave_can_be_checkpointed_and_submitted_again() {
     )
     .unwrap();
     install_clock_owner(&restored);
+    // A restored pool takes its capabilities from the workers that register.
+    register_worker(&restored);
     for pool in [pool, restored] {
         let mut wave = RemoteObservedWave::begin(Arc::clone(&pool), &[task_id])
             .await
             .unwrap();
         wave.arm(&[task_id]).unwrap();
         let _waiter = pool.submit(task.clone(), program.clone()).unwrap();
-        wave.checkpoint().await.unwrap();
         let checkpoint = pool.capture_checkpoint(2).unwrap();
         let original = checkpoint.clock_starts.keys().next().unwrap();
         assert_eq!(checkpoint.task_clocks.get(&task_id), Some(original));

@@ -88,6 +88,16 @@ async fn unsubmitted_fixture() -> (
 }
 
 fn launch(pool: &RemotePoolDriver) -> runmat_execution_runner::AttemptRequest {
+    register_worker(pool)
+        .into_iter()
+        .find_map(|action| match action {
+            DriverAction::Launch(attempt) => Some(attempt),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn register_worker(pool: &RemotePoolDriver) -> Vec<DriverAction> {
     let mut driver = pool.driver.lock().unwrap();
     driver
         .handle(DriverCommand::SetPoolState {
@@ -114,12 +124,6 @@ fn launch(pool: &RemotePoolDriver) -> runmat_execution_runner::AttemptRequest {
             .unwrap(),
     );
     actions
-        .into_iter()
-        .find_map(|action| match action {
-            DriverAction::Launch(attempt) => Some(attempt),
-            _ => None,
-        })
-        .unwrap()
 }
 
 #[tokio::test]
