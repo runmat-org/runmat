@@ -627,7 +627,14 @@ fn only_outputs_with_a_point_on_the_wall_name_both_bodies() {
         ("through", path(&[PLATE + 0.01, PLATE, PLATE - 0.01])),
         ("beside", path(&[PLATE + 0.01, PLATE - 0.01])),
     ]
-    .map(|(id, target)| temperature(id, target, None))
+    .map(|(id, target)| {
+        // A path is read like the points on it.
+        let ObservationRequest::Field(mut spec) = temperature(id, point(PLATE), None) else {
+            unreachable!()
+        };
+        spec.target = target;
+        ObservationRequest::Field(spec)
+    })
     .to_vec();
     let points =
         joint_point_outputs(&solved.case.model, &solved.case.mesh, &solved.fields).unwrap();

@@ -448,7 +448,12 @@ fn a_path_history_through_the_joint_is_published_from_both_fields() {
         input.model.sequence = AnalysisSequence::from_steps("contact", vec![step]);
         input.procedure = ThermalProcedureControl::BackwardEuler { snapshot_count: 3 };
         let step = &input.model.sequence.steps[0];
-        let result = input.execute(&mesh).unwrap();
+        // Workers solve the fields; the outputs are read from what they publish.
+        let result = input
+            .prepare_primary_fields(&mesh)
+            .unwrap()
+            .execute_primary_fields()
+            .unwrap();
         let manifest = ThermalSolverResultManifest::from_result(&result).unwrap();
         let producer = manifest.producer;
         let projection = AnalysisProjection::derive(&mesh).unwrap();
