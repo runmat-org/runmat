@@ -310,7 +310,9 @@ pub(super) fn infer(
         }
     };
     let mut contract = if dynamic_classpath_mode {
-        CallContract::dynamic(DynamicReason::ForeignBoundary)
+        let mut query = CallContract::dynamic(DynamicReason::ForeignBoundary);
+        query.maximum_outputs = Some(1);
+        query
     } else {
         CallContract::fixed(output)
     };

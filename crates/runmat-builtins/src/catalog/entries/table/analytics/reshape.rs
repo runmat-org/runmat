@@ -74,6 +74,12 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             "missing table or variable selector",
             0,
         ));
+    } else if !entry.descriptor.accepts_counts(request.arguments.len(), 0) {
+        diagnostics.push(argument_error(
+            "RM-TABLE-RESHAPE-INPUT",
+            "unsupported number of table transformation inputs",
+            required,
+        ));
     } else if let Err(message) = ReshapeOptions::bind(op, request.arguments.len() - required, |i| {
         request.literals.literal_string_at(i + required)
     }) {

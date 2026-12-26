@@ -46,6 +46,16 @@ const SIGNATURES: &[BuiltinSignatureDescriptor] = &[
         outputs: &[],
     },
     BuiltinSignatureDescriptor {
+        label: "[status, message] = setenv(name)",
+        inputs: &[NAME],
+        outputs: &[STATUS, MESSAGE],
+    },
+    BuiltinSignatureDescriptor {
+        label: "[status, message] = setenv(environment)",
+        inputs: &[DICTIONARY],
+        outputs: &[STATUS, MESSAGE],
+    },
+    BuiltinSignatureDescriptor {
         label: "status = setenv(name, value)",
         inputs: &[NAME, VALUE],
         outputs: &[STATUS],

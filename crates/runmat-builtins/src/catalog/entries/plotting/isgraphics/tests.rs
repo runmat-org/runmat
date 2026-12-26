@@ -89,6 +89,10 @@ fn selector_validity_is_structural_not_a_whitelist_of_known_names() {
         LiteralValue::Number(0.0),
         LiteralValue::String("unknown-type".into()),
     ];
+    assert!(inference::infer(&call, &ISHGHANDLE_CATALOG_ENTRY)
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "RM-CATALOG-ISGRAPHICS-ARITY"));
     assert!(inference::infer(&call, &ISGRAPHICS_CATALOG_ENTRY)
         .diagnostics
         .is_empty());

@@ -36,7 +36,7 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
             )
             .await?
             .with_unbounded_values(|values| values)?;
-            if arguments.is_empty() || !(arguments.len() - 1).is_multiple_of(2) {
+            if !runmat_builtins::FETCH_OUTPUTS_DESCRIPTOR.accepts_counts(arguments.len(), 0) {
                 return Err(crate::interpreter::errors::mex(
                     "RunMat:fetchOutputs:InvalidInput",
                     "fetchOutputs requires a future followed by complete name-value pairs",

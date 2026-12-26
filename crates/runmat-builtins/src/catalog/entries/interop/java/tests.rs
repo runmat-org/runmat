@@ -113,6 +113,12 @@ fn array_dimension_shape_and_classpath_forms_are_not_optimistically_inferred() {
         .any(|item| item.code == "RM-JAVA-DIMENSION"));
 
     let unknown = infer(&request(vec![text()], 1), &JAVA_CLASSPATH_CATALOG_ENTRY);
+    assert!(unknown.diagnostics.is_empty());
+    assert!(
+        !infer(&request(vec![text()], 2), &JAVA_CLASSPATH_CATALOG_ENTRY)
+            .diagnostics
+            .is_empty()
+    );
     assert!(unknown
         .outputs
         .iter()

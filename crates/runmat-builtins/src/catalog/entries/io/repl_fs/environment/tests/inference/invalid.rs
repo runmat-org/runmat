@@ -50,6 +50,11 @@ fn predicates_preserve_container_shape_and_reject_known_extensions() {
 
 #[test]
 fn setenv_models_two_outputs_and_validates_typed_inputs() {
+    for n in 1..=2 {
+        for m in 0..=3 {
+            assert_eq!(crate::SETENV_DESCRIPTOR.accepts_counts(n, m), m <= 2);
+        }
+    }
     let result = infer(
         "setenv",
         vec![character_row(), ValueFact::scalar(ValueKindFact::String)],

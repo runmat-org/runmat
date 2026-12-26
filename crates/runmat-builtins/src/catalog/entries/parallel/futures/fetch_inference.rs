@@ -9,7 +9,7 @@ use runmat_types::{
 
 pub(super) fn infer_outputs(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() || request.arguments.len().is_multiple_of(2) {
+    if !entry.descriptor.accepts_counts(request.arguments.len(), 0) {
         diagnostics.push(argument_error(
             "RM-CATALOG-FETCHOUTPUTS-ARITY",
             "fetchOutputs requires a future followed by complete name-value pairs",
@@ -214,6 +214,18 @@ mod tests {
             ]),
             outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
         };
+        let mut repeated = request.clone();
+        repeated.arguments.extend_from_within(1..);
+        repeated.literals.literal_args.extend_from_within(1..);
+        assert!(infer_outputs(&repeated, &FETCH_OUTPUTS_CATALOG_ENTRY)
+            .diagnostics
+            .is_empty());
+        repeated.arguments.pop();
+        repeated.literals.literal_args.pop();
+        assert!(infer_outputs(&repeated, &FETCH_OUTPUTS_CATALOG_ENTRY)
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "RM-CATALOG-FETCHOUTPUTS-ARITY"));
         let fetched = infer_outputs(&request, &FETCH_OUTPUTS_CATALOG_ENTRY);
         assert_eq!(fetched.outputs[0].kind, ValueKindFact::Unknown);
         assert!(fetched.diagnostics.is_empty());

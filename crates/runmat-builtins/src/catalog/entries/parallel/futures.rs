@@ -77,7 +77,7 @@ const FETCH_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Future whose outputs are requested.",
 }];
-const FETCH_OPTION_INPUTS: [BuiltinParamDescriptor; 3] = [
+const FETCH_OPTION_INPUTS: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
         name: "future",
         ty: BuiltinParamType::Any,
@@ -98,6 +98,13 @@ const FETCH_OPTION_INPUTS: [BuiltinParamDescriptor; 3] = [
         arity: BuiltinParamArity::Required,
         default: None,
         description: "True to concatenate outputs; false to return cell arrays.",
+    },
+    BuiltinParamDescriptor {
+        name: "options",
+        ty: BuiltinParamType::NameValuePairs,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "If UniformOutput is repeated, the last value controls assembly.",
     },
 ];
 const FETCH_OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

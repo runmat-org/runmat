@@ -31,6 +31,11 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &[],
         },
         BuiltinSignatureDescriptor {
+            label: "t = bench()",
+            inputs: &[],
+            outputs: &[TIMES],
+        },
+        BuiltinSignatureDescriptor {
             label: "t = bench(N)",
             inputs: &[COUNT],
             outputs: &[TIMES],

@@ -5,10 +5,14 @@ use crate::{
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !(1..=2).contains(&request.arguments.len()) {
+    if !entry.descriptor.accepts_counts(request.arguments.len(), 1) {
         diagnostics.push(argument_error(
             "RM-CATALOG-ISGRAPHICS-ARITY",
-            "isgraphics expects one candidate and optional type text",
+            if entry.identity.name == "ishghandle" {
+                "ishghandle expects one candidate array"
+            } else {
+                "isgraphics expects one candidate and optional type text"
+            },
             0,
         ));
     }
