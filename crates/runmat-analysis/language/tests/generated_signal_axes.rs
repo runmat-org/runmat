@@ -157,23 +157,23 @@ fn generated_signal_purity_agrees_with_callable_admission() {
     );
     assert!(suspending.is_valid(), "{:?}", suspending.diagnostics);
     assert!(!format!("{suspending:?}").contains("OpaqueAudited"));
-    // An interop call's result type is unknown; an opaque generator may return it (sampling
-    // checks the numbers), a pure one may not.
+    // The result type of an interop call or of a power is unknown before the run; sampling
+    // checks the numbers. A result that is known to be something else is refused here.
     use runmat_types::OperationTypePattern;
-    let opaque_any = check_effects_returning(
-        "frequency",
-        members,
-        EffectSet(BTreeSet::from([EffectKind::Unknown])),
-        OperationTypePattern::Any,
-    );
-    assert!(opaque_any.is_valid(), "{:?}", opaque_any.diagnostics);
-    let pure_any = check_effects_returning(
-        "frequency",
-        members,
-        EffectSet(BTreeSet::from([EffectKind::MayThrow])),
-        OperationTypePattern::Any,
-    );
-    assert!(!pure_any.is_valid());
+    for effect in [EffectKind::Unknown, EffectKind::MayThrow] {
+        for (output, valid) in [
+            (OperationTypePattern::Any, true),
+            (OperationTypePattern::StringScalar, false),
+        ] {
+            let program = check_effects_returning(
+                "frequency",
+                members,
+                EffectSet(BTreeSet::from([effect])),
+                output.clone(),
+            );
+            assert_eq!(program.is_valid(), valid, "{effect:?} {output:?}");
+        }
+    }
     // Effects that name the clock, randomness, files, the network or the workspace stay
     // refused: they make samples depend on more than the arguments.
     for forbidden in [

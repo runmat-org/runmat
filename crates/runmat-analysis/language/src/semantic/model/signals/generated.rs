@@ -187,11 +187,12 @@ fn validate_callable(
         );
     }
     let opaque = allow_opaque && !facts.effects.0.iter().all(admitted);
-    // An interop call's result type is unknown to the analysis; sampling decodes and checks
-    // each chunk's numeric result instead.
-    let output_known = facts.outputs.as_slice() == [OperationTypePattern::NumericArray];
-    let output_opaque = opaque && facts.outputs.as_slice() == [OperationTypePattern::Any];
-    if !output_known && !output_opaque {
+    // The analysis doesn't know the result type of an interop call or of some arithmetic, such
+    // as a power that may be complex. Sampling decodes and checks each chunk's numeric result.
+    if !matches!(
+        facts.outputs.as_slice(),
+        [OperationTypePattern::NumericArray | OperationTypePattern::Any]
+    ) {
         error(
             declaration,
             declaration.span,
