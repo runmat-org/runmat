@@ -9,7 +9,7 @@ use runmat_geometry_io::import::GeometryImportError;
 use runmat_geometry_io::{
     check_exchange_file_end, detect_geometry_format, import_exact_cad, import_geometry,
     ExactCadImportOptions, GeometryFormat, GeometryImportContext, GeometryImportOptions,
-    SourceUnitsAuthority,
+    SourceUnitsAuthority, STEP_CLOSING_LINE_MISSING,
 };
 use sha2::{Digest, Sha256};
 
@@ -197,6 +197,12 @@ fn inspect_uncached(
         shared_faces,
         shared_names,
         unit_evidence,
+        closing_line_notice: imported
+            .asset
+            .diagnostics
+            .iter()
+            .find(|notice| notice.code == STEP_CLOSING_LINE_MISSING)
+            .map(|notice| notice.message.clone()),
     })
 }
 

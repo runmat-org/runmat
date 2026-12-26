@@ -299,6 +299,7 @@ fn parameterized_geometry_inspection() -> GeometryInspection {
         unit_evidence: Default::default(),
         shared_faces: Default::default(),
         shared_names: Default::default(),
+        closing_line_notice: None,
         content_digest: SourceDigest([8; 32]),
         topology_digest: SourceDigest([9; 32]),
         capabilities: vec![

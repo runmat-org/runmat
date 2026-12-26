@@ -1,4 +1,6 @@
-use runmat_analysis_language::{FeaDiagnostic, FeaDiagnosticSeverity, SourceAvailability};
+use runmat_analysis_language::{
+    FeaDiagnostic, FeaDiagnosticSeverity, SourceAvailability, GEOMETRY_CLOSING_LINE_MISSING,
+};
 use serde::{Deserialize, Serialize};
 
 use super::CheckedFeaSource;
@@ -66,6 +68,9 @@ impl CheckedFeaSource {
     /// The measured preview of a geometry stays out as well: a release may measure it differently,
     /// and the digests of the file and its topology identify the geometry. Mesh sizes that a check
     /// takes from the measured extent are part of the program.
+    /// The digest of every checked fact. `program.evaluated_signals` is derived from the program,
+    /// so it is set aside while the digest is taken and never changes the revision. Neither does the
+    /// notice about a geometry file's missing closing line, which is not about the study.
     pub(super) fn checked_revision(
         &self,
         program: &mut FeaSemanticProgram,
@@ -97,6 +102,10 @@ impl CheckedFeaSource {
                     facts,
                 )
             })
+            .collect::<Vec<_>>();
+        let diagnostics = diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code != GEOMETRY_CLOSING_LINE_MISSING)
             .collect::<Vec<_>>();
         let revision = super::source_digest(
             &serde_json::to_vec(&(

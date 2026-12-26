@@ -87,6 +87,7 @@ fn check_planning(order: ElementOrder, consumer: Consumer) {
                 unit_evidence: Default::default(),
                 shared_faces: Default::default(),
                 shared_names: Default::default(),
+                closing_line_notice: None,
                 content_digest: SourceDigest(*document.source.content_digest.bytes()),
                 topology_digest: SourceDigest([19; 32]),
                 capabilities: vec![

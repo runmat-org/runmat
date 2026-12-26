@@ -42,6 +42,7 @@ impl TestHost {
                 unit_evidence: Default::default(),
                 shared_faces: Default::default(),
                 shared_names: Default::default(),
+                closing_line_notice: None,
                 content_digest: SourceDigest([digest; 32]),
                 topology_digest: SourceDigest([digest.wrapping_add(1); 32]),
                 capabilities: vec![
@@ -74,6 +75,7 @@ impl TestHost {
                 preview_measure: None,
                 shared_faces: Default::default(),
                 shared_names: Default::default(),
+                closing_line_notice: None,
                 content_digest: SourceDigest([digest; 32]),
                 topology_digest: SourceDigest([digest.wrapping_add(1); 32]),
                 capabilities: vec![

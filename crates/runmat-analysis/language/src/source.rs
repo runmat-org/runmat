@@ -71,7 +71,14 @@ pub struct GeometryInspection {
     /// capability.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_names: Vec<Vec<String>>,
+    /// What the import says about a STEP file that lacks only its closing line. It is a message to
+    /// the reader and no fact about the shape, so it is not serialized and enters no digest.
+    #[serde(skip)]
+    pub closing_line_notice: Option<String>,
 }
+
+/// The diagnostic that carries [`GeometryInspection::closing_line_notice`].
+pub const GEOMETRY_CLOSING_LINE_MISSING: &str = "fea.host.geometry_closing_line_missing";
 
 /// One face shared by two solids of the exact model, with the authored names of the face and of
 /// the solid on each side.

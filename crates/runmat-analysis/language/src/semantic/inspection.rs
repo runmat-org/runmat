@@ -1,7 +1,7 @@
 use crate::{
     resolve_logical_path, BoundFeaProgram, FeaDiagnostic, FeaDiagnosticLocation,
-    FeaDiagnosticPhase, GeometryInspection, GeometryInspectionRequest, GeometryInspectionSource,
-    LogicalSourcePath,
+    FeaDiagnosticPhase, FeaDiagnosticSeverity, GeometryInspection, GeometryInspectionRequest,
+    GeometryInspectionSource, LogicalSourcePath, GEOMETRY_CLOSING_LINE_MISSING,
 };
 use runmat_language::{FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind};
 use runmat_types::Span;
@@ -66,6 +66,17 @@ pub fn inspect_geometry_declarations<H: GeometryInspectionSource + ?Sized>(
                 shared_interfaces,
             }) {
                 Ok(facts) => {
+                    if let Some(notice) = &facts.closing_line_notice {
+                        diagnostics.push(FeaDiagnostic {
+                            severity: FeaDiagnosticSeverity::Warning,
+                            ..FeaDiagnostic::error(
+                                GEOMETRY_CLOSING_LINE_MISSING,
+                                notice,
+                                FeaDiagnosticPhase::Inspection,
+                                Some(location(module_path, span)),
+                            )
+                        });
+                    }
                     inspections.insert(
                         (module_path.clone(), declaration.name.text.clone()),
                         CheckedGeometryInspection {

@@ -236,6 +236,7 @@ geometry bracket {
         },
         shared_faces: Default::default(),
         shared_names: Default::default(),
+        closing_line_notice: None,
         content_digest: SourceDigest([3; 32]),
         topology_digest: SourceDigest([4; 32]),
         capabilities: vec![
@@ -286,6 +287,7 @@ model loaded_bracket { assign material.steel to geometry.bracket.region.body }
         preview_measure: None,
         shared_faces: Default::default(),
         shared_names: Default::default(),
+        closing_line_notice: None,
         content_digest: SourceDigest([3; 32]),
         topology_digest: SourceDigest([4; 32]),
         capabilities: vec![
@@ -354,6 +356,7 @@ fn a_name_carried_by_two_entities_fails_an_exactly_one_region_at_check() {
         preview_measure: None,
         shared_faces: Default::default(),
         shared_names: Default::default(),
+        closing_line_notice: None,
         content_digest: SourceDigest([3; 32]),
         topology_digest: SourceDigest([4; 32]),
         capabilities: vec![
@@ -403,6 +406,7 @@ fn named_face_inspection(capabilities: Vec<GeometryInspectionCapability>) -> Geo
         preview_measure: None,
         shared_faces: Default::default(),
         shared_names: Default::default(),
+        closing_line_notice: None,
         content_digest: SourceDigest([3; 32]),
         topology_digest: SourceDigest([4; 32]),
         capabilities,
@@ -526,6 +530,7 @@ geometry channel {
     let inspection = GeometryInspection {
         shared_faces: Default::default(),
         shared_names: Default::default(),
+        closing_line_notice: None,
         content_digest: SourceDigest([3; 32]),
         topology_digest: SourceDigest([4; 32]),
         capabilities: vec![
@@ -658,4 +663,28 @@ geometry cut from geometry.puck {{
         ),
         []
     );
+}
+
+#[test]
+fn a_notice_of_the_import_is_a_located_warning_and_changes_no_geometry() {
+    let mut inspection = named_face_inspection(vec![
+        GeometryInspectionCapability::Topology,
+        GeometryInspectionCapability::PersistentIds,
+        GeometryInspectionCapability::AuthoredNames,
+    ]);
+    let silent = check_puck_regions(inspection.clone());
+    inspection.closing_line_notice = Some("`puck.step` has no closing line".into());
+    let checked = check_puck_regions(inspection);
+    let (notices, others): (Vec<_>, Vec<_>) =
+        checked.diagnostics.iter().cloned().partition(|diagnostic| {
+            diagnostic.code == runmat_analysis_language::GEOMETRY_CLOSING_LINE_MISSING
+        });
+    assert_eq!(others, silent.diagnostics);
+    let [notice] = notices.as_slice() else {
+        panic!("{notices:#?}");
+    };
+    assert_eq!(notice.severity, FeaDiagnosticSeverity::Warning);
+    assert_eq!(notice.message, "`puck.step` has no closing line");
+    assert!(notice.location.is_some());
+    assert_eq!(checked.geometries, silent.geometries);
 }

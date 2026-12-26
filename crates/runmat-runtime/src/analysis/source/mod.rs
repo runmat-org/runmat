@@ -43,6 +43,8 @@ pub use source_index::{
     FeaModelMemberKind, FeaSourceIdentity, FeaSourceIndex, FeaSourceIndexEntry, FeaStudyMemberKind,
 };
 
+#[cfg(all(test, feature = "occt-native"))]
+mod closing_line_notice_tests;
 #[cfg(test)]
 mod evaluated_signal_tests;
 #[cfg(test)]
