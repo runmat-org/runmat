@@ -172,7 +172,41 @@ pub enum LineParameterScope {
     Matrix,
 }
 
+/// The kind of element that isn't a solid and has results of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineOrSurfaceElement {
+    Beam,
+    Shell,
+}
+
+impl LineOrSurfaceElement {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Beam => "beam",
+            Self::Shell => "shell",
+        }
+    }
+}
+
 impl ObservationQuantity {
+    /// The kind of element whose own results hold the quantity.
+    pub const fn line_or_surface_element(self) -> Option<LineOrSurfaceElement> {
+        match self {
+            Self::BeamAxialForce
+            | Self::BeamShearForce
+            | Self::BeamTorsionMoment
+            | Self::BeamBendingMoment
+            | Self::BeamBendingStress
+            | Self::BeamTorsionStress
+            | Self::BeamNormalStress => Some(LineOrSurfaceElement::Beam),
+            Self::ShellMembraneForce
+            | Self::ShellBendingMoment
+            | Self::ShellTransverseShear
+            | Self::ShellVonMises => Some(LineOrSurfaceElement::Shell),
+            _ => None,
+        }
+    }
+
     pub fn physical_dimension(self) -> PhysicalDimension {
         use PhysicalDimension as D;
         match self {

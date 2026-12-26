@@ -128,11 +128,16 @@ pub(super) fn resolve_field_target(
                         limits,
                         selection_output_bytes(topology.elements(field_domain)?.len(), maximum)?,
                     )?;
-                    enforce_cardinality(
-                        TargetCardinality::OneOrMore,
-                        indices.clone().count(),
-                        spec,
-                    )?;
+                    if indices.clone().next().is_none() {
+                        let element = match field_domain {
+                            RecoveredFieldEntityDomain::BeamElements => "beam",
+                            _ => "shell",
+                        };
+                        return Err(target_error(
+                            spec,
+                            format!("the region `{}` has no {element} section", region.region_id),
+                        ));
+                    }
                     elements_target(
                         selected_indices(indices, maximum)?,
                         field_domain,

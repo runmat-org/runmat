@@ -94,7 +94,7 @@ pub(crate) fn verify_structural_observation_plan(
     fields: &[RecoveredFieldDefinition],
     plan: &ResolvedObservationPlan,
 ) -> Result<(), ObservationError> {
-    let step = &*step_with_determined_outputs(model, step);
+    let step = &*step_with_determined_outputs(model, mesh, step);
     verify_authored_observations(step, plan)?;
     let topology = ObservationTopology::derive(model, mesh)?;
     let connectors =

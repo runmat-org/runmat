@@ -60,7 +60,7 @@ pub fn resolve_structural_observation_plan(
     fields: &[RecoveredFieldDefinition],
     limits: ObservationLimits,
 ) -> Result<ResolvedObservationPlan, ObservationError> {
-    let step = &*step_with_determined_outputs(model, step);
+    let step = &*step_with_determined_outputs(model, mesh, step);
     validate_request_counts(step, limits)?;
     let topology = ObservationTopology::derive(model, mesh)?;
     let connector_plan =
@@ -85,7 +85,7 @@ pub fn resolve_structural_observation_plan_with_connectors(
     fields: &[RecoveredFieldDefinition],
     limits: ObservationLimits,
 ) -> Result<ResolvedObservationPlan, ObservationError> {
-    let step = &*step_with_determined_outputs(model, step);
+    let step = &*step_with_determined_outputs(model, mesh, step);
     validate_request_counts(step, limits)?;
     let topology = ObservationTopology::derive(model, mesh)?;
     validate_structural_context(model, &topology, constraint_plan, connector_plan)?;

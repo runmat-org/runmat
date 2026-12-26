@@ -136,12 +136,19 @@ fn inspect_uncached(
     .transpose();
     let mut authored_names = std::collections::BTreeMap::<String, Vec<String>>::new();
     let mut shared_faces = Vec::new();
+    let mut shared_names = Vec::new();
     let (topology_digest, exact_topology) = match exact {
         Ok(Some(exact)) => {
             // The same table `select name` resolves against and the study preview names
             // faces and bodies from.
             authored_names = exact.authored_names_by_role();
             shared_faces = shared_face_inspections(&exact);
+            shared_names = exact
+                .entity_names
+                .values()
+                .filter(|names| names.len() > 1)
+                .cloned()
+                .collect();
             let closure = exact.build_closure().map_err(|error| {
                 diagnostic(
                     "fea.host.geometry_inspection_failed",
@@ -191,6 +198,7 @@ fn inspect_uncached(
         resolved_units: Some(units),
         authored_names,
         shared_faces,
+        shared_names,
         unit_evidence,
     })
 }

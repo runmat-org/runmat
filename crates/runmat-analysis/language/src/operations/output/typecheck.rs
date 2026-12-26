@@ -3,25 +3,6 @@ use crate::{CheckedCallArgument, CheckedExpressionKind, FeaSeriesDomain, FeaType
 use super::OutputOperation;
 use runmat_analysis_core::ObservationQuantity;
 
-/// The kind of element whose own results hold the quantity.
-fn line_or_surface_element(quantity: ObservationQuantity) -> Option<&'static str> {
-    use ObservationQuantity as Q;
-    match quantity {
-        Q::BeamAxialForce
-        | Q::BeamShearForce
-        | Q::BeamTorsionMoment
-        | Q::BeamBendingMoment
-        | Q::BeamBendingStress
-        | Q::BeamTorsionStress
-        | Q::BeamNormalStress => Some("beam"),
-        Q::ShellMembraneForce
-        | Q::ShellBendingMoment
-        | Q::ShellTransverseShear
-        | Q::ShellVonMises => Some("shell"),
-        _ => None,
-    }
-}
-
 impl OutputOperation {
     /// Why this operation cannot reduce its field over a region. The solver has no rule yet that
     /// weights the results of beam and shell elements, and would stop only after meshing. An
@@ -44,7 +25,7 @@ impl OutputOperation {
             return None;
         };
         let quantity = field.quantity?;
-        let element = line_or_surface_element(quantity)?;
+        let element = quantity.line_or_surface_element()?.name();
         // The largest value of each element over its section, never signed.
         if matches!(
             quantity,

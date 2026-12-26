@@ -76,6 +76,8 @@ impl ObservationTopology<'_> {
             face_elements: Vec::new(),
             beam_elements: Vec::new(),
             shell_elements: Vec::new(),
+            beam_entities: Vec::new(),
+            shell_entities: Vec::new(),
             node_selectors: SortedValues::derive_grouped(
                 projection
                     .nodes

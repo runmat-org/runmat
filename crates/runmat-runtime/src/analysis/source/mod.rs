@@ -1,4 +1,5 @@
 mod admission;
+mod beam_and_shell_regions;
 mod compile;
 mod fluid_solid_faces;
 mod geometry_resolver;

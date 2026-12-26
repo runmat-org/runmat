@@ -255,15 +255,15 @@ pub use study::accuracy::{
 pub use study::modal_solver::ModalSolverMethod;
 pub use study::output::{
     sound_pressure_level_db, AccuracyObservationEvent, ComplexRepresentation, CompressionPolicy,
-    DiagnosticKind, DiagnosticObservation, ExtremaTiePolicy, FieldLocation, LineParameterScope,
-    MonitorCadence, MonitorObservation, MonitorStopCondition, ObservationComponent,
-    ObservationCostEstimate, ObservationCostPolicy, ObservationEvent, ObservationId,
-    ObservationPurpose, ObservationQuantity, ObservationRequest, ObservationResultQuantity,
-    ObservationSpec, ObservationStoragePolicy, ObservationTarget, ObservationThreshold,
-    ObservationValueShape, PartialAccessPolicy, RecoveryPolicy, ReductionPolicy, RetentionPolicy,
-    SamplingPolicy, SeriesObservationEvent, SeriesReduction, SeriesWeighting, SignConvention,
-    SolverObservationEvent, SourceQuantity, SpatialReduction, SOUND_PRESSURE_LEVEL_REFERENCE_PA,
-    SOURCE_QUANTITIES,
+    DiagnosticKind, DiagnosticObservation, ExtremaTiePolicy, FieldLocation, LineOrSurfaceElement,
+    LineParameterScope, MonitorCadence, MonitorObservation, MonitorStopCondition,
+    ObservationComponent, ObservationCostEstimate, ObservationCostPolicy, ObservationEvent,
+    ObservationId, ObservationPurpose, ObservationQuantity, ObservationRequest,
+    ObservationResultQuantity, ObservationSpec, ObservationStoragePolicy, ObservationTarget,
+    ObservationThreshold, ObservationValueShape, PartialAccessPolicy, RecoveryPolicy,
+    ReductionPolicy, RetentionPolicy, SamplingPolicy, SeriesObservationEvent, SeriesReduction,
+    SeriesWeighting, SignConvention, SolverObservationEvent, SourceQuantity, SpatialReduction,
+    SOUND_PRESSURE_LEVEL_REFERENCE_PA, SOURCE_QUANTITIES,
 };
 pub use study::sequence::{
     ActivationLifecycle, AnalysisSequence, ExcitationCaseSelection, FluidSettings, ImpactDrop,

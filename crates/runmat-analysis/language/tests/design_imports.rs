@@ -21,6 +21,7 @@ fn host() -> TestHost {
             }],
         },
         shared_faces: Default::default(),
+        shared_names: Default::default(),
         content_digest: SourceDigest([6; 32]),
         topology_digest: SourceDigest([7; 32]),
         capabilities: vec![

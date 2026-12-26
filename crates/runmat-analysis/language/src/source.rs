@@ -66,6 +66,11 @@ pub struct GeometryInspection {
     /// join a fluid and a solid before meshing. Empty without exact shared topology.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_faces: Vec<SharedFaceInspection>,
+    /// The names of every entity that carries more than one, so a check knows that regions
+    /// selecting by different names can hold the same entity. Known with the `AuthoredNames`
+    /// capability.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_names: Vec<Vec<String>>,
 }
 
 /// One face shared by two solids of the exact model, with the authored names of the face and of

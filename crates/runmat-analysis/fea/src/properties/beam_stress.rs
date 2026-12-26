@@ -15,36 +15,80 @@ use runmat_analysis_core::{
     AnalysisModel, AuthoredPropertyAssignment, AuthoredPropertyTarget, AuthoredRegionSource,
     AuthoredSectionDefinition, AuthoredSectionSource, BeamSectionModel, ExcitationTarget,
     ObservationQuantity, ObservationRequest, ObservationSpec, ObservationTarget, ProcedureStep,
-    RealizedStudy, StructuralElementKind,
+    RealizedStudy, RegionTarget, StructuralElementKind,
 };
+use runmat_meshing_core::{PersistentEntityId, SolverMeshArtifact};
 
-use super::realize::{beam_section, rectangle_torsion_modulus};
+use super::realize::{beam_section, element_cad_entities, rectangle_torsion_modulus};
 use crate::assembly::{elements::beam::same_shape as same, section_from_model};
 use crate::diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity};
 
 /// Code of the warning that a beam section's numbers don't determine a stress an output asks for.
 pub const BEAM_STRESS_UNDETERMINED_CODE: &str = "FEA_BEAM_STRESS_UNDETERMINED";
 
-/// A beam section the study uses, with the region it is assigned to. A region that isn't known
-/// counts as read by every output.
-type UsedSection<'a> = (Option<&'a str>, &'a BeamSectionModel);
+/// A beam section the study uses, with what it is assigned to.
+struct UsedSection<'a> {
+    /// The region the section is assigned to by name. A region that isn't known counts as read by
+    /// every output.
+    region: Option<&'a str>,
+    /// The CAD edges of the beams with this section, for a solved model with a mesh.
+    edges: &'a [PersistentEntityId],
+    section: &'a BeamSectionModel,
+}
 
-/// The warnings of one solved step: one per output and section.
+/// Whether the region of an output holds beams with this section. Two regions can name the same
+/// edges.
+type Reads<'a> = dyn Fn(&RegionTarget, &UsedSection<'_>) -> bool + 'a;
+
+/// Whether an output of the step can get one of these warnings at all.
+pub fn reads_beam_stress(step: &ProcedureStep) -> bool {
+    step.observations
+        .iter()
+        .filter_map(|request| request.spec())
+        .any(|spec| {
+            matches!(
+                spec.quantity,
+                ObservationQuantity::BeamBendingStress
+                    | ObservationQuantity::BeamTorsionStress
+                    | ObservationQuantity::BeamNormalStress
+            )
+        })
+}
+
+/// The warnings of one solved step: one per output and section. `mesh` is the one the model was
+/// solved on; it tells which CAD edge each beam lies on.
 pub fn undetermined_beam_stresses(
     model: &AnalysisModel,
+    mesh: Option<&SolverMeshArtifact>,
     step: &ProcedureStep,
 ) -> Vec<FeaDiagnostic> {
-    warnings(step, &used_sections(model))
+    warnings(step, &used_sections(model, mesh), &reads_solved)
+}
+
+/// The same rule that selects the elements of the output.
+fn reads_solved(target: &RegionTarget, beams: &UsedSection<'_>) -> bool {
+    beams.region == Some(target.region_id.as_str())
+        || beams
+            .edges
+            .iter()
+            .any(|edge| target.matches_persistent_entity(edge))
 }
 
 /// The step without the outputs that have no value to store.
 pub(crate) fn step_with_determined_outputs<'a>(
     model: &AnalysisModel,
+    mesh: Option<&SolverMeshArtifact>,
     step: &'a ProcedureStep,
 ) -> Cow<'a, ProcedureStep> {
-    let beams = used_sections(model);
-    let left_out =
-        |request: &ObservationRequest| request.spec().is_some_and(|spec| is_left_out(spec, &beams));
+    if !reads_beam_stress(step) {
+        return Cow::Borrowed(step);
+    }
+    let beams = used_sections(model, mesh);
+    let left_out = |request: &ObservationRequest| {
+        request
+            .spec()
+            .is_some_and(|spec| is_left_out(spec, &beams, &reads_solved))
+    };
     if !step.observations.iter().any(left_out) {
         return Cow::Borrowed(step);
     }
@@ -53,7 +97,10 @@ pub(crate) fn step_with_determined_outputs<'a>(
     Cow::Owned(step)
 }
 
-fn used_sections(model: &AnalysisModel) -> Vec<UsedSection<'_>> {
+fn used_sections<'a>(
+    model: &'a AnalysisModel,
+    mesh: Option<&'a SolverMeshArtifact>,
+) -> Vec<UsedSection<'a>> {
     let Some(structural) = &model.structural else {
         return Vec::new();
     };
@@ -61,25 +108,37 @@ fn used_sections(model: &AnalysisModel) -> Vec<UsedSection<'_>> {
         .elements
         .iter()
         .filter_map(|element| match &element.kind {
-            StructuralElementKind::Beam(beam) => {
-                Some((element.region_id.as_str(), beam.section_id.as_str()))
-            }
+            StructuralElementKind::Beam(beam) => Some((
+                element.region_id.as_str(),
+                beam.section_id.as_str(),
+                mesh.and_then(|mesh| element_cad_entities(mesh, &element.element_id))
+                    .unwrap_or_default(),
+            )),
             StructuralElementKind::Shell(_) => None,
         })
         .collect::<BTreeSet<_>>();
     used.into_iter()
-        .filter_map(|(region, id)| {
+        .filter_map(|(region, id, edges)| {
             let section = structural
                 .beam_sections
                 .iter()
                 .find(|section| section.section_id == id)?;
-            Some((Some(region), section))
+            Some(UsedSection {
+                region: Some(region),
+                edges,
+                section,
+            })
         })
         .collect()
 }
 
-/// The same warnings before the solve, from the sections the study assigns.
-pub fn undetermined_beam_stresses_of_study(realized: &RealizedStudy) -> Vec<FeaDiagnostic> {
+/// The same warnings before the solve, from the sections the study assigns. `may_share` tells
+/// whether two regions can hold the same edge. Where the study alone doesn't answer that, the
+/// section counts as read.
+pub fn undetermined_beam_stresses_of_study(
+    realized: &RealizedStudy,
+    may_share: &dyn Fn(&str, &str) -> bool,
+) -> Vec<FeaDiagnostic> {
     let models = || std::iter::once(&realized.model).chain(&realized.included_models);
     let sections = models()
         .flat_map(|model| &model.property_assignments)
@@ -109,13 +168,22 @@ pub fn undetermined_beam_stresses_of_study(realized: &RealizedStudy) -> Vec<FeaD
         .collect::<Vec<_>>();
     let mut beams = sections
         .iter()
-        .map(|(region, section)| (*region, section))
+        .map(|(region, section)| UsedSection {
+            region: *region,
+            edges: &[],
+            section,
+        })
         .collect::<Vec<_>>();
     // The order of the solved model, so that both places give the same list.
-    beams.sort_by(|(a, first), (b, second)| (a, &first.section_id).cmp(&(b, &second.section_id)));
+    beams.sort_by(|a, b| (a.region, &a.section.section_id).cmp(&(b.region, &b.section.section_id)));
+    let reads = |target: &RegionTarget, beams: &UsedSection<'_>| {
+        beams
+            .region
+            .is_none_or(|region| may_share(&target.region_id, region))
+    };
     let mut found = Vec::new();
     for step in &realized.sequence.steps {
-        for warning in warnings(step, &beams) {
+        for warning in warnings(step, &beams, &reads) {
             if !found.contains(&warning) {
                 found.push(warning);
             }
@@ -124,16 +192,20 @@ pub fn undetermined_beam_stresses_of_study(realized: &RealizedStudy) -> Vec<FeaD
     found
 }
 
-fn warnings(step: &ProcedureStep, beams: &[UsedSection<'_>]) -> Vec<FeaDiagnostic> {
+fn warnings(
+    step: &ProcedureStep,
+    beams: &[UsedSection<'_>],
+    reads: &Reads<'_>,
+) -> Vec<FeaDiagnostic> {
     let mut found = Vec::new();
     for spec in step
         .observations
         .iter()
         .filter_map(|request| request.spec())
     {
-        let left_out = is_left_out(spec, beams);
+        let left_out = is_left_out(spec, beams, reads);
         let mut named = BTreeSet::new();
-        for section in read_sections(spec, beams) {
+        for section in read_sections(spec, beams, reads) {
             if !named.insert(section.section_id.as_str()) {
                 continue;
             }
@@ -160,8 +232,8 @@ fn warnings(step: &ProcedureStep, beams: &[UsedSection<'_>]) -> Vec<FeaDiagnosti
 }
 
 /// Whether the output has no value that could be used.
-fn is_left_out(spec: &ObservationSpec, beams: &[UsedSection<'_>]) -> bool {
-    let mut read = read_sections(spec, beams).peekable();
+fn is_left_out(spec: &ObservationSpec, beams: &[UsedSection<'_>], reads: &Reads<'_>) -> bool {
+    let mut read = read_sections(spec, beams, reads).peekable();
     let none = |distance: runmat_types::physical::Length| distance.canonical_value() <= 0.0;
     read.peek().is_some()
         && match spec.quantity {
@@ -179,23 +251,20 @@ fn is_left_out(spec: &ObservationSpec, beams: &[UsedSection<'_>]) -> bool {
         }
 }
 
-/// The sections of the beams the output reads. A region that no section was assigned to by its own
-/// name can be a second name for any of them, so it counts as reading all.
+/// The sections of the beams the output reads.
 fn read_sections<'a, 'b>(
     spec: &'b ObservationSpec,
     beams: &'b [UsedSection<'a>],
+    reads: &'b Reads<'_>,
 ) -> impl Iterator<Item = &'a BeamSectionModel> + 'b {
     let region = match &spec.target {
-        ObservationTarget::Spatial(ExcitationTarget::Region(target)) => {
-            Some(target.region_id.as_str())
-                .filter(|region| beams.iter().any(|(assigned, _)| *assigned == Some(*region)))
-        }
+        ObservationTarget::Spatial(ExcitationTarget::Region(target)) => Some(target),
         _ => None,
     };
     beams
         .iter()
-        .filter(move |(assigned, _)| region.is_none() || assigned.is_none() || *assigned == region)
-        .map(|(_, section)| *section)
+        .filter(move |beams| region.is_none_or(|target| reads(target, beams)))
+        .map(|beams| beams.section)
 }
 
 /// Why `quantity` of a beam with this section isn't, or may not be, its largest stress.

@@ -85,6 +85,7 @@ fn two_authored_force_inputs_compile_to_distinct_physical_static_solutions() {
                 preview_measure: None,
                 unit_evidence: Default::default(),
                 shared_faces: Default::default(),
+                shared_names: Default::default(),
                 content_digest: SourceDigest(*document.source.content_digest.bytes()),
                 topology_digest: SourceDigest([19; 32]),
                 capabilities: vec![

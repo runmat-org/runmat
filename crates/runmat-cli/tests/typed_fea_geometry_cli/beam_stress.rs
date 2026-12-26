@@ -234,3 +234,133 @@ fn a_largest_normal_stress_is_left_out_when_one_beam_has_no_value() {
     let payload = json(&project, "run");
     assert_eq!(warnings(&payload), Vec::<String>::new());
 }
+
+/// Changes the study, and lets the edges `Right column` and `Left column` of the file carry the
+/// same name if `columns` is given.
+fn edit(project: &TempDir, columns: bool, edits: &[(&str, &str)]) {
+    let path = project.path().join(FRAME);
+    let mut source = fs::read_to_string(&path).unwrap();
+    for (old, new) in edits {
+        assert!(source.contains(old), "{old}");
+        source = source.replace(old, new);
+    }
+    fs::write(&path, source).unwrap();
+    if columns {
+        let path = project.path().join("geometry/portal-frame.step");
+        let step = fs::read_to_string(&path).unwrap();
+        assert_eq!(step.matches("'Right column'").count(), 1);
+        fs::write(&path, step.replace("'Right column'", "'Left column'")).unwrap();
+    }
+}
+
+const GIRDER: &str = "region girder : edge { select name \"Girder\"; expect exactly_one }";
+const RIGHT: &str = "select name \"Right column\"; expect exactly_one";
+const LEFT: &str = "select name \"Left column\"; expect exactly_one";
+
+fn normal_stress_over(region: &str) -> String {
+    format!(
+        "    output s = max(analysis.static.field.element.beam_normal_stress, over = geometry.frame.region.{region})
+    assessment strength {{
+        value = output.s
+        maximum = 1 GPa
+        evidence = authored_samples
+    }}\n"
+    )
+}
+
+fn measured(payload: &Value) -> f64 {
+    let measured = &payload["assessments"][0]["result"]["measured"];
+    measured
+        .as_f64()
+        .or_else(|| measured["value_si"].as_f64())
+        .unwrap_or_else(|| panic!("{payload:#}"))
+}
+
+#[test]
+fn an_output_can_name_the_edges_of_a_section_in_another_way() {
+    let second = format!(
+        "{GIRDER}\n    {}",
+        GIRDER.replace("region girder", "region beam")
+    );
+    // Both columns carry one name in the file, so that one region holds two members.
+    let mut both = vec![
+        (
+            RIGHT.to_owned(),
+            "select name \"Left column\"; expect one_or_more".to_owned(),
+        ),
+        (
+            format!("    region left_column : edge {{ {LEFT} }}\n"),
+            String::new(),
+        ),
+    ];
+    for kind in ["material.steel", "section.member", "orientation.frame_axes"] {
+        both.push((
+            format!("    assign {kind} to geometry.frame.region.left_column\n"),
+            String::new(),
+        ));
+    }
+    let named = vec![(GIRDER.to_owned(), second)];
+    for (region, columns, edits, hand) in [
+        ("girder", false, &named, 37.321e6),
+        ("beam", false, &named, 37.321e6),
+        ("right_column", true, &both, 53.516e6),
+    ] {
+        let project = frame(&[], &normal_stress_over(region));
+        let edits = edits
+            .iter()
+            .map(|(old, new)| (old.as_str(), new.as_str()))
+            .collect::<Vec<_>>();
+        edit(&project, columns, &edits);
+        json(&project, "check");
+        let value = measured(&json(&project, "run"));
+        assert!(
+            (value / hand - 1.0).abs() < 2.0e-4,
+            "{region}: {value} against {hand}"
+        );
+    }
+}
+
+#[test]
+fn a_second_name_reads_only_the_sections_of_its_own_edges() {
+    let second = format!(
+        "{GIRDER}\n    {}",
+        GIRDER.replace("region girder", "region beam")
+    );
+    for (girder, member, left_out) in [
+        ([50.0, 50.0], [50.0, 0.0], false),
+        ([50.0, 0.0], [50.0, 50.0], true),
+    ] {
+        let sections = [
+            general("member", [member[0], member[1], 50.0]),
+            general("girder", [girder[0], girder[1], 50.0]),
+        ];
+        let project = frame(&sections, &normal_stress_over("beam"));
+        edit(&project, false, &[(GIRDER, &second)]);
+        let checked = warnings(&json(&project, "check"));
+        let payload = json(&project, "run");
+        let stored = warnings(&payload);
+        assert_eq!(checked.len(), usize::from(left_out), "{checked:?}");
+        assert_eq!(stored.len(), usize::from(left_out), "{stored:?}");
+        let status = if left_out { "indeterminate" } else { "passed" };
+        assert_eq!(payload["assessments"][0]["result"]["status"], status);
+    }
+}
+
+#[test]
+fn an_output_over_edges_without_a_section_is_refused() {
+    let without = ["material.steel", "section.member", "orientation.frame_axes"]
+        .map(|kind| format!("    assign {kind} to geometry.frame.region.ground\n"));
+    let edits = without.each_ref().map(|line| (line.as_str(), "")).to_vec();
+    let project = frame(&[], &normal_stress_over("ground"));
+    edit(&project, false, &edits);
+    let payload = json_with_status(&project, "check", false);
+    let text = payload.to_string();
+    assert!(
+        text.contains("Output `s` reads `beam_normal_stress` over the region `ground`"),
+        "{payload:#}"
+    );
+    assert!(
+        text.contains("`girder`, `left_column`, `right_column`"),
+        "{payload:#}"
+    );
+}

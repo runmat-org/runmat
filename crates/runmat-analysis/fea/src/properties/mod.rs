@@ -12,7 +12,8 @@ pub(crate) use preparation::PreparedProperties;
 
 pub(crate) use beam_stress::step_with_determined_outputs;
 pub use beam_stress::{
-    undetermined_beam_stresses, undetermined_beam_stresses_of_study, BEAM_STRESS_UNDETERMINED_CODE,
+    reads_beam_stress, undetermined_beam_stresses, undetermined_beam_stresses_of_study,
+    BEAM_STRESS_UNDETERMINED_CODE,
 };
 pub use compile::{
     compile_property_map, compile_solid_property_map, compile_structural_property_map,
@@ -23,6 +24,7 @@ pub use contract::{
     CompiledPropertyAuditOwner, CompiledPropertyMap, CompiledPropertyMapIdentity,
     CompiledShellProperty, CompiledShellPropertyOwner,
 };
+pub(crate) use realize::element_cad_entities;
 pub use realize::{realize_formulation_properties, PropertyRealizationError};
 
 #[cfg(test)]

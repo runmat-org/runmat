@@ -20,7 +20,12 @@ fn largest_stress(size: &str, over: &str, maximum: &str) -> (f64, String) {
     let documented = "target_size = 25 mm";
     assert_eq!(source.matches(output).count(), 1);
     assert_eq!(source.matches(documented).count(), 1);
+    // The same face under a second name.
+    let panel = "region panel : face { select name \"Plate\"; expect exactly_one }";
+    assert_eq!(source.matches(panel).count(), 1);
+    let again = panel.replace("region panel", "region again");
     let source = source
+        .replace(panel, &format!("{panel}\n    {again}"))
         .replace(documented, &format!("target_size = {size}"))
         .replace(
             output,
@@ -58,6 +63,8 @@ fn the_largest_stress_of_a_clamped_plate_approaches_the_series_solution() {
     let panel = "geometry.plate.region.panel";
     let (coarse, status) = largest_stress("25 mm", panel, "3 MPa");
     assert_eq!(status, "passed");
+    let (again, _) = largest_stress("25 mm", "geometry.plate.region.again", "3 MPa");
+    assert_eq!(again, coarse);
     let (fine, status) = largest_stress("12.5 mm", panel, "2 MPa");
     assert_eq!(status, "failed");
     let short = |value: f64| (hand - value) / hand;

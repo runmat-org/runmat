@@ -6,7 +6,7 @@ use std::{
 
 use runmat_analysis_core::{AnalysisModel, StructuralElementKind};
 use runmat_execution::Digest;
-use runmat_meshing_core::{SolverMeshArtifact, StableDigest};
+use runmat_meshing_core::{PersistentEntityId, SolverMeshArtifact, StableDigest};
 
 use crate::{
     physics::structural::topology::{
@@ -103,6 +103,10 @@ pub(crate) struct ObservationTopology<'a> {
     pub sampling: Option<SampledVolumeFieldTopology>,
     integration_points_by_parent: ParentIntegrationPoints,
     node_selectors: SortedValues<u64, Vec<usize>>,
+    /// The CAD entities each beam and shell element lies on, in element order. Empty for elements
+    /// without a mesh edge or face.
+    beam_entities: Vec<Vec<PersistentEntityId>>,
+    shell_entities: Vec<Vec<PersistentEntityId>>,
 }
 
 /// Integration-point entities. A sampled layout names its samples by (element, rule point), so
@@ -315,6 +319,8 @@ impl<'a> ObservationTopology<'a> {
                 integration_points_by_parent,
             ),
             node_selectors,
+            beam_entities: Vec::new(),
+            shell_entities: Vec::new(),
         })
     }
 
@@ -455,6 +461,8 @@ impl<'a> ObservationTopology<'a> {
             ),
             solid_projection: projection.map(Cow::Owned),
             node_selectors,
+            beam_entities: Vec::new(),
+            shell_entities: Vec::new(),
         };
         for element in &structural.elements {
             let explicit_nodes = match &element.kind {
@@ -489,12 +497,40 @@ impl<'a> ObservationTopology<'a> {
                 region_id: element.region_id.clone(),
                 centroid_m,
             };
+            let entities = mesh
+                .and_then(|mesh| crate::properties::element_cad_entities(mesh, &element.element_id))
+                .unwrap_or_default()
+                .to_vec();
             match element.kind {
-                StructuralElementKind::Beam(_) => topology.beam_elements.push(projected),
-                StructuralElementKind::Shell(_) => topology.shell_elements.push(projected),
+                StructuralElementKind::Beam(_) => {
+                    topology.beam_elements.push(projected);
+                    topology.beam_entities.push(entities);
+                }
+                StructuralElementKind::Shell(_) => {
+                    topology.shell_elements.push(projected);
+                    topology.shell_entities.push(entities);
+                }
             }
         }
         Ok(topology)
+    }
+
+    /// Whether `target` holds the CAD edge or face that a beam or shell element lies on. The
+    /// section can be assigned to another region over the same edge or face.
+    pub fn lies_on_target(
+        &self,
+        target: &runmat_analysis_core::RegionTarget,
+        field_domain: RecoveredFieldEntityDomain,
+        index: usize,
+    ) -> bool {
+        let entities = match field_domain {
+            RecoveredFieldEntityDomain::BeamElements => &self.beam_entities,
+            RecoveredFieldEntityDomain::ShellElements => &self.shell_entities,
+            _ => return false,
+        };
+        entities[index]
+            .iter()
+            .any(|entity| target.matches_persistent_entity(entity))
     }
 
     pub fn digest(&self) -> Digest {

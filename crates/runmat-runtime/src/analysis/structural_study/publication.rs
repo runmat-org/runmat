@@ -234,10 +234,12 @@ pub(in crate::analysis) fn complete_study_run_prepared(
                 ))
             }
         };
-        for mut warning in runmat_analysis_fea::properties::undetermined_beam_stresses(
+        for mut warning in beam_stress_warnings_of(
+            &context,
             &model,
             &authored.procedure_step,
-        ) {
+            solver_mesh_artifact_path.as_deref(),
+        )? {
             if several_steps {
                 let step = authored.procedure_step.step_id.as_str();
                 warning.message = format!("Step `{step}`: {}", warning.message);
@@ -559,20 +561,39 @@ pub(in crate::analysis) fn complete_study_run_prepared(
     })
 }
 
+/// Loads the mesh only for a step that reads a beam stress.
+fn beam_stress_warnings_of(
+    context: &OperationContext,
+    model: &runmat_analysis_core::AnalysisModel,
+    step: &runmat_analysis_core::ProcedureStep,
+    solver_mesh_artifact_path: Option<&str>,
+) -> Result<Vec<runmat_analysis_fea::diagnostics::FeaDiagnostic>, OperationErrorEnvelope> {
+    use runmat_analysis_fea::properties::{reads_beam_stress, undetermined_beam_stresses};
+    if !reads_beam_stress(step) {
+        return Ok(Vec::new());
+    }
+    let mesh = load_solver_mesh(context, solver_mesh_artifact_path)?;
+    Ok(undetermined_beam_stresses(model, mesh.as_ref(), step))
+}
+
 /// A structural or acoustic frequency sweep saves the render tiles of the mesh it was solved
 /// on, as every standard run does, so its figures replay from the saved record alone.
 fn load_frequency_render_topology(
     context: &OperationContext,
     solver_mesh_artifact_path: Option<&str>,
 ) -> Result<Option<crate::analysis::AnalysisRenderTopology>, OperationErrorEnvelope> {
-    Ok(solver_mesh_artifact_path
-        .map(std::path::Path::new)
+    let mesh = load_solver_mesh(context, solver_mesh_artifact_path)?;
+    Ok(mesh.and_then(|mesh| crate::analysis::render_topology_from_solver_mesh(Some(&mesh))))
+}
+
+fn load_solver_mesh(
+    context: &OperationContext,
+    path: Option<&str>,
+) -> Result<Option<runmat_meshing_core::SolverMeshArtifact>, OperationErrorEnvelope> {
+    path.map(std::path::Path::new)
         .map(crate::analysis::solver_mesh_artifact::load_solver_mesh_artifact)
         .transpose()
-        .map_err(|error| {
-            completion_error(context, "RM.FEA.RUN_STUDY.ARTIFACT_STORE_FAILED", error)
-        })?
-        .and_then(|mesh| crate::analysis::render_topology_from_solver_mesh(Some(&mesh))))
+        .map_err(|error| completion_error(context, "RM.FEA.RUN_STUDY.ARTIFACT_STORE_FAILED", error))
 }
 
 fn worst_gate(left: QualityGate, right: QualityGate) -> QualityGate {

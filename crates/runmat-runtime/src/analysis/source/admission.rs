@@ -11,6 +11,7 @@
 //! A study that runs, but whose beam section numbers don't determine a stress it asks for, gets
 //! the warning that its published result carries.
 
+use super::beam_and_shell_regions::{outputs_without_elements, Regions};
 use runmat_analysis_core::AuthoredStudyInputBinding;
 use runmat_analysis_fea::admission::{admit_accelerator_policy, admit_study, AdmissionIssue};
 use runmat_analysis_fea::diagnostics::FeaDiagnostic as RunDiagnostic;
@@ -127,6 +128,10 @@ fn admit_resolved(
     inspection: Option<&GeometryInspection>,
     input_sets: &[Vec<AuthoredStudyInputBinding>],
 ) -> (Vec<AdmissionIssue>, Vec<RunDiagnostic>) {
+    let regions = Regions {
+        definitions: &resolved.geometry.regions,
+        inspection,
+    };
     let mut issues = Vec::new();
     let mut warnings = Vec::new();
     for inputs in input_sets {
@@ -137,7 +142,9 @@ fn admit_resolved(
         else {
             continue;
         };
-        for warning in undetermined_beam_stresses_of_study(&realized) {
+        let may_share =
+            |first: &str, second: &str| regions.share_an_entity(first, second) != Some(false);
+        for warning in undetermined_beam_stresses_of_study(&realized, &may_share) {
             if !warnings.contains(&warning) {
                 warnings.push(warning);
             }
@@ -154,7 +161,8 @@ fn admit_resolved(
         };
         let faces =
             super::fluid_solid_faces::fluid_solid_face_issues(resolved, &realized, inspection);
-        for issue in found.into_iter().chain(faces) {
+        let without_elements = outputs_without_elements(&realized, &regions);
+        for issue in found.into_iter().chain(faces).chain(without_elements) {
             if !issues.contains(&issue) {
                 issues.push(issue);
             }

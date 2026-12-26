@@ -122,7 +122,10 @@ pub(super) fn matching_elements<'a>(
             let element = &projection.elements[index];
             target.selects_volume_element(&element.region_id, &element.provenance)
         }
-        None => elements[index].region_id == target.region_id,
+        None => {
+            elements[index].region_id == target.region_id
+                || topology.lies_on_target(target, domain, index)
+        }
     }))
 }
 

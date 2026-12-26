@@ -188,7 +188,7 @@ fn realize_structural_topology(
                 FormulationOrientationRole::Beam,
             )?;
             topology.elements.push(StructuralElement {
-                element_id: format!("mesh-edge:{}:{segment_index}", edge.edge_id),
+                element_id: format!("{MESH_EDGE_ELEMENT}{}:{segment_index}", edge.edge_id),
                 region_id: formulation_region_id(target),
                 kind: StructuralElementKind::Beam(BeamElementModel {
                     node_ids: [from_id, to_id],
@@ -315,7 +315,7 @@ fn realize_structural_topology(
                 FormulationOrientationRole::Shell,
             )?;
             topology.elements.push(StructuralElement {
-                element_id: format!("mesh-face:{}:{triangle_index}", face.face_id),
+                element_id: format!("{MESH_FACE_ELEMENT}{}:{triangle_index}", face.face_id),
                 region_id: region_id.clone(),
                 kind: StructuralElementKind::Shell(ShellElementModel {
                     node_ids,
@@ -477,6 +477,36 @@ fn reject_unmatched<T>(
         return Err(PropertyRealizationError::EmptyTarget(display_id(id)));
     }
     Ok(())
+}
+
+const MESH_EDGE_ELEMENT: &str = "mesh-edge:";
+const MESH_FACE_ELEMENT: &str = "mesh-face:";
+
+/// The CAD entities of the mesh edge or face that a beam or shell element was made from. `None`
+/// for an element that the study states itself.
+pub(crate) fn element_cad_entities<'a>(
+    mesh: &'a SolverMeshArtifact,
+    element_id: &str,
+) -> Option<&'a [runmat_geometry_core::PersistentEntityId]> {
+    let mesh_id = |prefix: &str| {
+        let (id, _) = element_id.strip_prefix(prefix)?.split_once(':')?;
+        id.parse::<u64>().ok()
+    };
+    let topology = &mesh.topology;
+    if let Some(id) = mesh_id(MESH_EDGE_ELEMENT) {
+        // Mesh edges and faces are in the order of their ids.
+        let index = topology
+            .boundary_edges
+            .binary_search_by_key(&id, |edge| edge.edge_id)
+            .ok()?;
+        return Some(&topology.boundary_edges[index].provenance);
+    }
+    let id = mesh_id(MESH_FACE_ELEMENT)?;
+    let index = topology
+        .boundary_faces
+        .binary_search_by_key(&id, |face| face.face_id)
+        .ok()?;
+    Some(&topology.boundary_faces[index].provenance)
 }
 
 fn formulation_region_id(target: &PropertyRegionTarget) -> String {
