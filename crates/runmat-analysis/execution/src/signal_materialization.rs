@@ -198,6 +198,7 @@ pub fn canonicalize_signal_generator_outputs(
             ));
         }
         let sample_count = chunk.sample_points.len();
+        admit_function_result(generator, signal, &output.value, sample_count)?;
         let decoded = decode_chunk(
             &output.value,
             sample_count,
@@ -248,6 +249,55 @@ pub fn canonicalize_signal_generator_outputs(
             input_admissions: input_admissions.to_vec(),
         },
     )?)
+}
+
+/// Name the function whose result can't become the signal. The check doesn't always know the type
+/// of the result, for example of a power.
+fn admit_function_result(
+    generator: &runmat_analysis_core::SignalGenerator,
+    signal: &PhysicalSignal,
+    payload: &ValuePayload,
+    sample_count: usize,
+) -> AnalysisBridgeResult<()> {
+    use runmat_analysis_core::GeneratorDomain;
+    let ValuePayload::Inline(value) = payload else {
+        return Ok(());
+    };
+    // The number of values in a numeric result, and whether they are complex.
+    let numbers = match value.as_ref() {
+        InlineValue::F64Bits(_) => Some((1, false)),
+        InlineValue::ComplexF64Bits { .. } => Some((1, true)),
+        InlineValue::Dense(dense) if dense.element_type != ElementType::Logical => Some((
+            dense.shape.iter().product::<u64>(),
+            matches!(
+                dense.element_type,
+                ElementType::ComplexF32 | ElementType::ComplexF64
+            ),
+        )),
+        _ => None,
+    };
+    let function = generator.invocation.callable.display_name();
+    let scalar = matches!(signal.shape(), SignalShape::Scalar);
+    let real = matches!(
+        signal.precision(),
+        SignalPrecision::Real32 | SignalPrecision::Real64
+    );
+    let message = match numbers {
+        Some((_, true)) if real => format!(
+            "The load function `{function}` returned complex values, but a load needs real ones. A power of a negative number can cause this."
+        ),
+        Some((count, _)) if !scalar || Ok(count) == u64::try_from(sample_count) => return Ok(()),
+        _ if scalar => format!(
+            "The load function `{function}` must return one number per {}.",
+            match generator.domain {
+                GeneratorDomain::TimeSeconds => "time",
+                GeneratorDomain::FrequencyHertz => "frequency",
+                GeneratorDomain::StudyParameter { .. } => "parameter value",
+            }
+        ),
+        _ => format!("The load function `{function}` must return numbers."),
+    };
+    Err(AnalysisBridgeError::Invalid(message))
 }
 
 /// Revalidate a transported chunk plan against its authored signal and admitted callable.

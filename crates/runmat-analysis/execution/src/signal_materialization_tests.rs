@@ -696,6 +696,44 @@ fn declared_single_precision_is_canonicalized_at_that_precision() {
 }
 
 #[test]
+fn a_result_that_cannot_be_a_load_names_the_function() {
+    let signal = signal(SignalShape::Scalar, SignalPrecision::Real64);
+    let admitted = admitted();
+    let chunks = plan_signal_generator_chunks(
+        &signal,
+        &admitted,
+        None,
+        RESULT_ENVELOPE_BYTES + 5 * 16,
+        |_| panic!("no artifact argument expected"),
+    )
+    .unwrap()
+    .chunks;
+    let refusal = |value: ValuePayload| {
+        let outputs = vec![output(&chunks[0], value)];
+        canonicalize_signal_generator_outputs(&signal, &admitted, None, &[], &chunks, &outputs)
+            .unwrap_err()
+            .to_string()
+    };
+    let inline = |value| ValuePayload::Inline(Box::new(value));
+    let complex = InlineValue::Dense(DenseValue {
+        element_type: ElementType::ComplexF64,
+        shape: vec![5, 1],
+        little_endian_data: vec![0; 5 * 16],
+    });
+    assert!(refusal(inline(complex)).contains(
+        "The load function `loads.pulse` returned complex values, but a load needs real ones. A power of a negative number can cause this."
+    ));
+    for value in [
+        inline(InlineValue::Logical(true)),
+        inline(InlineValue::F64Bits(1.0_f64.to_bits())),
+        dense_f64(vec![4, 1], &[1.0; 4]),
+    ] {
+        assert!(refusal(value)
+            .contains("The load function `loads.pulse` must return one number per time."));
+    }
+}
+
+#[test]
 fn canonical_realization_becomes_a_typed_solver_table_without_a_callable() {
     let authored = signal(SignalShape::Scalar, SignalPrecision::Real64);
     let admitted = admitted();
