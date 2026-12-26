@@ -507,9 +507,7 @@ async fn execute_with_allocated_workers(
                         crate::remote::pool_execution::RemoteExecutionStop::Cancelled,
                     ));
                 }
-                return Err(protocol(
-                    "remote workers did not become ready before the deadline",
-                ));
+                return Err(workers_not_ready(&pool));
             }
         }
         if registered.len() == desired_workers as usize {
@@ -531,9 +529,7 @@ async fn execute_with_allocated_workers(
             }
             StartupWait::Completed((), false) => {}
             StartupWait::Deadline(false) => {
-                return Err(protocol(
-                    "remote workers did not become ready before the deadline",
-                ));
+                return Err(workers_not_ready(&pool));
             }
         }
         match await_startup_operation(
@@ -569,9 +565,7 @@ async fn execute_with_allocated_workers(
                 ));
             }
             StartupWait::Deadline(false) => {
-                return Err(protocol(
-                    "remote workers did not become ready before the deadline",
-                ));
+                return Err(workers_not_ready(&pool));
             }
         }
     }
@@ -977,6 +971,13 @@ async fn execute_with_allocated_workers(
             }
         }
     }
+}
+
+fn workers_not_ready(pool: &RemotePoolDriver) -> NativeExecutionError {
+    protocol(match pool.last_admission_fault() {
+        Some(reason) => format!("A worker couldn't join the run: {reason}"),
+        None => "remote workers did not become ready before the deadline".into(),
+    })
 }
 
 struct GraphCapabilityWait<'a, 'b> {

@@ -112,7 +112,7 @@ pub(super) async fn reconcile_workers(
                 registered.insert(worker.allocation_lease_id.clone(), worker_id);
             }
             Err(error) => {
-                if pool.remember_admission_fault(worker_id) {
+                if pool.remember_admission_fault(worker_id, error.to_string()) {
                     eprintln!("a cluster worker couldn't join the run, trying again: {error}");
                 }
             }

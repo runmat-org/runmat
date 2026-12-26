@@ -574,9 +574,13 @@ async fn a_pass_over_the_allocations_keeps_the_faults_of_one_worker_to_itself() 
         fixture.relay.cut("late/driver", Duration::from_secs(3600));
         pass!();
         assert_eq!(names(&registered), ["steady"]);
+        // What a person reads when no worker joins in time.
+        let fault = pool.last_admission_fault().expect("the fault is kept");
+        assert!(fault.contains("execution.relay_role_connected"), "{fault}");
         fixture.relay.cut("late/driver", Duration::ZERO);
         pass!();
         assert_eq!(names(&registered), ["late", "steady"]);
+        assert_eq!(pool.last_admission_fault(), None);
 
         // An interruption changes nothing for a worker that can restore.
         fixture.relay.cut("steady/driver", Duration::from_secs(2));

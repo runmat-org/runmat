@@ -253,20 +253,36 @@ impl RemotePoolDriver {
     pub(in crate::remote) fn remember_admission_fault(
         &self,
         worker_id: runmat_execution::identity::WorkerId,
+        fault: String,
     ) -> bool {
+        let first = self.forget_admission_fault(worker_id);
         self.admission_faults
             .lock()
             .expect("admission faults poisoned")
-            .insert(worker_id)
+            .push((worker_id, fault));
+        first
     }
 
+    /// True when the worker had no fault.
     pub(in crate::remote) fn forget_admission_fault(
         &self,
         worker_id: runmat_execution::identity::WorkerId,
-    ) {
+    ) -> bool {
+        let mut faults = self
+            .admission_faults
+            .lock()
+            .expect("admission faults poisoned");
+        let before = faults.len();
+        faults.retain(|(worker, _)| *worker != worker_id);
+        faults.len() == before
+    }
+
+    /// Why the worker that failed last couldn't join, unless it has joined since.
+    pub(in crate::remote) fn last_admission_fault(&self) -> Option<String> {
         self.admission_faults
             .lock()
             .expect("admission faults poisoned")
-            .remove(&worker_id);
+            .last()
+            .map(|(_, fault)| fault.clone())
     }
 }

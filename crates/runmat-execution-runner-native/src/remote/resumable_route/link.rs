@@ -61,6 +61,8 @@ pub(crate) async fn connect_relay(
         .map(|connection| Arc::new(RelayLink(connection.into_duplex())) as Arc<dyn FrameLink>)
 }
 
+const LIMIT_REACHED: &str = "This run has sent as much data between its machines as the server allows (4 GB). Send less data between the workers, or save it to files in the script.";
+
 pub(crate) fn connect_failure(error: TransportError) -> ConnectFailure {
     let text = error.to_string();
     match error {
@@ -69,6 +71,10 @@ pub(crate) fn connect_failure(error: TransportError) -> ConnectFailure {
             status: 409,
             code: Some(code),
         } if code == "execution.relay_unavailable" => ConnectFailure::Final(text),
+        TransportError::ConnectRefused {
+            status: 409,
+            code: Some(code),
+        } if code == "execution.relay_limit_reached" => ConnectFailure::Final(LIMIT_REACHED.into()),
         TransportError::ConnectRefused {
             status: 400 | 401 | 403 | 404 | 410,
             ..
@@ -113,6 +119,10 @@ mod tests {
                 "{status}"
             );
         }
+        assert_eq!(
+            refused(409, Some("execution.relay_limit_reached")),
+            ConnectFailure::Final(LIMIT_REACHED.into())
+        );
         assert!(matches!(
             connect_failure(TransportError::Unavailable("reset".into())),
             ConnectFailure::Retry(_)

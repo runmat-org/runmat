@@ -109,7 +109,8 @@ pub struct RemotePoolDriver {
     /// so it may admit a worker that its checkpoint records as lost.
     admitted_workers: Mutex<HashSet<runmat_execution::identity::WorkerId>>,
     /// Workers whose failed admission has been reported.
-    admission_faults: Mutex<HashSet<runmat_execution::identity::WorkerId>>,
+    /// The last fault of each worker that hasn't joined; the newest is at the end.
+    admission_faults: Mutex<Vec<(runmat_execution::identity::WorkerId, String)>>,
     next_route_generation: AtomicU64,
     installed_nodes: AsyncMutex<BTreeSet<String>>,
     value_scope: String,
@@ -278,7 +279,7 @@ impl RemotePoolDriver {
             original_owners: Mutex::new(HashMap::new()),
             applied_software_readiness: Mutex::new(HashSet::new()),
             admitted_workers: Mutex::new(HashSet::new()),
-            admission_faults: Mutex::new(HashSet::new()),
+            admission_faults: Mutex::new(Vec::new()),
             next_route_generation: AtomicU64::new(1),
             installed_nodes: AsyncMutex::new(BTreeSet::new()),
             value_scope: value_scope.into(),
