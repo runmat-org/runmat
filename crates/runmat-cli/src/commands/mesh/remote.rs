@@ -32,6 +32,7 @@ use super::{
 pub(super) async fn execute(
     command: MeshCommand,
     target: RemoteExecutionTarget,
+    cluster_time: Option<std::time::Duration>,
     cli: &crate::cli::Cli,
     _config: &runmat_config::runtime::RunMatRuntimeConfig,
 ) -> Result<()> {
@@ -125,7 +126,7 @@ pub(super) async fn execute(
             idempotency_key: target.idempotency_key,
             workers: worker_count,
             worker_cpu_millicores: crate::commands::job::submit::DEFAULT_WORKER_CPU_MILLICORES,
-            cluster_time: None,
+            cluster_time,
             accelerator: None,
             on_run_created: None,
             output_intent: SavedOutputIntent::Mesh {

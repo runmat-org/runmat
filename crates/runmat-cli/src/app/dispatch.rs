@@ -145,6 +145,7 @@ async fn execute_command(
         Commands::Mesh {
             source,
             execution,
+            time_limit,
             source_units,
             output,
             evidence,
@@ -173,6 +174,7 @@ async fn execute_command(
                         force,
                         json,
                     },
+                    time_limit,
                     execution,
                     cli,
                     config,

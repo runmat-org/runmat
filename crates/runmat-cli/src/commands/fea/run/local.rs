@@ -1,12 +1,15 @@
 //! One local run: Ctrl-C and the optional time limit stop it in whatever phase it is.
 use std::io::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use runmat_analysis_fea::progress::{FeaProgressEvent, FeaProgressPhase};
 use runmat_execution::cancellation::CancellationSource;
 use runmat_execution_runner_native::{
-    FeaExecutionError, LocalFeaExecution, LocalFeaExecutionOptions, RunTimeLimit,
-    RunTimeLimitReached,
+    FeaExecutionError, LocalFeaExecution, LocalFeaExecutionOptions, LocalFeaProgressObserver,
+    RunTimeLimit, RunTimeLimitReached,
 };
 use runmat_runtime::analysis::FeaRootSelector;
 
@@ -25,6 +28,37 @@ fn limit_text(reached: &RunTimeLimitReached) -> String {
     format!("{reached} Run it again with a longer `--time-limit`, or without it for no limit.")
 }
 
+/// Whether the run has begun to save results. A sweep saves each case when it is complete.
+#[derive(Clone, Default)]
+struct Saving(Arc<AtomicBool>);
+
+impl Saving {
+    fn note(&self, phase: FeaProgressPhase) {
+        if phase == FeaProgressPhase::ArtifactPersistence {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn observer(&self, host: Option<LocalFeaProgressObserver>) -> LocalFeaProgressObserver {
+        let saving = self.clone();
+        Arc::new(move |event: FeaProgressEvent| {
+            saving.note(event.phase);
+            if let Some(host) = &host {
+                host(event);
+            }
+        })
+    }
+
+    /// What a cancelled run says about its results.
+    fn cancelled(&self) -> String {
+        if self.0.load(Ordering::Relaxed) {
+            "the run was cancelled after it began to save results, so some may be saved".into()
+        } else {
+            FeaExecutionError::Cancelled.to_string()
+        }
+    }
+}
+
 pub(super) async fn execute(
     source: &NativeCheckedFeaSource,
     root: FeaRootSelector,
@@ -34,7 +68,9 @@ pub(super) async fn execute(
     let stop = CancellationSource::new();
     let interrupted = stop.token();
     let limit = time_limit.clone();
-    // Ctrl-C and the time limit cancel the run, which ends its worker processes and saves nothing.
+    let saving = Saving::default();
+    let saved = saving.clone();
+    // Ctrl-C and the time limit cancel the run, which ends its worker processes.
     // A second Ctrl-C ends this process at once; so does a call that does not return in time, such
     // as one that reads a large CAD file. Workers end with this process.
     let signals = tokio::spawn(async move {
@@ -66,7 +102,7 @@ pub(super) async fn execute(
             if stopping.is_some_and(|since| since.elapsed() >= STOP_GRACE) {
                 let reason = match reached {
                     Some(reached) if presses == 0 => limit_text(&reached),
-                    _ => FeaExecutionError::Cancelled.to_string(),
+                    _ => saved.cancelled(),
                 };
                 say(&format!("error: {reason}"));
                 std::process::exit(1);
@@ -83,7 +119,9 @@ pub(super) async fn execute(
                 backend: compute.backend,
                 accelerators: compute.accelerators.clone(),
                 accelerator_placement: compute.placement.clone(),
-                progress_observer: super::super::progress::observer_from_env(),
+                progress_observer: Some(
+                    saving.observer(super::super::progress::observer_from_env()),
+                ),
                 time_limit,
                 ..Default::default()
             },
@@ -93,9 +131,33 @@ pub(super) async fn execute(
     signals.abort();
     match result {
         Err(_) if interrupted.is_cancelled() => {
-            anyhow::bail!(FeaExecutionError::Cancelled)
+            anyhow::bail!(saving.cancelled())
         }
         Err(FeaExecutionError::TimeLimit(reached)) => anyhow::bail!(limit_text(&reached)),
         result => result.map_err(anyhow::Error::msg),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cancelled_run_promises_no_empty_result_folder_once_it_saves() {
+        let saving = Saving::default();
+        let text = |phase| {
+            saving.note(phase);
+            saving.cancelled()
+        };
+        assert_eq!(
+            text(FeaProgressPhase::Solve),
+            "the run was cancelled; no result was saved"
+        );
+        assert_eq!(
+            text(FeaProgressPhase::ArtifactPersistence),
+            "the run was cancelled after it began to save results, so some may be saved"
+        );
+        // A second case of a sweep goes on after the first is saved.
+        assert!(text(FeaProgressPhase::Solve).contains("some may be saved"));
     }
 }

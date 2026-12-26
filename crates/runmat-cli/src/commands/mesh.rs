@@ -41,6 +41,7 @@ pub fn execute(command: MeshCommand) -> Result<()> {
 
 pub async fn execute_with_target(
     command: MeshCommand,
+    cluster_time: Option<std::time::Duration>,
     execution: ExecutionTargetArgs,
     cli: &crate::cli::Cli,
     config: &runmat_config::runtime::RunMatRuntimeConfig,
@@ -48,7 +49,7 @@ pub async fn execute_with_target(
     match execution.resolve()? {
         crate::cli::ExecutionTarget::Local => execute_local(command),
         crate::cli::ExecutionTarget::Remote(target) => {
-            remote::execute(command, target, cli, config).await
+            remote::execute(command, target, cluster_time, cli, config).await
         }
     }
 }

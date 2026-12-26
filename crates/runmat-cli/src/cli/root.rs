@@ -291,6 +291,10 @@ pub enum Commands {
         source: PathBuf,
         #[command(flatten)]
         execution: ExecutionTargetArgs,
+        /// Longest time on the cluster, e.g. 45min, 2h or 1h30min; 60min by default. Waiting for a
+        /// free machine does not count, starting up on it does
+        #[arg(long, value_name = "DURATION", requires = "cluster", value_parser = super::fea::parse_time_limit)]
+        time_limit: Option<std::time::Duration>,
         /// Coordinate units used by source geometry that does not declare its units
         #[arg(long, value_enum, default_value = "meter")]
         source_units: MeshSourceUnitsArg,
@@ -974,6 +978,8 @@ mod tests {
             "16",
             "--trust-identity",
             "sha256:trusted-node",
+            "--time-limit",
+            "3h",
             "--output",
             "artifacts/part.mesh.cbor",
             "--evidence",
@@ -987,11 +993,16 @@ mod tests {
             evidence,
             force,
             execution,
+            time_limit,
             ..
         }) = cli.command
         else {
             panic!("expected mesh command")
         };
+        assert_eq!(time_limit.unwrap().as_secs(), 3 * 60 * 60);
+        assert!(
+            Cli::try_parse_from(["runmat", "mesh", "part.step", "--time-limit", "3h"]).is_err()
+        );
         assert_eq!(output.unwrap(), PathBuf::from("artifacts/part.mesh.cbor"));
         assert_eq!(
             evidence.unwrap(),

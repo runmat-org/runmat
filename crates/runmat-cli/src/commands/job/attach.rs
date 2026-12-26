@@ -85,6 +85,10 @@ pub(crate) async fn await_result(run_id: &str) -> Result<ProgramExecutionRespons
 }
 
 pub(crate) async fn await_outputs(run_id: &str) -> Result<ProgramExecutionOutputs> {
+    await_outputs_of(run_id, false).await
+}
+
+async fn await_outputs_of(run_id: &str, time_option: bool) -> Result<ProgramExecutionOutputs> {
     let (client, saved) = saved_client(run_id).await?;
     loop {
         let run = client
@@ -116,14 +120,14 @@ pub(crate) async fn await_outputs(run_id: &str) -> Result<ProgramExecutionOutput
             )?;
             return Ok(outputs);
         }
-        bail!("{}", error_of(&client, &saved, &run).await);
+        bail!("{}", error_of(&client, &saved, &run, time_option).await);
     }
 }
 
 pub(crate) async fn await_downloaded_outputs(
     run_id: &str,
 ) -> Result<(ProgramExecutionOutputs, Vec<ProgramExecutionObject>)> {
-    let outputs = await_outputs(run_id).await?;
+    let outputs = await_outputs_of(run_id, true).await?;
     let (client, saved) = saved_client(run_id).await?;
     let objects = download_output_objects(&client, &saved, &outputs).await?;
     Ok((outputs, objects))
@@ -380,7 +384,7 @@ async fn print_terminal(
         }
         return Ok(());
     }
-    let error = error_of(client, saved, &run).await;
+    let error = error_of(client, saved, &run, true).await;
     if json && run.diagnostic_artifact_id.is_some() {
         println!(
             "{}",
@@ -395,19 +399,23 @@ async fn print_terminal(
 }
 
 /// The error text of a run without a result. A text that cannot be read, for example because the
-/// server refused the program's upload, leaves the reason that the server knows.
+/// server refused the program's upload, leaves the reason that the server knows. `time_option` is
+/// whether the command that sent the run has `--time-limit`.
 async fn error_of(
     client: &ExecutionClient,
     saved: &secret::SavedRemoteRun,
     run: &runmat_server_client::execution::RunResponse,
+    time_option: bool,
 ) -> String {
+    let over = || cluster_time_reached(run.resources.maximum_wall_millis, time_option);
+    if run.reason_code.as_deref() == Some("cluster-time-over") {
+        return over();
+    }
     let Some(artifact_id) = &run.diagnostic_artifact_id else {
         return end_text(run);
     };
     match diagnostic(client, saved, &run.id, artifact_id).await {
-        Ok(text) if runmat_execution_runner_native::reached_cluster_time(&text) => {
-            cluster_time_reached(run.resources.maximum_wall_millis)
-        }
+        Ok(text) if runmat_execution_runner_native::reached_cluster_time(&text) => over(),
         Ok(text) => text,
         Err(error) => {
             eprintln!("The error text of the run could not be read: {error:#}");
@@ -433,7 +441,7 @@ async fn diagnostic(
 /// Why a run ended without a result. A server that knows a sentence for the reason sends it.
 fn end_text(run: &runmat_server_client::execution::RunResponse) -> String {
     if run.reason_code.as_deref() == Some("cluster-time-over") {
-        return cluster_time_reached(run.resources.maximum_wall_millis);
+        return cluster_time_reached(run.resources.maximum_wall_millis, false);
     }
     run.reason_message
         .clone()
@@ -449,15 +457,18 @@ fn end_text(run: &runmat_server_client::execution::RunResponse) -> String {
         })
 }
 
-fn cluster_time_reached(maximum_wall_millis: i64) -> String {
+fn cluster_time_reached(maximum_wall_millis: i64, time_option: bool) -> String {
     let time = if maximum_wall_millis % 60_000 == 0 {
         format!("{} min", maximum_wall_millis / 60_000)
     } else {
         format!("{} s", maximum_wall_millis / 1_000)
     };
-    format!(
-        "The run reached the end of its cluster time of {time}. Run it again with a longer `--time-limit`."
-    )
+    let hint = if time_option {
+        " Run it again with a longer `--time-limit`."
+    } else {
+        ""
+    };
+    format!("The run reached the end of its cluster time of {time}.{hint}")
 }
 
 /// A reason that the server or the node agent gave because the run could not send a message of
@@ -595,14 +606,17 @@ mod cluster_time_tests {
     use super::*;
 
     #[test]
-    fn the_end_of_the_cluster_time_names_its_length_and_the_option() {
+    fn the_end_of_the_cluster_time_names_its_length_and_an_option_that_exists() {
         assert!(runmat_execution_runner_native::reached_cluster_time(
             "study `a`: the run reached the end of its cluster time"
         ));
         assert_eq!(
-            cluster_time_reached(3_600_000),
+            cluster_time_reached(3_600_000, true),
             "The run reached the end of its cluster time of 60 min. Run it again with a longer `--time-limit`."
         );
-        assert!(cluster_time_reached(90_000).contains("cluster time of 90 s."));
+        assert_eq!(
+            cluster_time_reached(90_000, false),
+            "The run reached the end of its cluster time of 90 s."
+        );
     }
 }
