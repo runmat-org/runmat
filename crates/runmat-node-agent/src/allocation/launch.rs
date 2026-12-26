@@ -48,6 +48,7 @@ pub struct EndedDriver {
 }
 
 struct ManagedProcess {
+    allocation: NodeAllocation,
     child: ChildProcess,
     process_id: u32,
     run_id: String,
@@ -499,6 +500,7 @@ impl AllocationProcesses {
         self.children.insert(
             allocation.id.clone(),
             ManagedProcess {
+                allocation: allocation.clone(),
                 child,
                 process_id,
                 run_id: allocation.run_id.clone(),
@@ -861,6 +863,12 @@ impl AllocationProcesses {
     /// The drivers that ended since the last call without being able to report it.
     pub fn take_ended_drivers(&mut self) -> Vec<EndedDriver> {
         std::mem::take(&mut self.ended_drivers)
+    }
+
+    /// The allocations whose processes this node agent still has, whether the server lists them
+    /// or not.
+    pub fn allocations(&self) -> impl Iterator<Item = &NodeAllocation> {
+        self.children.values().map(|process| &process.allocation)
     }
 
     pub fn active_count(&self) -> usize {

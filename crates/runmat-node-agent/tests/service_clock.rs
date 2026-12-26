@@ -33,6 +33,8 @@ const REFUSED_BEFORE: u8 = 5;
 const TWO: u8 = 6;
 /// The server lists a worker as well, until it takes its allocation back.
 const WITH_WORKER: u8 = 7;
+/// The server has taken the allocation of the running driver back and offers another.
+const TAKEN_BACK: u8 = 8;
 /// The run is active and its cancellation was requested.
 const CANCELLED: u8 = 200;
 
@@ -138,6 +140,14 @@ impl NodeControlPlane for Control {
             .into_iter()
             .filter(|allocation| !released.contains(&allocation.id))
             .collect(),
+            TAKEN_BACK => {
+                let mut next = other("lease-9", AllocationRole::Driver);
+                next.resources.cpu_millicores = any_heartbeat().inventory.cpu_millicores;
+                if !self.accepted.lock().unwrap().contains(&next.id) {
+                    next.state = "offered".into();
+                }
+                vec![next]
+            }
             WITH_WORKER => vec![other("lease-7", AllocationRole::Worker), allocation],
             TWO => {
                 let accepted = self.accepted.lock().unwrap();
@@ -548,6 +558,56 @@ async fn an_allocation_that_does_not_fit_is_returned_and_the_running_one_stays()
         assert_eq!(*control.released.lock().unwrap(), ["lease-9"]);
         assert_eq!(control.release_requests(), [request("lease-9", reason)]);
         assert!(is_process_alive(processes[0]), "the running one was ended");
+        shutdown.trigger();
+        running.await.unwrap().unwrap();
+    }
+}
+
+/// The next run needs all cores of the machine.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_the_server_no_longer_lists_holds_its_place_until_it_has_ended() {
+    for stays in [false, true] {
+        let Node {
+            service,
+            control,
+            directory,
+            ..
+        } = node(ACTIVE, Duration::from_secs(600), Duration::from_secs(1));
+        let shutdown = Shutdown::default();
+        let running = tokio::spawn(service.run(shutdown.subscribe()));
+        let processes = launched(directory.path()).await;
+        // A process that has ended, but that its parent has not asked for, stays in the group.
+        let staying = stays.then(|| {
+            use std::os::unix::process::CommandExt as _;
+            std::process::Command::new("sleep")
+                .arg("300")
+                .process_group(processes[0].try_into().unwrap())
+                .spawn()
+                .unwrap()
+        });
+        control.state.store(TAKEN_BACK, Ordering::SeqCst);
+        let waiting = Instant::now();
+        if let Some(mut staying) = staying {
+            while control.released.lock().unwrap().is_empty() {
+                assert!(waiting.elapsed() < Duration::from_secs(60), "not returned");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert!(control.accepted.lock().unwrap().is_empty());
+            assert_eq!(
+                control.release_requests()[0],
+                request("lease-9", Some("full"))
+            );
+            staying.wait().unwrap();
+        }
+        while control.accepted.lock().unwrap().is_empty() {
+            assert!(waiting.elapsed() < Duration::from_secs(120), "not accepted");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!is_process_alive(processes[0]));
+        if !stays {
+            // The first ended in the pass that took the next one.
+            assert_eq!(*control.released.lock().unwrap(), [""; 0]);
+        }
         shutdown.trigger();
         running.await.unwrap().unwrap();
     }

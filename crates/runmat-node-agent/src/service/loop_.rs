@@ -589,13 +589,16 @@ impl NodeAgentService {
                 .finish_drain(&heartbeat, clock_response.open_observer_count)
                 .await;
         }
-        let still_listed = allocations
+        // A run that could not be ended yet holds its place, also when the server has taken its
+        // allocation back.
+        let known = allocations
             .iter()
             .filter(|allocation| !released_this_pass.contains(&allocation.id))
+            .chain(self.processes.allocations())
             .cloned()
             .collect::<Vec<_>>();
         let (allocations, refused) = fitting(
-            &still_listed,
+            &known,
             |allocation| {
                 self.processes.contains(&allocation.id)
                     || self.launched_worker_leases.contains_key(&allocation.id)
