@@ -11,6 +11,7 @@ mod preflight;
 mod prepared;
 mod observations;
 mod reference_diagnostics;
+mod short_beams;
 mod solve;
 mod static_diagnostics;
 use reference_diagnostics::{

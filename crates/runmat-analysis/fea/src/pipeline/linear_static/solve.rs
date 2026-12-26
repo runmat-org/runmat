@@ -62,7 +62,7 @@ pub(super) fn solve_static_system(
             FeaRunError::Solve(error.to_string())
         }
     })?;
-    finish_static_solve(result)
+    finish_static_solve(summary, result)
 }
 
 pub(super) async fn solve_static_system_with_owner<O, F, A>(
@@ -144,7 +144,7 @@ where
                 FeaRunError::Solve(error.to_string()).into()
             }
         })?;
-        return finish_static_solve(result).map_err(Into::into);
+        return finish_static_solve(summary, result).map_err(Into::into);
     }
     // Only the elastic path solves with multigrid; it aggregates the solid's nodal blocks.
     let rigid_body_modes = elastic
@@ -168,7 +168,7 @@ where
         NumericalCapacityError::Admission(error) => error,
         NumericalCapacityError::Numerical(error) => error.into(),
     })?;
-    finish_static_solve(result).map_err(Into::into)
+    finish_static_solve(summary, result).map_err(Into::into)
 }
 
 /// The six rigid-body modes of a translational solid whose solver rows are node-major
@@ -270,7 +270,10 @@ fn multigrid_layout(
     )
 }
 
-fn finish_static_solve(result: LinearSolveResult) -> Result<LinearSolveResult, FeaRunError> {
+fn finish_static_solve(
+    summary: &AssemblySummary,
+    result: LinearSolveResult,
+) -> Result<LinearSolveResult, FeaRunError> {
     check_cancelled("fea.run_linear_static")?;
     if !result.converged {
         let reason = result
@@ -278,6 +281,7 @@ fn finish_static_solve(result: LinearSolveResult) -> Result<LinearSolveResult, F
             .iter()
             .find(|diagnostic| diagnostic.severity == FeaDiagnosticSeverity::Error)
             .map(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.message))
+            .or_else(|| super::short_beams::stopped_by_rounding(summary, &result))
             .unwrap_or_else(|| {
                 format!(
                     "linear static solve did not converge after {} iterations (residual norm {})",
