@@ -49,7 +49,7 @@ enum Operator {
         values: Vec<(usize, usize, C)>,
     },
     Inverse(usize, Box<SparseCompleteQr<faer::c64>>),
-    Callback(RepeatableCallable),
+    Callback(Box<RepeatableCallable>),
 }
 impl Operator {
     async fn select(runtime: &RuntimeContext, v: &Value, inverse: bool) -> BuiltinResult<Self> {
@@ -62,11 +62,11 @@ impl Operator {
                 | Value::BoundFunctionHandle(_)
                 | Value::Closure(_)
         ) {
-            return Ok(Self::Callback(RepeatableCallable::select(
+            return Ok(Self::Callback(Box::new(RepeatableCallable::select(
                 runtime,
                 v.clone(),
                 &SemanticResolver,
-            )?));
+            )?)));
         }
         let (m, n, _) = dims(v).map_err(|_| error("expected matrix or function handle"))?;
         if inverse {
