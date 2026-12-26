@@ -11,6 +11,7 @@ use runmat_meshing_core::{SolverMeshArtifact, StableDigest};
 use crate::{
     connectors::CanonicalStructuralConnectorPlan,
     constraints::CanonicalStructuralConstraintPlan,
+    properties::step_with_determined_outputs,
     results::field::{
         RecoveredFieldDefinition, RecoveredFieldDerivation, RecoveredFieldEntityDomain,
         RecoveredFieldNumericRepresentation,
@@ -59,6 +60,7 @@ pub fn resolve_structural_observation_plan(
     fields: &[RecoveredFieldDefinition],
     limits: ObservationLimits,
 ) -> Result<ResolvedObservationPlan, ObservationError> {
+    let step = &*step_with_determined_outputs(model, step);
     validate_request_counts(step, limits)?;
     let topology = ObservationTopology::derive(model, mesh)?;
     let connector_plan =
@@ -83,6 +85,7 @@ pub fn resolve_structural_observation_plan_with_connectors(
     fields: &[RecoveredFieldDefinition],
     limits: ObservationLimits,
 ) -> Result<ResolvedObservationPlan, ObservationError> {
+    let step = &*step_with_determined_outputs(model, step);
     validate_request_counts(step, limits)?;
     let topology = ObservationTopology::derive(model, mesh)?;
     validate_structural_context(model, &topology, constraint_plan, connector_plan)?;

@@ -496,7 +496,7 @@ fn formulation_region_id(target: &PropertyRegionTarget) -> String {
 
 /// The Saint-Venant torsion modulus of a rectangle with sides `long >= short`: torque divided by
 /// the largest shear stress, which acts at the middle of the long side. The corners carry none.
-fn rectangle_torsion_modulus(long: f64, short: f64) -> f64 {
+pub(super) fn rectangle_torsion_modulus(long: f64, short: f64) -> f64 {
     use std::f64::consts::PI;
     // The terms fall off as 1/n^5 and as exp(-n pi / 2) / n^2 or faster.
     let (mut stiffness, mut slope) = (0.0, 0.0);
@@ -510,7 +510,7 @@ fn rectangle_torsion_modulus(long: f64, short: f64) -> f64 {
     stiffness / slope * long * short * short
 }
 
-fn beam_section(
+pub(super) fn beam_section(
     id: &AuthoredPropertyDefinitionRef,
     value: &AuthoredSectionDefinition,
 ) -> BeamSectionModel {

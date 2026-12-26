@@ -7,9 +7,14 @@
 //! faces) runs here
 //! through the same `runmat_analysis_fea::admission` functions native preparation calls, so
 //! `runmat check` and `runmat run` report the same diagnostic id.
+//!
+//! A study that runs, but whose beam section numbers don't determine a stress it asks for, gets
+//! the warning that its published result carries.
 
 use runmat_analysis_core::AuthoredStudyInputBinding;
 use runmat_analysis_fea::admission::{admit_accelerator_policy, admit_study, AdmissionIssue};
+use runmat_analysis_fea::diagnostics::FeaDiagnostic as RunDiagnostic;
+use runmat_analysis_fea::properties::undetermined_beam_stresses_of_study;
 use runmat_analysis_language::{
     CheckedFeaProgram, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase,
     FeaDiagnosticSeverity, FeaSymbolKey, FeaSymbolKind, GeometryInspection, LogicalSourcePath,
@@ -48,13 +53,14 @@ pub(super) fn append_admission_diagnostics(
             continue;
         };
         let inspection = inspection_of(program, &resolved);
-        let issues = admit_resolved(&resolved, inspection, &[Vec::new()]);
+        let (issues, warnings) = admit_resolved(&resolved, inspection, &[Vec::new()]);
         push(
             program,
             root,
             FeaSymbolKind::Study,
             &id,
             issues,
+            warnings,
             &mut diagnostics,
         );
     }
@@ -85,13 +91,14 @@ pub(super) fn append_admission_diagnostics(
             })
             .collect::<Vec<_>>();
         let inspection = inspection_of(program, &resolved.study);
-        let issues = admit_resolved(&resolved.study, inspection, &inputs);
+        let (issues, warnings) = admit_resolved(&resolved.study, inspection, &inputs);
         push(
             program,
             root,
             FeaSymbolKind::Sweep,
             &id,
             issues,
+            warnings,
             &mut diagnostics,
         );
     }
@@ -113,14 +120,15 @@ fn inspection_of<'a>(
         .map(|(_, inspection)| &inspection.facts)
 }
 
-/// Admission issues over each input set the root realizes, deduplicated. A study whose inputs
+/// Admission issues and warnings over each input set the root realizes, deduplicated. A study whose inputs
 /// cannot be realized without a sweep case is left to run time.
 fn admit_resolved(
     resolved: &ResolvedAnalysisStudy,
     inspection: Option<&GeometryInspection>,
     input_sets: &[Vec<AuthoredStudyInputBinding>],
-) -> Vec<AdmissionIssue> {
+) -> (Vec<AdmissionIssue>, Vec<RunDiagnostic>) {
     let mut issues = Vec::new();
+    let mut warnings = Vec::new();
     for inputs in input_sets {
         let Ok(realized) =
             resolved
@@ -129,6 +137,11 @@ fn admit_resolved(
         else {
             continue;
         };
+        for warning in undetermined_beam_stresses_of_study(&realized) {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
         let found = match admit_study(&realized, &resolved.material_catalog) {
             Ok(_) => admit_accelerator_policy(
                 &realized.sequence.steps,
@@ -147,7 +160,7 @@ fn admit_resolved(
             }
         }
     }
-    issues
+    (issues, warnings)
 }
 
 fn push(
@@ -156,6 +169,7 @@ fn push(
     kind: FeaSymbolKind,
     id: &str,
     issues: Vec<AdmissionIssue>,
+    warnings: Vec<RunDiagnostic>,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) {
     let location = program
@@ -185,6 +199,16 @@ fn push(
         if let Some(pending) = issue.pending {
             diagnostic = diagnostic.with_label(format!("pending:{pending}"));
         }
+        diagnostics.push(diagnostic);
+    }
+    for warning in warnings {
+        let mut diagnostic = FeaDiagnostic::error(
+            warning.code,
+            format!("{noun} `{id}`: {}", warning.message),
+            FeaDiagnosticPhase::Lowering,
+            location.clone(),
+        );
+        diagnostic.severity = FeaDiagnosticSeverity::Warning;
         diagnostics.push(diagnostic);
     }
 }

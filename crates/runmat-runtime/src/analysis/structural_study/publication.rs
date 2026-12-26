@@ -185,6 +185,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
     let several_steps = authored_steps.len() > 1;
     let mut movement_warnings = Vec::new();
     let mut border_points = Vec::new();
+    let mut beam_stress_warnings = Vec::new();
     // Loaded once, at the first frequency sweep step: the render topology its record saves.
     let mut frequency_render_topology = None;
     for (ordinal, authored) in authored_steps.into_iter().enumerate() {
@@ -233,6 +234,16 @@ pub(in crate::analysis) fn complete_study_run_prepared(
                 ))
             }
         };
+        for mut warning in runmat_analysis_fea::properties::undetermined_beam_stresses(
+            &model,
+            &authored.procedure_step,
+        ) {
+            if several_steps {
+                let step = authored.procedure_step.step_id.as_str();
+                warning.message = format!("Step `{step}`: {}", warning.message);
+            }
+            beam_stress_warnings.push(warning);
+        }
         if let Some(standard) = run.standard_persistence.clone() {
             let of_step = |warning: &FeaDiagnostic| {
                 let mut warning = warning.clone();
@@ -532,6 +543,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             result_manifest_artifact_path: None,
             diagnostics: movement_warnings
                 .into_iter()
+                .chain(beam_stress_warnings)
                 .chain(joint_sides)
                 .chain(thermal_stress)
                 .chain(border_points)
