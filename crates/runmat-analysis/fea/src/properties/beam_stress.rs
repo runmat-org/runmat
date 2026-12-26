@@ -134,7 +134,7 @@ fn used_sections<'a>(
 
 /// The same warnings before the solve, from the sections the study assigns. `may_share` tells
 /// whether two regions can hold the same edge. Where the study alone doesn't answer that, the
-/// section counts as read.
+/// section counts as read. With several steps a warning names its step, as in the result.
 pub fn undetermined_beam_stresses_of_study(
     realized: &RealizedStudy,
     may_share: &dyn Fn(&str, &str) -> bool,
@@ -181,9 +181,13 @@ pub fn undetermined_beam_stresses_of_study(
             .region
             .is_none_or(|region| may_share(&target.region_id, region))
     };
+    let steps = &realized.sequence.steps;
     let mut found = Vec::new();
-    for step in &realized.sequence.steps {
-        for warning in warnings(step, &beams, &reads) {
+    for step in steps {
+        for mut warning in warnings(step, &beams, &reads) {
+            if steps.len() > 1 {
+                warning = warning.in_step(step.step_id.as_str());
+            }
             if !found.contains(&warning) {
                 found.push(warning);
             }

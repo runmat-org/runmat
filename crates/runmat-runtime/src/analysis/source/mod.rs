@@ -12,6 +12,7 @@ mod semantic_program;
 mod snapshot;
 mod source_index;
 mod workspace;
+pub(in crate::analysis) use admission::root_message;
 pub use query::{
     FeaBrowseOutcome, FeaBrowsePage, FeaBrowseRequest, FeaQueryCursor, FeaQueryDetail,
     FeaQueryError, FeaQueryFilter,

@@ -171,6 +171,16 @@ fn admit_resolved(
     (issues, warnings)
 }
 
+/// A message about a whole study or sweep, which names it. The result of a study writes the
+/// warnings of its run the same way, so that a warning both of them give is the same text.
+pub(in crate::analysis) fn root_message(
+    noun: &str,
+    id: &str,
+    message: impl std::fmt::Display,
+) -> String {
+    format!("{noun} `{id}`: {message}")
+}
+
 fn push(
     program: &CheckedFeaProgram,
     root: &LogicalSourcePath,
@@ -200,7 +210,7 @@ fn push(
     for issue in issues {
         let mut diagnostic = FeaDiagnostic::error(
             issue.code,
-            format!("{noun} `{id}`: {}", issue.display_message()),
+            root_message(noun, id, issue.display_message()),
             FeaDiagnosticPhase::Lowering,
             location.clone(),
         );
@@ -212,7 +222,7 @@ fn push(
     for warning in warnings {
         let mut diagnostic = FeaDiagnostic::error(
             warning.code,
-            format!("{noun} `{id}`: {}", warning.message),
+            root_message(noun, id, &warning.message),
             FeaDiagnosticPhase::Lowering,
             location.clone(),
         );

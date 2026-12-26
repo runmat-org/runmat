@@ -33,6 +33,7 @@ pub fn analysis_document_study_result(
     .map_err(|error| error.to_string())??;
     let field_bindings = project_study_field_bindings(&step_results);
     let (results, result_summary) = project_study_result_views(&step_results)?;
+    let diagnostics = document_diagnostics(&run)?;
     Ok(AnalysisDocumentRunResult {
         assessments: run.assessments.clone(),
         case_assessments: None,
@@ -44,10 +45,41 @@ pub fn analysis_document_study_result(
         result_summary,
         figure_handles: Vec::new(),
         artifact_manifest: None,
-        diagnostics: Vec::new(),
+        diagnostics,
         progress_events,
     })
 }
+
+/// The warnings stored with the run, in the form of `runmat check`: a host lists both together and
+/// drops an entry only if code, severity and message are equal. Information is left out, because
+/// hosts take the first entry as what needs attention. The solver's own codes are left out too:
+/// they reach the host as progress events while it solves.
+fn document_diagnostics(run: &AnalysisStudyRunData) -> Result<Vec<serde_json::Value>, String> {
+    use runmat_analysis_fea::diagnostics::FeaDiagnosticSeverity as Stored;
+    use runmat_analysis_language::FeaDiagnosticSeverity as Checked;
+    let mut entries = Vec::new();
+    for diagnostic in &run.diagnostics {
+        let severity = match diagnostic.severity {
+            Stored::Error => Checked::Error,
+            Stored::Warning => Checked::Warning,
+            Stored::Info => continue,
+        };
+        if diagnostic.code.starts_with("FEA_SOLVER_") {
+            continue;
+        }
+        let severity = serde_json::to_value(severity).map_err(|error| error.to_string())?;
+        let entry = serde_json::json!({
+            "code": diagnostic.code,
+            "severity": severity,
+            "message": source::root_message("study", &run.study_id, &diagnostic.message),
+        });
+        if !entries.contains(&entry) {
+            entries.push(entry);
+        }
+    }
+    Ok(entries)
+}
+
 #[doc(hidden)]
 pub fn project_study_field_bindings(
     step_results: &[(&AnalysisStudyStepRunData, AnalysisResultsData)],

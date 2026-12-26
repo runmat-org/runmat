@@ -241,8 +241,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             solver_mesh_artifact_path.as_deref(),
         )? {
             if several_steps {
-                let step = authored.procedure_step.step_id.as_str();
-                warning.message = format!("Step `{step}`: {}", warning.message);
+                warning = warning.in_step(authored.procedure_step.step_id.as_str());
             }
             beam_stress_warnings.push(warning);
         }
@@ -250,8 +249,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             let of_step = |warning: &FeaDiagnostic| {
                 let mut warning = warning.clone();
                 if several_steps {
-                    let step = authored.procedure_step.step_id.as_str();
-                    warning.message = format!("Step `{step}`: {}", warning.message);
+                    warning = warning.in_step(authored.procedure_step.step_id.as_str());
                 }
                 warning
             };

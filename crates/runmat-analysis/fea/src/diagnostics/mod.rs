@@ -20,6 +20,15 @@ pub struct FeaDiagnostic {
     pub message: String,
 }
 
+impl FeaDiagnostic {
+    /// The same diagnostic with its step named, for a study with several steps.
+    #[must_use]
+    pub fn in_step(mut self, step_id: &str) -> Self {
+        self.message = format!("Step `{step_id}`: {}", self.message);
+        self
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename = "FeaDiagnostic")]
 pub(crate) struct DiagnosticSerialization<'a, T: Serialize> {

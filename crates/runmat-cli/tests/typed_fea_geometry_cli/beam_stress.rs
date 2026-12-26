@@ -101,7 +101,8 @@ fn warning(sections: &[String], quantity: &str) -> Option<String> {
     assert_eq!(stored.len(), checked.len(), "{checked:?} {stored:?}");
     let stored = stored.first().cloned();
     if let Some(stored) = &stored {
-        assert!(checked[0].ends_with(stored), "{checked:?} {stored}");
+        // The document a host shows names the study the same way.
+        assert_eq!(checked[0], format!("study `portal_frame_static`: {stored}"));
     }
     stored
 }
@@ -116,6 +117,26 @@ fn a_bending_stress_without_its_outer_distance_carries_a_warning() {
          outer distance `outer_fiber_z` is 0. The 0 stored for it isn't a result. Give the \
          distance, or use the bending moment."
     );
+}
+
+#[test]
+fn a_warning_names_its_step_in_a_study_with_two_steps() {
+    let lines = "    output s = analysis.static.field.element.beam_bending_stress
+    output t = analysis.again.field.element.beam_bending_stress\n";
+    let project = frame(&[general("member", [50.0, 0.0, 50.0])], lines);
+    let first = "analysis static { structural static {} }";
+    let both = format!("{first}\n    analysis again {{ structural static {{}} }}");
+    edit(&project, false, &[(first, &both)]);
+    let stored = warnings(&json(&project, "run"));
+    assert_eq!(stored.len(), 2, "{stored:?}");
+    assert!(stored[0].starts_with("Step `static`: Output `s`: "));
+    assert!(stored[1].starts_with("Step `again`: Output `t`: "));
+    let checked = warnings(&json(&project, "check"));
+    let named = stored
+        .iter()
+        .map(|stored| format!("study `portal_frame_static`: {stored}"))
+        .collect::<Vec<_>>();
+    assert_eq!(checked, named);
 }
 
 #[test]

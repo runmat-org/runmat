@@ -70,6 +70,7 @@ use super::*;
 
 mod admission_roots;
 mod admission_validation;
+mod document_diagnostics;
 mod impact_histories;
 mod nonlinear_physical;
 mod owned_step_grant;
