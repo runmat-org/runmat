@@ -4,7 +4,7 @@ use super::*;
 use runmat_runtime::analysis::fea_run_admission::FeaRunScope;
 
 pub(super) const NOTICE: &str =
-    "The result is saved. Its use couldn't be recorded with the server.";
+    "The run finished, but its use couldn't be recorded with the server.";
 
 fn request() -> FeaRunRequest {
     let mut request = FeaRunRequest::local(

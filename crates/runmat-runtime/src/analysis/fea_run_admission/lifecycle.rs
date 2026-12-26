@@ -8,8 +8,10 @@ use runmat_simulation_usage::{LedgerError, OperationCount, UsageContext, UsageLe
 use std::sync::{Arc, Mutex};
 mod accounting;
 
-/// What a person reads when a finished run is saved without a record of its use.
-const USE_NOT_RECORDED: &str = "The result is saved. Its use couldn't be recorded with the server.";
+/// What a person reads when a run finished without a record of its use. The caller may still have
+/// to save the result, so the sentence doesn't say that it is saved.
+const USE_NOT_RECORDED: &str =
+    "The run finished, but its use couldn't be recorded with the server.";
 
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "heartbeat.rs"]
@@ -280,7 +282,7 @@ impl RunState {
         checked.and(settled)
     }
 }
-/// Tell the person that a saved result has no complete record of its use. This isn't a language
+/// Tell the person that a finished run has no complete record of its use. This isn't a language
 /// warning: a script that turns warnings into errors must not lose the result here.
 fn report_unrecorded_use(denied: Option<FeaRunDenied>) {
     let cause = denied.map_or_else(
