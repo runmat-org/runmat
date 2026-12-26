@@ -38,13 +38,13 @@ mod upsample;
 mod window_facts;
 mod zplane;
 
+pub use self::awgn::*;
 pub use self::blackman::*;
 pub use self::butter::*;
 pub use self::buttord::*;
 pub use self::cheb2ord::*;
 pub use self::conv::*;
 pub use self::conv2::*;
-pub use self::awgn::*;
 pub use self::correlation::*;
 pub use self::deconv::*;
 pub use self::downsample::*;
