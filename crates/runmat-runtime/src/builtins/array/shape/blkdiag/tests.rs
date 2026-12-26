@@ -715,3 +715,27 @@ fn gpu_complex_inputs_preserve_complex_metadata() {
         assert_eq!(gathered.materialize_f64()[5], (3.0, -4.0));
     });
 }
+
+#[test]
+fn blkdiag_keeps_imaginary_parts_of_complex_sparse_blocks() {
+    let complex = Value::SparseTensor(
+        SparseTensor::new_complex(1, 1, vec![0, 1], vec![0], vec![(0.0, 1.0)]).unwrap(),
+    );
+    let real =
+        Value::SparseTensor(SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![2.0]).unwrap());
+    let Value::SparseTensor(sparse) = call(vec![complex.clone(), real]).expect("blkdiag") else {
+        panic!("expected sparse result");
+    };
+    assert_eq!((sparse.rows, sparse.cols, sparse.nnz()), (2, 2, 2));
+    assert_eq!(sparse.complex_at(0, 0), Some((0.0, 1.0)));
+    assert_eq!(sparse.complex_at(1, 1), Some((2.0, 0.0)));
+
+    let full = Value::ComplexTensor(ComplexTensor::new(vec![(0.0, 3.0)], vec![1, 1]).unwrap());
+    let Value::ComplexTensor(full) = call(vec![complex, full]).expect("blkdiag") else {
+        panic!("expected full complex result");
+    };
+    assert_eq!(
+        full.materialize_f64()[..],
+        [(0.0, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 3.0)]
+    );
+}

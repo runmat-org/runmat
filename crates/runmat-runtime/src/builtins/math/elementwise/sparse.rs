@@ -7,6 +7,9 @@ use crate::builtins::common::random_args::complex_tensor_into_value;
 use crate::builtins::common::tensor;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
+mod complex;
+use complex::{sparse_full_complex, sparse_sparse_complex};
+
 const MAX_SPARSE_FULL_RESULT_ELEMENTS: usize = 10_000_000;
 
 #[derive(Clone, Copy)]
@@ -307,6 +310,9 @@ fn sparse_sparse(
     op: SparseBinaryOp,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
+    if lhs.is_complex() || rhs.is_complex() {
+        return sparse_sparse_complex(lhs, rhs, op, builtin);
+    }
     let dtype = combined_floating_dtype(
         sparse_floating_dtype(lhs.numeric_dtype()),
         sparse_floating_dtype(rhs.numeric_dtype()),
@@ -618,7 +624,19 @@ fn sparse_other(
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     if let Some(complex) = complex_tensor(other, builtin)? {
-        return sparse_complex(sparse, &complex, op, sparse_is_lhs, builtin);
+        return sparse_full_complex(sparse, &complex, false, op, sparse_is_lhs, builtin);
+    }
+    if sparse.is_complex() {
+        if let Some(dense) = dense_tensor(other, builtin)? {
+            let values = dense.materialize_f64().iter().map(|v| (*v, 0.0)).collect();
+            let complex = ComplexTensor::from_f64_values_with_dtype(
+                values,
+                dense.shape().to_vec(),
+                floating_dtype(dense.numeric_dtype()),
+            )
+            .map_err(|err| map_internal_error(builtin, err))?;
+            return sparse_full_complex(sparse, &complex, true, op, sparse_is_lhs, builtin);
+        }
     }
     if let Some(scalar) = scalar_real(other) {
         let dtype =
@@ -911,46 +929,6 @@ fn dense_index_for_sparse_position(dense: &Tensor, row: usize, col: usize) -> us
     dense_row + dense_col * rows
 }
 
-fn sparse_complex(
-    sparse: &SparseTensor,
-    complex: &ComplexTensor,
-    op: SparseBinaryOp,
-    sparse_is_lhs: bool,
-    builtin: &'static str,
-) -> BuiltinResult<Value> {
-    let dtype = combined_floating_dtype(
-        sparse_floating_dtype(sparse.numeric_dtype()),
-        floating_dtype(complex.numeric_dtype()),
-    );
-    let sparse_shape = sparse_shape(sparse);
-    let output_shape = checked_broadcast_shape(
-        &sparse_shape,
-        complex.shape(),
-        builtin,
-        "sparse and complex sizes",
-    )?;
-    checked_len(&output_shape, builtin)?;
-    let plan = BroadcastPlan::new(&sparse_shape, complex.shape()).map_err(|err| {
-        shape_error(
-            builtin,
-            format!("sparse and complex sizes are not compatible: {err}"),
-        )
-    })?;
-    let mut out = vec![(0.0, 0.0); plan.len()];
-    for (out_idx, sparse_idx, complex_idx) in plan.iter() {
-        let sparse_value = sparse_value_by_linear(sparse, sparse_idx);
-        let (cr, ci) = complex.materialize_f64()[complex_idx];
-        out[out_idx] = if sparse_is_lhs {
-            apply_real_complex_op(sparse_value, (cr, ci), op)
-        } else {
-            apply_complex_real_op((cr, ci), sparse_value, op)
-        };
-    }
-    let tensor = ComplexTensor::from_f64_values_with_dtype(out, output_shape, dtype)
-        .map_err(|err| map_internal_error(builtin, err))?;
-    Ok(complex_tensor_into_value(tensor))
-}
-
 fn sparse_value_by_linear(sparse: &SparseTensor, linear: usize) -> f64 {
     if sparse.rows == 0 || sparse.cols == 0 {
         return 0.0;
@@ -965,24 +943,6 @@ fn apply_real_op(lhs: f64, rhs: f64, op: SparseBinaryOp) -> f64 {
         SparseBinaryOp::Add => lhs + rhs,
         SparseBinaryOp::Sub => lhs - rhs,
         SparseBinaryOp::Mul => lhs * rhs,
-    }
-}
-
-fn apply_real_complex_op(lhs: f64, rhs: (f64, f64), op: SparseBinaryOp) -> (f64, f64) {
-    let (rr, ri) = rhs;
-    match op {
-        SparseBinaryOp::Add => (lhs + rr, ri),
-        SparseBinaryOp::Sub => (lhs - rr, -ri),
-        SparseBinaryOp::Mul => (lhs * rr, lhs * ri),
-    }
-}
-
-fn apply_complex_real_op(lhs: (f64, f64), rhs: f64, op: SparseBinaryOp) -> (f64, f64) {
-    let (lr, li) = lhs;
-    match op {
-        SparseBinaryOp::Add => (lr + rhs, li),
-        SparseBinaryOp::Sub => (lr - rhs, li),
-        SparseBinaryOp::Mul => (lr * rhs, li * rhs),
     }
 }
 
