@@ -50,6 +50,9 @@ fn sequence_digest<T: Serialize>(
     hash.update(domain.as_bytes());
     let mut count = 0u64;
     for element in elements {
+        if crate::is_fea_cancelled() {
+            return Err("the property map was cancelled".into());
+        }
         let bytes = encode_contract(element_prefix, domain, &element, ELEMENT_LIMITS)
             .map_err(|error| error.to_string())?;
         hash.update(&(bytes.len() as u64).to_le_bytes());

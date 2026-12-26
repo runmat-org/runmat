@@ -181,6 +181,7 @@ pub async fn execute_prepared_study_locally_with_observers(
             mesh: &meshing.artifact,
         })
         .map_err(protocol)?;
+        stop_if_cancelled()?;
         // Geometry has completed compilation; numerical execution retains its bound
         // mesh and property identities, not the original geometry materialization.
         drop(output);
@@ -202,6 +203,7 @@ pub async fn execute_prepared_study_locally_with_observers(
         let workloads =
             plan_structural_study_with_fields(&compiled, planning, &decoded.initial_fields)
                 .map_err(protocol)?;
+        stop_if_cancelled()?;
         Ok::<_, NativeExecutionError>((compiled, workloads))
     }
     .instrument(assemble_step.clone())
@@ -345,6 +347,7 @@ async fn execute_family_locally(
         },
     )
     .map_err(NativeExecutionError::Protocol)?;
+    stop_if_cancelled()?;
     drop(output);
     crate::machine_capacity::trace_footprint("family study planned");
     drop(_assembling);

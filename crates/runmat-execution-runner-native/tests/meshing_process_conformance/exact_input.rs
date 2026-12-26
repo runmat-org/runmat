@@ -57,6 +57,15 @@ pub(super) fn cancelled_run_stops_meshing() {
     let _guard = runmat_runtime::interrupt::replace_interrupt(Some(run.token()));
     let error = execute_native_dag(1, 1, 1).expect_err("a cancelled run has no mesh");
     assert!(error.to_lowercase().contains("cancelled"), "{error}");
+
+    let directory = tempfile::tempdir().unwrap();
+    let session = NativeProgramSession::new(config(directory.path(), "--exact-dag-child")).unwrap();
+    let executor =
+        NativeExactMeshingExecutor::new(&session, MeshingExecutionPolicy::default()).unwrap();
+    let error = executor
+        .read_verified(Digest::sha256(b"mesh"))
+        .expect_err("a cancelled run reads no mesh");
+    assert!(error.to_string().contains("cancelled"), "{error}");
 }
 
 fn execute_native_dag(

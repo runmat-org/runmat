@@ -171,9 +171,20 @@ pub(super) async fn run(source: &Path) {
         id: "structural_transient".into(),
     };
     let assembly = FeaProgressPhase::ModelAssembly;
-    let (phases, took) = cancel(&signal, root, Some(assembly), Duration::from_secs(5)).await;
+    let (phases, took) = cancel(
+        &signal,
+        root.clone(),
+        Some(assembly),
+        Duration::from_secs(5),
+    )
+    .await;
     assert!(!phases.contains(&FeaProgressPhase::Solve), "{phases:?}");
     assert!(took < Duration::from_secs(20), "input function: {took:?}");
+
+    // That run left its mesh in the cache. Reading it starts no worker, and stops as well.
+    let mesh = FeaProgressPhase::MeshPrep;
+    let (phases, _) = cancel(&signal, root, Some(mesh), Duration::ZERO).await;
+    assert!(!phases.contains(&assembly), "{phases:?}");
 
     // A function of an assessment has a fixed limit; the run keeps its results and says so.
     std::fs::write(

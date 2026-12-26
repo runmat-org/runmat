@@ -33,7 +33,8 @@ impl<'a> CacheControl<'a> {
                     .duration_since(UNIX_EPOCH)
                     .map_or(true, |elapsed| elapsed.as_millis() >= u128::from(deadline))
             });
-        let category = if self.session.is_cancelled() {
+        let cancelled = self.session.is_cancelled() || runmat_runtime::interrupt::is_cancelled();
+        let category = if cancelled {
             MeshingFailureCategory::Cancelled
         } else if expired {
             MeshingFailureCategory::TimeBudgetExceeded

@@ -237,3 +237,22 @@ fn property_identity_of_a_current_sensor_sized_map_needs_no_mesh_sized_buffer() 
         "the streamed identity covers every element"
     );
 }
+
+#[test]
+fn a_cancelled_run_stops_between_the_elements_of_a_digest() {
+    let cancellation = crate::progress::FeaCancellationToken::new();
+    let _context =
+        crate::progress::replace_fea_progress_context(crate::progress::FeaProgressContext {
+            cancellation: cancellation.clone(),
+            ..Default::default()
+        });
+    let mut read = 0_u32;
+    let elements = (0..10_u32).inspect(|element| {
+        read = element + 1;
+        if *element == 3 {
+            cancellation.cancel();
+        }
+    });
+    assert!(sequence_digest(b"test", "test", elements).is_err());
+    assert_eq!(read, 4);
+}

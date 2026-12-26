@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use runmat_execution::{CancellationReason, ProgramRevision};
 use runmat_execution_artifact::cache::{CacheExport, CacheImport};
-use runmat_execution_artifact::{ArtifactResult, LogicalObject};
+use runmat_execution_artifact::{ArtifactError, ArtifactResult, LogicalObject};
 use runmat_execution_runner::AttemptSuccess;
 use runmat_meshing_core::{CanonicalMeshingContract, MeshingProgress, StableDigest};
 use runmat_meshing_execution::{
@@ -251,6 +251,14 @@ impl NativeExactMeshingExecutor<'_> {
     }
 }
 
+/// A mesh from the cache needs no worker: a cancelled run stops between its objects.
+fn stop_if_cancelled() -> ArtifactResult<()> {
+    if runmat_runtime::interrupt::is_cancelled() {
+        return Err(ArtifactError::Invalid("the run was cancelled".into()));
+    }
+    Ok(())
+}
+
 impl CacheImport for NativeExactMeshingExecutor<'_> {
     fn read_verified_bounded_with_admission(
         &self,
@@ -258,6 +266,7 @@ impl CacheImport for NativeExactMeshingExecutor<'_> {
         maximum_bytes: u64,
         admit: &mut dyn FnMut(u64) -> runmat_execution_artifact::ArtifactResult<()>,
     ) -> runmat_execution_artifact::ArtifactResult<Option<Vec<u8>>> {
+        stop_if_cancelled()?;
         self.session
             .object_store()
             .read_verified_bounded_with_admission(digest, maximum_bytes, admit)
@@ -267,11 +276,13 @@ impl CacheImport for NativeExactMeshingExecutor<'_> {
         digest: runmat_execution::Digest,
         maximum_bytes: u64,
     ) -> runmat_execution_artifact::ArtifactResult<Option<Vec<u8>>> {
+        stop_if_cancelled()?;
         self.session
             .object_store()
             .read_verified_bounded(digest, maximum_bytes)
     }
     fn read_verified(&self, digest: runmat_execution::Digest) -> ArtifactResult<Option<Vec<u8>>> {
+        stop_if_cancelled()?;
         self.session.object_store().read_verified(digest)
     }
 }

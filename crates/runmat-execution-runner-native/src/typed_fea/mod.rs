@@ -23,6 +23,7 @@ mod prepared_validation;
 mod duration;
 mod time_limit;
 pub use duration::execute_checked_fea_locally_with_timing;
+mod cancel;
 pub use time_limit::{RunTimeLimit, RunTimeLimitReached};
 mod planning;
 use execution::execute_prepared_with_source;
@@ -305,7 +306,9 @@ pub async fn execute_checked_fea_locally(
     use tracing::Instrument;
     let study = trace::study_span(&source.physical_path().display().to_string());
     time_limit::supervise(options, |options| {
-        execute_checked_fea_in_study_span(source, options, &study).instrument(study.clone())
+        cancel::observe_interrupt(
+            execute_checked_fea_in_study_span(source, options, &study).instrument(study.clone()),
+        )
     })
     .await
 }
