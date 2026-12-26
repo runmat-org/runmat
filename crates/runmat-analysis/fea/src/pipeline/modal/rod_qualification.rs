@@ -578,7 +578,9 @@ fn solid_rod_modes_qualify_on_the_backward_error_and_publish_both_measures() {
     };
     let refused = refused.to_string();
     assert!(
-        refused.contains("did not qualify"),
+        refused.contains(
+            "0 of the 8 natural frequencies the search took reached the study's accuracy"
+        ),
         "a relative residual of 1e-16 is below double precision: {refused}"
     );
 }
