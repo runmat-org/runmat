@@ -986,7 +986,7 @@ fn to_u64(value: i64) -> TransportResult<u64> {
 }
 
 /// The answer to a request about an artifact of `size` bytes.
-async fn stored<T, E: serde::Serialize>(
+async fn stored<T, E: serde::Serialize + std::fmt::Debug>(
     answer: Result<T, public_api::Error<E>>,
     size: u64,
 ) -> TransportResult<T> {
@@ -998,7 +998,7 @@ async fn stored<T, E: serde::Serialize>(
     }
 }
 
-async fn answered<T, E: serde::Serialize>(
+async fn answered<T, E: serde::Serialize + std::fmt::Debug>(
     answer: Result<T, public_api::Error<E>>,
 ) -> TransportResult<T> {
     let error = match answer {
