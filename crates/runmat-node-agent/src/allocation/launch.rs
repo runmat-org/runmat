@@ -307,6 +307,8 @@ impl AllocationProcesses {
         let receipt_directory = sandbox.root.join("clock-receipts");
         std::fs::create_dir(&request_directory)?;
         std::fs::create_dir(&receipt_directory)?;
+        let signal_directory = sandbox.root.join("node-signals");
+        std::fs::create_dir(&signal_directory)?;
         command.environment_policy =
             EnvironmentPolicy::Allow(EnvironmentAllowlist::platform_runtime());
         // This exact private mode remains the sole process argument. Lease
@@ -371,6 +373,10 @@ impl AllocationProcesses {
                 receipt_directory.to_string_lossy().into_owned(),
             ),
             (
+                "RUNMAT_EXECUTION_NODE_SIGNAL_DIRECTORY",
+                signal_directory.to_string_lossy().into_owned(),
+            ),
+            (
                 "RUNMAT_EXECUTION_RUN_END_UNIX_MILLIS",
                 run_end_millis(
                     first_start,
@@ -420,6 +426,7 @@ impl AllocationProcesses {
             clock_domain_nonce,
             request_directory,
             receipt_directory,
+            signal_directory,
         };
         self.spawn(
             allocation,

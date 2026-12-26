@@ -55,6 +55,8 @@ impl ClockControl {
             let receipt_directory = root.join(format!("clock-receipt-{fence}"));
             std::fs::create_dir(&request_directory).unwrap();
             std::fs::create_dir(&receipt_directory).unwrap();
+            let signal_directory = root.join(format!("node-signal-{fence}"));
+            std::fs::create_dir(&signal_directory).unwrap();
             parents.insert(
                 fence,
                 super::super::config::DriverClockParent {
@@ -64,6 +66,7 @@ impl ClockControl {
                     node_fingerprint: signer.fingerprint(),
                     request_directory,
                     receipt_directory,
+                    signal_directory: Some(signal_directory),
                 },
             );
         }
@@ -161,12 +164,21 @@ impl ClockControl {
                 std::fs::remove_file(entry.path()).unwrap();
             }
         }
+        // Like the node agent between two heartbeats, look for demands only after a signal.
+        let signalled = self.parents.values().any(|parent| {
+            let directory = parent.signal_directory.as_ref().unwrap();
+            std::fs::remove_file(directory.join("clock-end")).is_ok()
+        });
         let demands = {
             let state = self.state.lock().unwrap();
+            assert!(
+                !signalled || !state.demands.is_empty(),
+                "nothing is demanded"
+            );
             state
                 .demands
                 .iter()
-                .filter(|(id, _)| !state.ends.contains_key(*id))
+                .filter(|(id, _)| signalled && !state.ends.contains_key(*id))
                 .map(|(id, demand)| (*id, demand.clone()))
                 .collect::<Vec<_>>()
         };

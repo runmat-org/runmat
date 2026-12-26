@@ -1,23 +1,25 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use runmat_execution::security::{EndpointIdentitySigner, WorkerTreeRetirementEvidenceV1};
 use runmat_execution_transport_native::control::{
-    AllocationRole, NodeAllocation, NodeControlPlane, NodeHeartbeat, NodeInventory,
-    ReconnectBackoff, RelayTicketFolder, RELAY_TICKET_FOLDER,
+    AllocationRole, ClockNodeHeartbeatResponseV1, NodeAllocation, NodeControlPlane, NodeHeartbeat,
+    NodeInventory, ReconnectBackoff, RelayTicketFolder, RELAY_TICKET_FOLDER,
 };
-use runmat_execution_transport_native::TransportError;
+use runmat_execution_transport_native::{TransportError, TransportResult};
 use runmat_process_host::ProcessSpawnEvidence;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 use super::clock_observer::{
     acknowledge as acknowledge_clocks, acknowledge_release_confirms, observe_ends, observe_starts,
-    pending_ends, pending_release_confirms, pending_starts,
+    pending_ends, pending_release_confirms, pending_starts, DRIVER_FIRST,
 };
 use super::driver_watch::{self, UnresponsiveDriver};
 use super::relay_tickets::RelayTickets;
 use super::retirement::{self, PendingRetirementRecord};
+use super::signal;
 use crate::allocation::{
     fitting, forget_earlier_runs, prepare as prepare_sandbox, prepare_endpoint_identity,
     retired_encrypted_receipts, validate_active, validate_offer, AllocationLaunchContext,
@@ -50,7 +52,9 @@ pub struct NodeAgentService {
     /// The last fault reported for each allocation, so that a lasting one is logged once.
     faults: BTreeMap<String, String>,
     relay_tickets: RelayTickets,
-    /// Of the last heartbeat; collecting it takes too long for the clock's loop.
+    /// Accepted allocations whose start data the server does not give out yet, and since when.
+    awaited_starts: BTreeMap<String, Instant>,
+    /// The inventory of the last full round.
     inventory: Option<NodeInventory>,
     /// Live process-generation observation domain; never restored from disk.
     clock_domain_nonce: [u8; 16],
@@ -125,6 +129,7 @@ impl NodeAgentService {
             refused_releases: BTreeMap::new(),
             faults: BTreeMap::new(),
             relay_tickets: RelayTickets::default(),
+            awaited_starts: BTreeMap::new(),
             inventory: None,
             clock_domain_nonce: loop {
                 let nonce: [u8; 16] = rand::random();
@@ -159,8 +164,14 @@ impl NodeAgentService {
     async fn serve(&mut self, mut shutdown: tokio::sync::watch::Receiver<bool>) -> AgentResult<()> {
         let mut heartbeat_tick = tokio::time::interval(self.config.heartbeat_interval);
         heartbeat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut resource_tick = tokio::time::interval(std::time::Duration::from_millis(500));
+        let mut resource_tick = tokio::time::interval(Duration::from_millis(500));
         resource_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut driver_tick = tokio::time::interval(DRIVER_TICK);
+        driver_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut server_answers = false;
+        let mut next_signal = Instant::now();
+        // The clock of the running processes goes on while the server answers this one.
+        let mut clock_round: Option<ClockRound> = None;
         let mut reconnect = reconnect_backoff(&self.config)?;
         loop {
             tokio::select! {
@@ -170,26 +181,68 @@ impl NodeAgentService {
                         break;
                     }
                 }
-                _ = heartbeat_tick.tick() => {
+                _ = heartbeat_tick.tick(), if clock_round.is_none() => {
                     if !self.earlier_runs_ended && !self.end_earlier_runs().await? {
                         continue;
                     }
                     match self.reconcile_once().await {
-                        Ok(()) => reconnect.reset(),
+                        Ok(()) => {
+                            server_answers = true;
+                            reconnect.reset();
+                            if self.awaits_start() {
+                                heartbeat_tick
+                                    .reset_after(START_RETRY.min(self.config.heartbeat_interval));
+                            }
+                        }
                         Err(AgentError::Transport(_)) => {
                             // Wait without holding up the clock of the running processes.
+                            server_answers = false;
                             heartbeat_tick.reset_after(reconnect.next_delay());
                         }
                         Err(error) => return Err(error),
                     }
                     self.report_ended_drivers();
                 }
-                _ = resource_tick.tick() => {
-                    let refused = observe_starts(&self.config.state_directory, &self.credential, &self.processes.driver_clock_scopes())?;
+                _ = driver_tick.tick(), if self.processes.active_count() > 0 => {
+                    let drivers = self.processes.driver_clock_scopes();
+                    let refused = observe_starts(&self.config.state_directory, &self.credential, &drivers)?;
                     for (allocation_id, error) in refused {
                         self.report_fault(&allocation_id, "its clock request was refused", &error);
                     }
                     self.answer_ticket_requests();
+                    // While the server is silent, the heartbeat alone finds out when it is back.
+                    if !server_answers
+                        || clock_round.is_some()
+                        || Instant::now() < next_signal
+                    {
+                        continue;
+                    }
+                    let signals = signal::take(&drivers);
+                    if signals.workers {
+                        // The full round looks for the ends of observations as well.
+                        next_signal = Instant::now() + FULL_ROUND_PAUSE;
+                        heartbeat_tick.reset_immediately();
+                    } else if signals.clock_end {
+                        next_signal = Instant::now() + CLOCK_ROUND_PAUSE;
+                        clock_round = Some(self.start_clock_round(false)?);
+                    }
+                }
+                answer = answer_of(&mut clock_round) => {
+                    let sent_ends = clock_round.take().is_some_and(|round| round.sends_ends);
+                    match self.finish_clock_round(answer, sent_ends) {
+                        Ok(AfterClockRound::Nothing) => {}
+                        Ok(AfterClockRound::SendEnds) => {
+                            clock_round = Some(self.start_clock_round(true)?);
+                        }
+                        Ok(AfterClockRound::FullRound) => heartbeat_tick.reset_immediately(),
+                        Err(AgentError::Transport(_)) => {
+                            server_answers = false;
+                            heartbeat_tick.reset_after(reconnect.next_delay());
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+                _ = resource_tick.tick() => {
                     self.end_overdue().await?;
                     self.end_unresponsive_drivers().await;
                     self.report_ended_drivers();
@@ -421,20 +474,64 @@ impl NodeAgentService {
         failure.map_or(Ok(()), Err)
     }
 
-    pub async fn reconcile_once(&mut self) -> AgentResult<()> {
-        let inventory = inventory::collect(self.config.trust_tier)?;
-        self.inventory = Some(inventory.clone());
-        let heartbeat = self.heartbeat(inventory.clone())?;
-        let clock_response = self
-            .control
-            .clock_heartbeat(
-                heartbeat.clone(),
-                pending_starts(&self.config.state_directory)?,
-                pending_ends(&self.config.state_directory)?,
-                pending_release_confirms(&self.config.state_directory)?,
-            )
-            .await?;
-        let status = clock_response.node;
+    /// Whether the server is expected to give out the start data of an allocation soon.
+    fn awaits_start(&self) -> bool {
+        self.awaited_starts
+            .iter()
+            .any(|(id, since)| !self.processes.contains(id) && since.elapsed() < START_EXPECTED)
+    }
+
+    /// Ask the server for the ends of clock observations that it demands, and send those that are
+    /// signed. Allocations are left to the full round.
+    fn start_clock_round(&self, sends_ends: bool) -> AgentResult<ClockRound> {
+        let inventory = match &self.inventory {
+            Some(inventory) => inventory.clone(),
+            None => inventory::collect(self.config.trust_tier)?,
+        };
+        let heartbeat = self.heartbeat(inventory)?;
+        let ends = pending_ends(&self.config.state_directory)?;
+        let control = Arc::clone(&self.control);
+        let answer = tokio::spawn(async move {
+            control
+                .clock_heartbeat(heartbeat, Vec::new(), ends, Vec::new())
+                .await
+        });
+        Ok(ClockRound { answer, sends_ends })
+    }
+
+    fn finish_clock_round(
+        &mut self,
+        answer: TransportResult<ClockNodeHeartbeatResponseV1>,
+        sent_ends: bool,
+    ) -> AgentResult<AfterClockRound> {
+        let answer = answer?;
+        self.accept_clock_answer(&answer)?;
+        if !matches!(answer.node.state.as_str(), "active" | "draining") {
+            return Ok(AfterClockRound::FullRound);
+        }
+        self.sign_demanded_ends(&answer)?;
+        // Demands that come with the answer to the ends have a signal of their own.
+        if answer.demands.is_empty() || sent_ends {
+            return Ok(AfterClockRound::Nothing);
+        }
+        Ok(AfterClockRound::SendEnds)
+    }
+
+    fn sign_demanded_ends(&self, answer: &ClockNodeHeartbeatResponseV1) -> AgentResult<()> {
+        observe_ends(
+            &self.config.state_directory,
+            &self.credential,
+            self.clock_domain_nonce,
+            &answer.demands,
+        )
+    }
+
+    /// Take over what the server has confirmed.
+    fn accept_clock_answer(
+        &mut self,
+        clock_response: &ClockNodeHeartbeatResponseV1,
+    ) -> AgentResult<()> {
+        let status = &clock_response.node;
         if status.credential_epoch != self.credential.credential_epoch {
             return Err(TransportError::StaleAuthority.into());
         }
@@ -451,6 +548,24 @@ impl NodeAgentService {
             self.credential.lease_epoch = status.lease_epoch;
             self.store.store(&self.credential)?;
         }
+        Ok(())
+    }
+
+    pub async fn reconcile_once(&mut self) -> AgentResult<()> {
+        let inventory = inventory::collect(self.config.trust_tier)?;
+        self.inventory = Some(inventory.clone());
+        let heartbeat = self.heartbeat(inventory.clone())?;
+        let mut clock_response = self
+            .control
+            .clock_heartbeat(
+                heartbeat.clone(),
+                pending_starts(&self.config.state_directory, DRIVER_FIRST)?,
+                pending_ends(&self.config.state_directory)?,
+                pending_release_confirms(&self.config.state_directory, DRIVER_FIRST)?,
+            )
+            .await?;
+        self.accept_clock_answer(&clock_response)?;
+        let status = &clock_response.node;
         if status.state == "draining" {
             self.drain.begin();
         } else if status.state != "active" {
@@ -460,16 +575,25 @@ impl NodeAgentService {
                 status.state
             )));
         }
-        observe_ends(
-            &self.config.state_directory,
-            &self.credential,
-            self.clock_domain_nonce,
-            &clock_response.demands,
-        )?;
+        self.sign_demanded_ends(&clock_response)?;
+        if !clock_response.demands.is_empty() {
+            // The driver waits for the signed ends, so they do not wait for the next heartbeat.
+            clock_response = self
+                .control
+                .clock_heartbeat(
+                    heartbeat.clone(),
+                    Vec::new(),
+                    pending_ends(&self.config.state_directory)?,
+                    Vec::new(),
+                )
+                .await?;
+            self.accept_clock_answer(&clock_response)?;
+        }
         let allocations = self.control.allocations(&heartbeat).await?;
         self.processes.forget_starts(&allocations)?;
         let listed = |id: &str| allocations.iter().any(|lease| lease.id == id);
         self.uncertain_starts.retain(|id| listed(id));
+        self.awaited_starts.retain(|id, _| listed(id));
         self.faults
             .retain(|id, _| self.processes.contains(id) || listed(id));
         // A certified release ACK does not make a stale desired snapshot safe
@@ -684,6 +808,7 @@ impl NodeAgentService {
                 if concerns_the_node(&error) {
                     return Err(error);
                 }
+                self.awaited_starts.remove(&allocation.id);
                 self.report_fault(&allocation.id, "it was not started", &error);
                 if spawn_evidence.is_unverified() {
                     // Something of it may be running, so it is neither returned nor started again.
@@ -706,6 +831,8 @@ impl NodeAgentService {
                 }
                 self.report_fault(&allocation.id, "it was not accepted", &error);
                 self.give_back(&heartbeat, allocation, &error).await?;
+            } else {
+                self.await_start(allocation);
             }
         }
         Ok(())
@@ -744,6 +871,12 @@ impl NodeAgentService {
         }
     }
 
+    fn await_start(&mut self, allocation: &NodeAllocation) {
+        self.awaited_starts
+            .entry(allocation.id.clone())
+            .or_insert_with(Instant::now);
+    }
+
     /// Start the process of one active allocation.
     async fn launch(
         &mut self,
@@ -759,7 +892,10 @@ impl NodeAgentService {
             AllocationRole::Driver => {
                 let bootstrap = match self.control.driver_bootstrap(heartbeat, allocation).await {
                     Ok(bootstrap) => bootstrap,
-                    Err(TransportError::NotReady) => return Ok(()),
+                    Err(TransportError::NotReady) => {
+                        self.await_start(allocation);
+                        return Ok(());
+                    }
                     Err(error) => return Err(error.into()),
                 };
                 validate_driver_bootstrap(&self.credential, allocation, &bootstrap, now_millis)?;
@@ -796,7 +932,10 @@ impl NodeAgentService {
                 }
                 let bootstrap = match self.control.worker_bootstrap(heartbeat, allocation).await {
                     Ok(bootstrap) => bootstrap,
-                    Err(TransportError::NotReady) => return Ok(()),
+                    Err(TransportError::NotReady) => {
+                        self.await_start(allocation);
+                        return Ok(());
+                    }
                     Err(error) => return Err(error.into()),
                 };
                 validate_worker_bootstrap(&self.credential, allocation, &bootstrap, now_millis)?;
@@ -1062,7 +1201,7 @@ impl NodeAgentService {
     async fn shutdown(&mut self) -> AgentResult<()> {
         let deadline = tokio::time::Instant::now() + self.config.drain_timeout;
         while self.processes.active_count() > 0 && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
             self.end_overdue().await?;
         }
         self.terminate_all().await?;
@@ -1077,6 +1216,31 @@ fn reconnect_backoff(config: &AgentConfig) -> AgentResult<ReconnectBackoff> {
         .heartbeat_ttl
         .saturating_sub(config.heartbeat_interval);
     Ok(ReconnectBackoff::new(config.heartbeat_interval, longest)?)
+}
+
+/// A heartbeat for the clock observations alone. The service goes on while the server answers.
+struct ClockRound {
+    answer: tokio::task::JoinHandle<TransportResult<ClockNodeHeartbeatResponseV1>>,
+    /// Whether this is the second heartbeat of the round, with the ends that the first demanded.
+    sends_ends: bool,
+}
+
+enum AfterClockRound {
+    Nothing,
+    SendEnds,
+    FullRound,
+}
+
+/// The answer to the round under way. Without one this waits forever.
+async fn answer_of(
+    round: &mut Option<ClockRound>,
+) -> TransportResult<ClockNodeHeartbeatResponseV1> {
+    match round {
+        Some(round) => (&mut round.answer)
+            .await
+            .unwrap_or_else(|error| Err(TransportError::Unavailable(error.to_string()))),
+        None => std::future::pending().await,
+    }
 }
 
 /// Whether an error met at one allocation affects all: the server did not answer or no longer
@@ -1131,6 +1295,18 @@ fn cleanup_retired_attempt_journal(
 /// How often the release of an allocation that the server does not list any more is tried. An
 /// error of the server can pass, so the first refusal does not count as its answer.
 const MAXIMUM_REFUSED_RELEASES: u32 = 5;
+
+/// How often the clock requests and signals of the drivers are looked at.
+const DRIVER_TICK: Duration = Duration::from_millis(100);
+
+/// The least time from a round that a driver asked for to the next one, for the whole node.
+const CLOCK_ROUND_PAUSE: Duration = Duration::from_millis(250);
+const FULL_ROUND_PAUSE: Duration = Duration::from_secs(1);
+
+/// How soon the server is asked again for the start data of an accepted allocation, and how long
+/// it is expected to have it soon. After that the normal heartbeat asks.
+const START_RETRY: Duration = Duration::from_secs(1);
+const START_EXPECTED: Duration = Duration::from_secs(60);
 
 /// The workers this node has started, so that none is started twice.
 const LAUNCH_LEDGER: &str = "launched-worker-leases.json";

@@ -3,6 +3,7 @@
 
 use std::io::Read as _;
 use std::path::Path;
+use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use runmat_execution::security::{
@@ -17,22 +18,49 @@ use crate::enrollment::{decode_secret, NodeCredential};
 use crate::{own_state, AgentError, AgentResult};
 use runmat_execution_transport_native::control::{ClockNodeDemandV1, MAX_CLOCK_HEARTBEAT_ITEMS};
 
-pub(super) fn pending_starts(state_directory: &Path) -> AgentResult<Vec<NodeClockStartV1>> {
+/// The driver sends each start and releases each end itself. If the node agent sent the same record
+/// at the same moment, the server would refuse one of the two. So the node agent waits this long.
+pub(super) const DRIVER_FIRST: Duration = Duration::from_secs(5);
+
+/// The signed starts that are at least `minimum_age` old.
+pub(super) fn pending_starts(
+    state_directory: &Path,
+    minimum_age: Duration,
+) -> AgentResult<Vec<NodeClockStartV1>> {
     let directory = state_directory.join("clock-observations");
-    own_state(&directory, pending::<NodeClockStartV1>(&directory))
+    own_state(
+        &directory,
+        pending::<NodeClockStartV1>(&directory, minimum_age),
+    )
 }
 
 pub(super) fn pending_ends(state_directory: &Path) -> AgentResult<Vec<NodeClockEndV1>> {
     let directory = state_directory.join("clock-ends");
-    own_state(&directory, pending::<NodeClockEndV1>(&directory))
+    own_state(
+        &directory,
+        pending::<NodeClockEndV1>(&directory, Duration::ZERO),
+    )
 }
 
-pub(super) fn pending_release_confirms(state_directory: &Path) -> AgentResult<Vec<[u8; 16]>> {
+/// The confirmed ends that were signed at least `minimum_age` ago.
+pub(super) fn pending_release_confirms(
+    state_directory: &Path,
+    minimum_age: Duration,
+) -> AgentResult<Vec<[u8; 16]>> {
     let directory = state_directory.join("clock-ends");
-    own_state(&directory, release_confirms(&directory))
+    own_state(&directory, release_confirms(&directory, minimum_age))
 }
 
-fn release_confirms(directory: &Path) -> AgentResult<Vec<[u8; 16]>> {
+fn has_age(path: &Path, minimum_age: Duration) -> bool {
+    // A system clock that was set back must not hold a record back for good.
+    std::fs::symlink_metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .map_or(true, |modified| {
+            modified.elapsed().map_or(true, |age| age >= minimum_age)
+        })
+}
+
+fn release_confirms(directory: &Path, minimum_age: Duration) -> AgentResult<Vec<[u8; 16]>> {
     std::fs::create_dir_all(directory)?;
     let mut files = std::fs::read_dir(directory)?
         .map(|entry| entry.map(|value| value.path()))
@@ -44,6 +72,7 @@ fn release_confirms(directory: &Path) -> AgentResult<Vec<[u8; 16]>> {
             path.extension()
                 .is_some_and(|extension| extension == "confirmed")
         })
+        .filter(|path| has_age(path, minimum_age))
         .take(MAX_CLOCK_HEARTBEAT_ITEMS)
         .map(|path| {
             if !std::fs::symlink_metadata(&path)?.file_type().is_file() {
@@ -63,7 +92,10 @@ fn release_confirms(directory: &Path) -> AgentResult<Vec<[u8; 16]>> {
         .collect()
 }
 
-fn pending<T: serde::de::DeserializeOwned>(directory: &Path) -> AgentResult<Vec<T>> {
+fn pending<T: serde::de::DeserializeOwned>(
+    directory: &Path,
+    minimum_age: Duration,
+) -> AgentResult<Vec<T>> {
     std::fs::create_dir_all(directory)?;
     let mut files = std::fs::read_dir(directory)?
         .map(|entry| entry.map(|value| value.path()))
@@ -95,6 +127,7 @@ fn pending<T: serde::de::DeserializeOwned>(directory: &Path) -> AgentResult<Vec<
     });
     files
         .into_iter()
+        .filter(|path| has_age(path, minimum_age))
         .take(MAX_CLOCK_HEARTBEAT_ITEMS)
         .map(|path| {
             if path.extension().is_none_or(|extension| extension != "json") {
@@ -184,6 +217,9 @@ pub(super) fn observe_ends(
         {
             return Err(reject("clock demand differs from live original node owner"));
         }
+        // The demand carries the start, so the server has it. It must not be sent again once the
+        // end is signed: the server refuses the start of an observation that was released.
+        acknowledge(state_directory, &[start.owner.observation_id], &[])?;
         let destination = directory.join(format!(
             "{}.json",
             URL_SAFE_NO_PAD.encode(start.owner.observation_id)

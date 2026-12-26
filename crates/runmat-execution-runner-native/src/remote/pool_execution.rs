@@ -350,7 +350,13 @@ pub(super) async fn execute(
     )
     .await?
     {
-        StartupWait::Completed(Ok(worker_pool), false) => worker_pool,
+        StartupWait::Completed(Ok(worker_pool), false) => {
+            // The workers may be placed on the machine of this driver.
+            if let Some(parent) = &clock_parent {
+                parent.signal(super::config::NodeSignal::Workers);
+            }
+            worker_pool
+        }
         StartupWait::Completed(Ok(worker_pool), true) => {
             return super::pool_allocation::finalize(
                 control,
@@ -822,7 +828,12 @@ pub(super) async fn execute_with_allocated_workers(
                             let _ = reply.send(result);
                         }
                         super::clock_observer::ClockCommand::End { start, respond } => {
-                            let result = super::clock_observer::observe_end(control, authority, &start).await;
+                            let result = super::clock_observer::observe_end(
+                                control,
+                                authority,
+                                clock_parent.as_ref().expect("clock branch is enabled"),
+                                &start,
+                            ).await;
                             let _ = respond.send(result);
                         }
                     }

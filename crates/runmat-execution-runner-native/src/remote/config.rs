@@ -34,9 +34,32 @@ pub(super) struct DriverClockParent {
     pub(super) node_fingerprint: String,
     pub(super) request_directory: PathBuf,
     pub(super) receipt_directory: PathBuf,
+    /// Where the node agent looks for signals, if it does.
+    pub(super) signal_directory: Option<PathBuf>,
+}
+
+/// What the server has for the node agent of this driver.
+#[derive(Clone, Copy)]
+pub(super) enum NodeSignal {
+    ClockEnd,
+    Workers,
 }
 
 impl DriverClockParent {
+    /// Let the node agent ask the server now. Otherwise it asks with its next heartbeat.
+    pub(super) fn signal(&self, signal: NodeSignal) {
+        let Some(directory) = &self.signal_directory else {
+            return;
+        };
+        let name = match signal {
+            NodeSignal::ClockEnd => "clock-end",
+            NodeSignal::Workers => "workers",
+        };
+        if let Err(error) = std::fs::write(directory.join(name), b"") {
+            eprintln!("the node agent could not be told to ask the server now: {error}");
+        }
+    }
+
     pub(super) async fn begin(
         &self,
         authority: &DriverAuthority,
@@ -215,6 +238,10 @@ impl RemoteDriverConfig {
                 node_fingerprint: required("RUNMAT_EXECUTION_PARENT_NODE_FINGERPRINT")?,
                 request_directory: absolute_directory("RUNMAT_EXECUTION_CLOCK_REQUEST_DIRECTORY")?,
                 receipt_directory: absolute_directory("RUNMAT_EXECUTION_CLOCK_RECEIPT_DIRECTORY")?,
+                // An earlier node agent does not look for signals.
+                signal_directory: std::env::var_os("RUNMAT_EXECUTION_NODE_SIGNAL_DIRECTORY")
+                    .map(|_| absolute_directory("RUNMAT_EXECUTION_NODE_SIGNAL_DIRECTORY"))
+                    .transpose()?,
             }),
         })
     }

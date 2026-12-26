@@ -10,6 +10,7 @@ use runmat_execution_transport_native::control::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+use super::config::{DriverClockParent, NodeSignal};
 use crate::{NativeExecutionError, NativeExecutionResult};
 
 /// One typed orchestration scope for every replayable remote admission route.
@@ -156,6 +157,7 @@ const _: () = assert!(std::mem::size_of::<ClockCommand>() <= 3 * std::mem::size_
 pub(super) async fn observe_end(
     control: &dyn DriverControlPlane,
     authority: &DriverAuthority,
+    parent: &DriverClockParent,
     start: &NodeClockStartV1,
 ) -> NativeExecutionResult<NodeClockEndV1> {
     let fresh_challenge: [u8; 16] = loop {
@@ -202,6 +204,7 @@ pub(super) async fn observe_end(
         return Ok(end);
     }
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
+    let mut signalled: Option<tokio::time::Instant> = None;
     loop {
         if tokio::time::Instant::now() >= deadline {
             return Err(protocol(
@@ -246,6 +249,12 @@ pub(super) async fn observe_end(
                 ));
             }
             return Ok(end);
+        }
+        // The server has the demand now. The signal is repeated in case the node agent could not
+        // reach the server.
+        if signalled.is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(2)) {
+            parent.signal(NodeSignal::ClockEnd);
+            signalled = Some(tokio::time::Instant::now());
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }

@@ -27,6 +27,8 @@ pub struct DriverClockScope {
     pub clock_domain_nonce: [u8; 16],
     pub request_directory: PathBuf,
     pub receipt_directory: PathBuf,
+    /// Here the driver says that the server has something for this node.
+    pub signal_directory: PathBuf,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]

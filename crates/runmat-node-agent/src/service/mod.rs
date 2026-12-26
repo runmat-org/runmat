@@ -6,6 +6,7 @@ mod loop_;
 mod relay_tickets;
 mod retirement;
 mod shutdown;
+mod signal;
 
 pub use control::HttpNodeControlPlane;
 pub use heartbeat::heartbeat_for;

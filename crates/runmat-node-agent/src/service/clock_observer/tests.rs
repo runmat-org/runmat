@@ -28,6 +28,7 @@ fn original_node_owner_durably_starts_ends_and_confirms_one_observation() {
         clock_domain_nonce: [32; 16],
         request_directory: requests,
         receipt_directory: replies,
+        signal_directory: root.path().join("driver-signals"),
     };
     let observation_id = [42; 16];
     let encoded = URL_SAFE_NO_PAD.encode(observation_id);
@@ -49,7 +50,10 @@ fn original_node_owner_durably_starts_ends_and_confirms_one_observation() {
         .join("clock-observations")
         .join(format!("{encoded}.json"));
     let retained_bytes = std::fs::read(&retained_file).unwrap();
-    let [start] = pending_starts(root.path()).unwrap().try_into().unwrap();
+    let [start] = pending_starts(root.path(), Duration::ZERO)
+        .unwrap()
+        .try_into()
+        .unwrap();
     trust_policy(&credential)
         .verify_node_clock_start(&start, &credential.identity_fingerprint)
         .unwrap();
@@ -79,7 +83,9 @@ fn original_node_owner_durably_starts_ends_and_confirms_one_observation() {
     observe_starts(root.path(), &credential, std::slice::from_ref(&scope)).unwrap();
 
     acknowledge(root.path(), &[observation_id], &[]).unwrap();
-    assert!(pending_starts(root.path()).unwrap().is_empty());
+    assert!(pending_starts(root.path(), Duration::ZERO)
+        .unwrap()
+        .is_empty());
     assert!(!retained_file.exists());
     let demand = ClockNodeDemandV1 {
         start_receipt: start.clone(),
@@ -119,7 +125,7 @@ fn original_node_owner_durably_starts_ends_and_confirms_one_observation() {
     acknowledge(root.path(), &[], &[observation_id]).unwrap();
     assert!(pending_ends(root.path()).unwrap().is_empty());
     assert_eq!(
-        pending_release_confirms(root.path()).unwrap(),
+        pending_release_confirms(root.path(), Duration::ZERO).unwrap(),
         vec![observation_id]
     );
     observe_ends(
@@ -130,10 +136,12 @@ fn original_node_owner_durably_starts_ends_and_confirms_one_observation() {
     )
     .unwrap();
     assert_eq!(
-        pending_release_confirms(root.path()).unwrap(),
+        pending_release_confirms(root.path(), Duration::ZERO).unwrap(),
         vec![observation_id]
     );
     acknowledge_release_confirms(root.path(), &[observation_id]).unwrap();
     acknowledge_release_confirms(root.path(), &[observation_id]).unwrap();
-    assert!(pending_release_confirms(root.path()).unwrap().is_empty());
+    assert!(pending_release_confirms(root.path(), Duration::ZERO)
+        .unwrap()
+        .is_empty());
 }
