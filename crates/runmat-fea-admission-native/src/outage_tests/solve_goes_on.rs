@@ -49,6 +49,38 @@ async fn a_result_is_saved_when_the_server_stays_away() {
     assert_eq!(console.matches(NOTICE).count(), 1, "{console}");
 }
 
+/// The result waits for the end of the settlement, which therefore asks a server that is known to
+/// be away only once, however long the lease still lasts.
+#[tokio::test]
+async fn a_result_does_not_wait_for_a_server_that_is_known_to_be_away() {
+    let (server, handle) = scripted(vec![Step::Down(Duration::from_secs(60))]).await;
+    let (_driver, renewals) = driver_renewals();
+    let long = lease("2099-01-01T00:00:00Z");
+    let (sender, solved) = std::sync::mpsc::channel();
+    let (settled, console) = solve(server, long, renewals, move |scope| {
+        std::thread::sleep(AWAY);
+        assert_eq!(scope.check(), Ok(()));
+        sender.send(Instant::now()).unwrap();
+    })
+    .await;
+    handle.abort();
+    let waited = solved.recv().unwrap().elapsed();
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+    assert_eq!(settled, Ok(()));
+    assert_eq!(console.matches(NOTICE).count(), 1, "{console}");
+}
+
+#[test]
+fn the_time_the_server_waits_for_a_report_does_not_end_a_solve() {
+    let operations = OperationCount::from_operations(1000);
+    let soon = chrono::Utc::now() + chrono::Duration::seconds(2);
+    let held = budget(operations, operations, soon, 1).unwrap();
+    assert_eq!(
+        held.expires_at_unix_millis,
+        local_fea_run_budget().expires_at_unix_millis
+    );
+}
+
 #[tokio::test]
 async fn after_an_outage_the_first_answer_counts_and_a_refusal_stops_the_run() {
     let (server, handle) = scripted(vec![
