@@ -8,9 +8,10 @@
 //! - analysis workers send FEA events (assembly counts, solver iterations, factorization);
 //! - meshing workers send work counts, which [`MeshingProgressTracker`] turns into `MeshPrep`
 //!   events with model-wide totals through the shared [`MeshingProgressMap`].
+use runmat_analysis_fea::execution::AnalysisWorkKind;
 use runmat_analysis_fea::progress::meshing::{MeshingPartitionFaces, MeshingProgressMap};
 use runmat_analysis_fea::progress::{ProgressRelay, HOST_LOG_METADATA};
-use runmat_analysis_fea::{FeaProgressEvent, FeaProgressStatus};
+use runmat_analysis_fea::{FeaProgressEvent, FeaProgressPhase, FeaProgressStatus};
 use runmat_meshing_core::MeshingStageKind;
 
 use crate::protocol::ProgramProgress;
@@ -91,6 +92,128 @@ pub(crate) fn forward_analysis_progress(
             log::info!(target: "runmat::solve", "{}", event.message);
         }
         slot.emit(event);
+    }
+}
+
+/// What a study does between its solve and its last file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResultStep {
+    /// Analysis tasks derive fields, outputs and accuracy from the solution.
+    Computing,
+    /// This process replays the finished study and compares it with its tasks' results.
+    Checking,
+    Checked,
+    /// This process builds the publication.
+    Preparing,
+    /// The host evaluates the study's own assessment functions, then writes the publication.
+    EvaluatingAndSaving,
+    Saving,
+    /// The publication is committed.
+    Saved,
+}
+
+impl ResultStep {
+    fn describe(self) -> (FeaProgressPhase, FeaProgressStatus, &'static str) {
+        use FeaProgressPhase::{ArtifactPersistence, Postprocess};
+        use FeaProgressStatus::{Advanced, Completed, Started};
+        match self {
+            Self::Computing => (
+                Postprocess,
+                Advanced,
+                "Computing fields and outputs from the solution",
+            ),
+            Self::Checking => (Postprocess, Started, "Checking the results"),
+            Self::Checked => (Postprocess, Completed, "Results checked"),
+            Self::Preparing => (
+                ArtifactPersistence,
+                Started,
+                "Preparing the results for saving",
+            ),
+            Self::EvaluatingAndSaving => (
+                ArtifactPersistence,
+                Advanced,
+                "Evaluating the assessment functions and saving the results",
+            ),
+            Self::Saving => (ArtifactPersistence, Advanced, "Saving the results"),
+            Self::Saved => (ArtifactPersistence, Completed, "Results saved"),
+        }
+    }
+
+    /// Reports the step to the host. No step has a measured share, so none carries a count.
+    pub(crate) fn report(self, observer: Option<&LocalFeaProgressObserver>) {
+        let (phase, status, message) = self.describe();
+        let event = FeaProgressEvent {
+            operation: "fea.typed_study".into(),
+            phase,
+            status,
+            message: message.into(),
+            current: None,
+            total: None,
+            fraction: None,
+            metadata: Default::default(),
+            solver: None,
+        };
+        runmat_analysis_fea::emit_fea_progress(event.clone());
+        if let Some(observer) = observer {
+            observer(event);
+        }
+    }
+
+    /// Reports the step and writes it as an `info` line of the run log.
+    pub(crate) fn report_and_log(self, observer: Option<&LocalFeaProgressObserver>) {
+        log::info!(target: "runmat::solve", "{}", self.describe().2);
+        self.report(observer);
+    }
+}
+
+/// Where a task stands relative to its study's solve.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TaskStage {
+    /// The study solves, or may solve again after this task.
+    Solving,
+    /// The study's only solve: everything after it works on the solution.
+    OnlySolve,
+    /// Works on a finished solution.
+    Results,
+}
+
+pub(crate) fn task_stage(kind: AnalysisWorkKind) -> TaskStage {
+    use AnalysisWorkKind::*;
+    match kind {
+        SolveThermal
+        | SolveFluidSteady
+        | SolveElectricalStatic
+        | SolveAcousticResponse
+        | SolveMagnetostatic
+        | SolveMaxwellHarmonic => TaskStage::OnlySolve,
+        AssembleAcousticFrequencyResult
+        | AssembleStructuralModalResponseSpectrumResult
+        | AssembleStructuralRandomResponseResult
+        | AssembleStructuralTransientResult
+        | AssembleStructuralFrequencyResult
+        | RecoverField
+        | FinalizeObservationHistory
+        | EvaluateObservationPartition
+        | ReduceObservationPartitions
+        | AssembleObservations
+        | EvaluateAccuracy
+        | PublishResult => TaskStage::Results,
+        SolveNonlinearSolidBlock
+        | SolveFluidTransientBlock
+        | SolveAcousticHarmonic
+        | MaterializeSignal
+        | CompileConstraints
+        | AssembleOperator
+        | Solve
+        | ExtractStructuralModes
+        | SolveStructuralModalResponseSpectrumDirection
+        | SolveStructuralRandomResponseIntervals
+        | SolveStructuralBucklingModes
+        | PublishState
+        | CheckpointObservationHistory
+        | PrepareStructuralTransientCheckpointScope
+        | SolveStructuralTransientBlock
+        | SolveStructuralFrequencyEntry => TaskStage::Solving,
     }
 }
 

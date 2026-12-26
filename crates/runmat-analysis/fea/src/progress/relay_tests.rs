@@ -56,6 +56,47 @@ fn heartbeats_repeat_the_last_count_every_two_seconds_while_a_phase_is_open() {
     assert_eq!(events.len(), 5);
 }
 
+#[test]
+fn heartbeats_after_a_solve_repeat_the_result_step_with_its_own_time() {
+    let (relay, events) = recording();
+    let origin = Instant::now();
+    let after = |seconds| origin + Duration::from_secs(seconds);
+    let step = |phase, status, message: &str| FeaProgressEvent {
+        phase,
+        message: message.into(),
+        ..event(status, None)
+    };
+    use FeaProgressPhase::{ArtifactPersistence, Postprocess, Solve};
+    use FeaProgressStatus::{Advanced, Completed, Started};
+    relay.emit_at(step(Solve, Started, "Solving"), after(0));
+    relay.emit_at(
+        step(Solve, Advanced, "Factorization finished in 67.3 s"),
+        after(100),
+    );
+    // Each later step: when it is reported, and how long its phase has been open at the heartbeat.
+    for (phase, status, message, at, open_ms) in [
+        (Postprocess, Advanced, "Computing", 103, "10000"),
+        (Postprocess, Started, "Checking the results", 400, "10000"),
+        (ArtifactPersistence, Started, "Preparing", 900, "10000"),
+        (ArtifactPersistence, Advanced, "Saving", 1000, "110000"),
+    ] {
+        relay.emit_at(step(phase, status, message), after(at));
+        assert!(relay.heartbeat_at(after(at + 10)));
+        let events = events.lock().unwrap();
+        let heartbeat = events.last().unwrap();
+        assert!(heartbeat.metadata.contains_key(HEARTBEAT_METADATA));
+        assert_eq!(
+            (heartbeat.phase, heartbeat.message.as_str()),
+            (phase, message)
+        );
+        assert_eq!(heartbeat.metadata[ELAPSED_METADATA], open_ms);
+    }
+    // The solve is announced as finished while its results are still being computed.
+    relay.emit_at(step(Solve, Completed, "Solved"), after(1_020));
+    assert!(relay.heartbeat_at(after(1_030)));
+    assert_eq!(events.lock().unwrap().last().unwrap().message, "Saving");
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn the_heartbeat_thread_stops_with_its_guard() {

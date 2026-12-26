@@ -469,6 +469,15 @@ Set `RUNMAT_FEA_PROGRESS=json` to follow a local `runmat run` of a `.fea` study.
 | `solve` | `iterations` | iterative solver iterations; `metadata.residual` holds the relative residual |
 | `solve` | `factorization` | `0` of `1` when a direct factorization starts, `1` of `1` when it finishes |
 
+After the solve, events name what the run does until its last file is written. These steps have no counts:
+
+| Phase | Message |
+| --- | --- |
+| `postprocess` | `Computing fields and outputs from the solution` |
+| `solve`, `completed` | `The analysis is solved`, or `All analyses are solved` for a study with several |
+| `postprocess` | `Checking the results`, then `Results checked` |
+| `artifact_persistence` | `Preparing the results for saving`, `Saving the results`, then `Results saved` once the files are written |
+
 Solver events also carry `event.solver`, the state of the running linear solve:
 
 | Field | Type | Meaning |

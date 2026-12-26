@@ -48,6 +48,10 @@ impl AnalysisTaskPool for LocalAnalysisTaskPool {
         self.session.pool_id()
     }
 
+    fn progress_observer(&self) -> Option<&crate::LocalFeaProgressObserver> {
+        self.session.progress_observer().get()
+    }
+
     fn register_program(&mut self, program: &PreparedAnalysisProgram) -> NativeExecutionResult<()> {
         program.write_to(&mut self.store).map_err(protocol)
     }

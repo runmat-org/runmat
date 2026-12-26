@@ -18,6 +18,7 @@ use runmat_execution_artifact::{
 use runmat_execution_runner::{AttemptSuccess, TaskExecutionEvidence, TaskSubmission};
 
 use crate::analysis_task::{analysis_task_id, prepare_analysis_task, AnalysisTaskPolicy};
+use crate::local_progress::{task_stage, ResultStep, TaskStage};
 use crate::{
     NativeExecutionConfig, NativeExecutionError, NativeExecutionResult, NativeProgramSession,
     RemotePoolDriver,
@@ -105,6 +106,10 @@ pub(crate) trait AnalysisTaskPool: CacheImport {
     /// retained, committed scheduler record may restore a physical dependency edge.
     fn retained_committed_tasks(&self, _candidates: &BTreeSet<TaskId>) -> BTreeSet<TaskId> {
         BTreeSet::new()
+    }
+    /// The host's live progress observer. A pool without a local host has none.
+    fn progress_observer(&self) -> Option<&crate::LocalFeaProgressObserver> {
+        None
     }
     fn register_program(&mut self, program: &PreparedAnalysisProgram) -> NativeExecutionResult<()>;
     fn register_result_objects(
@@ -317,6 +322,12 @@ pub(crate) async fn execute_analysis_task_batch(
     if tasks.is_empty() {
         return Ok(Vec::new());
     }
+    let stage = tasks
+        .first()
+        .map(|task| task_stage(task.host.workload.kind));
+    if stage == Some(TaskStage::Results) {
+        ResultStep::Computing.report(pool.progress_observer());
+    }
     let planned_tasks = tasks
         .iter()
         .map(|task| {
@@ -377,6 +388,14 @@ pub(crate) async fn execute_analysis_task_batch(
     }
     if runmat_runtime::interrupt::is_cancelled() {
         return Err(NativeExecutionError::Cancelled);
+    }
+    // The coordinator checks a solution before its first result task, which can take minutes.
+    if stage == Some(TaskStage::OnlySolve)
+        && responses
+            .iter()
+            .all(|completion| completion.failure.is_none())
+    {
+        ResultStep::Computing.report_and_log(pool.progress_observer());
     }
     let graph_wall_millis = u64::try_from(started.elapsed().as_millis())
         .map_err(|_| protocol("analysis wave observed interval overflowed"))?

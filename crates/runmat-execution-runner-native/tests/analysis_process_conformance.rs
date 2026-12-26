@@ -107,6 +107,9 @@ mod nonlinear;
 mod nonlinear_authored;
 #[path = "analysis_process_conformance/publication_chain.rs"]
 mod publication_chain;
+#[cfg(feature = "occt-native")]
+#[path = "analysis_process_conformance/result_progress.rs"]
+mod result_progress;
 #[path = "analysis_process_conformance/signal.rs"]
 mod signal;
 #[path = "analysis_process_conformance/thermal.rs"]
@@ -293,6 +296,14 @@ async fn parent() {
         #[cfg(feature = "occt-native")]
         return;
     }
+    if std::env::args_os().any(|argument| argument == "--result-progress-only") {
+        #[cfg(feature = "occt-native")]
+        result_progress::run().await;
+        #[cfg(not(feature = "occt-native"))]
+        panic!("result progress conformance requires occt-native");
+        #[cfg(feature = "occt-native")]
+        return;
+    }
     if std::env::args_os().any(|argument| argument == "--magnetic-only") {
         magnetic::run().await;
         return;
@@ -309,6 +320,8 @@ async fn parent() {
     result_transaction::run().await;
     #[cfg(feature = "occt-native")]
     impact_authored::run().await;
+    #[cfg(feature = "occt-native")]
+    result_progress::run().await;
     #[cfg(feature = "occt-native")]
     magnetic_authored::run().await;
     #[cfg(feature = "occt-native")]

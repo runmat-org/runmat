@@ -1,6 +1,7 @@
 //! Governed family orchestration; numerical and publication owners retain authority.
 use super::prepared_validation::validate_prepared_execution;
 use super::*;
+use crate::local_progress::ResultStep;
 
 /// Executes an authentic prepared study through the governed family coordinators.
 /// Imported assessment functions require checked-source or frozen-callable completion.
@@ -96,14 +97,26 @@ pub(super) async fn publish_completed_study(
     options: &LocalFeaExecutionOptions,
     source: Option<&runmat_core::CheckedFeaSessionSource>,
 ) -> Result<runmat_runtime::analysis::AnalysisStudyRunData, FeaExecutionError> {
-    runmat_runtime::analysis::storage::with_artifact_access_async(true, |scope| async move {
-        let mut publication = scope.enter(|_| prepare_study_publication(result, placement))?;
-        publication
-            .admit_accelerator_placement(&options.accelerator_placement)
-            .map_err(|error| error.to_string())?;
-        complete_prepared_publication(&scope, source, publication).await
-    })
-    .await?
+    let (progress, _heartbeat) =
+        crate::local_progress::relay_observer(options.progress_observer.clone());
+    let progress = progress.as_ref();
+    ResultStep::Preparing.report_and_log(progress);
+    let data =
+        runmat_runtime::analysis::storage::with_artifact_access_async(true, |scope| async move {
+            let mut publication = scope.enter(|_| prepare_study_publication(result, placement))?;
+            publication
+                .admit_accelerator_placement(&options.accelerator_placement)
+                .map_err(|error| error.to_string())?;
+            if publication.function_inputs().next().is_some() {
+                ResultStep::EvaluatingAndSaving.report_and_log(progress);
+            } else {
+                ResultStep::Saving.report_and_log(progress);
+            }
+            complete_prepared_publication(&scope, source, publication).await
+        })
+        .await??;
+    ResultStep::Saved.report_and_log(progress);
+    Ok(data)
 }
 
 /// Prepare the atomic publication of any completed authored study.

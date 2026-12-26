@@ -7,6 +7,7 @@ use runmat_analysis_fea::study::{
 use runmat_analysis_fea::{FeaProgressEvent, FeaProgressPhase, FeaProgressStatus};
 use tracing::Instrument;
 
+use crate::local_progress::ResultStep;
 use crate::{
     execute_structural_workloads_locally, NativeExecutionConfig, NativeExecutionError,
     NativeExecutionResult, PreparedStructuralStudyRoot,
@@ -247,20 +248,12 @@ pub async fn execute_prepared_study_locally_with_observers(
         OPERATION,
         FeaProgressPhase::Solve,
         FeaProgressStatus::Completed,
-        "Analysis sequence completed",
+        solved_message(steps),
         Some(1),
         Some(1),
     );
     let recover_step = StudyStep::Recover.span();
-    emit_local_progress(
-        &observers,
-        OPERATION,
-        FeaProgressPhase::Postprocess,
-        FeaProgressStatus::Started,
-        "Recovering fields and assembling study results",
-        None,
-        None,
-    );
+    ResultStep::Checking.report_and_log(observers.progress.as_ref());
     let result = recover_step
         .in_scope(|| {
             runmat_runtime::analysis::StructuralStudyResult::new(
@@ -275,15 +268,7 @@ pub async fn execute_prepared_study_locally_with_observers(
     trace::finish(&recover_step, &trace::outputs_result(outputs));
     drop(recover_step);
     let result = LocalStudyCompletion::Structural(Box::new(result));
-    emit_local_progress(
-        &observers,
-        OPERATION,
-        FeaProgressPhase::Postprocess,
-        FeaProgressStatus::Completed,
-        "Study results are ready for publication",
-        Some(1),
-        Some(1),
-    );
+    ResultStep::Checked.report(observers.progress.as_ref());
     Ok(result)
 }
 
@@ -409,7 +394,17 @@ async fn execute_family_locally(
     .await?;
     trace::finish(&solve_step, &trace::steps_result(steps));
     drop(solve_step);
+    emit_local_progress(
+        observers,
+        OPERATION,
+        FeaProgressPhase::Solve,
+        FeaProgressStatus::Completed,
+        solved_message(steps),
+        Some(1),
+        Some(1),
+    );
     let recover_step = StudyStep::Recover.span();
+    ResultStep::Checking.report_and_log(observers.progress.as_ref());
     let result = recover_step
         .in_scope(|| {
             crate::typed_fea::local_family_result(
@@ -423,16 +418,17 @@ async fn execute_family_locally(
         .map_err(NativeExecutionError::Protocol)?;
     trace::finish(&recover_step, &trace::outputs_result(outputs));
     drop(recover_step);
-    emit_local_progress(
-        observers,
-        OPERATION,
-        FeaProgressPhase::Solve,
-        FeaProgressStatus::Completed,
-        "Analysis sequence completed",
-        Some(1),
-        Some(1),
-    );
+    ResultStep::Checked.report(observers.progress.as_ref());
     Ok(result)
+}
+
+/// Says that every analysis of the study is solved.
+fn solved_message(analyses: usize) -> &'static str {
+    if analyses == 1 {
+        "The analysis is solved"
+    } else {
+        "All analyses are solved"
+    }
 }
 
 pub(crate) fn emit_local_progress(
