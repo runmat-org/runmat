@@ -42,18 +42,16 @@ fn parse_options(
     start: usize,
     parsed: &mut ParsedArguments,
 ) -> BuiltinResult<()> {
-    if !rest.len().saturating_sub(start).is_multiple_of(2) {
-        return Err(error::invalid_argument(
-            "name-value arguments must appear in pairs",
-        ));
-    }
-    let options = rest.range(start..).expect("validated rescale option start");
-    for pair in options.chunks_exact(2) {
-        let name = keyword_of(&pair[0])?
+    let offsets = runmat_builtins::RESCALE_DESCRIPTOR
+        .option_offsets(1 + start, rest.len() - start)
+        .ok_or_else(|| error::invalid_argument("name-value arguments must appear in pairs"))?;
+    for offset in offsets {
+        let index = start + offset;
+        let name = keyword_of(&rest[index])?
             .ok_or_else(|| error::invalid_argument("expected name-value option name"))?;
         match name.as_str() {
-            "inputmin" => parsed.input_min = Some(pair[1].clone()),
-            "inputmax" => parsed.input_max = Some(pair[1].clone()),
+            "inputmin" => parsed.input_min = Some(rest[index + 1].clone()),
+            "inputmax" => parsed.input_max = Some(rest[index + 1].clone()),
             _ => return Err(error::invalid_argument(format!("unknown option '{name}'"))),
         }
     }

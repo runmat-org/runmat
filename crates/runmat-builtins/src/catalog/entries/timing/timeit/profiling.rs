@@ -97,7 +97,23 @@ fn infer_profile(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfe
 }
 
 fn infer_profsave(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed_outputs(entry, request, vec![], vec![])
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![],
+        if entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
+        {
+            vec![]
+        } else {
+            vec![crate::catalog::inference::argument_error(
+                "RM.PROFSAVE.ARITY",
+                "profsave accepts optional profile data and a destination folder",
+                2,
+            )]
+        },
+    )
 }
 
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {

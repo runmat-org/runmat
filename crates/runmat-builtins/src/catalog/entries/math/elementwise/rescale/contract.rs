@@ -26,36 +26,28 @@ const INPUT_A: BuiltinParamDescriptor = BuiltinParamDescriptor {
 const INPUT_L: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "l",
     ty: BuiltinParamType::NumericArray,
-    arity: BuiltinParamArity::Optional,
+    arity: BuiltinParamArity::Required,
     default: Some("0"),
     description: "Lower output bound.",
 };
 const INPUT_U: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "u",
     ty: BuiltinParamType::NumericArray,
-    arity: BuiltinParamArity::Optional,
+    arity: BuiltinParamArity::Required,
     default: Some("1"),
     description: "Upper output bound.",
 };
-const INPUT_NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "Name",
-    ty: BuiltinParamType::StringScalar,
-    arity: BuiltinParamArity::Optional,
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "InputMin or InputMax option name.",
-};
-const INPUT_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "Value",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Optional,
-    default: None,
-    description: "Input range bound.",
+    description: "InputMin and InputMax bounds supplied as complete name-value pairs.",
 };
 const INPUTS_A: [BuiltinParamDescriptor; 1] = [INPUT_A];
 const INPUTS_INTERVAL: [BuiltinParamDescriptor; 3] = [INPUT_A, INPUT_L, INPUT_U];
-const INPUTS_OPTION: [BuiltinParamDescriptor; 3] = [INPUT_A, INPUT_NAME, INPUT_VALUE];
-const INPUTS_INTERVAL_OPTION: [BuiltinParamDescriptor; 5] =
-    [INPUT_A, INPUT_L, INPUT_U, INPUT_NAME, INPUT_VALUE];
+const INPUTS_OPTION: [BuiltinParamDescriptor; 2] = [INPUT_A, OPTIONS];
+const INPUTS_INTERVAL_OPTION: [BuiltinParamDescriptor; 4] = [INPUT_A, INPUT_L, INPUT_U, OPTIONS];
 const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "R = rescale(A)",
@@ -68,12 +60,12 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "R = rescale(A, Name, Value)",
+        label: "R = rescale(A, Name, Value, ...)",
         inputs: &INPUTS_OPTION,
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "R = rescale(A, l, u, Name, Value)",
+        label: "R = rescale(A, l, u, Name, Value, ...)",
         inputs: &INPUTS_INTERVAL_OPTION,
         outputs: &OUTPUT,
     },

@@ -10,7 +10,7 @@ pub(super) struct AdmittedCall<'a> {
 
 pub(super) fn inspect(request: &CallRequest) -> AdmittedCall<'_> {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() || request.arguments.len().is_multiple_of(2) {
+    if !super::super::RESCALE_DESCRIPTOR.accepts_input_count(request.arguments.len()) {
         diagnostics.push(argument_error(
             "RM-CATALOG-RESCALE-ARITY",
             "rescale requires A, optional lower and upper bounds, and complete name-value pairs",

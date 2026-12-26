@@ -88,20 +88,24 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let diagnostics = if !(1..=2).contains(&request.arguments.len()) {
-        vec![crate::catalog::inference::argument_error(
-            "RM.CLIPBOARD.ARITY",
-            "clipboard accepts action and optional copy data",
-            0,
-        )]
-    } else {
-        vec![]
+    let count = request.arguments.len();
+    let action = request.literals.literal_string_at(0);
+    let expected = match action.as_deref() {
+        Some("copy") => Some(2),
+        Some("paste" | "pastespecial") => Some(1),
+        _ => None,
     };
-    let outputs = if request
-        .literals
-        .literal_string_at(0)
-        .is_some_and(|action| action == "copy")
-    {
+    let diagnostics =
+        if !entry.descriptor.accepts_input_count(count) || expected.is_some_and(|n| n != count) {
+            vec![crate::catalog::inference::argument_error(
+                "RM.CLIPBOARD.ARITY",
+                "clipboard copy requires data, while paste and pastespecial take only the action",
+                0,
+            )]
+        } else {
+            vec![]
+        };
+    let outputs = if count == 2 || action.as_deref() == Some("copy") {
         vec![]
     } else {
         vec![ValueFact::unknown(DynamicReason::RuntimeValue)]

@@ -18,12 +18,23 @@ fn infer_job(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInferenc
         vec![],
     )
 }
-fn infer_dynamic(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+fn infer_parcluster(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     crate::catalog::inference::finish_fixed(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        vec![],
+        if entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
+        {
+            vec![]
+        } else {
+            vec![crate::catalog::inference::argument_error(
+                "RM.PARCLUSTER.ARITY",
+                "parcluster accepts at most one profile name",
+                1,
+            )]
+        },
     )
 }
 fn infer_wait(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -211,7 +222,7 @@ parallel_entry!(
 parallel_entry!(
     PARCLUSTER_CATALOG_ENTRY,
     "parcluster",
-    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_parcluster)),
     documentation::for_entry(
         "parcluster",
         "Select the current session's local supervisor or an authenticated remote cluster."

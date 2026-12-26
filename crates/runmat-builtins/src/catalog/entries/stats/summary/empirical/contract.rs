@@ -229,7 +229,7 @@ const ECDF_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
     },
 ];
 
-const CDFPLOT_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+const CDFPLOT_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "cdfplot(x)",
         inputs: &CDFPLOT_INPUT_X,
@@ -248,6 +248,11 @@ const CDFPLOT_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "[h, stats] = cdfplot(___)",
         inputs: &CDFPLOT_INPUT_X,
+        outputs: &OUTPUT_H_STATS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[h, stats] = cdfplot(ax, x)",
+        inputs: &CDFPLOT_INPUT_AX_X,
         outputs: &OUTPUT_H_STATS,
     },
 ];

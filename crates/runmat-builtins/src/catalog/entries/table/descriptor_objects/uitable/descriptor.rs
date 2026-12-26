@@ -83,6 +83,33 @@ pub const UITABLE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 description: "Scalar host value descriptor; not a live iterator or UI handle.",
             }],
         },
+        BuiltinSignatureDescriptor {
+            label: "u = uitable(parent, Name, Value, ...)",
+            inputs: &[
+                BuiltinParamDescriptor {
+                    name: "parent",
+                    ty: BuiltinParamType::Any,
+                    arity: BuiltinParamArity::Optional,
+                    default: None,
+                    description: "Parent UI container.",
+                },
+                BuiltinParamDescriptor {
+                    name: "properties",
+                    ty: BuiltinParamType::NameValuePairs,
+                    arity: BuiltinParamArity::Variadic,
+                    default: None,
+                    description: "Table properties, including Data and Parent.",
+                },
+            ],
+            outputs: &[BuiltinParamDescriptor {
+                name: "u",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description:
+                    "Live UI table when a parent is supplied, otherwise a host descriptor.",
+            }],
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,

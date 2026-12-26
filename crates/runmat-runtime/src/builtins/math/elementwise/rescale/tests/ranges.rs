@@ -20,6 +20,26 @@ async fn rescales_default_and_custom_intervals() {
 
 #[tokio::test]
 async fn clips_and_broadcasts_named_input_ranges() {
+    for n in 0..=9 {
+        assert_eq!(
+            runmat_builtins::RESCALE_DESCRIPTOR.accepts_input_count(n),
+            n % 2 == 1
+        );
+    }
+    let both = rescale_builtin(
+        tensor(vec![1.0, 2.0, 3.0], vec![1, 3]),
+        vec![
+            Value::Num(-1.0),
+            Value::Num(1.0),
+            Value::from("InputMin"),
+            Value::Num(1.0),
+            Value::from("InputMax"),
+            Value::Num(3.0),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_close(&values(both).0, &[-1.0, 0.0, 1.0]);
     let result = rescale_builtin(
         tensor(vec![-30.0, 1.0, 2.0, 3.0, 4.0, 5.0, 70.0], vec![1, 7]),
         vec![
