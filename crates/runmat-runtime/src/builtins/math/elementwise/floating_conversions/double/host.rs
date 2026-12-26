@@ -163,6 +163,20 @@ pub(super) fn double_from_complex_tensor(tensor: ComplexTensor) -> BuiltinResult
 }
 
 pub(super) fn double_from_sparse_tensor(sparse: SparseTensor) -> BuiltinResult<Value> {
+    if sparse.is_complex() {
+        let values = sparse
+            .materialize_complex_f64()
+            .map_err(|error| double_error_with_detail(&DOUBLE_ERROR_INTERNAL, error))?;
+        return SparseTensor::new_complex(
+            sparse.rows,
+            sparse.cols,
+            sparse.col_ptrs,
+            sparse.row_indices,
+            values,
+        )
+        .map(Value::SparseTensor)
+        .map_err(|error| double_error_with_detail(&DOUBLE_ERROR_INTERNAL, error));
+    }
     let values = sparse.materialize_f64();
     SparseTensor::new(
         sparse.rows,

@@ -26,6 +26,7 @@ const MAX_CAT_DIMENSION: usize = 1024;
 const BUILTIN_NAME: &str = "cat";
 
 mod managed;
+mod sparse;
 mod temporal;
 pub(crate) use managed::mapped_column_codes;
 pub(crate) mod symbolic;
@@ -279,6 +280,19 @@ async fn cat_builtin(
             determine_category(inputs.view(), &like)?;
         }
         return Ok(operand.clone());
+    }
+
+    if dim_zero <= 1
+        && inputs
+            .iter()
+            .any(|value| matches!(value, Value::SparseTensor(_)))
+    {
+        if like.explicit {
+            return Err(cat_err("cat: 'like' does not support sparse arrays"));
+        }
+        if let Some(result) = sparse::concatenate(context.as_ref(), dim_zero, inputs.view())? {
+            return Ok(result);
+        }
     }
 
     if inputs

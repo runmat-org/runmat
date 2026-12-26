@@ -52,13 +52,21 @@ pub(super) fn count_nonzero_tensor(tensor: &Tensor) -> usize {
         .count()
 }
 
+/// True when stored sparse entry `index` is nonzero; complex entries count either part.
+fn sparse_entry_is_nonzero(sparse: &SparseTensor, index: usize) -> bool {
+    if sparse.is_complex() {
+        return sparse
+            .complex_value_at(index)
+            .is_some_and(|value| value.0 != 0.0 || value.1 != 0.0);
+    }
+    sparse
+        .numeric_value_at(index)
+        .is_some_and(|value| !value.is_zero())
+}
+
 pub(super) fn count_nonzero_sparse(sparse: &SparseTensor) -> usize {
     (0..sparse.nnz())
-        .filter(|&index| {
-            sparse
-                .numeric_value_at(index)
-                .is_some_and(|value| !value.is_zero())
-        })
+        .filter(|&index| sparse_entry_is_nonzero(sparse, index))
         .count()
 }
 
@@ -306,11 +314,7 @@ pub(super) fn reduce_sparse_columns(sparse: &SparseTensor) -> BuiltinResult<Tens
             ));
         }
         *count = (start..end)
-            .filter(|&index| {
-                sparse
-                    .numeric_value_at(index)
-                    .is_some_and(|value| !value.is_zero())
-            })
+            .filter(|&index| sparse_entry_is_nonzero(sparse, index))
             .count() as f64;
     }
     Tensor::new(output, vec![1, sparse.cols])
@@ -333,10 +337,7 @@ pub(super) fn reduce_sparse_rows(sparse: &SparseTensor) -> BuiltinResult<Tensor>
             ));
         }
         for idx in start..end {
-            if sparse
-                .numeric_value_at(idx)
-                .is_none_or(|value| value.is_zero())
-            {
+            if !sparse_entry_is_nonzero(sparse, idx) {
                 continue;
             }
             let row = sparse.row_indices[idx];
@@ -375,10 +376,7 @@ pub(super) fn mask_from_sparse(sparse: &SparseTensor) -> BuiltinResult<Mask> {
                 let bit_idx = col_off.checked_add(row).ok_or_else(|| {
                     nnz_descriptor_error_with_detail(&NNZ_ERROR_INTERNAL, "sparse index overflow")
                 })?;
-                if sparse
-                    .numeric_value_at(idx)
-                    .is_some_and(|value| !value.is_zero())
-                {
+                if sparse_entry_is_nonzero(sparse, idx) {
                     bits[bit_idx] = 1;
                 }
             }

@@ -63,6 +63,39 @@ pub(super) async fn dispatch(
                 "StackUnderflow",
                 "stack underflow",
             ))?;
+            let rhs = if matches!(
+                base,
+                Value::SparseTensor(_)
+                    | Value::Cell(_)
+                    | Value::Object(_)
+                    | Value::ObjectArray(_)
+                    | Value::HandleObject(_)
+                    | Value::Struct(_)
+                    | Value::StructArray(_)
+            ) {
+                rhs
+            } else {
+                idx_write_slice::densify_sparse_rhs(Some(runtime), rhs)?
+            };
+            let base = match base {
+                Value::Complex(re, im) => Value::ComplexTensor(
+                    index_value::complex_scalar_tensor_in_context(Some(runtime), re, im)?,
+                ),
+                Value::Tensor(empty)
+                    if !delete
+                        && empty.shape() == [0, 0]
+                        && empty.numeric_dtype() == runmat_value::NumericDType::F64
+                        && matches!(rhs, Value::Cell(_)) =>
+                {
+                    Value::Cell(runmat_value::CellArray::new(Vec::new(), 0, 0).map_err(
+                        |error| crate::interpreter::errors::mex("ShapeMismatch", &error),
+                    )?)
+                }
+                Value::Bool(flag) => Value::LogicalArray(
+                    index_value::logical_scalar_array_in_context(Some(runtime), flag)?,
+                ),
+                other => other,
+            };
             let base = if delete {
                 base
             } else {
@@ -198,6 +231,7 @@ pub(super) async fn dispatch(
                 }
                 base @ (Value::Tensor(_)
                 | Value::ComplexTensor(_)
+                | Value::LogicalArray(_)
                 | Value::Num(_)
                 | Value::Int(_)
                 | Value::GpuTensor(_)) => {
@@ -255,6 +289,15 @@ pub(super) async fn dispatch(
                             Value::ComplexTensor(t) => {
                                 idx_write_slice::delete_complex_with_plan(t, &plan, &rhs)?
                             }
+                            Value::LogicalArray(l) => {
+                                idx_write_slice::delete_logical_with_plan(
+                                    Some(runtime),
+                                    l,
+                                    &plan,
+                                    &rhs,
+                                )
+                                .await?
+                            }
                             value @ (Value::Num(_) | Value::Int(_)) => {
                                 let tensor = index_value::numeric_scalar_tensor_in_context(
                                     Some(runtime),
@@ -278,6 +321,14 @@ pub(super) async fn dispatch(
                                 ));
                             }
                         }
+                    } else if let Value::LogicalArray(value) = base {
+                        idx_write_slice::assign_logical_with_plan_in_context(
+                            Some(runtime),
+                            value,
+                            &plan,
+                            &rhs,
+                        )
+                        .await?
                     } else {
                         index_value::assign_with_plan_in_context(Some(runtime), base, &plan, rhs)
                             .await?
@@ -405,7 +456,12 @@ pub(super) async fn dispatch(
                         )?,
                     )?;
                 }
-                Value::SparseTensor(sparse) => stack.try_push(
+                Value::SparseTensor(sparse) => stack.try_push({
+                    let (sparse, rhs) = if delete {
+                        (sparse, rhs)
+                    } else {
+                        idx_write_slice::prepare_sparse_assignment(Some(runtime), sparse, rhs)?
+                    };
                     idx_write_linear::assign_sparse_scalar_in_context(
                         Some(runtime),
                         sparse,
@@ -413,8 +469,8 @@ pub(super) async fn dispatch(
                         &rhs,
                         delete,
                     )
-                    .await?,
-                )?,
+                    .await?
+                })?,
                 _ => {
                     if std::env::var("RUNMAT_DEBUG_INDEX").as_deref() == Ok("1") {
                         let kind = |v: &Value| match v {

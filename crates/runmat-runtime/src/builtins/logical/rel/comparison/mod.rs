@@ -33,6 +33,8 @@ pub(super) async fn evaluate(
     rhs: Value,
     operator: RelationalOperator,
 ) -> crate::BuiltinResult<RootedValue> {
+    let lhs = densify_sparse_operand(context, lhs)?;
+    let rhs = densify_sparse_operand(context, rhs)?;
     let _inputs = RootedValueLease::for_values([&lhs, &rhs].into_iter())
         .map_err(|error| error.into_runtime_error())?;
     let output_source = select_comparison_output_source(&lhs, &rhs, operator.name())?;
@@ -207,5 +209,18 @@ fn integer_operator(operator: RelationalOperator) -> IntegerComparisonOp {
         RelationalOperator::LessThanOrEqual => IntegerComparisonOp::Le,
         RelationalOperator::GreaterThan => IntegerComparisonOp::Gt,
         RelationalOperator::GreaterThanOrEqual => IntegerComparisonOp::Ge,
+    }
+}
+
+/// Sparse operands compare through their dense form; the result is a full logical array.
+fn densify_sparse_operand(
+    context: Option<&crate::context::RuntimeContext>,
+    value: Value,
+) -> crate::BuiltinResult<Value> {
+    match value {
+        Value::SparseTensor(sparse) => {
+            crate::indexing::write_slice::densify_sparse_in_context(context, &sparse)
+        }
+        value => Ok(value),
     }
 }

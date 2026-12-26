@@ -1,6 +1,6 @@
 //! Shared runtime dispatch over already-validated indexing plans.
 
-use runmat_value::{Tensor, Value};
+use runmat_value::{ComplexTensor, LogicalArray, Tensor, Value};
 
 use super::plan::IndexPlan;
 use crate::runtime_error::semantic_error;
@@ -44,6 +44,7 @@ pub fn shape_borrowed(
         | Value::HandleObject(_)
         | Value::Num(_)
         | Value::Int(_)
+        | Value::Complex(..)
         | Value::Bool(_)
         | Value::String(_) => Some(crate::builtins::common::shape::stored_dimensions_borrowed(
             value,
@@ -60,6 +61,29 @@ pub fn numeric_scalar_tensor(value: Value) -> Result<Tensor, RuntimeError> {
         Value::Int(value) => integer_scalar_tensor(value),
         _ => Err(invalid_base()),
     }
+}
+
+/// Canonical 1-by-1 storage for a complex scalar used as an indexing base.
+pub fn complex_scalar_tensor_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    re: f64,
+    im: f64,
+) -> Result<ComplexTensor, RuntimeError> {
+    use runmat_value::{NumericDType, NumericScalar};
+    super::read_slice::payload::output::complex(context, NumericDType::F64, &[1, 1], |output| {
+        output.set(0, NumericScalar::F64(re), NumericScalar::F64(im))
+    })
+}
+
+/// Canonical 1-by-1 storage for a logical scalar used as an indexing base.
+pub fn logical_scalar_array_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    value: bool,
+) -> Result<LogicalArray, RuntimeError> {
+    primitive_output::logical(context, &[1, 1], |output| {
+        output[0] = u8::from(value);
+        Ok(())
+    })
 }
 
 pub fn numeric_scalar_tensor_in_context(
@@ -116,6 +140,11 @@ pub fn read_with_plan_in_context(
             Value::Tensor(numeric_scalar_tensor_in_context(context, value)?),
             plan,
         ),
+        Value::Complex(re, im) => read_with_plan_in_context(
+            context,
+            Value::ComplexTensor(complex_scalar_tensor_in_context(context, re, im)?),
+            plan,
+        ),
         Value::Bool(value) => logical::read(context, &[u8::from(value)], plan),
         Value::String(value) => text::read(context, std::slice::from_ref(&value), plan),
         _ => Err(invalid_base()),
@@ -166,6 +195,11 @@ pub async fn assign_with_plan_in_context(
             let value = numeric_scalar_tensor_in_context(context, value)?;
             super::write_slice::assign_tensor_with_plan_in_context(context, value, plan, &rhs).await
         }
+        Value::Complex(re, im) => {
+            let value = complex_scalar_tensor_in_context(context, re, im)?;
+            super::write_slice::assign_complex_with_plan_in_context(context, value, plan, &rhs)
+                .await
+        }
         Value::Bool(value) => logical::assign_bool(context, value, plan, &rhs),
         Value::String(value) => text::assign_scalar(context, value, plan, &rhs),
         _ => Err(invalid_base()),
@@ -186,11 +220,24 @@ pub async fn mutate_with_plan(
     }
     match value {
         value @ (Value::Num(_) | Value::Int(_)) => {
-            super::write_slice::delete_tensor_with_plan(numeric_scalar_tensor(value)?, plan, &rhs)
+            super::write_slice::delete_tensor_with_plan_in_context(
+                context,
+                numeric_scalar_tensor_in_context(context, value)?,
+                plan,
+                &rhs,
+            )
         }
-        Value::Tensor(value) => super::write_slice::delete_tensor_with_plan(value, plan, &rhs),
+        Value::Complex(re, im) => super::write_slice::delete_complex_with_plan_in_context(
+            context,
+            complex_scalar_tensor_in_context(context, re, im)?,
+            plan,
+            &rhs,
+        ),
+        Value::Tensor(value) => {
+            super::write_slice::delete_tensor_with_plan_in_context(context, value, plan, &rhs)
+        }
         Value::ComplexTensor(value) => {
-            super::write_slice::delete_complex_with_plan(value, plan, &rhs)
+            super::write_slice::delete_complex_with_plan_in_context(context, value, plan, &rhs)
         }
         Value::SparseTensor(value) => {
             super::write_slice::delete_sparse_with_plan_in_context(context, value, plan, &rhs)

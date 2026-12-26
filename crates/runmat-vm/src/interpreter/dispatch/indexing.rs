@@ -157,7 +157,7 @@ async fn read_scalar_like_slice(
     if dims > 0
         && matches!(
             base,
-            Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_)
+            Value::Num(_) | Value::Int(_) | Value::Complex(..) | Value::Bool(_) | Value::String(_)
         )
     {
         let selectors = runmat_runtime::indexing::selectors::build_slice_selectors_in_context(
