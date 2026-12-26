@@ -9,6 +9,7 @@ use runmat_analysis_fea::{
     admission::{THERMAL_INPUT_NOT_USED_CODE, THERMAL_STRAIN_REFERENCE_CODE},
     diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity, THERMAL_JOINT_SIDE_CODE},
     results::observation::POINT_ON_PART_BORDER_CODE,
+    solve::dynamics::{RANDOM_RESPONSE_MODES_LEFT_OUT_CODE, RANDOM_RESPONSE_MODES_USED_CODE},
 };
 
 use crate::operations::{
@@ -366,6 +367,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
     }
     let mut joint_sides = Vec::new();
     let mut thermal_stress = Vec::<FeaDiagnostic>::new();
+    let mut random_response_modes = Vec::<FeaDiagnostic>::new();
     for run in &runs_to_persist {
         joint_sides.extend(
             run.run
@@ -386,6 +388,19 @@ pub(in crate::analysis) fn complete_study_run_prepared(
                 thermal_stress.push(warning.clone());
             }
         }
+        random_response_modes.extend(
+            run.run
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| {
+                    [
+                        RANDOM_RESPONSE_MODES_USED_CODE,
+                        RANDOM_RESPONSE_MODES_LEFT_OUT_CODE,
+                    ]
+                    .contains(&diagnostic.code.as_str())
+                })
+                .cloned(),
+        );
         run_persistence::stage(&context, &staging, run)?;
         original_fields::stage(
             &context,
@@ -520,6 +535,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
                 .chain(joint_sides)
                 .chain(thermal_stress)
                 .chain(border_points)
+                .chain(random_response_modes)
                 .collect(),
         },
     );

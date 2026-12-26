@@ -1,6 +1,7 @@
 mod complex;
 mod integrate;
 mod interval;
+mod mode_use;
 mod plan;
 mod quadrature;
 mod recovery;
@@ -28,6 +29,11 @@ pub use interval::{
     solve_modal_random_response_interval, ModalRandomResponseIntervalIdentity,
     ModalRandomResponseIntervalResult, RandomResponseFieldLayout, RandomResponseFieldVariance,
     RandomResponseIntervalEvidence, RandomResponsePlanDescription,
+};
+
+pub use mode_use::{
+    random_response_mode_diagnostics, RANDOM_RESPONSE_MODES_LEFT_OUT_CODE,
+    RANDOM_RESPONSE_MODES_USED_CODE,
 };
 
 /// Most memory the frequency integration of one interval holds; `None` when it is not

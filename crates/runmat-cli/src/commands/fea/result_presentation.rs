@@ -1,4 +1,5 @@
 use anyhow::{bail, Result};
+use runmat_analysis_fea::diagnostics::FeaDiagnosticSeverity;
 use runmat_runtime::analysis::AnalysisStudyRunData;
 use serde::Serialize;
 
@@ -396,7 +397,11 @@ fn print_summary(
         );
     }
     for diagnostic in &summary.assessment_summary.diagnostics {
-        println!("  {} {}", styles.label("warning:"), diagnostic.message);
+        let label = match diagnostic.severity {
+            FeaDiagnosticSeverity::Info => "note:",
+            FeaDiagnosticSeverity::Warning | FeaDiagnosticSeverity::Error => "warning:",
+        };
+        println!("  {} {}", styles.label(label), diagnostic.message);
     }
     for assessment in &summary.assessment_summary.assessments {
         println!(

@@ -345,7 +345,7 @@ pub(in crate::analysis) fn complete_random_response_study(
     .map_err(|error| completion_error(&prepared, error))?;
     let accuracy = numerical.response_accuracy;
     let completed_accuracy = super::accuracy_completion::classify_accuracy(&accuracy);
-    let persisted = super::statistical_persistence::admit_statistical_persistence(
+    let mut persisted = super::statistical_persistence::admit_statistical_persistence(
         super::statistical_persistence::StatisticalPersistenceRequest {
             identity: &response_identity,
             run_id: &response_run_id,
@@ -362,6 +362,16 @@ pub(in crate::analysis) fn complete_random_response_study(
         },
     )
     .map_err(|error| completion_error(&prepared, error))?;
+    let excitation = response_workload
+        .excitation()
+        .map_err(|error| completion_error(&prepared, error.to_string()))?;
+    persisted.run.run.diagnostics =
+        runmat_analysis_fea::solve::dynamics::random_response_mode_diagnostics(
+            numerical.modal_result.basis(),
+            excitation,
+            numerical.response_result.numerical(),
+        )
+        .map_err(|error| completion_error(&prepared, error.to_string()))?;
     let response_run = super::super::publication::CompletedStructuralRandomResponseStep {
         identity: response_identity,
         run_id: response_run_id,

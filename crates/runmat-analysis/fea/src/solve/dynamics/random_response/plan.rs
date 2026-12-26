@@ -6,7 +6,11 @@ use crate::{
     assembly::AssemblySummary, contracts::FeaRunError, pipeline::modal_basis::ModalBasisArtifact,
 };
 
-use super::{recovery::FrequencyResponse, RandomResponseIntegrationPolicy};
+use super::{
+    mode_use::{too_few_modes, ChannelMassShare},
+    recovery::FrequencyResponse,
+    RandomResponseIntegrationPolicy,
+};
 
 pub(super) struct RandomResponsePlan {
     policy: RandomResponseIntegrationPolicy,
@@ -115,9 +119,20 @@ impl RandomResponsePlan {
             .iter()
             .any(|ratio| *ratio + 64.0 * f64::EPSILON < policy.minimum_cumulative_mass_ratio)
         {
-            return Err(FeaRunError::Solve(format!(
-                "modal basis does not capture the required {:.6} directional mass ratio for every random-excitation channel",
-                policy.minimum_cumulative_mass_ratio
+            // Every computed mode was tried, so these are the shares of the whole basis.
+            let shares = excitation
+                .channels
+                .iter()
+                .zip(&captured_mass_ratio_by_channel)
+                .map(|(channel, ratio)| ChannelMassShare {
+                    channel: channel.channel_id.0.clone(),
+                    ratio: *ratio,
+                })
+                .collect::<Vec<_>>();
+            return Err(FeaRunError::Solve(too_few_modes(
+                basis.modes().len(),
+                &shares,
+                policy.minimum_cumulative_mass_ratio,
             )));
         }
 
@@ -179,7 +194,7 @@ impl RandomResponsePlan {
     }
 }
 
-fn normalized_direction(direction: [f64; 3]) -> Result<[f64; 3], FeaRunError> {
+pub(super) fn normalized_direction(direction: [f64; 3]) -> Result<[f64; 3], FeaRunError> {
     let norm = direction
         .iter()
         .map(|component| component * component)

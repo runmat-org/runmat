@@ -276,7 +276,17 @@ fn insufficient_directional_mass_is_rejected() {
     let mut demanding = policy();
     demanding.minimum_cumulative_mass_ratio = 1.0;
     let error = solve_modal_random_response(&summary, &basis, &excitation, demanding).unwrap_err();
-    assert!(error.to_string().contains("does not capture"));
+    let message = error.to_string();
+    let modes = basis.modes().len();
+    assert!(
+        message.contains(&format!("The {modes} computed mode")),
+        "{message}"
+    );
+    assert!(
+        message.contains("of the mass in the direction of `missing-direction`"),
+        "{message}"
+    );
+    assert!(message.contains("this study asks for 100 %"), "{message}");
 }
 
 /// Modes `s_1 = (1, -1, 0)` and `s_2 = -(1, -1, 0)` with coordinate variances 4 and 9 and

@@ -27,11 +27,13 @@ pub use modal_transient::{
 pub use random_response::{
     assemble_described_random_response_intervals, assemble_modal_random_response_intervals,
     describe_modal_random_response, random_response_interval_breakpoints,
-    solve_modal_random_response, solve_modal_random_response_interval,
-    ModalRandomResponseIntervalIdentity, ModalRandomResponseIntervalResult,
-    ModalRandomResponseResult, ModalRandomResponseResultIdentity, RandomResponseFieldLayout,
-    RandomResponseFieldStatistics, RandomResponseFieldVariance, RandomResponseIntegrationEvidence,
+    random_response_mode_diagnostics, solve_modal_random_response,
+    solve_modal_random_response_interval, ModalRandomResponseIntervalIdentity,
+    ModalRandomResponseIntervalResult, ModalRandomResponseResult,
+    ModalRandomResponseResultIdentity, RandomResponseFieldLayout, RandomResponseFieldStatistics,
+    RandomResponseFieldVariance, RandomResponseIntegrationEvidence,
     RandomResponseIntegrationPolicy, RandomResponseIntervalEvidence, RandomResponsePlanDescription,
+    RANDOM_RESPONSE_MODES_LEFT_OUT_CODE, RANDOM_RESPONSE_MODES_USED_CODE,
 };
 pub(crate) use random_response::{
     random_excitation_spectrum_digest, random_response_integration_workspace_bytes,

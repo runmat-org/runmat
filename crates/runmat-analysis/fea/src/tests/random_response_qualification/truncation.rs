@@ -2,7 +2,12 @@ use super::fixture::{
     channel, complete_physical_basis, constant_spectrum, converged_policy, full_frequency_bounds,
 };
 use crate::{
-    pipeline::modal_basis::ModalBasisArtifact, solve::dynamics::solve_modal_random_response,
+    diagnostics::FeaDiagnosticSeverity,
+    pipeline::modal_basis::ModalBasisArtifact,
+    solve::dynamics::{
+        random_response_mode_diagnostics, solve_modal_random_response,
+        RANDOM_RESPONSE_MODES_LEFT_OUT_CODE, RANDOM_RESPONSE_MODES_USED_CODE,
+    },
 };
 
 #[test]
@@ -43,6 +48,44 @@ fn cumulative_mass_threshold_selects_the_expected_modal_prefix() {
                 < 1.0e-12
         );
     }
+}
+
+#[test]
+fn a_response_without_modes_that_respond_says_so() {
+    let (summary, basis) = complete_physical_basis();
+    let direction = direction_with_distinct_modal_contributions(&basis);
+    let excitation = constant_spectrum(
+        full_frequency_bounds(&basis),
+        vec![channel("shake", direction)],
+        runmat_analysis_core::CrossPowerSpectralDensity::diagonal(
+            &runmat_types::physical::Quantity::new([2.0e-4]),
+        ),
+    );
+    let statements = |mass_ratio: f64| {
+        let result = solve_modal_random_response(
+            &summary,
+            &basis,
+            &excitation,
+            converged_policy(mass_ratio),
+        )
+        .unwrap();
+        random_response_mode_diagnostics(&basis, &excitation, &result).unwrap()
+    };
+
+    let every_mode = statements(0.999);
+    assert_eq!(every_mode.len(), 1);
+    assert_eq!(every_mode[0].code, RANDOM_RESPONSE_MODES_USED_CODE);
+    assert_eq!(every_mode[0].severity, FeaDiagnosticSeverity::Info);
+    assert!(every_mode[0].message.starts_with("Uses 3 of 3 modes, "));
+
+    let first_mode = cumulative_mass_ratios(&basis, direction)[0];
+    let some_modes = statements(0.5 * first_mode);
+    assert_eq!(some_modes.len(), 2);
+    assert_eq!(some_modes[1].code, RANDOM_RESPONSE_MODES_LEFT_OUT_CODE);
+    assert_eq!(some_modes[1].severity, FeaDiagnosticSeverity::Warning);
+    assert!(some_modes[1]
+        .message
+        .contains("in the direction of `shake`"));
 }
 
 fn direction_with_distinct_modal_contributions(basis: &ModalBasisArtifact) -> [f64; 3] {
