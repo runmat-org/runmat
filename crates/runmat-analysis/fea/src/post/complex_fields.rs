@@ -8,13 +8,17 @@ use crate::{
     assembly::{dofs::StructuralDofKind, AssemblySummary},
     contracts::{FEA_FIELD_STRUCTURAL_REACTION_FORCE, FEA_FIELD_STRUCTURAL_REACTION_MOMENT},
     results::field::{
-        RecoveredField, RecoveredFieldDefinition, RecoveredFieldEntityCounts, RecoveredFieldError,
-        RecoveredFieldNumericRepresentation, RecoveredFieldSample,
+        RecoveredField, RecoveredFieldDefinition, RecoveredFieldDerivation,
+        RecoveredFieldEntityCounts, RecoveredFieldError, RecoveredFieldNumericRepresentation,
+        RecoveredFieldSample,
     },
 };
 
 use super::{
-    fields::{recover_deformation_result_fields, structural_observable_field_definitions},
+    fields::{
+        recover_beam_phasor_fields, recover_deformation_result_fields,
+        structural_observable_field_definitions,
+    },
     StructuralFieldRecoveryError,
 };
 
@@ -90,6 +94,9 @@ pub fn complex_structural_field_layout(
             entity_counts.entity_count(definition.entity_domain()) > 0
                 && (definition.quantity() != ObservationQuantity::Rotation
                     || cardinality.has_rotational_dofs)
+                // Averaged at the nodes from volume elements, which beams and shells lack.
+                && (definition.derivation() == RecoveredFieldDerivation::Native
+                    || cardinality.volume_elements > 0)
         })
         .map(|definition| complex_definition(&definition))
         .collect::<Result<Vec<_>, _>>()?;
@@ -191,8 +198,23 @@ pub fn recover_complex_structural_result_fields(
         constraint_groups: 0,
         has_rotational_dofs: summary.structural_rotational_dof_count > 0,
     })?;
-    let real = recover_deformation_result_fields(summary, state.displacement_real)?;
-    let imaginary = recover_deformation_result_fields(summary, state.displacement_imaginary)?;
+    let mut real = recover_deformation_result_fields(summary, state.displacement_real)?;
+    let mut imaginary = recover_deformation_result_fields(summary, state.displacement_imaginary)?;
+    let beams = recover_beam_phasor_fields(
+        summary,
+        state.displacement_real,
+        state.displacement_imaginary,
+    )?;
+    for (part, beams) in [&mut real, &mut imaginary].into_iter().zip(beams) {
+        for beam in beams {
+            if let Some(field) = part
+                .iter_mut()
+                .find(|field| field.field_id == beam.field_id)
+            {
+                *field = beam;
+            }
+        }
+    }
     let definitions = layout
         .definitions
         .into_iter()

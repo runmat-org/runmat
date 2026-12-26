@@ -4,6 +4,8 @@ pub use recovery::{
     recover_structural_frequency_entry_fields,
 };
 mod assembly;
+#[cfg(test)]
+mod tests;
 
 use assembly::assemble_entry;
 use std::f64::consts::TAU;

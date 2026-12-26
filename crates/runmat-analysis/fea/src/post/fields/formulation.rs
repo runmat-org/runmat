@@ -141,66 +141,70 @@ pub(super) fn recover_beam_result_fields(
     if cancellation.is_cancelled() {
         return Err(StructuralFieldRecoveryError::Cancelled);
     }
-    let element_count = summary.structural_beam_recovery.len();
-    Ok(Some(vec![
-        AnalysisField::host_f64(
-            FEA_FIELD_STRUCTURAL_BEAM_AXIAL_FORCE,
-            AnalysisFieldLayout::scalar(
-                ObservationQuantity::BeamAxialForce,
-                FieldLocation::Element,
-            ),
-            vec![element_count],
-            values.axial_force,
-        ),
-        AnalysisField::host_f64(
-            FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE,
-            AnalysisFieldLayout::canonical(
-                ObservationQuantity::BeamShearForce,
-                FieldLocation::Element,
-            ),
-            vec![element_count, 2],
-            values.shear_force,
-        ),
-        AnalysisField::host_f64(
-            FEA_FIELD_STRUCTURAL_BEAM_TORSION_MOMENT,
-            AnalysisFieldLayout::scalar(
-                ObservationQuantity::BeamTorsionMoment,
-                FieldLocation::Element,
-            ),
-            vec![element_count],
-            values.torsion_moment,
-        ),
-        AnalysisField::host_f64(
-            FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT,
-            AnalysisFieldLayout::canonical(
-                ObservationQuantity::BeamBendingMoment,
-                FieldLocation::Element,
-            ),
-            vec![element_count, 2],
-            values.bending_moment,
-        ),
-        AnalysisField::host_f64(
-            FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS,
-            AnalysisFieldLayout::canonical(
-                ObservationQuantity::BeamBendingStress,
-                FieldLocation::Element,
-            ),
-            vec![element_count, 2],
-            values.bending_stress,
-        ),
-        AnalysisField::host_f64(
-            FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS,
-            AnalysisFieldLayout::scalar(
-                ObservationQuantity::BeamTorsionStress,
-                FieldLocation::Element,
-            ),
-            vec![element_count],
-            values.torsion_stress,
-        ),
-    ]))
+    Ok(Some(values.into_fields()))
 }
 
 impl BeamResultValues {
+    fn into_fields(self) -> Vec<AnalysisField> {
+        let element_count = self.axial_force.len();
+        vec![
+            AnalysisField::host_f64(
+                FEA_FIELD_STRUCTURAL_BEAM_AXIAL_FORCE,
+                AnalysisFieldLayout::scalar(
+                    ObservationQuantity::BeamAxialForce,
+                    FieldLocation::Element,
+                ),
+                vec![element_count],
+                self.axial_force,
+            ),
+            AnalysisField::host_f64(
+                FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE,
+                AnalysisFieldLayout::canonical(
+                    ObservationQuantity::BeamShearForce,
+                    FieldLocation::Element,
+                ),
+                vec![element_count, 2],
+                self.shear_force,
+            ),
+            AnalysisField::host_f64(
+                FEA_FIELD_STRUCTURAL_BEAM_TORSION_MOMENT,
+                AnalysisFieldLayout::scalar(
+                    ObservationQuantity::BeamTorsionMoment,
+                    FieldLocation::Element,
+                ),
+                vec![element_count],
+                self.torsion_moment,
+            ),
+            AnalysisField::host_f64(
+                FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT,
+                AnalysisFieldLayout::canonical(
+                    ObservationQuantity::BeamBendingMoment,
+                    FieldLocation::Element,
+                ),
+                vec![element_count, 2],
+                self.bending_moment,
+            ),
+            AnalysisField::host_f64(
+                FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS,
+                AnalysisFieldLayout::canonical(
+                    ObservationQuantity::BeamBendingStress,
+                    FieldLocation::Element,
+                ),
+                vec![element_count, 2],
+                self.bending_stress,
+            ),
+            AnalysisField::host_f64(
+                FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS,
+                AnalysisFieldLayout::scalar(
+                    ObservationQuantity::BeamTorsionStress,
+                    FieldLocation::Element,
+                ),
+                vec![element_count],
+                self.torsion_stress,
+            ),
+        ]
+    }
+
     fn with_capacity(count: usize) -> Self {
         Self {
             axial_force: Vec::with_capacity(count),
@@ -222,13 +226,39 @@ impl BeamResultValues {
     }
 }
 
+/// Beam fields of the real and imaginary parts of one harmonic response. Both parts come from
+/// the element end with the larger amplitude, so together they are the phasor of one section.
+pub(in crate::post) fn recover_beam_phasor_fields(
+    summary: &AssemblySummary,
+    real: &[f64],
+    imaginary: &[f64],
+) -> Result<[Vec<AnalysisField>; 2], StructuralFieldRecoveryError> {
+    recover_beam_part_values(
+        summary,
+        [real, imaginary],
+        &summary.structural_beam_recovery,
+        &cancellation_token(),
+    )
+    .map(|parts| parts.map(BeamResultValues::into_fields))
+}
+
 fn recover_beam_result_values(
     summary: &AssemblySummary,
     solution: &[f64],
     beams: &[BeamRecoveryElementSummary],
     cancellation: &FeaCancellationToken,
 ) -> Result<BeamResultValues, StructuralFieldRecoveryError> {
-    let mut values = BeamResultValues::with_capacity(beams.len());
+    recover_beam_part_values(summary, [solution], beams, cancellation).map(|[values]| values)
+}
+
+/// Recovers the parts of one response together, so every part reports the same element end.
+fn recover_beam_part_values<const PARTS: usize>(
+    summary: &AssemblySummary,
+    parts: [&[f64]; PARTS],
+    beams: &[BeamRecoveryElementSummary],
+    cancellation: &FeaCancellationToken,
+) -> Result<[BeamResultValues; PARTS], StructuralFieldRecoveryError> {
+    let mut values = parts.map(|_| BeamResultValues::with_capacity(beams.len()));
     let usage = UsageContext::capture();
 
     for beam in beams {
@@ -236,7 +266,7 @@ fn recover_beam_result_values(
             return Err(StructuralFieldRecoveryError::Cancelled);
         }
         validate_beam_recovery_input(beam)?;
-        let outer_work = beam_outer_work(beam);
+        let outer_work = beam_outer_work(beam) * PARTS as u64;
         let mut batch = usage
             .as_ref()
             .map(|usage| {
@@ -246,8 +276,10 @@ fn recover_beam_result_values(
                 )
             })
             .transpose()?;
-        let q_global = beam_global_displacement(summary, solution, beam);
-        let q_local = multiply_beam_matrix_vector(&beam.transform_global_to_local, &q_global);
+        let q_local = parts.map(|solution| {
+            let q_global = beam_global_displacement(summary, solution, beam);
+            multiply_beam_matrix_vector(&beam.transform_global_to_local, &q_global)
+        });
         let k_local = match local_stiffness_matrix(
             beam.section,
             beam.material,
@@ -264,34 +296,49 @@ fn recover_beam_result_values(
                 });
             }
         };
-        let f_local = multiply_beam_matrix_vector(&k_local, &q_local);
+        let f_local = q_local.map(|q_local| multiply_beam_matrix_vector(&k_local, &q_local));
+        let size = |row: usize| {
+            f_local
+                .iter()
+                .fold(0.0_f64, |size, part| size.hypot(part[row]))
+        };
+        let axial_row = if size(0) >= size(6) { 0 } else { 6 };
+        let sections = f_local
+            .each_ref()
+            .map(|f_local| section_actions(beam, f_local));
+        let actions: [[f64; PARTS]; 5] = std::array::from_fn(|action| {
+            peak_along_member(
+                sections.map(|[near, _]| near[action]),
+                sections.map(|[_, far]| far[action]),
+            )
+        });
+        for (part, values) in values.iter_mut().enumerate() {
+            let axial = f_local[part][axial_row];
+            let [shear_y, shear_z, torsion, bending_y, bending_z] =
+                actions.map(|action| action[part]);
 
-        let axial = signed_peak_pair(f_local[0], f_local[6]);
-        let [near, far] = section_actions(beam, &f_local);
-        let [shear_y, shear_z, torsion, bending_y, bending_z] =
-            std::array::from_fn(|action| peak_along_member(near[action], far[action]));
-
-        values.axial_force.push(axial);
-        values.shear_force.extend([shear_y, shear_z]);
-        values.torsion_moment.push(torsion);
-        values.bending_moment.extend([bending_y, bending_z]);
-        values.bending_stress.extend([
-            bending_stress_from_moment(
-                bending_y,
-                beam.section.outer_fiber_z_m.canonical_value(),
-                beam.section.iy_m4.canonical_value(),
-            ),
-            bending_stress_from_moment(
-                bending_z,
-                beam.section.outer_fiber_y_m.canonical_value(),
-                beam.section.iz_m4.canonical_value(),
-            ),
-        ]);
-        values.torsion_stress.push(torsion_stress_from_moment(
-            torsion,
-            beam.section.torsion_outer_radius_m.canonical_value(),
-            beam.section.torsion_j_m4.canonical_value(),
-        ));
+            values.axial_force.push(axial);
+            values.shear_force.extend([shear_y, shear_z]);
+            values.torsion_moment.push(torsion);
+            values.bending_moment.extend([bending_y, bending_z]);
+            values.bending_stress.extend([
+                bending_stress_from_moment(
+                    bending_y,
+                    beam.section.outer_fiber_z_m.canonical_value(),
+                    beam.section.iy_m4.canonical_value(),
+                ),
+                bending_stress_from_moment(
+                    bending_z,
+                    beam.section.outer_fiber_y_m.canonical_value(),
+                    beam.section.iz_m4.canonical_value(),
+                ),
+            ]);
+            values.torsion_stress.push(torsion_stress_from_moment(
+                torsion,
+                beam.section.torsion_outer_radius_m.canonical_value(),
+                beam.section.torsion_j_m4.canonical_value(),
+            ));
+        }
         if let Some(batch) = &mut batch {
             batch.complete(OperationCount::from_operations(outer_work))?;
         }
@@ -372,25 +419,20 @@ fn section_actions(
     }
 }
 
-/// The value of larger magnitude. Equal magnitudes take the sign of the end that comes first along
-/// the member, so that rounding doesn't choose it.
-fn peak_along_member(near: f64, far: f64) -> f64 {
-    let magnitude = near.abs().max(far.abs());
-    let peak = if near.abs() >= magnitude * (1.0 - 1.0e-9) {
-        magnitude.copysign(near)
+/// The value at the end where its size over all parts (one for a static value, the real and the
+/// imaginary one of an amplitude) is larger. Equal sizes take the end that comes first along the
+/// member, so that rounding doesn't choose it.
+fn peak_along_member<const PARTS: usize>(near: [f64; PARTS], far: [f64; PARTS]) -> [f64; PARTS] {
+    let size = |parts: &[f64; PARTS]| parts.iter().fold(0.0_f64, |size, part| size.hypot(*part));
+    let (near_size, far_size) = (size(&near), size(&far));
+    let magnitude = near_size.max(far_size);
+    let peak = if near_size > 0.0 && near_size >= magnitude * (1.0 - 1.0e-9) {
+        near.map(|part| part / near_size * magnitude)
     } else {
         far
     };
     // A zero has no sign.
-    peak + 0.0
-}
-
-fn signed_peak_pair(a: f64, b: f64) -> f64 {
-    if a.abs() >= b.abs() {
-        a
-    } else {
-        b
-    }
+    peak.map(|part| part + 0.0)
 }
 
 fn bending_stress_from_moment(moment_n_m: f64, outer_fiber_m: f64, inertia_m4: f64) -> f64 {

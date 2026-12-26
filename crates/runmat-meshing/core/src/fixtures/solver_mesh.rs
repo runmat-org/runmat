@@ -4,14 +4,14 @@ use crate::{
     BoundaryEdgeOrder, BoundaryFaceRole, BoundaryTriangleOrder, CacheAdmissionDecision,
     CancellationPolicy, CanonicalMeshingContract, CurveQualityTargets, ElementOrder,
     FieldTopologyLocation, FieldTopologyMap, GeometryRevisionRef, GeometryTolerancePolicy,
-    InvariantEvidence, MeshNeighbor, MeshRegion, MeshingEvidence, MeshingExecutionCeilings,
-    MeshingPartitionDescriptor, MeshingPartitionKind, MeshingQualityTargets, MeshingRequest,
-    MeshingResourceUsage, MeshingSizeLimits, MeshingStageEvidence, MeshingStageKind,
-    MetricCombinationRule, MetricFieldRequest, MetricTensor3, PersistentEntityId,
-    PersistentEntityKind, PlatformBuildIdentity, SolverBoundaryEdge, SolverBoundaryFace,
-    SolverMeshArtifact, SolverMeshNode, SolverMeshTopology, SolverNodeExactParameter,
-    SolverVolumeElement, StableDigest, SurfaceQualityTargets, VolumeQualityTargets,
-    MESHING_EVIDENCE_SCHEMA_VERSION, MESHING_REQUEST_SCHEMA_VERSION,
+    InvariantEvidence, MeshDimension, MeshNeighbor, MeshRegion, MeshingEvidence,
+    MeshingExecutionCeilings, MeshingPartitionDescriptor, MeshingPartitionKind,
+    MeshingQualityTargets, MeshingRequest, MeshingResourceUsage, MeshingSizeLimits,
+    MeshingStageEvidence, MeshingStageKind, MetricCombinationRule, MetricFieldRequest,
+    MetricTensor3, PersistentEntityId, PersistentEntityKind, PlatformBuildIdentity,
+    SolverBoundaryEdge, SolverBoundaryFace, SolverMeshArtifact, SolverMeshNode, SolverMeshTopology,
+    SolverNodeExactParameter, SolverVolumeElement, StableDigest, SurfaceQualityTargets,
+    VolumeQualityTargets, MESHING_EVIDENCE_SCHEMA_VERSION, MESHING_REQUEST_SCHEMA_VERSION,
     SOLVER_MESH_ARTIFACT_SCHEMA_VERSION, TETRAHEDRON_MIDSIDE_EDGE_CORNERS,
 };
 
@@ -191,6 +191,27 @@ pub fn canonical_tetrahedron_solver_mesh(order: ElementOrder) -> SolverMeshArtif
     };
     artifact.seal_canonical_digest().unwrap();
     artifact
+}
+
+/// The four faces of the linear tetrahedron as a surface mesh, which carries no volume: the kind of
+/// mesh a beam or shell study brings along.
+pub fn surface_solver_mesh() -> SolverMeshArtifact {
+    let mut mesh = canonical_tetrahedron_solver_mesh(ElementOrder::Tet4);
+    mesh.resolved_request.dimension = MeshDimension::Surface;
+    let topology = &mut mesh.topology;
+    topology.volume_elements.clear();
+    topology.neighbors.clear();
+    topology.regions.clear();
+    for face in &mut topology.boundary_faces {
+        face.adjacent_volume_element_ids.clear();
+    }
+    for field in &mut topology.field_topologies {
+        if field.location == FieldTopologyLocation::VolumeElement {
+            field.ordered_entity_ids.clear();
+        }
+    }
+    mesh.seal_canonical_digest().unwrap();
+    mesh
 }
 
 /// Three separated, independently material-addressable Tet4 regions for solver tests.
@@ -535,5 +556,12 @@ mod tests {
             .volume_elements
             .iter()
             .all(|element| element.node_ids.len() == 10));
+    }
+
+    #[test]
+    fn the_surface_fixture_is_a_valid_mesh_without_volume() {
+        let mesh = surface_solver_mesh();
+        mesh.validate().unwrap();
+        assert!(mesh.topology.volume_elements.is_empty());
     }
 }

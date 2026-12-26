@@ -104,17 +104,19 @@ fn recover_structural_frequency_entry_fields_with_state(
     )
     .map_err(|error| AnalysisExecutionError::Invalid(error.to_string()))?;
     let real_constraints =
-        crate::constraints::CanonicalStructuralConstraintResult::recover_from_solver_state(
+        crate::constraints::CanonicalStructuralConstraintResult::recover_for_model_from_solver_state(
             &constraint_plan,
-            solver_mesh,
+            workload.model(),
+            Some(solver_mesh),
             sample.displacement().real(),
             sample.reaction().real(),
         )
         .map_err(|error| AnalysisExecutionError::Invalid(error.to_string()))?;
     let imaginary_constraints =
-        crate::constraints::CanonicalStructuralConstraintResult::recover_from_solver_state(
+        crate::constraints::CanonicalStructuralConstraintResult::recover_for_model_from_solver_state(
             &constraint_plan,
-            solver_mesh,
+            workload.model(),
+            Some(solver_mesh),
             sample.displacement().imaginary(),
             sample.reaction().imaginary(),
         )

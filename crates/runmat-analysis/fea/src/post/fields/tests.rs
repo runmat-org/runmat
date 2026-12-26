@@ -89,6 +89,51 @@ fn scoped_beam_and_shell_resultants_match_serial_in_canonical_element_order() {
     }
 }
 
+/// The end with the largest real part can differ from the end with the largest imaginary part.
+/// A phasor combined from both ends would describe no section of the beam.
+#[test]
+fn a_beam_phasor_describes_one_element_end() {
+    use crate::{assembly::dofs::StructuralDofKind, post::ComplexStructuralFieldState};
+
+    let summary = explicit_recovery_summary(FixtureId::StructuralBeamCantileverEndMomentReference);
+    let rotated = |node, angle| {
+        let mut state = vec![0.0; summary.dof_count];
+        let row = summary
+            .structural_dof_layout
+            .index(node, StructuralDofKind::Rz)
+            .unwrap();
+        state[row] = angle;
+        state
+    };
+    let beam = &summary.structural_beam_recovery[0];
+    let real = rotated(beam.node_i_index, 1.0e-3);
+    let imaginary = rotated(beam.node_j_index, 0.9e-3);
+    let reaction = vec![0.0; summary.dof_count];
+    let fields = crate::post::recover_complex_structural_result_fields(
+        &summary,
+        10.0,
+        ComplexStructuralFieldState {
+            displacement_real: &real,
+            displacement_imaginary: &imaginary,
+            reaction_real: &reaction,
+            reaction_imaginary: &reaction,
+        },
+    )
+    .unwrap();
+    let moment = fields
+        .iter()
+        .find(|field| field.definition().quantity() == ObservationQuantity::BeamBendingMoment)
+        .and_then(|field| field.as_host_f64())
+        .unwrap();
+    let about_z = &moment[2..4];
+    // End i carries 4EI/L of its own rotation and 2EI/L of the rotation at the other end.
+    assert!(about_z[0].abs() > 0.0);
+    assert!(
+        (about_z[1] / about_z[0] - 0.45).abs() < 1.0e-9,
+        "{about_z:?}"
+    );
+}
+
 #[test]
 fn explicit_formulation_recovery_conserves_selected_work_and_preserves_refusals() {
     use crate::{

@@ -57,6 +57,60 @@ pub(crate) fn replace_fixture_excitations(
     }
 }
 
+/// The beam or shell of a fixture on the nodes of a surface mesh, as a study realizes it: each
+/// structural node is a mesh node, and elements like the first one reach all four of them.
+pub fn realized_on_surface_mesh(
+    mut model: AnalysisModel,
+) -> (AnalysisModel, runmat_meshing_core::SolverMeshArtifact) {
+    let mesh = runmat_meshing_core::fixtures::surface_solver_mesh();
+    let structural = model.structural.as_mut().expect("structural elements");
+    structural.nodes = mesh
+        .topology
+        .nodes
+        .iter()
+        .map(|node| StructuralNode {
+            node_id: node.node_id as u32,
+            coordinates_m: node.coordinates_m,
+            solid_attachment: Some(ConformalSolidAttachment::SolverNode {
+                stable_identity: *node.stable_identity.bytes(),
+            }),
+        })
+        .collect();
+    let first = structural.elements.remove(0);
+    let copy = |index: usize, kind| StructuralElement {
+        element_id: format!("{}_{index}", first.element_id),
+        region_id: first.region_id.clone(),
+        kind,
+    };
+    structural.elements = match &first.kind {
+        StructuralElementKind::Beam(beam) => [[1, 2], [2, 3], [3, 4]]
+            .into_iter()
+            .enumerate()
+            .map(|(index, node_ids)| {
+                let beam = BeamElementModel {
+                    node_ids,
+                    ..beam.clone()
+                };
+                copy(index, StructuralElementKind::Beam(beam))
+            })
+            .collect(),
+        StructuralElementKind::Shell(shell) => [[1, 2, 3], [1, 2, 4], [1, 3, 4], [2, 3, 4]]
+            .into_iter()
+            .enumerate()
+            .map(|(index, node_ids)| {
+                let shell = ShellElementModel {
+                    node_ids,
+                    // Not normal to any of the four faces.
+                    reference_axis: [1.0, 2.0, 3.0],
+                    ..shell.clone()
+                };
+                copy(index, StructuralElementKind::Shell(shell))
+            })
+            .collect(),
+    };
+    (model, mesh)
+}
+
 pub fn mixed_solid_beam_model(attached_coordinates_m: [f64; 3]) -> AnalysisModel {
     let mut model = fixture_model(FixtureId::CantileverLinearStatic);
     model.material_assignments.push(MaterialAssignment {

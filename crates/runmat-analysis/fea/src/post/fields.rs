@@ -29,6 +29,7 @@ pub use catalog::{
     StatisticalFieldQuantity, StructuralLinearFieldQuantity,
 };
 use edge::edge_strain_tensor;
+pub(super) use formulation::recover_beam_phasor_fields;
 use scalars::recover_von_mises;
 pub(crate) use scalars::{von_mises_product, TENSOR_COMPONENT_COUNT};
 use state::{

@@ -16,7 +16,7 @@ pub use connected::{
     elevate_connected_tet4_fixture,
 };
 pub use solver_mesh::{
-    canonical_tetrahedron_meshing_evidence, canonical_tetrahedron_solver_mesh,
+    canonical_tetrahedron_meshing_evidence, canonical_tetrahedron_solver_mesh, surface_solver_mesh,
     three_region_tetrahedron_solver_mesh, three_region_tetrahedron_solver_mesh_with_order,
 };
 
