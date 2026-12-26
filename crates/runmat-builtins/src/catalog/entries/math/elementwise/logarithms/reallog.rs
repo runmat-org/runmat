@@ -57,7 +57,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
                 if matches!(f.class, NumericClass::Double | NumericClass::Single)
                     && f.domain != NumericDomain::Complex =>
             {
-                let mut fact = f.clone();
+                let mut fact = *f;
                 fact.domain = NumericDomain::Real;
                 result = ValueFact::proven(
                     ValueKindFact::Numeric(fact),

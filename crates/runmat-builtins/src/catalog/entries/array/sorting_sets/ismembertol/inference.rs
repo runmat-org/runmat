@@ -70,12 +70,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut index = 2;
     if let Some(value) = request.arguments.get(index) {
         // With complete option pairs only odd input counts include a tolerance.
-        if !matches!(value.kind, ValueKindFact::String | ValueKindFact::Character)
-            && !(matches!(value.kind, ValueKindFact::Unknown)
+        if !(matches!(value.kind, ValueKindFact::String | ValueKindFact::Character)
+            || (matches!(value.kind, ValueKindFact::Unknown)
                 && entry
                     .descriptor
                     .option_names(index, request.arguments.len())
-                    .is_some())
+                    .is_some()))
         {
             if value.shape.is_definitely_nonscalar()
                 || !matches!(

@@ -9,14 +9,9 @@ fn geometry(request: &CallRequest) -> Option<(ShapeFact, ShapeFact)> {
         Some(value) if matches!(value.kind, ValueKindFact::Numeric(_)) => 2,
         _ => return None,
     };
-    if crate::TTEST_DESCRIPTOR
-        .option_names(start, request.arguments.len())
-        .is_none()
-    {
-        return None;
-    }
+    let indices = crate::TTEST_DESCRIPTOR.option_names(start, request.arguments.len())?;
     let mut dim = None;
-    for index in (start..request.arguments.len()).step_by(2) {
+    for index in indices {
         let name = request.literals.literal_string_at(index)?;
         match super::TtestOptionName::from_public(&name)? {
             super::TtestOptionName::Dim => {

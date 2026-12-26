@@ -58,7 +58,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .or_else(|| known_positive_bin_count(request.literals.literal_args.get(1)));
         options_start = 2;
     }
-    if categorical && request.arguments.len() % 2 == 0 {
+    if categorical && request.arguments.len().is_multiple_of(2) {
         options_start = 2;
         bins = request.arguments[1].shape.element_count();
     }
@@ -142,7 +142,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             1 if temporal => ValueFact::proven(
                 request.arguments[0].kind.clone(),
                 edge_shape.clone(),
-                request.arguments[0].storage.clone(),
+                request.arguments[0].storage,
             ),
             1 => double(edge_shape.clone()),
             _ => double(

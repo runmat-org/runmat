@@ -10,7 +10,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let count = request.arguments.len();
     if count == 0
         || (if name == "dissect" {
-            count % 2 == 0
+            count.is_multiple_of(2)
         } else {
             count > 2
         })

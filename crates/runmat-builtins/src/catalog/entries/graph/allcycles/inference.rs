@@ -12,7 +12,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     arity(request, &mut diagnostics, 1, usize::MAX);
     graph_operand(request, &mut diagnostics, false);
     let n = request.arguments.len();
-    if n != 0 && n % 2 == 0 {
+    if n != 0 && n.is_multiple_of(2) {
         diagnostics.push(argument_error(
             "RM-GRAPH-CYCLE-OPTIONS",
             "expected name-value pairs",

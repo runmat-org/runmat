@@ -66,14 +66,14 @@ fn definitely_invalid_fid(value: &ValueFact) -> bool {
 }
 
 fn definitely_invalid_data(value: &ValueFact) -> bool {
-    match &value.kind {
+    !matches!(
+        &value.kind,
         ValueKindFact::Numeric(_)
-        | ValueKindFact::Logical
-        | ValueKindFact::Character
-        | ValueKindFact::String
-        | ValueKindFact::Unknown => false,
-        _ => true,
-    }
+            | ValueKindFact::Logical
+            | ValueKindFact::Character
+            | ValueKindFact::String
+            | ValueKindFact::Unknown
+    )
 }
 
 fn definitely_invalid_text_control(value: &ValueFact) -> bool {

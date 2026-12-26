@@ -124,7 +124,7 @@ pub fn webwrite_body_len(
     if count < 2 || !text_first || aggregate_second {
         return 1;
     }
-    if count % 2 == 0 {
+    if count.is_multiple_of(2) {
         count
     } else if trailing_options {
         count - 1

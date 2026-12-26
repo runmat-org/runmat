@@ -11,7 +11,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         .count();
     if request.arguments.len() < minimum
         || (request.arguments.len() > signature.inputs.len() && entry.identity.name != "mpmcreate")
-        || (entry.identity.name == "mpmcreate" && request.arguments.len() % 2 != 0)
+        || (entry.identity.name == "mpmcreate" && !request.arguments.len().is_multiple_of(2))
     {
         diagnostics.push(argument_error(
             "RM-CATALOG-MPM",

@@ -162,7 +162,7 @@ pub(super) fn infer(name: &'static str, r: &CallRequest, e: &BuiltinCatalogEntry
                         })
                     },
                     shape.clone(),
-                    storage.clone(),
+                    storage,
                 )
             }
         })
