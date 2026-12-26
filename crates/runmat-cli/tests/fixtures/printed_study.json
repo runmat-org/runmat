@@ -1,0 +1,47 @@
+{
+  "run_status": "completed",
+  "numerically_acceptable": true,
+  "assessments": [],
+  "root_id": "modal_random_response",
+  "procedure": "structural_random_response",
+  "study_definition_digest": "sha256:bc160c84aebff758dad484c8563b6c29ddd13f1656c6191151fdd506dca29303",
+  "mesh_digest": "270e677798f21fdba07795893f8666773891715105e6e240d543ec5ca28751de",
+  "nodes": 175,
+  "elements": 631,
+  "boundary_faces": 250,
+  "step_run_ids": [
+    "run_remote_9dcde977d562a02a4d699c787ba32af52f157832c0331f46946a5bc17bfa277b_a18f4ac0226f0f1b327a20000",
+    "run_remote_eaff6d0e61fbb084a061f99c36a942e9ee9a05cc7f4d8268ce72d20e590181d7_a18f4ac0226f0f1b327a20000"
+  ],
+  "definition_run_ids": [
+    "run_remote_9dcde977d562a02a4d699c787ba32af52f157832c0331f46946a5bc17bfa277b",
+    "run_remote_eaff6d0e61fbb084a061f99c36a942e9ee9a05cc7f4d8268ce72d20e590181d7"
+  ],
+  "attempt_run_ids": [
+    [
+      "run_remote_9dcde977d562a02a4d699c787ba32af52f157832c0331f46946a5bc17bfa277b_a18f4ac0226f0f1b327a20000"
+    ],
+    [
+      "run_remote_eaff6d0e61fbb084a061f99c36a942e9ee9a05cc7f4d8268ce72d20e590181d7_a18f4ac0226f0f1b327a20000"
+    ]
+  ],
+  "result_manifest_artifact_path": ".artifacts/publications/3118a0805f99e7dac99bfa9b7dd06ccc4badcee208cdacd8817da891ff927922/manifest.json",
+  "modes": [
+    {
+      "step": "modes",
+      "run_id": "run_remote_9dcde977d562a02a4d699c787ba32af52f157832c0331f46946a5bc17bfa277b_a18f4ac0226f0f1b327a20000",
+      "frequencies_hz": [
+        711.7767796939924,
+        740.2544895815894,
+        801.9437105701395,
+        1083.6281850356297,
+        1116.2541005284045,
+        1157.5158641549501,
+        1313.4331582646516,
+        1368.1787955875304,
+        1488.787512657675,
+        1522.5209209855811
+      ]
+    }
+  ]
+}

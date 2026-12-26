@@ -131,12 +131,52 @@ fn run_document_through_cli(
             .find(|line| line.trim_start().starts_with("Error"))
             .or_else(|| stderr.lines().rev().find(|line| !line.trim().is_empty()))
             .unwrap_or("no diagnostic was printed");
+        let saved = serde_json::from_slice::<PrintedSweep>(&output.stdout)
+            .map_or_else(|_| String::new(), |sweep| sweep.saved_cases());
         return Err(failure(format!(
-            "`runmat run {}` failed: {reason}",
+            "`runmat run {}` failed: {reason}{saved}",
             path.display()
         )));
     }
     read_printed_study(path, &output.stdout).map_err(failure)
+}
+
+/// What `runmat run <study> --json` prints of one saved study.
+#[derive(serde::Deserialize)]
+struct PrintedStudy {
+    study_definition_digest: String,
+    result_manifest_artifact_path: String,
+    /// Only names the run in an error, so its absence does not lose a solved study.
+    #[serde(default)]
+    step_run_ids: Vec<String>,
+}
+
+/// What `runmat run <sweep> --json` prints: one study for each case that succeeded.
+#[derive(serde::Deserialize)]
+struct PrintedSweep {
+    cases: Vec<PrintedCase>,
+}
+#[derive(serde::Deserialize)]
+struct PrintedCase {
+    case_id: String,
+    result: Option<PrintedStudy>,
+}
+impl PrintedSweep {
+    /// The calls that open the saved cases, or nothing when no case was saved.
+    fn saved_cases(&self) -> String {
+        let calls = self
+            .cases
+            .iter()
+            .filter_map(|case| {
+                let run_id = case.result.as_ref()?.step_run_ids.last()?;
+                Some(format!("{}: fea.results(\"{run_id}\")", case.case_id))
+            })
+            .collect::<Vec<_>>();
+        if calls.is_empty() {
+            return String::new();
+        }
+        format!(". To read the saved cases, use {}", calls.join(", "))
+    }
 }
 
 /// The study that a finished `runmat run <path> --json` printed, read back from its saved
@@ -145,13 +185,12 @@ fn read_printed_study(
     path: &std::path::Path,
     printed: &[u8],
 ) -> Result<AnalysisStudyRunData, String> {
-    #[derive(serde::Deserialize)]
-    struct PrintedStudy {
-        study_definition_digest: String,
-        result_manifest_artifact_path: String,
-        /// Only names the run in an error, so its absence does not lose a solved study.
-        #[serde(default)]
-        step_run_ids: Vec<String>,
+    if let Ok(sweep) = serde_json::from_slice::<PrintedSweep>(printed) {
+        return Err(format!(
+            "`runmat run {}` solved a sweep, and fea.run returns the result of one study{}",
+            path.display(),
+            sweep.saved_cases()
+        ));
     }
     let printed: PrintedStudy = serde_json::from_slice(printed).map_err(|error| {
         format!(
@@ -342,27 +381,55 @@ fn report_operation_error(error: OperationErrorEnvelope) -> anyhow::Error {
 mod tests {
     use super::*;
 
+    /// Printed by `runmat run modal-random-response.fea --json`, a study of two steps.
+    const PRINTED_STUDY: &str = include_str!("../../tests/fixtures/printed_study.json");
+    /// Printed by `runmat run bar-cooling-sweep.fea --json`.
+    const PRINTED_SWEEP: &str = include_str!("../../tests/fixtures/printed_sweep.json");
+
     #[test]
     fn a_saved_study_that_cannot_be_read_back_is_named_by_its_run() {
-        let digest = runmat_execution::Digest::sha256(b"study").to_string();
-        for (definition, cause) in [
-            (digest.as_str(), "publication"),
-            ("damaged", "invalid study definition digest"),
+        let study: serde_json::Value = serde_json::from_str(PRINTED_STUDY).unwrap();
+        let last = study["step_run_ids"][1].as_str().unwrap();
+        let mut damaged = study.clone();
+        damaged["study_definition_digest"] = "damaged".into();
+        for (printed, cause) in [
+            (&study, "publication"),
+            (&damaged, "invalid study definition digest"),
         ] {
-            let printed = serde_json::json!({
-                "study_definition_digest": definition,
-                "result_manifest_artifact_path": "absent/manifest.json",
-                "step_run_ids": ["run_first", "run_last"],
-            });
             let error = read_printed_study(
                 std::path::Path::new("bracket.fea"),
                 printed.to_string().as_bytes(),
             )
             .unwrap_err();
             assert!(error.contains("solved the study and saved its result"));
-            assert!(error.contains("fea.results(\"run_last\")"), "{error}");
+            assert!(
+                error.contains(&format!("fea.results(\"{last}\")")),
+                "{error}"
+            );
             let (_, stated) = error.split_once("Cause: ").unwrap();
             assert!(stated.contains(cause), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_program_that_runs_a_sweep_learns_the_run_of_every_saved_case() {
+        let sweep: serde_json::Value = serde_json::from_str(PRINTED_SWEEP).unwrap();
+        let cases = sweep["cases"].as_array().unwrap();
+        assert!(cases.len() > 1);
+        let error = read_printed_study(
+            std::path::Path::new("bar-cooling-sweep.fea"),
+            PRINTED_SWEEP.as_bytes(),
+        )
+        .unwrap_err();
+        assert!(error.contains("fea.run returns the result of one study"));
+        for case in cases {
+            let run_ids = case["result"]["step_run_ids"].as_array().unwrap();
+            let call = format!(
+                "{}: fea.results(\"{}\")",
+                case["case_id"].as_str().unwrap(),
+                run_ids.last().unwrap().as_str().unwrap()
+            );
+            assert!(error.contains(&call), "{error}");
         }
     }
 }
