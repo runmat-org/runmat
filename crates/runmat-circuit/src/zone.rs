@@ -96,10 +96,33 @@ struct LayerCache {
     /// Where the board has no such layer: the part of the outline the pour stays out of.
     missing: Option<PolySet>,
     tiles: BTreeMap<(i64, i64), PolySet>,
+    /// The tiles' pieces joined. An edit that leaves the pieces alone checks these again
+    /// without joining and indexing the whole layer.
+    islands: Vec<Island>,
+    /// The islands that stay, as positions in `islands`.
+    kept: Vec<usize>,
     merged: PolySet,
     report: FillReport,
     /// The report names old ids (after [`FillCache::rekey`]): merge again on the next fill.
     remerge: bool,
+}
+
+/// One connected piece of a layer's fill, before the zone's island policy.
+#[derive(Clone, Debug)]
+struct Island {
+    poly: Polygon,
+    area: f64,
+    edges: EdgeIndex,
+}
+
+/// The islands of a layer's tiles.
+fn islands_of(tiles: &BTreeMap<(i64, i64), PolySet>) -> Vec<Island> {
+    let island = |poly: Polygon| Island {
+        area: poly.area(),
+        edges: EdgeIndex::new(poly.rings(), crate::geom::mm(1.0)),
+        poly,
+    };
+    stitch(tiles).polys.into_iter().map(island).collect()
 }
 
 impl FillCache {
@@ -287,6 +310,8 @@ pub fn fill_zones_cached(
                             edge,
                             missing: missing.cloned(),
                             tiles: BTreeMap::new(),
+                            islands: Vec::new(),
+                            kept: Vec::new(),
                             merged: PolySet::default(),
                             report: FillReport::default(),
                             remerge: false,
@@ -369,17 +394,26 @@ pub fn fill_zones_cached(
                 // Which islands stay and which spokes connect rest on the net's own copper there,
                 // which can come, go or be renumbered with the pieces unchanged.
                 let remerge = cache.layers[&ck].remerge || looked_at;
-                if stale || dropped || remerge || !done.is_empty() {
+                let joined = stale || dropped || !done.is_empty();
+                if joined || remerge {
                     let li = per_layer
                         .entry(layer)
                         .or_insert_with(|| layer_items(board, &pads, layer, None));
-                    let (merged, report) =
-                        merge_layer(rules, &g, board, z, layer, li, &cache.layers[&ck].tiles);
                     let c = cache.layers.get_mut(&ck).unwrap();
-                    if c.merged != merged || stale {
-                        change.merged.insert(ck);
+                    if joined {
+                        c.islands = islands_of(&c.tiles);
                     }
-                    c.merged = merged;
+                    let (kept, report) = check_islands(rules, &g, board, z, layer, li, &c.islands);
+                    if joined || c.kept != kept {
+                        let merged = PolySet {
+                            polys: kept.iter().map(|i| c.islands[*i].poly.clone()).collect(),
+                        };
+                        if c.merged != merged || stale {
+                            change.merged.insert(ck);
+                        }
+                        c.merged = merged;
+                        c.kept = kept;
+                    }
                     c.report = report;
                     c.remerge = false;
                 }
@@ -625,52 +659,52 @@ pub fn stitch(tiles: &BTreeMap<(i64, i64), PolySet>) -> PolySet {
     crate::geom::poly::build_rings(edges)
 }
 
-/// A zone layer's fill from its tiles: the pieces merged, islands removed per the zone's
-/// policy, and the spoke report.
-fn merge_layer(
+/// Which islands of a zone layer stay per the zone's policy, and the spoke report. Both rest on
+/// the net's own copper on the layer.
+fn check_islands(
     rules: &BoardRules,
     g: &BoardGraph,
     board: &Board,
     z: &crate::layout::Zone,
     layer: CopperIndex,
     li: &LayerItems,
-    tiles: &BTreeMap<(i64, i64), PolySet>,
-) -> (PolySet, FillReport) {
-    let fill = stitch(tiles);
-    let mut kept = Vec::new();
-    let mut removed = 0;
-    for poly in fill.polys {
-        let pb = poly.bbox();
-        let idx = EdgeIndex::new(poly.rings(), crate::geom::mm(1.0));
-        let connected = z.net.is_some()
-            && li.near(&pb).into_iter().any(|it| {
-                it.net == z.net && it.prim.bbox().intersects(&pb) && idx.touches(&it.prim)
-            });
-        let keep = match z.islands {
-            IslandPolicy::Keep => true,
-            IslandPolicy::Remove => connected,
-            IslandPolicy::RemoveBelow(a) => connected || poly.area() >= a,
+    islands: &[Island],
+) -> (Vec<usize>, FillReport) {
+    let stays = |island: &Island| {
+        let pb = island.poly.bbox();
+        let connected = || {
+            z.net.is_some()
+                && li.near(&pb).into_iter().any(|it| {
+                    it.net == z.net
+                        && it.prim.bbox().intersects(&pb)
+                        && island.edges.touches(&it.prim)
+                })
         };
-        if keep {
-            kept.push(poly);
-        } else {
-            removed += 1;
+        match z.islands {
+            IslandPolicy::Keep => true,
+            IslandPolicy::Remove => connected(),
+            IslandPolicy::RemoveBelow(a) => island.area >= a || connected(),
         }
-    }
-    let fill = PolySet { polys: kept };
+    };
+    let kept: Vec<usize> = (0..islands.len()).filter(|i| stays(&islands[*i])).collect();
+    let fill: Vec<(Rect, &Island)> = kept
+        .iter()
+        .map(|i| (islands[*i].poly.bbox(), &islands[*i]))
+        .collect();
     let mut rep = FillReport {
         zone: z.id,
         layer,
-        islands_removed: removed,
-        polygons: fill.polys.len() as u32,
-        area: fill.area(),
+        islands_removed: (islands.len() - kept.len()) as u32,
+        polygons: kept.len() as u32,
+        area: fill.iter().map(|(_, island)| island.area).sum(),
         ..Default::default()
     };
-    let fill_idx = EdgeIndex::new(
-        fill.polys.iter().flat_map(|p| p.rings()),
-        crate::geom::mm(1.0),
-    );
-    let fb = fill.bbox();
+    // Islands don't overlap, so a point is in the fill exactly when it is in one of them.
+    let filled = |p: Point| {
+        let mut here = fill.iter().filter(|(bbox, _)| bbox.contains(p));
+        here.any(|(_, island)| island.edges.contains(p) == Some(true))
+    };
+    let fb = fill.iter().fold(Rect::EMPTY, |a, (b, _)| a.union(*b));
     if !fb.is_empty() && z.net.is_some() {
         for it in li.near(&fb.inflate(crate::geom::mm(1.0))) {
             if it.net != z.net {
@@ -691,7 +725,7 @@ fn merge_layer(
             let mut reached = 0;
             for r in &rings {
                 let tip = spoke_probe(r, p, gap);
-                if fill_idx.contains(tip) == Some(true) {
+                if filled(tip) {
                     reached += 1;
                 }
             }
@@ -699,7 +733,7 @@ fn merge_layer(
                 .insert((p.footprint, p.index as u32), (reached, rings.len() as u32));
         }
     }
-    (fill, rep)
+    (kept, rep)
 }
 
 /// A point on the spoke centreline a little past the thermal gap.
