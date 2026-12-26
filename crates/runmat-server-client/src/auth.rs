@@ -355,6 +355,7 @@ pub fn build_public_client(server_url: &str, token: &str) -> Result<public_api::
         .context("Invalid authorization header")?;
     value.set_sensitive(true);
     headers.insert(AUTHORIZATION, value);
+    crate::version::insert(&mut headers);
     let client = reqwest::Client::builder()
         .default_headers(headers)
         .build()

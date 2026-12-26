@@ -11,4 +11,6 @@ pub mod public_api;
 pub mod ids;
 mod lease_http;
 pub mod lease_retry;
+mod version;
 pub use lease_http::ServerLeaseTransportError;
+pub use version::VERSION_HEADER;

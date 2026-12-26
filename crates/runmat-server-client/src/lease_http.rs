@@ -31,6 +31,7 @@ impl LeaseHttp {
         let mut bearer = HeaderValue::from_str(&format!("Bearer {token}"))?;
         bearer.set_sensitive(true);
         headers.insert(AUTHORIZATION, bearer);
+        crate::version::insert(&mut headers);
         Self::with_headers(endpoint, headers)
     }
 

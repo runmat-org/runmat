@@ -240,3 +240,43 @@ impl ExecutionClient {
         Ok(bytes.to_vec())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The headers of the next request, in lower case.
+    async fn next_request(listener: &tokio::net::TcpListener) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut bytes = Vec::new();
+        while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
+            let mut chunk = [0; 1024];
+            let read = socket.read(&mut chunk).await.unwrap();
+            assert_ne!(read, 0);
+            bytes.extend_from_slice(&chunk[..read]);
+        }
+        let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        socket.write_all(answer).await.unwrap();
+        String::from_utf8(bytes).unwrap().to_ascii_lowercase()
+    }
+
+    #[tokio::test]
+    async fn the_server_learns_the_version_and_a_signed_address_does_not() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let client = ExecutionClient::new(&url, "token").unwrap();
+        let version = concat!("x-runmat-version: ", env!("CARGO_PKG_VERSION"), "\r\n");
+
+        let request = client.api().get_run("project", "run");
+        let (_, sent) = tokio::join!(request, next_request(&listener));
+        assert!(sent.contains(version), "{sent}");
+
+        let headers = std::collections::HashMap::new();
+        let request = client.send_target("GET", &url, &headers, Vec::new());
+        let (answer, sent) = tokio::join!(request, next_request(&listener));
+        answer.unwrap();
+        assert!(!sent.contains("x-runmat-version"), "{sent}");
+        assert!(!sent.contains("authorization"), "{sent}");
+    }
+}

@@ -104,7 +104,9 @@ async fn fixture_authorized(
             let lower_headers = headers.to_ascii_lowercase();
             match authority {
                 FixtureAuthority::Person => {
-                    assert!(lower_headers.contains("authorization: bearer test-key\r\n"))
+                    assert!(lower_headers.contains("authorization: bearer test-key\r\n"));
+                    let version = concat!("x-runmat-version: ", env!("CARGO_PKG_VERSION"), "\r\n");
+                    assert!(lower_headers.contains(version));
                 }
                 FixtureAuthority::Driver => {
                     assert!(
