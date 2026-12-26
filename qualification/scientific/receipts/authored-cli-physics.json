@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "cohort": "authored-cli-physics",
-  "policy_sha256": "b1559637a6826d557c665b35ea35d870187b93d83f2447af6449862e65f03b2f",
+  "policy_sha256": "7b6b373b6e8babcb4cf19b8722b54281ec1e8be45e1d1b14d30e1875a44effcd",
   "measured": {
-    "source_revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
+    "source_revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,9 +27,9 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "559ada1efcf3d3dc2530af9d6b754d9e98c85f6fe615f8e578b264e36cc45115",
+    "log_sha256": "c0859c87b8769eacb59f102ed18ad36d6a4d333ea74a8bfbf919489ec70723c1",
     "log_location": "authored-cli-physics.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
-    "passed": 18,
+    "passed": 25,
     "failed": 0,
     "ignored": 0,
     "filtered_out": 0,
@@ -41,14 +41,21 @@
       "acoustic::duct::authored_volume_velocity_duct_refines_and_reopens_full_partial_complex_components",
       "acoustic::response::pressure_transient_publishes_its_complete_time_history",
       "acoustic::response::rigid_cube_cavity_modes_match_rectangular_room_frequencies",
+      "assessments::a_transient_reduction_publishes_its_value_at_the_end_time",
       "assessments::authored_transient_and_frequency_assessments_reopen_without_re_solving_the_numerical_run",
       "authored_thermal_orders_and_procedures_publish_cold_uniform_equilibrium",
       "electrical::authored_charged_poisson_tet10_signed_gauge_and_cold_publication",
       "electrical::authored_electrical_prism_both_equations_orders_sign_and_gauge_reopen_cold",
+      "flat_pattern::a_heat_study_on_a_part_leaves_its_flat_pattern_out",
+      "flat_pattern::a_weight_on_a_part_leaves_its_flat_pattern_out",
+      "flat_pattern::studies_on_an_assembly_leave_its_parts_flat_patterns_out",
       "generated_and_derived_geometry_complete_the_typed_study_pipeline",
+      "harmonic::an_amplitude_limit_reads_the_chosen_direction",
       "harmonic::authored_harmonic_generated_and_explicit_sources_preserve_rod_response_and_phase",
       "part_study_check_emits_only_json",
       "part_study_run_emits_only_json",
+      "structural_impact::an_impact_reports_loads_it_would_not_apply",
+      "structural_impact::dropped_assembly_publishes_part_loads_and_a_closed_energy_balance",
       "structural_load_balance::static_study_that_applies_no_load_fails_instead_of_passing_at_zero",
       "structural_load_balance::structural_pressure_block_applies_p_times_area_and_the_reactions_balance_it",
       "thermal_domain::thermal_only_part_study_solves_prescribed_temperature_and_heat_flux",
@@ -56,49 +63,40 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "9e3871cedf405aa5fdfbe287d0d12e09f2f797145de53f54886c42885bc8b07f",
-      "files": 29089,
+      "sha256": "657dc734f43eb58a72fb7598b0d06aff9de33d697389276656468b83990a57ab",
+      "files": 29256,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "32eb681c9a8999e48c69f7073e9b60dc1dac36099209c913d5922c6052662caa",
-        "location": "release/deps/typed_fea_geometry_cli-00777cd03ef92123"
+        "sha256": "b63a57073922aefde3e978389e1baea83edc03be655970eabe4b44b8340e74b3",
+        "location": "release/deps/typed_fea_geometry_cli-89d23629cd4eddc8"
       },
       {
-        "sha256": "99a6cdf38d66b733902d22fc5eff5da68cf0f7dbb21bb85f32299be371478457",
-        "bytes": 1017706904,
+        "sha256": "b0d775f06099dfe9f547ce9402cefe030de1362217f9f17d6b167ce1202adabe",
+        "bytes": 1024890400,
         "location": "release/runmat",
         "executed_path": "release/runmat"
       }
     ],
-    "test_seconds": 1226.99,
+    "test_seconds": 2596.79,
     "source_verification": {
       "status": "verified",
-      "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
-      "files": 30475,
-      "before_and_after": true,
+      "revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
+      "files": 30645,
+      "before_and_after": false,
       "checks": [
         {
-          "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
+          "revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
           "host": "the measuring host",
-          "tracked_files": 30475,
+          "tracked_files": 30645,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T13:02:18Z",
-          "method": "git ls-tree blob ids and modes of the revision vs git hash-object and the executable bit of each file in the receipt source tree (tracked files only)"
-        },
-        {
-          "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
-          "host": "the measuring host",
-          "tracked_files": 30475,
-          "differing": 0,
-          "diff_lines": [],
-          "checked_at": "2026-12-23T18:44:01Z",
-          "method": "git ls-tree blob ids and modes of the revision vs git hash-object and the executable bit of each file in the receipt source tree (tracked files only)"
+          "checked_at": "2026-12-26T10:51:30Z",
+          "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.8 qualification run on the frozen candidate c925a33e07 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
+  "scope": "Fresh 0.7.9 qualification run on the frozen candidate a8e24f4038 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
 }

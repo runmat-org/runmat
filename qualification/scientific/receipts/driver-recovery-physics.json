@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "cohort": "driver-recovery-physics",
-  "policy_sha256": "b1559637a6826d557c665b35ea35d870187b93d83f2447af6449862e65f03b2f",
+  "policy_sha256": "7b6b373b6e8babcb4cf19b8722b54281ec1e8be45e1d1b14d30e1875a44effcd",
   "measured": {
-    "source_revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
+    "source_revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,12 +27,12 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "0d082ea4346263de73391a3b07d18e2825b9cd14c8a581ca82e4ca7be4d8a8e1",
+    "log_sha256": "3d8ad323215ee38a3ca9649b31645febde5774941bf4d6aa378aee2c0a91bf52",
     "log_location": "driver-recovery-physics.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 18,
     "failed": 0,
     "ignored": 0,
-    "filtered_out": 503,
+    "filtered_out": 508,
     "exit_code": 0,
     "case_names": [
       "remote::driver_replacement_tests::active_analysis_attempt_retries_after_actual_driver_replacement",
@@ -56,49 +56,34 @@
     ],
     "selected_filter": "remote::driver_replacement_tests::",
     "inputs": {
-      "sha256": "9e3871cedf405aa5fdfbe287d0d12e09f2f797145de53f54886c42885bc8b07f",
-      "files": 29089,
+      "sha256": "657dc734f43eb58a72fb7598b0d06aff9de33d697389276656468b83990a57ab",
+      "files": 29256,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "667f42b8a92bcacd84d03288ddc31ea5b9fd0effd752955f26e1c8cdc6e0b90f",
-        "location": "release/deps/runmat_execution_runner_native-7fe311c2ea3867d0"
-      },
-      {
-        "sha256": "99a6cdf38d66b733902d22fc5eff5da68cf0f7dbb21bb85f32299be371478457",
-        "bytes": 1017706904,
-        "location": "release/runmat",
-        "executed_path": "release/runmat"
+        "sha256": "d21bfaa806bf0e10ca0d9392479a1a2f3e0717168f45cdbd82a8371a42c6e496",
+        "location": "release/deps/runmat_execution_runner_native-6b3c9bacd113adcb"
       }
     ],
-    "test_seconds": 1070.45,
+    "test_seconds": 1064.45,
     "source_verification": {
       "status": "verified",
-      "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
-      "files": 30475,
-      "before_and_after": true,
+      "revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
+      "files": 30645,
+      "before_and_after": false,
       "checks": [
         {
-          "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
+          "revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
           "host": "the measuring host",
-          "tracked_files": 30475,
+          "tracked_files": 30645,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T13:02:18Z",
-          "method": "git ls-tree blob ids and modes of the revision vs git hash-object and the executable bit of each file in the receipt source tree (tracked files only)"
-        },
-        {
-          "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
-          "host": "the measuring host",
-          "tracked_files": 30475,
-          "differing": 0,
-          "diff_lines": [],
-          "checked_at": "2026-12-23T18:44:01Z",
-          "method": "git ls-tree blob ids and modes of the revision vs git hash-object and the executable bit of each file in the receipt source tree (tracked files only)"
+          "checked_at": "2026-12-26T10:51:30Z",
+          "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.8 qualification run on the frozen candidate c925a33e07 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
+  "scope": "Fresh 0.7.9 qualification run on the frozen candidate a8e24f4038 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
 }

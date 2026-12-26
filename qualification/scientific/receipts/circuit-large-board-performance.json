@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "cohort": "circuit-large-board-performance",
-  "policy_sha256": "b1559637a6826d557c665b35ea35d870187b93d83f2447af6449862e65f03b2f",
+  "policy_sha256": "7b6b373b6e8babcb4cf19b8722b54281ec1e8be45e1d1b14d30e1875a44effcd",
   "measured": {
-    "source_revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
+    "source_revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
     "target": "macos-aarch64",
     "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,7 +27,7 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "f960993cc689ba8062995601ed18144db74447dbeaeebd4e7b7408069dd5cae6",
+    "log_sha256": "24b486d8908c29e5c09b6574b8bb38d0f6621f2e11b8c09a2c7586836877d6a7",
     "log_location": "circuit-large-board-performance.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 1,
     "failed": 0,
@@ -39,43 +39,34 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "9e3871cedf405aa5fdfbe287d0d12e09f2f797145de53f54886c42885bc8b07f",
-      "files": 29089,
+      "sha256": "657dc734f43eb58a72fb7598b0d06aff9de33d697389276656468b83990a57ab",
+      "files": 29256,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "176861034bbadc9952722d79d6739448130e1f9882a1263b09439914e4194e75",
-        "location": "release/deps/runtime_scale-2ef498841865317d"
+        "sha256": "6c65fdb9f64ec76c7eaf49eaf8055ab87a4e2569d1786f87bf91fa046175529e",
+        "location": "release/deps/runtime_scale-606b71e417b5c137"
       }
     ],
-    "test_seconds": 69.81,
+    "test_seconds": 63.14,
     "source_verification": {
       "status": "verified",
-      "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
-      "files": 30475,
-      "before_and_after": true,
+      "revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
+      "files": 30645,
+      "before_and_after": false,
       "checks": [
         {
-          "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
+          "revision": "a8e24f4038fc87e779c4ba5edcfcb4ab9be935a5",
           "host": "the measuring host",
-          "tracked_files": 30475,
+          "tracked_files": 30645,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T12:58:08Z",
-          "method": "git ls-tree blob ids and modes of the revision vs git hash-object and the executable bit of each file in the receipt source tree (tracked files only)"
-        },
-        {
-          "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
-          "host": "the measuring host",
-          "tracked_files": 30475,
-          "differing": 0,
-          "diff_lines": [],
-          "checked_at": "2026-12-23T13:06:00Z",
-          "method": "git ls-tree blob ids and modes of the revision vs git hash-object and the executable bit of each file in the receipt source tree (tracked files only)"
+          "checked_at": "2026-12-26T08:34:16Z",
+          "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.8 qualification run on the frozen candidate c925a33e07 (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU); FSEvents used 11.5% CPU when it started, and the load log is kept with the test log. Cargo found the test binary up to date: none of the crates changed since it was built is in this cohort's dependency graph (runmat-circuit, runmat-design-commands, runmat-language, runmat-rules, runmat-types), and the tree matched this revision before and after the run."
+  "scope": "Fresh 0.7.9 qualification run on the frozen candidate a8e24f4038 (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU), and the load log is kept with the test log."
 }
