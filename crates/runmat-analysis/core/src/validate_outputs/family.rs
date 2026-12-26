@@ -247,6 +247,7 @@ fn is_structural(quantity: ObservationQuantity) -> bool {
             | ObservationQuantity::BeamBendingMoment
             | ObservationQuantity::BeamBendingStress
             | ObservationQuantity::BeamTorsionStress
+            | ObservationQuantity::BeamNormalStress
             | ObservationQuantity::ShellMembraneForce
             | ObservationQuantity::ShellBendingMoment
             | ObservationQuantity::ShellTransverseShear
@@ -412,6 +413,35 @@ mod tests {
     }
 
     #[test]
+    fn a_largest_beam_stress_has_no_harmonic_amplitude() {
+        use super::procedure_publishes_field;
+        use crate::{
+            AnalysisProcedure, FieldLocation::Element, ObservationQuantity as Q, PhysicsFamily,
+        };
+        for (procedure, publishes) in [
+            (AnalysisProcedure::Static, true),
+            (AnalysisProcedure::ModalExtraction, true),
+            (AnalysisProcedure::TransientResponse, true),
+            (AnalysisProcedure::HarmonicResponse, false),
+            (AnalysisProcedure::PrestressedHarmonicResponse, false),
+        ] {
+            let family = PhysicsFamily::Structural;
+            for quantity in [Q::BeamNormalStress, Q::ShellVonMises] {
+                assert_eq!(
+                    procedure_publishes_field(family, procedure, quantity, Element),
+                    publishes
+                );
+            }
+            assert!(procedure_publishes_field(
+                family,
+                procedure,
+                Q::BeamBendingStress,
+                Element
+            ));
+        }
+    }
+
+    #[test]
     fn quantity_support_follows_physics_family() {
         let structural = ProcedureStep::structural_static("structural");
         assert!(quantity_supported(&structural, ObservationQuantity::Stress));
@@ -423,6 +453,7 @@ mod tests {
             ObservationQuantity::BeamBendingMoment,
             ObservationQuantity::BeamBendingStress,
             ObservationQuantity::BeamTorsionStress,
+            ObservationQuantity::BeamNormalStress,
             ObservationQuantity::ShellMembraneForce,
             ObservationQuantity::ShellBendingMoment,
             ObservationQuantity::ShellTransverseShear,

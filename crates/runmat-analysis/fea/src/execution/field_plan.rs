@@ -231,7 +231,8 @@ fn structural_entity_domain(
             | Quantity::BeamTorsionMoment
             | Quantity::BeamBendingMoment
             | Quantity::BeamBendingStress
-            | Quantity::BeamTorsionStress => RecoveredFieldEntityDomain::BeamElements,
+            | Quantity::BeamTorsionStress
+            | Quantity::BeamNormalStress => RecoveredFieldEntityDomain::BeamElements,
             Quantity::ShellMembraneForce
             | Quantity::ShellBendingMoment
             | Quantity::ShellTransverseShear

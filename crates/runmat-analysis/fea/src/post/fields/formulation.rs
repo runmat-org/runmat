@@ -9,17 +9,18 @@ use crate::{
     assembly::{
         dofs::StructuralDofKind,
         elements::{
-            beam::{local_stiffness_matrix, BeamElementError, BEAM_ELEMENT_DOF_COUNT},
+            beam::{local_stiffness_matrix, BeamElementError, BeamSection, BEAM_ELEMENT_DOF_COUNT},
             shell::SHELL_ELEMENT_DOF_COUNT,
         },
         AssemblySummary, BeamRecoveryElementSummary, ShellRecoveryElementSummary,
     },
     contracts::{
         FEA_FIELD_STRUCTURAL_BEAM_AXIAL_FORCE, FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT,
-        FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS, FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE,
-        FEA_FIELD_STRUCTURAL_BEAM_TORSION_MOMENT, FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS,
-        FEA_FIELD_STRUCTURAL_SHELL_BENDING_MOMENT, FEA_FIELD_STRUCTURAL_SHELL_MEMBRANE_FORCE,
-        FEA_FIELD_STRUCTURAL_SHELL_TRANSVERSE_SHEAR, FEA_FIELD_STRUCTURAL_SHELL_VON_MISES,
+        FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS, FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS,
+        FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE, FEA_FIELD_STRUCTURAL_BEAM_TORSION_MOMENT,
+        FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS, FEA_FIELD_STRUCTURAL_SHELL_BENDING_MOMENT,
+        FEA_FIELD_STRUCTURAL_SHELL_MEMBRANE_FORCE, FEA_FIELD_STRUCTURAL_SHELL_TRANSVERSE_SHEAR,
+        FEA_FIELD_STRUCTURAL_SHELL_VON_MISES,
     },
     planning::resource::{execute_scoped_chunks, LocalExecutionPlan, ScopedLocalExecutionError},
     post::error::StructuralFieldRecoveryError,
@@ -33,6 +34,7 @@ struct BeamResultValues {
     bending_moment: Vec<f64>,
     bending_stress: Vec<f64>,
     torsion_stress: Vec<f64>,
+    normal_stress: Vec<f64>,
 }
 
 /// The grant is for the selected immutable beam schedule. The stiffness kernel
@@ -87,7 +89,8 @@ fn validate_beam_recovery_input(
 }
 
 /// Two dense 12-term dot products per output: 2 × 12 × (12 products + 11
-/// additions) = 552. Each positive section ratio adds one multiply/divide pair.
+/// additions) = 552. Each positive section ratio adds one multiply/divide pair. The few operations of
+/// the largest normal stress aren't counted, so a study costs the same whether it asks for it or not.
 fn beam_outer_work(beam: &BeamRecoveryElementSummary) -> u64 {
     let section = beam.section;
     let bending_y = (section.outer_fiber_z_m.canonical_value() > 0.0
@@ -108,7 +111,7 @@ pub(super) fn recover_beam_result_fields(
         return Ok(None);
     }
     let cancellation = cancellation_token();
-    let values = if plan.is_serial() {
+    let mut values = if plan.is_serial() {
         recover_beam_result_values(
             summary,
             solution,
@@ -141,7 +144,18 @@ pub(super) fn recover_beam_result_fields(
     if cancellation.is_cancelled() {
         return Err(StructuralFieldRecoveryError::Cancelled);
     }
-    Ok(Some(values.into_fields()))
+    let normal_stress = AnalysisField::host_f64(
+        FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS,
+        AnalysisFieldLayout::scalar(
+            ObservationQuantity::BeamNormalStress,
+            FieldLocation::Element,
+        ),
+        vec![summary.structural_beam_recovery.len()],
+        std::mem::take(&mut values.normal_stress),
+    );
+    let mut fields = values.into_fields();
+    fields.push(normal_stress);
+    Ok(Some(fields))
 }
 
 impl BeamResultValues {
@@ -213,6 +227,7 @@ impl BeamResultValues {
             bending_moment: Vec::with_capacity(count * 2),
             bending_stress: Vec::with_capacity(count * 2),
             torsion_stress: Vec::with_capacity(count),
+            normal_stress: Vec::with_capacity(count),
         }
     }
 
@@ -223,6 +238,7 @@ impl BeamResultValues {
         self.bending_moment.append(&mut other.bending_moment);
         self.bending_stress.append(&mut other.bending_stress);
         self.torsion_stress.append(&mut other.torsion_stress);
+        self.normal_stress.append(&mut other.normal_stress);
     }
 }
 
@@ -338,6 +354,12 @@ fn recover_beam_part_values<const PARTS: usize>(
                 beam.section.torsion_outer_radius_m.canonical_value(),
                 beam.section.torsion_j_m4.canonical_value(),
             ));
+            // A phasor has no largest amount over the section; harmonic steps don't publish one.
+            if PARTS == 1 {
+                values
+                    .normal_stress
+                    .push(largest_normal_stress(&beam.section, &f_local[part]));
+            }
         }
         if let Some(batch) = &mut batch {
             batch.complete(OperationCount::from_operations(outer_work))?;
@@ -441,6 +463,73 @@ fn bending_stress_from_moment(moment_n_m: f64, outer_fiber_m: f64, inertia_m4: f
     } else {
         0.0
     }
+}
+
+/// Where a section has its largest normal stress.
+#[derive(Clone, Copy)]
+enum NormalStress {
+    /// On the outer circle, where both bending moments act together.
+    Round,
+    /// At a corner, where the two bending stresses add up. That is exact for a rectangle. For a
+    /// section given by its numbers it is the corner of the box around it, which is on the high
+    /// side when the section doesn't reach that corner.
+    Corner,
+}
+
+/// `None` where an outer distance is missing.
+fn normal_stress_kind(section: &BeamSection) -> Option<NormalStress> {
+    let (y, z) = (
+        section.outer_fiber_y_m.canonical_value(),
+        section.outer_fiber_z_m.canonical_value(),
+    );
+    let known = section.area_m2.canonical_value() > 0.0
+        && section.iy_m4.canonical_value() > 0.0
+        && section.iz_m4.canonical_value() > 0.0
+        && y > 0.0
+        && z > 0.0;
+    known.then(|| {
+        if y == z && section.is_round(y) {
+            NormalStress::Round
+        } else {
+            NormalStress::Corner
+        }
+    })
+}
+
+/// The larger one of both ends of an element. 0 where an outer distance is missing: the output is
+/// then left out, with a warning.
+pub(super) fn largest_normal_stress(
+    section: &BeamSection,
+    f_local: &[f64; BEAM_ELEMENT_DOF_COUNT],
+) -> f64 {
+    normal_stress_kind(section).map_or(0.0, |kind| {
+        let [first, last] = [&f_local[..6], &f_local[6..]]
+            .map(|end| normal_stress(section, kind, [end[0], end[4], end[5]]));
+        first.max(last)
+    })
+}
+
+/// The largest amount of axial and bending stress together over the outer points of the section,
+/// from the axial force and the bending moments about y and z at one end. An amount has no sign,
+/// so the direction of the member doesn't matter.
+fn normal_stress(
+    section: &BeamSection,
+    kind: NormalStress,
+    [axial, about_y, about_z]: [f64; 3],
+) -> f64 {
+    let (iy, iz) = (
+        section.iy_m4.canonical_value(),
+        section.iz_m4.canonical_value(),
+    );
+    let (y, z) = (
+        section.outer_fiber_y_m.canonical_value(),
+        section.outer_fiber_z_m.canonical_value(),
+    );
+    let bending = match kind {
+        NormalStress::Round => about_y.hypot(about_z) * z / iy,
+        NormalStress::Corner => about_y.abs() * z / iy + about_z.abs() * y / iz,
+    };
+    axial.abs() / section.area_m2.canonical_value() + bending
 }
 
 fn torsion_stress_from_moment(moment_n_m: f64, outer_radius_m: f64, torsion_j_m4: f64) -> f64 {

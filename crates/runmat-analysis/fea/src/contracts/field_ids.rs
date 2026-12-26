@@ -29,6 +29,7 @@ pub const FEA_FIELD_STRUCTURAL_BEAM_TORSION_MOMENT: &str = "structural.beam_tors
 pub const FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT: &str = "structural.beam_bending_moment";
 pub const FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS: &str = "structural.beam_bending_stress";
 pub const FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS: &str = "structural.beam_torsion_stress";
+pub const FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS: &str = "structural.beam_normal_stress";
 pub const FEA_FIELD_STRUCTURAL_SHELL_MEMBRANE_FORCE: &str = "structural.shell_membrane_force";
 pub const FEA_FIELD_STRUCTURAL_SHELL_BENDING_MOMENT: &str = "structural.shell_bending_moment";
 pub const FEA_FIELD_STRUCTURAL_SHELL_TRANSVERSE_SHEAR: &str = "structural.shell_transverse_shear";
@@ -67,6 +68,7 @@ pub enum StructuralFieldSelector {
     BeamBendingMoment,
     BeamBendingStress,
     BeamTorsionStress,
+    BeamNormalStress,
     ShellMembraneForce,
     ShellBendingMoment,
     ShellTransverseShear,
@@ -101,6 +103,7 @@ impl StructuralFieldSelector {
             Self::BeamBendingMoment => FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT,
             Self::BeamBendingStress => FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS,
             Self::BeamTorsionStress => FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS,
+            Self::BeamNormalStress => FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS,
             Self::ShellMembraneForce => FEA_FIELD_STRUCTURAL_SHELL_MEMBRANE_FORCE,
             Self::ShellBendingMoment => FEA_FIELD_STRUCTURAL_SHELL_BENDING_MOMENT,
             Self::ShellTransverseShear => FEA_FIELD_STRUCTURAL_SHELL_TRANSVERSE_SHEAR,

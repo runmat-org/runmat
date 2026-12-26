@@ -12,7 +12,8 @@ fn line_or_surface_element(quantity: ObservationQuantity) -> Option<&'static str
         | Q::BeamTorsionMoment
         | Q::BeamBendingMoment
         | Q::BeamBendingStress
-        | Q::BeamTorsionStress => Some("beam"),
+        | Q::BeamTorsionStress
+        | Q::BeamNormalStress => Some("beam"),
         Q::ShellMembraneForce
         | Q::ShellBendingMoment
         | Q::ShellTransverseShear
@@ -44,9 +45,11 @@ impl OutputOperation {
         };
         let quantity = field.quantity?;
         let element = line_or_surface_element(quantity)?;
-        // The largest value of each triangle over both surfaces of the shell, never signed.
-        if quantity == ObservationQuantity::ShellVonMises
-            && matches!(self, Self::Minimum | Self::Maximum)
+        // The largest value of each element over its section, never signed.
+        if matches!(
+            quantity,
+            ObservationQuantity::ShellVonMises | ObservationQuantity::BeamNormalStress
+        ) && matches!(self, Self::Minimum | Self::Maximum)
         {
             return None;
         }

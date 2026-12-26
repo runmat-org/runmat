@@ -8,7 +8,7 @@ pub mod finite_volume_scalar;
 mod entry_points;
 pub(crate) mod explicit_connectors;
 mod explicit_elements;
-pub(crate) use explicit_elements::ExplicitCapacityPhase;
+pub(crate) use explicit_elements::{section_from_model, ExplicitCapacityPhase};
 mod explicit_loads;
 mod explicit_system;
 pub mod identity;

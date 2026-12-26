@@ -44,8 +44,8 @@ pub fn structural_procedure_publishes(
     match quantity {
         Q::Velocity | Q::Acceleration => procedure == P::TransientResponse,
         Q::ContactGap | Q::ContactPressure => procedure == P::Nonlinear,
-        // Quadratic in the response, so a complex amplitude has no such phasor.
-        Q::VonMisesStress | Q::ShellVonMises | Q::StrainEnergy => !matches!(
+        // Quadratic in the response, or a largest amount, so a complex amplitude has no such phasor.
+        Q::VonMisesStress | Q::ShellVonMises | Q::BeamNormalStress | Q::StrainEnergy => !matches!(
             procedure,
             P::HarmonicResponse | P::PrestressedHarmonicResponse
         ),

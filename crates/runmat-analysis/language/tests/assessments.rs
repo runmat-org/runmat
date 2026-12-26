@@ -178,7 +178,9 @@ fn a_reduction_over_a_beam_or_shell_is_refused_where_it_is_written() {
                 ),
             );
             let found = errors(&source);
-            if row.name == "shell_von_mises" && matches!(reduction, "min" | "max") {
+            if matches!(row.name, "shell_von_mises" | "beam_normal_stress")
+                && matches!(reduction, "min" | "max")
+            {
                 assert_eq!(found, [], "{reduction}");
                 continue;
             }

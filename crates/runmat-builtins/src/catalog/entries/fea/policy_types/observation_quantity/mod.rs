@@ -9,6 +9,7 @@ mod balance;
 mod beam_axial_force;
 mod beam_bending_moment;
 mod beam_bending_stress;
+mod beam_normal_stress;
 mod beam_shear_force;
 mod beam_torsion_moment;
 mod beam_torsion_stress;
@@ -46,12 +47,12 @@ mod strain_energy;
 mod stress;
 mod temperature;
 mod temperature_gradient;
+#[cfg(test)]
+mod tests;
 mod velocity;
 mod von_mises_stress;
 mod vorticity;
 mod wall_shear_stress;
-#[cfg(test)]
-mod tests;
 
 pub(super) const ROLE: &str = concat!(
     "An observation quantity names the physical result an observation recovers. The ",
@@ -93,6 +94,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &beam_bending_moment::FEA_OBSERVATION_QUANTITY_BEAM_BENDING_MOMENT_CATALOG_ENTRY,
     &beam_bending_stress::FEA_OBSERVATION_QUANTITY_BEAM_BENDING_STRESS_CATALOG_ENTRY,
     &beam_torsion_stress::FEA_OBSERVATION_QUANTITY_BEAM_TORSION_STRESS_CATALOG_ENTRY,
+    &beam_normal_stress::FEA_OBSERVATION_QUANTITY_BEAM_NORMAL_STRESS_CATALOG_ENTRY,
     &shell_membrane_force::FEA_OBSERVATION_QUANTITY_SHELL_MEMBRANE_FORCE_CATALOG_ENTRY,
     &shell_bending_moment::FEA_OBSERVATION_QUANTITY_SHELL_BENDING_MOMENT_CATALOG_ENTRY,
     &shell_transverse_shear::FEA_OBSERVATION_QUANTITY_SHELL_TRANSVERSE_SHEAR_CATALOG_ENTRY,

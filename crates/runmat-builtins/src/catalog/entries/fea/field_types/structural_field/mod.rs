@@ -18,6 +18,7 @@ pub(super) const VERIFICATION: &[BuiltinEvidenceReference] =
 mod beam_axial_force;
 mod beam_bending_moment;
 mod beam_bending_stress;
+mod beam_normal_stress;
 mod beam_shear_force;
 mod beam_torsion_moment;
 mod beam_torsion_stress;
@@ -65,6 +66,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &beam_bending_moment::ENTRY,
     &beam_bending_stress::ENTRY,
     &beam_torsion_stress::ENTRY,
+    &beam_normal_stress::ENTRY,
     &shell_membrane_force::ENTRY,
     &shell_bending_moment::ENTRY,
     &shell_transverse_shear::ENTRY,

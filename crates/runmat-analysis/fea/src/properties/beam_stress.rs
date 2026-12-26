@@ -3,7 +3,8 @@
 //! A `general_beam` section states numbers instead of a shape. A bending stress needs the distance
 //! to the outermost material, which the study may leave at 0. The recovered field then holds 0,
 //! because a stored value must be a number; an output in which every value would be such a 0 is
-//! left out of the result, and a limit on it stays undecided. A torsion stress is torsion moment times
+//! left out of the result, and a limit on it stays undecided. The normal stress is left out as soon
+//! as one beam it reads has no value, because the largest value could be there. A torsion stress is torsion moment times
 //! `torsion_outer_radius` divided by the torsion constant, which is the largest stress of a round
 //! section, or of any section whose radius was chosen for it. In both cases the study carries a
 //! warning that names the output and the section. `runmat check` and the run give the same one.
@@ -18,14 +19,11 @@ use runmat_analysis_core::{
 };
 
 use super::realize::{beam_section, rectangle_torsion_modulus};
+use crate::assembly::{elements::beam::same_shape as same, section_from_model};
 use crate::diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity};
 
 /// Code of the warning that a beam section's numbers don't determine a stress an output asks for.
 pub const BEAM_STRESS_UNDETERMINED_CODE: &str = "FEA_BEAM_STRESS_UNDETERMINED";
-
-/// Relative difference up to which numbers given for a section count as those of a round bar, a
-/// round tube or a rectangle. It allows for numbers rounded to four digits.
-const SAME_SHAPE: f64 = 1.0e-3;
 
 /// A beam section the study uses, with the region it is assigned to. A region that isn't known
 /// counts as read by every output.
@@ -161,8 +159,7 @@ fn warnings(step: &ProcedureStep, beams: &[UsedSection<'_>]) -> Vec<FeaDiagnosti
     found
 }
 
-/// Whether the output has no value to store: every value it would hold is one that can't be
-/// calculated.
+/// Whether the output has no value that could be used.
 fn is_left_out(spec: &ObservationSpec, beams: &[UsedSection<'_>]) -> bool {
     let mut read = read_sections(spec, beams).peekable();
     let none = |distance: runmat_types::physical::Length| distance.canonical_value() <= 0.0;
@@ -173,6 +170,10 @@ fn is_left_out(spec: &ObservationSpec, beams: &[UsedSection<'_>]) -> bool {
             }
             ObservationQuantity::BeamTorsionStress => {
                 read.all(|section| none(section.torsion_outer_radius_m))
+            }
+            // The largest value could be the one that can't be calculated.
+            ObservationQuantity::BeamNormalStress => {
+                read.any(|section| none(section.outer_fiber_y_m) || none(section.outer_fiber_z_m))
             }
             _ => false,
         }
@@ -210,11 +211,16 @@ fn reason(
         "The 0 stored for it isn't a result. "
     };
     match quantity {
-        ObservationQuantity::BeamBendingStress => {
+        ObservationQuantity::BeamBendingStress | ObservationQuantity::BeamNormalStress => {
             let missing = missing_outer_distance(section)?;
+            let (stress, instead) = if quantity == ObservationQuantity::BeamBendingStress {
+                ("bending", "the bending moment")
+            } else {
+                ("normal", "the axial force and the bending moment")
+            };
             Some(format!(
-                "the bending stress of section `{name}` can't be calculated because its outer \
-                 {missing} 0. {stored}Give the distance, or use the bending moment."
+                "the {stress} stress of section `{name}` can't be calculated because its outer \
+                 {missing} 0. {stored}Give the distance, or use {instead}."
             ))
         }
         ObservationQuantity::BeamTorsionStress => {
@@ -225,7 +231,9 @@ fn reason(
                      `torsion_outer_radius` is 0. {stored}Give the radius, or use the torsion moment."
                 ));
             }
-            (!is_round(section, radius) && !has_rectangle_torsion_radius(section)).then(|| {
+            (!section_from_model(section).is_round(radius)
+                && !has_rectangle_torsion_radius(section))
+            .then(|| {
                 format!(
                     "the torsion stress of section `{name}` is torsion moment × \
                      `torsion_outer_radius` / torsion constant. That's the largest stress only \
@@ -238,7 +246,7 @@ fn reason(
     }
 }
 
-/// The outer distances that are 0, although the bending stress needs them.
+/// The outer distances that are 0, although a bending stress needs them.
 fn missing_outer_distance(section: &BeamSectionModel) -> Option<&'static str> {
     let absent = |distance: runmat_types::physical::Length| distance.canonical_value() <= 0.0;
     match (
@@ -250,27 +258,6 @@ fn missing_outer_distance(section: &BeamSectionModel) -> Option<&'static str> {
         (false, true) => Some("distance `outer_fiber_z` is"),
         (false, false) => None,
     }
-}
-
-fn same(a: f64, b: f64) -> bool {
-    (a - b).abs() <= SAME_SHAPE * a.abs().max(b.abs())
-}
-
-/// Whether the numbers are those of a round bar or tube with this outer radius. Only round
-/// sections have a torsion constant equal to the sum of both second moments of area; the area
-/// then fixes the inner radius, and the second moment must agree with it.
-fn is_round(section: &BeamSectionModel, radius: f64) -> bool {
-    let (iy, iz) = (
-        section.iy_m4.canonical_value(),
-        section.iz_m4.canonical_value(),
-    );
-    let area = section.area_m2.canonical_value();
-    let outer = radius * radius;
-    let inner = outer - area / std::f64::consts::PI;
-    same(iy, iz)
-        && same(section.torsion_j_m4.canonical_value(), iy + iz)
-        && inner >= -SAME_SHAPE * outer
-        && same(iy, area * (outer + inner) / 4.0)
 }
 
 /// Whether the numbers are those of a full rectangle and the torsion radius is the one that gives

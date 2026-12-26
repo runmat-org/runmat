@@ -162,7 +162,7 @@ pub(super) fn finish_transient_run(
         )
     })?;
     let recovery::TransientFieldRecovery {
-        final_deformation_fields,
+        mut final_deformation_fields,
         displacement_snapshots,
         rotation_snapshots,
         velocity_snapshots,
@@ -181,6 +181,7 @@ pub(super) fn finish_transient_run(
         spatial_projection_evidence,
         requested_histories,
     } = recovered;
+    crate::post::fields::drop_unread_normal_stress(&mut final_deformation_fields, execution_step);
     let mut run = FeaRunResult {
         identity,
         requested_backend: backend,

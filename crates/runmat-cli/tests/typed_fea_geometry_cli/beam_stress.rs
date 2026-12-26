@@ -1,4 +1,4 @@
-//! Stress outputs of beams whose section numbers don't determine the stress.
+//! Stress outputs of beams against hand values, and of sections whose numbers don't determine them.
 use super::*;
 
 const FRAME: &str = "portal-frame.fea";
@@ -57,6 +57,11 @@ fn frame(sections: &[String], lines: &str) -> TempDir {
 }
 
 fn json(project: &TempDir, verb: &str) -> Value {
+    json_with_status(project, verb, true)
+}
+
+/// `passes`: whether the command ends with success. A run does also with a failed or undecided limit.
+fn json_with_status(project: &TempDir, verb: &str, passes: bool) -> Value {
     let output = runmat(project, &[verb, FRAME, "--json"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let payload = serde_json::from_str(stdout.trim()).unwrap_or_else(|error| {
@@ -65,7 +70,7 @@ fn json(project: &TempDir, verb: &str) -> Value {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    assert!(output.status.success(), "{verb}: {payload:#}");
+    assert_eq!(output.status.success(), passes, "{verb}: {payload:#}");
     payload
 }
 
@@ -136,4 +141,96 @@ fn a_torsion_stress_of_a_section_given_by_numbers_says_what_it_is() {
     // The documented square by its sides, whose torsion radius the program sets itself.
     assert_eq!(warning(&[], "beam_torsion_stress"), None);
     assert_eq!(warning(&[], "beam_bending_stress"), None);
+}
+
+/// 10 kN across the top of the documented frame, 4 m wide and 3 m high with fixed feet. The
+/// slope-deflection solution with stretching members has 8.868 kN m and 3.068 kN at the left foot:
+/// 53.21 and 0.31 MPa. The girder has 6.137 kN m and 4.998 kN.
+#[test]
+fn the_largest_normal_stress_of_a_frame_is_the_hand_value_on_two_meshes() {
+    for (size, over, hand, maximum, verdict) in [
+        (
+            "250 mm",
+            "geometry.frame.region.left_column",
+            53.516e6,
+            "54 MPa",
+            "passed",
+        ),
+        (
+            "100 mm",
+            "geometry.frame.region.left_column",
+            53.516e6,
+            "53 MPa",
+            "failed",
+        ),
+        (
+            "250 mm",
+            "geometry.frame.region.girder",
+            37.321e6,
+            "40 MPa",
+            "passed",
+        ),
+    ] {
+        let lines = format!(
+            "    output s = max(analysis.static.field.element.beam_normal_stress, over = {over})
+    assessment strength {{
+        value = output.s
+        maximum = {maximum}
+        evidence = authored_samples
+    }}\n"
+        );
+        let project = frame(&[], &lines);
+        let path = project.path().join(FRAME);
+        let source = fs::read_to_string(&path).unwrap();
+        fs::write(
+            &path,
+            source.replace("target_size = 250 mm", &format!("target_size = {size}")),
+        )
+        .unwrap();
+        let payload = json(&project, "run");
+        let result = &payload["assessments"][0]["result"];
+        let measured = &result["measured"];
+        let value = measured
+            .as_f64()
+            .or_else(|| measured["value_si"].as_f64())
+            .unwrap_or_else(|| panic!("{payload:#}"));
+        assert!(
+            (value / hand - 1.0).abs() < 2.0e-4,
+            "{over}: {value} against {hand}"
+        );
+        assert_eq!(result["status"], verdict);
+    }
+}
+
+#[test]
+fn a_largest_normal_stress_is_left_out_when_one_beam_has_no_value() {
+    let sections = [
+        general("member", [50.0, 50.0, 50.0]),
+        general("girder", [50.0, 0.0, 50.0]),
+    ];
+    let lines = |over: &str| {
+        format!(
+            "    output s = max(analysis.static.field.element.beam_normal_stress, over = {over})
+    assessment strength {{
+        value = output.s
+        maximum = 1 GPa
+        evidence = authored_samples
+    }}\n"
+        )
+    };
+    let project = frame(&sections, &lines("geometry.frame.region.girder"));
+    let payload = json(&project, "run");
+    let result = &payload["assessments"][0]["result"];
+    assert_eq!(result["status"], "indeterminate", "{payload:#}");
+    assert_eq!(result["issue"], "missing_output", "{payload:#}");
+    let message = &warnings(&payload)[0];
+    assert!(
+        message.starts_with("Output `s` isn't in the result: "),
+        "{message}"
+    );
+    assert!(message.contains("section `girder`"), "{message}");
+    // The left column doesn't have that section.
+    let project = frame(&sections, &lines("geometry.frame.region.left_column"));
+    let payload = json(&project, "run");
+    assert_eq!(warnings(&payload), Vec::<String>::new());
 }

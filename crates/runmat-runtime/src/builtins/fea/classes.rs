@@ -818,6 +818,7 @@ fn structural_field_methods() -> HashMap<MethodName, RuntimeMethod> {
         ("beamBendingMoment", "fea.StructuralField.beamBendingMoment"),
         ("beamBendingStress", "fea.StructuralField.beamBendingStress"),
         ("beamTorsionStress", "fea.StructuralField.beamTorsionStress"),
+        ("beamNormalStress", "fea.StructuralField.beamNormalStress"),
         (
             "shellMembraneForce",
             "fea.StructuralField.shellMembraneForce",

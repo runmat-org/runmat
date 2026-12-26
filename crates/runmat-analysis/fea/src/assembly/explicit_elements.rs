@@ -567,7 +567,7 @@ fn explicit_owned_error<A: From<StructuralAssemblyError>>(
     }
 }
 
-fn section_from_model(section: &BeamSectionModel) -> BeamSection {
+pub(crate) fn section_from_model(section: &BeamSectionModel) -> BeamSection {
     BeamSection {
         area_m2: runmat_types::physical::Area::new(section.area_m2.canonical_value()),
         iy_m4: runmat_types::physical::SecondMomentOfArea::new(section.iy_m4.canonical_value()),

@@ -231,6 +231,7 @@ fea.ObservationQuantity.balance
 fea.ObservationQuantity.beamAxialForce
 fea.ObservationQuantity.beamBendingMoment
 fea.ObservationQuantity.beamBendingStress
+fea.ObservationQuantity.beamNormalStress
 fea.ObservationQuantity.beamShearForce
 fea.ObservationQuantity.beamTorsionMoment
 fea.ObservationQuantity.beamTorsionStress
@@ -485,6 +486,7 @@ fea.StructuralExcitation.traction
 fea.StructuralField.beamAxialForce
 fea.StructuralField.beamBendingMoment
 fea.StructuralField.beamBendingStress
+fea.StructuralField.beamNormalStress
 fea.StructuralField.beamShearForce
 fea.StructuralField.beamTorsionMoment
 fea.StructuralField.beamTorsionStress

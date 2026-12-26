@@ -117,6 +117,11 @@ quantity_choices!(
         BeamTorsionStress
     ),
     (
+        quantity_beam_normal_stress,
+        "fea.ObservationQuantity.beamNormalStress",
+        BeamNormalStress
+    ),
+    (
         quantity_shell_membrane_force,
         "fea.ObservationQuantity.shellMembraneForce",
         ShellMembraneForce

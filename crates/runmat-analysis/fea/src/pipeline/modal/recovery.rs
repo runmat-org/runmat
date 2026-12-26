@@ -23,7 +23,7 @@ use crate::{
         evaluate_field_histories, HistoryFieldSeries, HistoryTopology,
     },
     pipeline::structural_nodal::{nodal_vector_shape, project_structural_nodal_snapshots},
-    post::fields::recover_deformation_result_fields,
+    post::fields::{drop_unread_normal_stress, recover_deformation_result_fields},
     progress::{check_cancelled, emit_phase, FeaProgressPhase, FeaProgressStatus},
 };
 
@@ -205,6 +205,10 @@ pub(super) fn recover_modal_core(
         .enumerate()
         .map(|(index, shape)| {
             recover_deformation_result_fields(&summary, shape)
+                .map(|mut fields| {
+                    drop_unread_normal_stress(&mut fields, execution_step);
+                    fields
+                })
                 .map(|fields| ModalRecoveredMode {
                     mode_index: index + 1,
                     // Fields recovered from an eigenvector are that mode's normalized shape.

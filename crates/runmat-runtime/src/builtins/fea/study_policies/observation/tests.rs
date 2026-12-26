@@ -34,6 +34,10 @@ fn structural_recovery_quantity_constructors_preserve_every_typed_value() {
             ObservationQuantity::BeamTorsionStress,
         ),
         (
+            block_on(quantity_beam_normal_stress()).unwrap(),
+            ObservationQuantity::BeamNormalStress,
+        ),
+        (
             block_on(quantity_shell_membrane_force()).unwrap(),
             ObservationQuantity::ShellMembraneForce,
         ),

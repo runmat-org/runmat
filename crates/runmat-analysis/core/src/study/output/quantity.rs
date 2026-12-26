@@ -25,6 +25,7 @@ pub enum ObservationQuantity {
     BeamBendingMoment,
     BeamBendingStress,
     BeamTorsionStress,
+    BeamNormalStress,
     ShellMembraneForce,
     ShellBendingMoment,
     ShellTransverseShear,
@@ -230,6 +231,7 @@ impl ObservationQuantity {
             | Self::VonMisesStress
             | Self::BeamBendingStress
             | Self::BeamTorsionStress
+            | Self::BeamNormalStress
             | Self::ShellVonMises
             | Self::AcousticPressure
             | Self::FluidPressure
@@ -321,6 +323,7 @@ impl ObservationQuantity {
             | Self::VonMisesStress
             | Self::BeamBendingStress
             | Self::BeamTorsionStress
+            | Self::BeamNormalStress
             | Self::ShellVonMises
             | Self::AcousticPressure
             | Self::FluidPressure

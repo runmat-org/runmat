@@ -111,6 +111,11 @@ pub const SOURCE_QUANTITIES: &[SourceQuantity] = &[
         &[(P::Structural, &[L::Element])],
     ),
     row(
+        "beam_normal_stress",
+        Q::BeamNormalStress,
+        &[(P::Structural, &[L::Element])],
+    ),
+    row(
         "shell_membrane_force",
         Q::ShellMembraneForce,
         &[(P::Structural, &[L::Element])],

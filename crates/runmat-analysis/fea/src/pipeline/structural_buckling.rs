@@ -18,7 +18,7 @@ use crate::{
         StructuralBucklingWorkload,
     },
     pipeline::structural_nodal::{nodal_vector_shape, project_structural_nodal_snapshots},
-    post::fields::recover_deformation_result_fields,
+    post::fields::{drop_unread_normal_stress, recover_deformation_result_fields},
     solve::{
         backend::kind::LinearAlgebraBackendKind,
         buckling::{buckling_mode_accepted, solve_eigenvalue_buckling, BucklingSolveError},
@@ -251,6 +251,10 @@ pub fn recover_completed_structural_buckling_run(
         .enumerate()
         .map(|(index, mode)| {
             recover_deformation_result_fields(&summary, mode)
+                .map(|mut fields| {
+                    drop_unread_normal_stress(&mut fields, step);
+                    fields
+                })
                 .map(|fields| ModalRecoveredMode {
                     mode_index: index + 1,
                     fields,

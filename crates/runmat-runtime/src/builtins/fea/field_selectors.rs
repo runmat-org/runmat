@@ -170,6 +170,11 @@ selector!(
     BeamTorsionStress
 );
 selector!(
+    beam_normal_stress,
+    "fea.StructuralField.beamNormalStress",
+    BeamNormalStress
+);
+selector!(
     shell_membrane_force,
     "fea.StructuralField.shellMembraneForce",
     ShellMembraneForce

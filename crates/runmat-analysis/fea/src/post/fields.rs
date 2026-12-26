@@ -23,6 +23,7 @@ mod formulation;
 mod scalars;
 mod state;
 
+pub(crate) use catalog::drop_unread_normal_stress;
 pub use catalog::{
     structural_observable_field_definitions, structural_retained_field_inventory,
     structural_static_observable_field_definitions, take_structural_observable_fields,

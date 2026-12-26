@@ -146,6 +146,7 @@ pub(crate) fn quantity_unit(quantity: ObservationQuantity) -> &'static str {
         | Q::VonMisesStress
         | Q::BeamBendingStress
         | Q::BeamTorsionStress
+        | Q::BeamNormalStress
         | Q::ShellVonMises
         | Q::AcousticPressure
         | Q::FluidPressure

@@ -29,6 +29,30 @@ pub struct BeamSection {
     pub torsion_outer_radius_m: runmat_types::physical::Length,
 }
 
+/// Relative difference up to which numbers given for a section count as those of a known shape. It
+/// allows for numbers rounded to four digits.
+const SAME_SHAPE: f64 = 1.0e-3;
+
+pub(crate) fn same_shape(a: f64, b: f64) -> bool {
+    (a - b).abs() <= SAME_SHAPE * a.abs().max(b.abs())
+}
+
+impl BeamSection {
+    /// Whether the numbers are those of a round bar or tube with this outer radius. Only round
+    /// sections have a torsion constant equal to the sum of both second moments of area; the area
+    /// then fixes the inner radius, and the second moment must agree with it.
+    pub(crate) fn is_round(&self, radius: f64) -> bool {
+        let (iy, iz) = (self.iy_m4.canonical_value(), self.iz_m4.canonical_value());
+        let area = self.area_m2.canonical_value();
+        let outer = radius * radius;
+        let inner = outer - area / std::f64::consts::PI;
+        same_shape(iy, iz)
+            && same_shape(self.torsion_j_m4.canonical_value(), iy + iz)
+            && inner >= -SAME_SHAPE * outer
+            && same_shape(iy, area * (outer + inner) / 4.0)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct BeamMaterial {
     #[serde(with = "runmat_types::physical::canonical_scalar")]

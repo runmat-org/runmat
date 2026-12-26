@@ -1,13 +1,13 @@
 use runmat_analysis_core::{
-    AnalysisField, FieldLocation, ObservationQuantity, ObservationValueShape,
+    AnalysisField, FieldLocation, ObservationQuantity, ObservationValueShape, ProcedureStep,
 };
 
 use crate::{
     contracts::{
         FEA_FIELD_STRUCTURAL_BEAM_AXIAL_FORCE, FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT,
-        FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS, FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE,
-        FEA_FIELD_STRUCTURAL_BEAM_TORSION_MOMENT, FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS,
-        FEA_FIELD_STRUCTURAL_CONSTRAINT_REACTION_FORCE,
+        FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS, FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS,
+        FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE, FEA_FIELD_STRUCTURAL_BEAM_TORSION_MOMENT,
+        FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS, FEA_FIELD_STRUCTURAL_CONSTRAINT_REACTION_FORCE,
         FEA_FIELD_STRUCTURAL_CONSTRAINT_REACTION_MOMENT_ABOUT_GLOBAL_ORIGIN,
         FEA_FIELD_STRUCTURAL_DISPLACEMENT, FEA_FIELD_STRUCTURAL_INTEGRATION_POINT_STRAIN,
         FEA_FIELD_STRUCTURAL_INTEGRATION_POINT_STRESS, FEA_FIELD_STRUCTURAL_NODAL_STRESS,
@@ -183,6 +183,19 @@ impl StatisticalFieldQuantity {
             self.observation_quantity(),
             self.location(),
         )
+    }
+}
+
+/// Drops the largest normal stress of beams unless an output of the step reads it, so that the
+/// result of a study that doesn't ask for it holds the same fields as before.
+pub(crate) fn drop_unread_normal_stress(fields: &mut Vec<AnalysisField>, step: &ProcedureStep) {
+    let is_read = step
+        .observations
+        .iter()
+        .filter_map(|request| request.spec())
+        .any(|spec| spec.quantity == ObservationQuantity::BeamNormalStress);
+    if !is_read {
+        fields.retain(|field| field.field_id != FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS);
     }
 }
 
@@ -376,6 +389,13 @@ pub fn structural_observable_field_definitions(
         (
             FEA_FIELD_STRUCTURAL_BEAM_TORSION_STRESS,
             ObservationQuantity::BeamTorsionStress,
+            FieldLocation::Element,
+            RecoveredFieldEntityDomain::BeamElements,
+            ObservationValueShape::Scalar,
+        ),
+        (
+            FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS,
+            ObservationQuantity::BeamNormalStress,
             FieldLocation::Element,
             RecoveredFieldEntityDomain::BeamElements,
             ObservationValueShape::Scalar,

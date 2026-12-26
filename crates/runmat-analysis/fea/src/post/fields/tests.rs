@@ -5,9 +5,9 @@ use crate::{
     },
     contracts::{
         FEA_FIELD_STRUCTURAL_BEAM_AXIAL_FORCE, FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT,
-        FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS, FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE,
-        FEA_FIELD_STRUCTURAL_CONSTRAINT_REACTION_FORCE, FEA_FIELD_STRUCTURAL_SHELL_BENDING_MOMENT,
-        FEA_FIELD_STRUCTURAL_SHELL_MEMBRANE_FORCE,
+        FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS, FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS,
+        FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE, FEA_FIELD_STRUCTURAL_CONSTRAINT_REACTION_FORCE,
+        FEA_FIELD_STRUCTURAL_SHELL_BENDING_MOMENT, FEA_FIELD_STRUCTURAL_SHELL_MEMBRANE_FORCE,
     },
     excitation::{realize_step_excitations, ExcitationSamplePoint, RealizedExcitations},
     fixtures::{fixture_model, FixtureId},
@@ -1027,4 +1027,103 @@ fn beam_torsion_sign_belongs_to_the_member() {
             assert!((value - 7.0).abs() <= 1.0e-6, "{drawn:?}: {value}");
         }
     }
+}
+
+/// 100 kN along the member and 1 and 2 kN m about y and z. The rectangle has 20 + 24 + 24 MPa at
+/// one corner. On the tube both moments act together: sqrt(5) kN m gives 38.58 MPa beside 35.37 MPa
+/// from the force, where adding both bending stresses would give 87.13 MPa in all.
+#[test]
+fn the_largest_normal_stress_is_at_a_corner_or_where_both_moments_act_together() {
+    use crate::assembly::elements::beam::BeamSection;
+    use crate::post::fields::formulation::largest_normal_stress;
+    use runmat_types::physical::{Area, Length, SecondMomentOfArea};
+
+    let section = |[area, iy, iz, torsion, y, z]: [f64; 6]| BeamSection {
+        area_m2: Area::new(area),
+        iy_m4: SecondMomentOfArea::new(iy),
+        iz_m4: SecondMomentOfArea::new(iz),
+        torsion_j_m4: SecondMomentOfArea::new(torsion),
+        outer_fiber_y_m: Length::new(y),
+        outer_fiber_z_m: Length::new(z),
+        torsion_outer_radius_m: Length::new(y),
+    };
+    let (width, height) = (0.1_f64, 0.05_f64);
+    let rectangle = section([
+        width * height,
+        width * height.powi(3) / 12.0,
+        height * width.powi(3) / 12.0,
+        2.861e-6,
+        width / 2.0,
+        height / 2.0,
+    ]);
+    let area = std::f64::consts::PI * (0.05_f64.powi(2) - 0.04_f64.powi(2));
+    let inertia = std::f64::consts::PI * (0.05_f64.powi(4) - 0.04_f64.powi(4)) / 4.0;
+    let tube = section([area, inertia, inertia, 2.0 * inertia, 0.05, 0.05]);
+    let ends = |axial: f64, about_y: f64, about_z: f64| {
+        let mut forces = [0.0; 12];
+        (forces[0], forces[4], forces[5]) = (axial, about_y, about_z);
+        let mut turned = [0.0; 12];
+        (turned[6], turned[10], turned[11]) = (-axial, -about_y, about_z);
+        [forces, turned]
+    };
+    for (section, forces, hand) in [
+        (rectangle, ends(1.0e5, 0.0, 0.0), 20.0e6),
+        (rectangle, ends(1.0e5, 1.0e3, 2.0e3), 68.0e6),
+        (tube, ends(1.0e5, 0.0, 0.0), 35.367_765e6),
+        (tube, ends(1.0e5, 1.0e3, 2.0e3), 73.945_681e6),
+    ] {
+        for forces in forces {
+            let value = largest_normal_stress(&section, &forces);
+            assert!((value - hand).abs() < 1.0, "{value} against {hand}");
+        }
+    }
+    let unknown = BeamSection {
+        outer_fiber_z_m: Length::new(0.0),
+        ..rectangle
+    };
+    assert_eq!(largest_normal_stress(&unknown, &[1.0; 12]), 0.0);
+}
+
+#[test]
+fn a_result_holds_the_largest_normal_stress_only_for_a_step_that_reads_it() {
+    use runmat_analysis_core::*;
+    let summary = explicit_recovery_summary(FixtureId::StructuralBeamCantileverEndMomentReference);
+    let kept = |quantity: ObservationQuantity| {
+        let mut step = ProcedureStep::structural_static("static");
+        step.observations = vec![ObservationRequest::Field(ObservationSpec {
+            observation_id: ObservationId("s".into()),
+            quantity,
+            value_shape: quantity.canonical_value_shape(),
+            target: ObservationTarget::WholeModel,
+            source_location: FieldLocation::Element,
+            output_location: FieldLocation::Element,
+            recovery: RecoveryPolicy::Native,
+            component: ObservationComponent::All,
+            frame: CoordinateFrame::Global,
+            sign_convention: SignConvention::Native,
+            complex_representation: ComplexRepresentation::Real,
+            sampling: SamplingPolicy::Final,
+            reduction: None,
+            storage: ObservationStoragePolicy {
+                precision: SignalPrecision::Real64,
+                compression: CompressionPolicy::Lossless,
+                retention: RetentionPolicy::Canonical,
+                partial_access: PartialAccessPolicy::ManifestAndChunks,
+            },
+            purpose: ObservationPurpose::Publication,
+            cost: ObservationCostPolicy::Automatic,
+        })];
+        let mut fields =
+            recover_deformation_result_fields(&summary, &vec![0.0; summary.dof_count]).unwrap();
+        let all = fields.len();
+        drop_unread_normal_stress(&mut fields, &step);
+        (
+            all - fields.len(),
+            fields
+                .iter()
+                .any(|field| field.field_id == FEA_FIELD_STRUCTURAL_BEAM_NORMAL_STRESS),
+        )
+    };
+    assert_eq!(kept(ObservationQuantity::BeamNormalStress), (0, true));
+    assert_eq!(kept(ObservationQuantity::BeamBendingStress), (1, false));
 }

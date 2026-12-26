@@ -645,6 +645,7 @@ where
             NumericalCapacityError::Admission(error) => error,
         })?
     };
+    crate::post::fields::drop_unread_normal_stress(&mut fields, execution_step);
     let thermo_mechanical_fields =
         static_thermomechanical::recover(&summary, &fields, solve_result.residual_norm)?;
     fields.extend(thermo_mechanical_fields.temperature_snapshots);

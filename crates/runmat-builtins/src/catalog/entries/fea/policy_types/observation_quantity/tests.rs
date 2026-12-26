@@ -20,6 +20,7 @@ fn observation_quantity_identities_conform() {
         (&beam_bending_moment::FEA_OBSERVATION_QUANTITY_BEAM_BENDING_MOMENT_CATALOG_ENTRY, &beam_bending_moment::POLICY_CALL),
         (&beam_bending_stress::FEA_OBSERVATION_QUANTITY_BEAM_BENDING_STRESS_CATALOG_ENTRY, &beam_bending_stress::POLICY_CALL),
         (&beam_torsion_stress::FEA_OBSERVATION_QUANTITY_BEAM_TORSION_STRESS_CATALOG_ENTRY, &beam_torsion_stress::POLICY_CALL),
+        (&beam_normal_stress::FEA_OBSERVATION_QUANTITY_BEAM_NORMAL_STRESS_CATALOG_ENTRY, &beam_normal_stress::POLICY_CALL),
         (&shell_membrane_force::FEA_OBSERVATION_QUANTITY_SHELL_MEMBRANE_FORCE_CATALOG_ENTRY, &shell_membrane_force::POLICY_CALL),
         (&shell_bending_moment::FEA_OBSERVATION_QUANTITY_SHELL_BENDING_MOMENT_CATALOG_ENTRY, &shell_bending_moment::POLICY_CALL),
         (&shell_transverse_shear::FEA_OBSERVATION_QUANTITY_SHELL_TRANSVERSE_SHEAR_CATALOG_ENTRY, &shell_transverse_shear::POLICY_CALL),
