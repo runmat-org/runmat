@@ -237,16 +237,17 @@ async fn download_signed_artifact_to(
 impl DriverControlPlane for HttpDriverControlPlane {
     async fn bootstrap(&self, authority: &DriverAuthority) -> TransportResult<DriverBootstrap> {
         authority.validate()?;
-        let response = self
-            .client
-            .driver_bootstrap(
-                authority.driver_lease_id.as_str(),
-                to_i64(authority.fencing_token)?,
-                &authority.credential,
-            )
-            .await
-            .map_err(map_error)?
-            .into_inner();
+        let response = answered(
+            self.client
+                .driver_bootstrap(
+                    authority.driver_lease_id.as_str(),
+                    to_i64(authority.fencing_token)?,
+                    &authority.credential,
+                )
+                .await,
+        )
+        .await?
+        .into_inner();
         if response.run_id != authority.run_id
             || response.org_id != authority.org_id.as_str()
             || response.project_id != authority.project_id
@@ -302,19 +303,20 @@ impl DriverControlPlane for HttpDriverControlPlane {
         authority: &DriverAuthority,
         source_sequence: u64,
     ) -> TransportResult<bool> {
-        let response = self
-            .client
-            .record_driver_usage(
-                authority.driver_lease_id.as_str(),
-                to_i64(authority.fencing_token)?,
-                &authority.credential,
-                &types::DriverUsageRequest {
-                    source_sequence: to_i64(source_sequence)?,
-                },
-            )
-            .await
-            .map_err(map_error)?
-            .into_inner();
+        let response = answered(
+            self.client
+                .record_driver_usage(
+                    authority.driver_lease_id.as_str(),
+                    to_i64(authority.fencing_token)?,
+                    &authority.credential,
+                    &types::DriverUsageRequest {
+                        source_sequence: to_i64(source_sequence)?,
+                    },
+                )
+                .await,
+        )
+        .await?
+        .into_inner();
         Ok(response.accepted)
     }
 
@@ -324,24 +326,25 @@ impl DriverControlPlane for HttpDriverControlPlane {
         ttl_seconds: u64,
     ) -> TransportResult<DriverHeartbeat> {
         let _one = self.one_renewal().await;
-        let response = self
-            .client
-            .driver_heartbeat(
-                authority.driver_lease_id.as_str(),
-                to_i64(authority.fencing_token)?,
-                &authority.credential,
-                &types::DriverHeartbeatRequest {
-                    ttl_seconds: to_i64(ttl_seconds)?,
-                    clock_start_receipts: None,
-                    clock_start_reservations: None,
-                    clock_end_demands: None,
-                    clock_lookup_ids: None,
-                    clock_observation_release_manifest: None,
-                },
-            )
-            .await
-            .map_err(map_error)?
-            .into_inner();
+        let response = answered(
+            self.client
+                .driver_heartbeat(
+                    authority.driver_lease_id.as_str(),
+                    to_i64(authority.fencing_token)?,
+                    &authority.credential,
+                    &types::DriverHeartbeatRequest {
+                        ttl_seconds: to_i64(ttl_seconds)?,
+                        clock_start_receipts: None,
+                        clock_start_reservations: None,
+                        clock_end_demands: None,
+                        clock_lookup_ids: None,
+                        clock_observation_release_manifest: None,
+                    },
+                )
+                .await,
+        )
+        .await?
+        .into_inner();
         Ok(DriverHeartbeat {
             run_state: response.run_state,
             cancellation_requested: response.cancellation_requested,
@@ -401,10 +404,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
             .await
             .map_err(|error| TransportError::Unreachable(error.to_string()))?;
         if !response.status().is_success() {
-            return Err(no_success(
-                response.status(),
-                format!("clock heartbeat returned {}", response.status()),
-            ));
+            return Err(refused(response, "clock heartbeat returned").await);
         }
         let mut stream = response.bytes_stream();
         let mut bytes = Vec::new();
@@ -615,13 +615,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
             .await
             .map_err(|error| TransportError::Unreachable(error.to_string()))?;
         if !response.status().is_success() {
-            return Err(no_success(
-                response.status(),
-                format!(
-                    "execution artifact authorization returned {}",
-                    response.status()
-                ),
-            ));
+            return Err(refused(response, "execution artifact authorization returned").await);
         }
         let artifact = response
             .json::<types::DriverArtifactDownloadResponse>()
@@ -659,34 +653,36 @@ impl DriverControlPlane for HttpDriverControlPlane {
             None => (None, None),
         };
         let size = artifact.ciphertext.len() as u64;
-        let response = self
-            .client
-            .store_artifact(
-                authority.driver_lease_id.as_str(),
-                to_i64(authority.fencing_token)?,
-                &authority.credential,
-                &types::StoreDriverArtifactRequest {
-                    checkpoint_sequence,
-                    ciphertext: base64::engine::general_purpose::URL_SAFE_NO_PAD
-                        .encode(artifact.ciphertext),
-                    ciphertext_digest: artifact.ciphertext_digest,
-                    kind: match artifact.kind {
-                        DriverArtifactKind::Result => types::DriverArtifactKindRequest::Result,
-                        DriverArtifactKind::Checkpoint => {
-                            types::DriverArtifactKindRequest::Checkpoint
-                        }
-                        DriverArtifactKind::Diagnostic => {
-                            types::DriverArtifactKindRequest::Diagnostic
-                        }
+        let response = stored(
+            self.client
+                .store_artifact(
+                    authority.driver_lease_id.as_str(),
+                    to_i64(authority.fencing_token)?,
+                    &authority.credential,
+                    &types::StoreDriverArtifactRequest {
+                        checkpoint_sequence,
+                        ciphertext: base64::engine::general_purpose::URL_SAFE_NO_PAD
+                            .encode(artifact.ciphertext),
+                        ciphertext_digest: artifact.ciphertext_digest,
+                        kind: match artifact.kind {
+                            DriverArtifactKind::Result => types::DriverArtifactKindRequest::Result,
+                            DriverArtifactKind::Checkpoint => {
+                                types::DriverArtifactKindRequest::Checkpoint
+                            }
+                            DriverArtifactKind::Diagnostic => {
+                                types::DriverArtifactKindRequest::Diagnostic
+                            }
+                        },
+                        media_type: artifact.media_type,
+                        recovery_disposition,
+                        retain_for_seconds: to_i64(artifact.retain_for_seconds)?,
                     },
-                    media_type: artifact.media_type,
-                    recovery_disposition,
-                    retain_for_seconds: to_i64(artifact.retain_for_seconds)?,
-                },
-            )
-            .await
-            .map_err(|error| map_store_error(error, size))?
-            .into_inner();
+                )
+                .await,
+            size,
+        )
+        .await?
+        .into_inner();
         Ok(StoredDriverArtifact {
             artifact_id: response.artifact_id,
             kind: response.kind,
@@ -699,32 +695,36 @@ impl DriverControlPlane for HttpDriverControlPlane {
         authority: &DriverAuthority,
         transition: DriverRunTransition,
     ) -> TransportResult<()> {
-        self.client
-            .driver_transition(
-                authority.driver_lease_id.as_str(),
-                to_i64(authority.fencing_token)?,
-                &authority.credential,
-                &types::DriverTransitionRequest {
-                    diagnostic_artifact_id: transition.diagnostic_artifact_id,
-                    reason_code: transition.reason_code,
-                    result_artifact_id: transition.result_artifact_id,
-                    target: match transition.target {
-                        DriverRunTarget::Running => types::DriverTransitionTargetRequest::Running,
-                        DriverRunTarget::Succeeded => {
-                            types::DriverTransitionTargetRequest::Succeeded
-                        }
-                        DriverRunTarget::Failed => types::DriverTransitionTargetRequest::Failed,
-                        DriverRunTarget::Cancelled => {
-                            types::DriverTransitionTargetRequest::Cancelled
-                        }
-                        DriverRunTarget::Indeterminate => {
-                            types::DriverTransitionTargetRequest::Indeterminate
-                        }
+        answered(
+            self.client
+                .driver_transition(
+                    authority.driver_lease_id.as_str(),
+                    to_i64(authority.fencing_token)?,
+                    &authority.credential,
+                    &types::DriverTransitionRequest {
+                        diagnostic_artifact_id: transition.diagnostic_artifact_id,
+                        reason_code: transition.reason_code,
+                        result_artifact_id: transition.result_artifact_id,
+                        target: match transition.target {
+                            DriverRunTarget::Running => {
+                                types::DriverTransitionTargetRequest::Running
+                            }
+                            DriverRunTarget::Succeeded => {
+                                types::DriverTransitionTargetRequest::Succeeded
+                            }
+                            DriverRunTarget::Failed => types::DriverTransitionTargetRequest::Failed,
+                            DriverRunTarget::Cancelled => {
+                                types::DriverTransitionTargetRequest::Cancelled
+                            }
+                            DriverRunTarget::Indeterminate => {
+                                types::DriverTransitionTargetRequest::Indeterminate
+                            }
+                        },
                     },
-                },
-            )
-            .await
-            .map_err(map_error)?;
+                )
+                .await,
+        )
+        .await?;
         Ok(())
     }
 
@@ -735,36 +735,38 @@ impl DriverControlPlane for HttpDriverControlPlane {
         desired_workers: u32,
         resources: ResourceRequest,
     ) -> TransportResult<DriverWorkerPool> {
-        let response = self
-            .client
-            .resize_driver_workers(
-                authority.driver_lease_id.as_str(),
-                to_i64(authority.fencing_token)?,
-                &authority.credential,
-                &types::ResizeDriverWorkersRequest {
-                    expected_generation: to_i64(expected_generation)?,
-                    desired_workers: i32::try_from(desired_workers)
-                        .map_err(|_| TransportError::Overflow)?,
-                    resources: worker_pool::resource_to_api(resources)?,
-                },
-            )
-            .await
-            .map_err(map_error)?
-            .into_inner();
+        let response = answered(
+            self.client
+                .resize_driver_workers(
+                    authority.driver_lease_id.as_str(),
+                    to_i64(authority.fencing_token)?,
+                    &authority.credential,
+                    &types::ResizeDriverWorkersRequest {
+                        expected_generation: to_i64(expected_generation)?,
+                        desired_workers: i32::try_from(desired_workers)
+                            .map_err(|_| TransportError::Overflow)?,
+                        resources: worker_pool::resource_to_api(resources)?,
+                    },
+                )
+                .await,
+        )
+        .await?
+        .into_inner();
         worker_pool::from_api(response)
     }
 
     async fn list_workers(&self, authority: &DriverAuthority) -> TransportResult<DriverWorkerPool> {
-        let response = self
-            .client
-            .list_driver_workers(
-                authority.driver_lease_id.as_str(),
-                to_i64(authority.fencing_token)?,
-                &authority.credential,
-            )
-            .await
-            .map_err(map_error)?
-            .into_inner();
+        let response = answered(
+            self.client
+                .list_driver_workers(
+                    authority.driver_lease_id.as_str(),
+                    to_i64(authority.fencing_token)?,
+                    &authority.credential,
+                )
+                .await,
+        )
+        .await?
+        .into_inner();
         worker_pool::from_api(response)
     }
 
@@ -815,10 +817,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
             .await
             .map_err(|error| TransportError::Unreachable(error.to_string()))?;
         if !response.status().is_success() {
-            return Err(no_success(
-                response.status(),
-                format!("worker retirement retrieval status {}", response.status()),
-            ));
+            return Err(refused(response, "worker retirement retrieval status").await);
         }
         // The response wraps one bounded certificate as {"evidence": ...}.
         // 64 bytes cover that fixed JSON envelope without excluding a
@@ -939,24 +938,26 @@ impl DriverControlPlane for HttpDriverControlPlane {
         run_key_envelope: &[u8],
         ready_v1: bool,
     ) -> TransportResult<()> {
-        self.client
-            .authorize_driver_worker(
-                authority.driver_lease_id.as_str(),
-                allocation_lease_id,
-                to_i64(authority.fencing_token)?,
-                &authority.credential,
-                &types::AuthorizeDriverWorkerRequest {
-                    endpoint_fingerprint: endpoint_fingerprint.to_string(),
-                    run_key_envelope: base64::engine::general_purpose::URL_SAFE_NO_PAD
-                        .encode(run_key_envelope),
-                    // An older Server rejects unknown request fields. The
-                    // NodeAgent forwards an explicit support bit from a new
-                    // Server's driver bootstrap; otherwise omit the field.
-                    ready_v1: ready_v1.then_some(true),
-                },
-            )
-            .await
-            .map_err(map_error)?;
+        answered(
+            self.client
+                .authorize_driver_worker(
+                    authority.driver_lease_id.as_str(),
+                    allocation_lease_id,
+                    to_i64(authority.fencing_token)?,
+                    &authority.credential,
+                    &types::AuthorizeDriverWorkerRequest {
+                        endpoint_fingerprint: endpoint_fingerprint.to_string(),
+                        run_key_envelope: base64::engine::general_purpose::URL_SAFE_NO_PAD
+                            .encode(run_key_envelope),
+                        // An older Server rejects unknown request fields. The
+                        // NodeAgent forwards an explicit support bit from a new
+                        // Server's driver bootstrap; otherwise omit the field.
+                        ready_v1: ready_v1.then_some(true),
+                    },
+                )
+                .await,
+        )
+        .await?;
         Ok(())
     }
 }
@@ -984,32 +985,84 @@ fn to_u64(value: i64) -> TransportResult<u64> {
     u64::try_from(value).map_err(|_| TransportError::Overflow)
 }
 
-fn map_store_error<E: std::fmt::Debug>(error: public_api::Error<E>, size: u64) -> TransportError {
-    if error.status() == Some(reqwest::StatusCode::PAYLOAD_TOO_LARGE) {
-        TransportError::DataTooLarge(size)
-    } else {
-        map_error(error)
+/// The answer to a request about an artifact of `size` bytes.
+async fn stored<T, E: serde::Serialize>(
+    answer: Result<T, public_api::Error<E>>,
+    size: u64,
+) -> TransportResult<T> {
+    match answer {
+        Err(error) if error.status() == Some(reqwest::StatusCode::PAYLOAD_TOO_LARGE) => {
+            Err(TransportError::DataTooLarge(size))
+        }
+        answer => answered(answer).await,
     }
 }
 
-fn map_error<E: std::fmt::Debug>(error: public_api::Error<E>) -> TransportError {
+async fn answered<T, E: serde::Serialize>(
+    answer: Result<T, public_api::Error<E>>,
+) -> TransportResult<T> {
+    let error = match answer {
+        Ok(answer) => return Ok(answer),
+        Err(error) => error,
+    };
     if error
         .status()
         .is_some_and(|status| matches!(status.as_u16(), 401 | 403 | 404 | 409))
     {
-        TransportError::StaleAuthority
-    } else if matches!(error, public_api::Error::CommunicationError(_)) {
-        TransportError::Unreachable(error.to_string())
-    } else {
-        match error.status() {
-            Some(status) => no_success(status, format!("the server answered {status}")),
-            None => TransportError::Unavailable(error.to_string()),
-        }
+        return Err(TransportError::StaleAuthority);
     }
+    if matches!(error, public_api::Error::CommunicationError(_)) {
+        return Err(TransportError::Unreachable(error.to_string()));
+    }
+    let Some(status) = error.status() else {
+        return Err(TransportError::Unavailable(error.to_string()));
+    };
+    let code = match error {
+        public_api::Error::ErrorResponse(answer) => serde_json::to_value(answer.into_inner())
+            .ok()
+            .and_then(|body| error_code(&body)),
+        // The interface doesn't name this status for the request.
+        public_api::Error::UnexpectedResponse(answer) => sent_code(answer).await,
+        _ => None,
+    };
+    Err(no_success(status, "the server answered", code))
+}
+
+/// The refusal of a request that is sent without the generated client.
+async fn refused(response: reqwest::Response, what: &str) -> TransportError {
+    no_success(response.status(), what, sent_code(response).await)
+}
+
+/// The code in the body of a refusal. A proxy before the server sends pages without one.
+async fn sent_code(response: reqwest::Response) -> Option<String> {
+    const MAX_REFUSAL_BYTES: usize = 16 * 1024;
+    const PATIENCE: Duration = Duration::from_secs(5);
+    let read = async {
+        let mut stream = response.bytes_stream();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.ok()?;
+            if chunk.len() > MAX_REFUSAL_BYTES - bytes.len() {
+                return None;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        error_code(&serde_json::from_slice(&bytes).ok()?)
+    };
+    tokio::time::timeout(PATIENCE, read).await.ok().flatten()
+}
+
+/// Only the code goes on. The sentence beside it can name what must not get into a log.
+fn error_code(body: &serde_json::Value) -> Option<String> {
+    let code = body.get("error")?.get("code")?.as_str()?;
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-');
+    ((1..=64).contains(&code.len()) && code.bytes().all(plain)).then(|| code.to_owned())
 }
 
 /// These states come from what stands before the server while it is away or busy.
-fn no_success(status: reqwest::StatusCode, text: String) -> TransportError {
+fn no_success(status: reqwest::StatusCode, what: &str, code: Option<String>) -> TransportError {
+    let code = code.map_or_else(String::new, |code| format!(" ({code})"));
+    let text = format!("{what} {status}{code}");
     if matches!(status.as_u16(), 429 | 502 | 503 | 504) {
         TransportError::Unreachable(text)
     } else {
@@ -1227,22 +1280,156 @@ mod clock_heartbeat_tests {
 }
 
 #[cfg(test)]
-mod store_error_tests {
+mod refusal_tests {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
     use super::*;
 
-    #[test]
-    fn an_object_that_is_too_large_is_not_sent_again_and_its_size_is_named() {
+    /// A server that answers one request with `status` and `body`.
+    async fn server(status: &str, body: &str) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let answer = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 4096];
+            let length = |head: &str| {
+                head.to_ascii_lowercase()
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok())
+                    .unwrap_or(0_usize)
+            };
+            loop {
+                let count = stream.read(&mut buffer).await.unwrap();
+                request.extend_from_slice(&buffer[..count]);
+                let text = String::from_utf8_lossy(&request).into_owned();
+                let whole = text
+                    .split_once("\r\n\r\n")
+                    .is_some_and(|(head, body)| body.len() >= length(head));
+                if count == 0 || whole {
+                    break;
+                }
+            }
+            stream.write_all(answer.as_bytes()).await.unwrap();
+            stream.shutdown().await.unwrap();
+        });
+        address
+    }
+
+    fn body(code: &str) -> String {
+        format!(r#"{{"error":{{"code":"{code}","message":"secret sentence"}}}}"#)
+    }
+
+    fn authority(server_url: &str) -> DriverAuthority {
+        DriverAuthority {
+            server_url: server_url.into(),
+            run_id: "run-1".into(),
+            org_id: "org_00000000000000000000000000000001".parse().unwrap(),
+            project_id: "project-1".into(),
+            allocation_lease_id: "allocation-1".into(),
+            driver_lease_id: DRIVER_LEASE.parse().unwrap(),
+            fencing_token: 1,
+            credential: "driver-secret".into(),
+        }
+    }
+
+    const DRIVER_LEASE: &str = "drv_00000000000000000000000000000001";
+
+    async fn usage(status: &str, body: &str) -> TransportError {
+        let url = server(status, body).await;
+        let control = HttpDriverControlPlane::new(&url).unwrap();
+        control.record_usage(&authority(&url), 1).await.unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn a_refusal_names_the_code_of_the_server_but_not_its_sentence() {
+        // The interface names 400 for this request, but neither 422 nor 500.
+        for status in [
+            "400 Bad Request",
+            "422 Unprocessable Entity",
+            "500 Internal Server Error",
+        ] {
+            assert_eq!(
+                usage(status, &body("execution.sequence_gap")).await,
+                TransportError::Unavailable(format!(
+                    "the server answered {status} (execution.sequence_gap)"
+                ))
+            );
+        }
+        // The state alone decides whether the request is sent again.
+        assert_eq!(
+            usage("503 Service Unavailable", &body("server.busy")).await,
+            TransportError::Unreachable(
+                "the server answered 503 Service Unavailable (server.busy)".into()
+            )
+        );
+        for status in [
+            "401 Unauthorized",
+            "403 Forbidden",
+            "404 Not Found",
+            "409 Conflict",
+        ] {
+            let error = usage(status, &body("execution.fenced")).await;
+            assert_eq!(error, TransportError::StaleAuthority);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_without_a_usable_code_names_the_state() {
+        let long = "x".repeat(65);
+        let large = format!("{}{}", " ".repeat(16 * 1024), body("too.far"));
+        for body in [
+            "<html>secret</html>".to_owned(),
+            String::new(),
+            body("secret sentence"),
+            body(&long),
+            body(""),
+            large,
+        ] {
+            assert_eq!(
+                usage("500 Internal Server Error", &body).await,
+                TransportError::Unavailable("the server answered 500 Internal Server Error".into()),
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_without_the_generated_client_names_the_code_as_well() {
+        let url = server("500 Internal Server Error", &body("artifact.unavailable")).await;
+        let control = HttpDriverControlPlane::new(&url).unwrap();
+        let error = control
+            .execution_artifact(&authority(&url), "artifact-1")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            TransportError::Unavailable(
+                "execution artifact authorization returned 500 Internal Server Error (artifact.unavailable)".into()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_object_that_is_too_large_is_not_sent_again_and_its_size_is_named() {
         let answer = |status| {
             let answer = public_api::ResponseValue::new((), status, Default::default());
-            map_store_error(public_api::Error::ErrorResponse(answer), 21_400_000)
+            stored::<(), ()>(Err(public_api::Error::ErrorResponse(answer)), 21_400_000)
         };
         assert_eq!(
-            answer(reqwest::StatusCode::PAYLOAD_TOO_LARGE).to_string(),
+            answer(reqwest::StatusCode::PAYLOAD_TOO_LARGE)
+                .await
+                .unwrap_err()
+                .to_string(),
             "The run had to store 21.4 MB in one piece, which is more than the server accepts, so it was ended. Save or return less data."
         );
         assert!(matches!(
-            answer(reqwest::StatusCode::BAD_GATEWAY),
-            TransportError::Unreachable(_)
+            answer(reqwest::StatusCode::BAD_GATEWAY).await,
+            Err(TransportError::Unreachable(_))
         ));
     }
 }

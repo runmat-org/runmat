@@ -887,8 +887,8 @@ impl AllocationProcesses {
     }
 }
 
-/// The reason of a run whose driver ended before the run started.
 const CLUSTER_TIME_OVER: &str = "cluster-time-over";
+/// The reason of a run whose driver ended before the run started.
 const DRIVER_START_FAILED: &str = "driver-start-failed";
 const DRIVER_UNRESPONSIVE: &str = "driver-unresponsive";
 /// How long a worker may take to pass on why it is ended.
