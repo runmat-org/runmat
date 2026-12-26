@@ -181,3 +181,74 @@ fn a_release_that_changes_solved_values_changes_the_checked_revision() {
     assert_eq!(revision_for(current), report.revision);
     assert_ne!(revision_for(current + 1), report.revision);
 }
+
+/// How a release measures the preview of a CAD file doesn't change the study: its saved results
+/// stay current. Another file or topology does.
+#[test]
+fn the_measured_preview_never_changes_the_checked_revision() {
+    use runmat_analysis_language::{CheckedGeometryInspection, GeometryInspection};
+
+    let mut checked = checked();
+    let diagnostics = checked.diagnostics().cloned().collect::<Vec<_>>();
+    let mut program = checked.check_result().program;
+    let module = checked.root_module.clone();
+    let key = (module.clone(), "arm".to_string());
+    checked.program.geometry_inspections.insert(
+        key.clone(),
+        CheckedGeometryInspection {
+            source_path: module.clone(),
+            module,
+            geometry: "arm".to_string(),
+            facts: GeometryInspection {
+                preview_extent_m: Some([0.1, 0.2, 0.3]),
+                preview_measure: Some(runmat_geometry_core::PreviewMeasure {
+                    volume_m3: 0.006,
+                    area_m2: 0.22,
+                    patches: Vec::new(),
+                }),
+                content_digest: super::source_digest(b"file"),
+                topology_digest: super::source_digest(b"topology"),
+                capabilities: Vec::new(),
+                exchange: None,
+                resolved_units: None,
+                unit_evidence: Default::default(),
+                authored_names: Default::default(),
+                shared_faces: Vec::new(),
+            },
+        },
+    );
+    let measured = checked.checked_revision(&mut program, &diagnostics);
+    let facts = |checked: &mut CheckedFeaSource, change: fn(&mut GeometryInspection)| {
+        change(
+            &mut checked
+                .program
+                .geometry_inspections
+                .get_mut(&key)
+                .unwrap()
+                .facts,
+        )
+    };
+    facts(&mut checked, |facts| {
+        facts.preview_extent_m = Some([0.1, 0.2, 0.31]);
+        facts.preview_measure.as_mut().unwrap().area_m2 = 0.23;
+    });
+    assert_eq!(
+        checked.checked_revision(&mut program, &diagnostics),
+        measured
+    );
+    facts(&mut checked, |facts| {
+        facts.preview_extent_m = None;
+        facts.preview_measure = None;
+    });
+    assert_eq!(
+        checked.checked_revision(&mut program, &diagnostics),
+        measured
+    );
+    facts(&mut checked, |facts| {
+        facts.topology_digest = super::source_digest(b"another topology");
+    });
+    assert_ne!(
+        checked.checked_revision(&mut program, &diagnostics),
+        measured
+    );
+}

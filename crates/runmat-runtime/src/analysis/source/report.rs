@@ -63,6 +63,9 @@ impl CheckedFeaSource {
     /// The digest of every checked fact and of [`SOLVED_VALUES_REVISION`].
     /// `program.evaluated_signals` is derived from the program, so it is set aside while the digest
     /// is taken and never changes the revision.
+    /// The measured preview of a geometry stays out as well: a release may measure it differently,
+    /// and the digests of the file and its topology identify the geometry. Mesh sizes that a check
+    /// takes from the measured extent are part of the program.
     pub(super) fn checked_revision(
         &self,
         program: &mut FeaSemanticProgram,
@@ -84,11 +87,14 @@ impl CheckedFeaSource {
             .geometry_inspections
             .values()
             .map(|inspection| {
+                let mut facts = inspection.facts.clone();
+                facts.preview_extent_m = None;
+                facts.preview_measure = None;
                 (
                     &inspection.module,
                     &inspection.geometry,
                     &inspection.source_path,
-                    &inspection.facts,
+                    facts,
                 )
             })
             .collect::<Vec<_>>();
