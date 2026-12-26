@@ -23,6 +23,11 @@ const DRIVER_REPORT_LEASE_SECONDS: u64 = 60;
 const RELEASE_REASON: reqwest::header::HeaderName =
     reqwest::header::HeaderName::from_static("x-runmat-release-reason");
 
+/// Tells the server the version of this node agent. A header, because servers refuse a request
+/// body with a field they do not know. Earlier node agents do not send it.
+const VERSION_HEADER: reqwest::header::HeaderName =
+    reqwest::header::HeaderName::from_static("x-runmat-agent-version");
+
 #[derive(Clone)]
 pub struct HttpNodeControlPlane {
     client: public_api::Client,
@@ -38,25 +43,27 @@ impl HttpNodeControlPlane {
             .map_err(|error| TransportError::Unavailable(error.to_string()))?
             .as_str()
             .to_owned();
-        // The same bounds as the generated client: the service ends overdue runs between
-        // its requests, so none may wait for an answer without end.
-        let bounded = || {
-            reqwest::Client::builder()
-                .connect_timeout(REQUEST_TIMEOUT)
-                .timeout(REQUEST_TIMEOUT)
-        };
+        let version = reqwest::header::HeaderValue::from_static(env!("CARGO_PKG_VERSION"));
         let reason = reqwest::header::HeaderValue::from_static("full");
-        let full = bounded()
-            .default_headers([(RELEASE_REASON, reason)].into_iter().collect())
-            .build()
-            .map_err(|error| TransportError::Unavailable(error.to_string()))?;
+        // The service ends overdue runs between its requests, so none may wait for an answer
+        // without end.
+        let sending =
+            |headers: &[(reqwest::header::HeaderName, reqwest::header::HeaderValue)]| {
+                reqwest::Client::builder()
+                    .connect_timeout(REQUEST_TIMEOUT)
+                    .timeout(REQUEST_TIMEOUT)
+                    .default_headers(headers.iter().cloned().collect())
+                    .build()
+                    .map_err(|error| TransportError::Unavailable(error.to_string()))
+            };
+        let version = (VERSION_HEADER, version);
+        let http = sending(&[version.clone()])?;
+        let full = sending(&[version, (RELEASE_REASON, reason)])?;
         Ok(Self {
-            client: public_api::Client::new(&base_url),
+            client: public_api::Client::new_with_client(&base_url, http.clone()),
             full: public_api::Client::new_with_client(&base_url, full),
             base_url,
-            http: bounded()
-                .build()
-                .map_err(|error| TransportError::Unavailable(error.to_string()))?,
+            http,
         })
     }
 }

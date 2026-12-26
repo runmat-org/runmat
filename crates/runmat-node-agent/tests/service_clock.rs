@@ -954,3 +954,45 @@ async fn a_heartbeat_to_a_silent_server_gives_up() {
         "{answer:?}"
     );
 }
+
+#[tokio::test]
+async fn a_heartbeat_names_the_version_of_the_node_agent_outside_its_body() {
+    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let control =
+        HttpNodeControlPlane::new(format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    for clock in [false, true] {
+        let control = control.clone();
+        let request = tokio::spawn(async move {
+            let heartbeat = any_heartbeat();
+            if clock {
+                let answer = control.clock_heartbeat(heartbeat, Vec::new(), Vec::new(), Vec::new());
+                drop(answer.await);
+            } else {
+                drop(control.heartbeat(heartbeat).await);
+            }
+        });
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut stream = tokio::io::BufReader::new(stream);
+        let (mut headers, mut length) = (Vec::new(), 0);
+        loop {
+            let mut line = String::new();
+            stream.read_line(&mut line).await.unwrap();
+            let line = line.trim_end().to_ascii_lowercase();
+            if line.is_empty() {
+                break;
+            }
+            if let Some(value) = line.strip_prefix("content-length: ") {
+                length = value.parse().unwrap();
+            }
+            headers.push(line);
+        }
+        let expected = concat!("x-runmat-agent-version: ", env!("CARGO_PKG_VERSION"));
+        assert!(headers.iter().any(|line| line == expected), "{headers:?}");
+        let mut body = vec![0; length];
+        stream.read_exact(&mut body).await.unwrap();
+        assert!(!String::from_utf8(body).unwrap().contains("agentVersion"));
+        drop(stream);
+        request.await.unwrap();
+    }
+}
