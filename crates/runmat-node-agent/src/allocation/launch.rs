@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use runmat_execution::security::END_NOTICE_FILE;
 use runmat_execution_transport_native::control::DriverBootstrapCredential;
 use runmat_execution_transport_native::control::NodeAllocation;
-use runmat_execution_transport_native::control::WorkerBootstrapCredential;
+use runmat_execution_transport_native::control::{
+    RelayTicketFolder, WorkerBootstrapCredential, RELAY_TICKET_DIRECTORY,
+};
 use runmat_process_host::{
     clock::observe_monotonic,
     environment::{EnvironmentAllowlist, EnvironmentPolicy},
@@ -124,6 +126,8 @@ impl AllocationProcesses {
             use std::os::unix::fs::PermissionsExt as _;
             std::fs::set_permissions(&journal_directory, std::fs::Permissions::from_mode(0o700))?;
         }
+        // A new folder for each start, so no request or ticket of an earlier one counts.
+        let relay_tickets = RelayTicketFolder::create(&sandbox.root)?;
         command.environment_policy =
             EnvironmentPolicy::Allow(EnvironmentAllowlist::platform_runtime());
         command.arguments = vec![HiddenMode::ExecutionWorker.marker().to_string()];
@@ -218,6 +222,10 @@ impl AllocationProcesses {
                 journal_directory.to_string_lossy().into_owned(),
             ),
             (
+                RELAY_TICKET_DIRECTORY,
+                relay_tickets.path().to_string_lossy().into_owned(),
+            ),
+            (
                 WORKER_NONCE,
                 base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(process_launch_nonce),
             ),
@@ -255,6 +263,9 @@ impl AllocationProcesses {
             // Only synchronous proof that no child was created permits
             // discarding its empty pre-dispatch journal directory.
             let _ = std::fs::remove_dir(&journal_directory);
+        }
+        if result.is_err() {
+            relay_tickets.clear();
         }
         result
     }

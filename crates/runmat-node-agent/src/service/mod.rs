@@ -3,6 +3,7 @@ mod clock_observer;
 mod driver_watch;
 mod heartbeat;
 mod loop_;
+mod relay_tickets;
 mod retirement;
 mod shutdown;
 

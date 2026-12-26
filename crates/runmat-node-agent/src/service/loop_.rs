@@ -5,7 +5,7 @@ use chrono::Utc;
 use runmat_execution::security::{EndpointIdentitySigner, WorkerTreeRetirementEvidenceV1};
 use runmat_execution_transport_native::control::{
     AllocationRole, NodeAllocation, NodeControlPlane, NodeHeartbeat, NodeInventory,
-    ReconnectBackoff,
+    ReconnectBackoff, RelayTicketFolder, RELAY_TICKET_FOLDER,
 };
 use runmat_execution_transport_native::TransportError;
 use runmat_process_host::ProcessSpawnEvidence;
@@ -16,6 +16,7 @@ use super::clock_observer::{
     pending_ends, pending_release_confirms, pending_starts,
 };
 use super::driver_watch::{self, UnresponsiveDriver};
+use super::relay_tickets::RelayTickets;
 use super::retirement::{self, PendingRetirementRecord};
 use crate::allocation::{
     fitting, forget_earlier_runs, prepare as prepare_sandbox, prepare_endpoint_identity,
@@ -48,6 +49,9 @@ pub struct NodeAgentService {
     uncertain_starts: BTreeSet<String>,
     /// The last fault reported for each allocation, so that a lasting one is logged once.
     faults: BTreeMap<String, String>,
+    relay_tickets: RelayTickets,
+    /// Of the last heartbeat; collecting it takes too long for the clock's loop.
+    inventory: Option<NodeInventory>,
     /// Live process-generation observation domain; never restored from disk.
     clock_domain_nonce: [u8; 16],
     unresponsive_drivers: (
@@ -120,6 +124,8 @@ impl NodeAgentService {
             uncertain_starts: BTreeSet::new(),
             refused_releases: BTreeMap::new(),
             faults: BTreeMap::new(),
+            relay_tickets: RelayTickets::default(),
+            inventory: None,
             clock_domain_nonce: loop {
                 let nonce: [u8; 16] = rand::random();
                 if nonce.iter().any(|value| *value != 0) {
@@ -183,6 +189,7 @@ impl NodeAgentService {
                     for (allocation_id, error) in refused {
                         self.report_fault(&allocation_id, "its clock request was refused", &error);
                     }
+                    self.answer_ticket_requests();
                     self.end_overdue().await?;
                     self.end_unresponsive_drivers().await;
                     self.report_ended_drivers();
@@ -338,6 +345,36 @@ impl NodeAgentService {
         Ok(())
     }
 
+    /// Give workers whose connection has ended a ticket for the next one.
+    fn answer_ticket_requests(&mut self) {
+        let Some(heartbeat) = self
+            .inventory
+            .clone()
+            .and_then(|inventory| self.heartbeat(inventory).ok())
+        else {
+            return;
+        };
+        let (control, credential, processes) = (&self.control, &self.credential, &self.processes);
+        let faults = self.relay_tickets.answer(
+            |id| processes.contains(id),
+            |allocation| {
+                let (control, heartbeat) = (Arc::clone(control), heartbeat.clone());
+                async move { control.worker_bootstrap(&heartbeat, &allocation).await }
+            },
+            |allocation, bootstrap| {
+                let now_millis = Utc::now().timestamp_millis();
+                validate_worker_bootstrap(credential, allocation, bootstrap, now_millis)
+            },
+        );
+        for (allocation_id, error) in faults {
+            self.report_fault(
+                &allocation_id,
+                "its worker got no ticket for a new connection",
+                &error,
+            );
+        }
+    }
+
     async fn end_overdue(&mut self) -> AgentResult<()> {
         let state_directory = &self.config.state_directory;
         let maximum_allocations = AgentConfig::RETAINED_ALLOCATIONS;
@@ -386,6 +423,7 @@ impl NodeAgentService {
 
     pub async fn reconcile_once(&mut self) -> AgentResult<()> {
         let inventory = inventory::collect(self.config.trust_tier)?;
+        self.inventory = Some(inventory.clone());
         let heartbeat = self.heartbeat(inventory.clone())?;
         let clock_response = self
             .control
@@ -770,7 +808,8 @@ impl NodeAgentService {
                     },
                 );
                 self.persist_launch_ledger()?;
-                self.processes
+                let launched = self
+                    .processes
                     .launch_worker(
                         AllocationLaunchContext {
                             runmat_executable: &self.config.runmat_executable,
@@ -783,7 +822,14 @@ impl NodeAgentService {
                         &inventory.host,
                         spawn_evidence,
                     )
-                    .await
+                    .await;
+                if launched.is_ok() {
+                    self.relay_tickets.watch(
+                        allocation,
+                        RelayTicketFolder::new(sandbox.root.join(RELAY_TICKET_FOLDER)),
+                    );
+                }
+                launched
             }
         };
         if let Err(error) = launch {

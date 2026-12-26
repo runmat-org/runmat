@@ -5,14 +5,17 @@ use runmat_execution::identity::{PoolId, WorkerId};
 use runmat_execution::resource::ResourceInventory;
 use runmat_execution_artifact::encryption::{decode_run_key_envelope, PortableExecutionEncryption};
 use runmat_execution_runner::WorkerSpec;
+use runmat_execution_transport_native::control::{RelayTicketFolder, RELAY_TICKET_DIRECTORY};
 use runmat_execution_transport_native::frame::FrameLimits;
 use runmat_execution_transport_native::identity::EndpointIdentityMaterial;
 use sha2::{Digest as _, Sha256};
 
+use super::resumable_route::RouteConnector;
 use super::worker_attempt_journal::WorkerAttemptJournalOwner;
 use super::worker_entry::{
     run_remote_meshing_worker_relay_cached_with_journal, RemoteWorkerRelayRequest,
 };
+use super::worker_ticket::TicketConnector;
 use crate::{NativeExecutionError, NativeExecutionResult};
 
 pub async fn run_remote_worker_from_env() -> NativeExecutionResult<()> {
@@ -69,16 +72,23 @@ pub async fn run_remote_worker_from_env() -> NativeExecutionResult<()> {
         },
         host: resources.host,
     };
+    let server_url = required("RUNMAT_EXECUTION_SERVER_URL")?;
     let relay_url = worker_relay_url(
-        &required("RUNMAT_EXECUTION_SERVER_URL")?,
+        &server_url,
         &required("RUNMAT_EXECUTION_WORKER_RELAY_PATH")?,
     )?;
     let relay_protocol = required("RUNMAT_EXECUTION_WORKER_RELAY_PROTOCOL")?;
     let relay_ticket = required("RUNMAT_EXECUTION_WORKER_RELAY_TICKET")?;
-    let headers = [(
-        "Sec-WebSocket-Protocol".to_string(),
-        format!("{relay_protocol}, runmat-ticket.{relay_ticket}"),
-    )];
+    let headers = [ticket_header(&relay_protocol, &relay_ticket)];
+    // An older node agent has no such folder. Then the worker ends with its
+    // first connection, as it always did.
+    let connector = std::env::var_os(RELAY_TICKET_DIRECTORY).map(|directory| {
+        Box::new(TicketConnector {
+            folder: RelayTicketFolder::new(directory),
+            server_url: server_url.clone(),
+            limits: FrameLimits::default(),
+        }) as Box<dyn RouteConnector>
+    });
     let bundle_cache = PathBuf::from(required("RUNMAT_EXECUTION_NODE_BUNDLE_CACHE")?);
     if !bundle_cache.is_absolute() {
         return Err(invalid("worker node bundle cache path must be absolute"));
@@ -115,7 +125,7 @@ pub async fn run_remote_worker_from_env() -> NativeExecutionResult<()> {
         std::sync::Arc::new(crate::native_meshing_kernel_dispatcher()),
         crate::NativeMeshingHostLimits::default(),
         journal,
-        None,
+        connector,
     )
     .await
 }
@@ -131,7 +141,14 @@ fn nonce(name: &str) -> NativeExecutionResult<[u8; 16]> {
         .map_err(|_| invalid("worker owner nonce has an invalid length"))
 }
 
-fn worker_relay_url(server_url: &str, path: &str) -> NativeExecutionResult<String> {
+pub(super) fn ticket_header(protocol: &str, ticket: &str) -> (String, String) {
+    (
+        "Sec-WebSocket-Protocol".into(),
+        format!("{protocol}, runmat-ticket.{ticket}"),
+    )
+}
+
+pub(super) fn worker_relay_url(server_url: &str, path: &str) -> NativeExecutionResult<String> {
     let base = server_url.trim_end_matches('/');
     let scheme = if let Some(rest) = base.strip_prefix("https://") {
         format!("wss://{rest}")
