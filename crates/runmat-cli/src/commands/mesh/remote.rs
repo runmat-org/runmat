@@ -143,8 +143,12 @@ pub(super) async fn execute(
         return Ok(());
     }
 
+    let silence = crate::commands::job::silence::Silence::new(
+        crate::commands::job::silence::CtrlC::Detaches,
+        command.json,
+    );
     let (outputs, objects) = tokio::select! {
-        downloaded = crate::commands::job::attach::await_downloaded_outputs(&committed.id) => {
+        downloaded = crate::commands::job::attach::await_downloaded_outputs(&committed.id, silence) => {
             downloaded?
         }
         Ok(()) = tokio::signal::ctrl_c() => {

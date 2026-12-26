@@ -79,10 +79,11 @@ impl CliRemoteJobs {
             ));
         }
         let cancellation = runtime.cancellation();
+        let silence = super::silence::Silence::new(super::silence::CtrlC::Cancels, false);
         let outputs = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
-            output = super::attach::await_outputs(run) => match output {
+            output = super::attach::await_outputs(run, silence) => match output {
                 Ok(output) => output,
                 Err(error) => {
                     let client = self.client_for_run(owner, run).await?;

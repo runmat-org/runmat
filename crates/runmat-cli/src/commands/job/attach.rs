@@ -13,6 +13,7 @@ use runmat_server_client::execution::{public_error, ExecutionClient};
 
 use super::large_result::{summary, ResultJson, RunObjects};
 use super::secret;
+use super::silence::{CtrlC, Silence};
 
 /// How long a command that follows a run waits for a server that does not answer.
 pub(super) const PATIENCE: Duration = Duration::from_secs(15 * 60);
@@ -84,19 +85,30 @@ pub async fn cancel(run_id: &str, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn await_result(run_id: &str) -> Result<ProgramExecutionResponse> {
-    Ok(await_outputs(run_id).await?.response)
+pub(crate) async fn await_result(
+    run_id: &str,
+    silence: Silence,
+) -> Result<ProgramExecutionResponse> {
+    Ok(await_outputs(run_id, silence).await?.response)
 }
 
-pub(crate) async fn await_outputs(run_id: &str) -> Result<ProgramExecutionOutputs> {
-    await_outputs_of(run_id, false).await
+pub(crate) async fn await_outputs(
+    run_id: &str,
+    silence: Silence,
+) -> Result<ProgramExecutionOutputs> {
+    await_outputs_of(run_id, false, silence).await
 }
 
-async fn await_outputs_of(run_id: &str, time_option: bool) -> Result<ProgramExecutionOutputs> {
+async fn await_outputs_of(
+    run_id: &str,
+    time_option: bool,
+    mut silence: Silence,
+) -> Result<ProgramExecutionOutputs> {
     let (client, saved) = saved_client(run_id).await?;
     loop {
         let run = follow(&client, &saved.project_id, run_id, PATIENCE).await?;
         if !terminal(&run.state) {
+            silence.observe(&run);
             tokio::time::sleep(Duration::from_secs(1)).await;
             continue;
         }
@@ -126,8 +138,9 @@ async fn await_outputs_of(run_id: &str, time_option: bool) -> Result<ProgramExec
 
 pub(crate) async fn await_downloaded_outputs(
     run_id: &str,
+    silence: Silence,
 ) -> Result<(ProgramExecutionOutputs, Vec<ProgramExecutionObject>)> {
-    let outputs = await_outputs_of(run_id, true).await?;
+    let outputs = await_outputs_of(run_id, true, silence).await?;
     let (client, saved) = saved_client(run_id).await?;
     let objects = download_output_objects(&client, &saved, &outputs).await?;
     Ok((outputs, objects))
@@ -163,6 +176,7 @@ fn run_objects<'a>(
 
 pub async fn attach(run_id: &str, no_follow: bool, json: bool) -> Result<()> {
     let (client, saved) = saved_client(run_id).await?;
+    let mut silence = Silence::new(CtrlC::Detaches, json);
     loop {
         let run = follow(&client, &saved.project_id, run_id, PATIENCE).await?;
         if terminal(&run.state) {
@@ -176,6 +190,7 @@ pub async fn attach(run_id: &str, no_follow: bool, json: bool) -> Result<()> {
             }
             return Ok(());
         }
+        silence.observe(&run);
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(1)) => {}
             _ = tokio::signal::ctrl_c() => {

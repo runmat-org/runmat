@@ -260,7 +260,11 @@ impl WorkerBackend for RemoteTestBackend {
                 .active_run
                 .lock()
                 .expect("remote test session poisoned") = Some(committed.id.clone());
-            let response = crate::commands::job::attach::await_result(&committed.id)
+            let silence = crate::commands::job::silence::Silence::new(
+                crate::commands::job::silence::CtrlC::Cancels,
+                false,
+            );
+            let response = crate::commands::job::attach::await_result(&committed.id, silence)
                 .await
                 .map_err(transport);
             *session

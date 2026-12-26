@@ -13115,6 +13115,11 @@ components:
         inputArtifactId:
           type: string
           nullable: true
+        lastHeardAt:
+          type: string
+          format: date-time
+          description: When the main program of the run last gave a sign of life.
+          nullable: true
         orgId:
           type: string
         pricingVersion:

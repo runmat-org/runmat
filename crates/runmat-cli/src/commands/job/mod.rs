@@ -5,6 +5,7 @@ mod large_result;
 mod recovery;
 mod result;
 pub(crate) mod secret;
+pub(crate) mod silence;
 pub(crate) mod submit;
 pub(crate) mod runtime_transport;
 
