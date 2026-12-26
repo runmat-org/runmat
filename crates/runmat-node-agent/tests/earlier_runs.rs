@@ -89,11 +89,7 @@ async fn a_run_of_a_killed_node_agent_is_ended_with_all_its_processes() {
     for role in [AllocationRole::Driver, AllocationRole::Worker] {
         let left = left_behind(role).await;
         assert_eq!(left.processes.len(), 4);
-        let active = || {
-            active_runs(left.state.path(), Path::new("/none"))
-                .unwrap()
-                .unwrap()
-        };
+        let active = || active_runs(left.state.path()).unwrap().unwrap();
         assert_eq!(active(), [run("lease-old", role == AllocationRole::Driver)]);
         let (ended, failure) = end_earlier_runs(left.state.path(), Path::new("/none"))
             .await
@@ -119,7 +115,7 @@ async fn another_program_with_the_same_number_is_left_alone() {
         .unwrap();
     assert_eq!(ended.len(), 1);
 
-    let mut foreign = Foreign::start(&[]).await;
+    let mut foreign = Foreign::start(&[], "").await;
     // Each time, all but one of the recorded properties are those of the foreign program.
     let own = serde_json::json!({
         "processId": foreign.child.id(),
@@ -137,8 +133,12 @@ async fn another_program_with_the_same_number_is_left_alone() {
             _ => (own[different].as_u64().unwrap() - 100).into(),
         };
         std::fs::write(&path, record.to_string()).unwrap();
-        let active = active_runs(left.state.path(), Path::new("/none")).unwrap();
-        assert_eq!(active, Some(Vec::new()), "counted despite another {different}");
+        let active = active_runs(left.state.path()).unwrap();
+        assert_eq!(
+            active,
+            Some(Vec::new()),
+            "counted despite another {different}"
+        );
         let (ended, failure) = end_earlier_runs(left.state.path(), Path::new("/none"))
             .await
             .unwrap();
@@ -160,23 +160,26 @@ async fn a_run_without_a_record_is_ended_only_if_it_is_certain() {
     let nonce = |nonce: &str| ("RUNMAT_EXECUTION_DRIVER_PROCESS_NONCE", nonce.into());
     let mut other_state = state.path().as_os_str().to_owned();
     other_state.push("-of-another-agent");
-    let mut without_nonce = Foreign::start(&[identity(state.path())]).await;
-    let mut elsewhere = Foreign::start(&[identity(Path::new(&other_state)), nonce("other")]).await;
-    let mut own = Foreign::start(&[identity(state.path()), nonce("own")]).await;
+    let mut without_nonce = Foreign::start(&[identity(state.path())], DRIVER).await;
+    let mut elsewhere =
+        Foreign::start(&[identity(Path::new(&other_state)), nonce("other")], DRIVER).await;
+    let mut otherwise_started =
+        Foreign::start(&[identity(state.path()), nonce("script")], "run.m").await;
+    let mut own = Foreign::start(&[identity(state.path()), nonce("own")], DRIVER).await;
 
+    let active = active_runs(state.path()).unwrap();
+    assert_eq!(active, Some(vec![run("lease-old", true)]));
+    // The new node agent starts another RunMat than the earlier one did.
     let another = Path::new("/usr/bin/another");
     let (ended, _) = end_earlier_runs(state.path(), another).await.unwrap();
-    assert_eq!(ended, []);
-    assert!(own.goes_on(), "ended although it runs another program");
-
-    let active = active_runs(state.path(), &bash()).unwrap();
-    assert_eq!(active, Some(vec![run("lease-old", true)]));
-    let (ended, _) = end_earlier_runs(state.path(), &bash()).await.unwrap();
     assert_eq!(ended, [run("lease-old", true)]);
     assert!(!own.goes_on());
     assert!(without_nonce.goes_on());
+    assert!(otherwise_started.goes_on());
     assert!(elsewhere.goes_on());
 }
+
+const DRIVER: &str = "--__runmat-execution-driver";
 
 /// A shell with a child, in a group of its own, that is no run of the node agent under test.
 struct Foreign {
@@ -184,11 +187,11 @@ struct Foreign {
 }
 
 impl Foreign {
-    async fn start(environment: &[(&str, PathBuf)]) -> Self {
+    async fn start(environment: &[(&str, PathBuf)], argument: &str) -> Self {
         let mut command = Command::new(bash());
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let child = command
-            .args(["-c", "sleep 300 & wait"])
+            .args(["-c", "sleep 300 & wait", "runmat", argument])
             .envs(environment.iter().map(|(name, value)| (name, value)))
             .stdout(Stdio::null())
             .spawn()

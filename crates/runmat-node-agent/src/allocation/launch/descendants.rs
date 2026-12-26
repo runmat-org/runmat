@@ -91,6 +91,7 @@ impl ProcessTable {
             ProcessRefreshKind::new()
                 .with_exe(identity)
                 .with_user(identity)
+                .with_cmd(identity)
                 .with_environ(identity),
         );
     }
@@ -189,12 +190,12 @@ impl Descendants {
     }
 
     /// The numbers and names of the members, for the log.
-    pub(super) fn names(&self, table: &ProcessTable) -> String {
+    pub(super) fn names(&self, table: &ProcessTable) -> Vec<String> {
         let names = self.members.keys().map(|id| {
             let name = table.process(*id).map_or("ended", Process::name);
             format!("{id} ({name})")
         });
-        names.collect::<Vec<_>>().join(", ")
+        names.collect()
     }
 
     /// Bring the members up to date and return the new ones. `leader` is the process the agent

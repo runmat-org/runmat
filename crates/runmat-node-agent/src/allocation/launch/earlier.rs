@@ -4,10 +4,13 @@
 //! their time, and the server may give their place away. The next node agent ends them first.
 //!
 //! A process number alone never decides, because the system uses numbers again. The start time,
-//! the program and the process group must be the same as well. What cannot be recognized with
+//! the program and the process group must be the same as well. Without a record, the user, the
+//! state directory and a launch number in the environment, and the start argument decide. What cannot be recognized with
 //! certainty is left alone and logged.
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use runmat_process_host::HiddenMode;
 use sysinfo::{Pid, Process, UpdateKind};
 
 use super::descendants::{living, Descendants, ProcessTable};
@@ -203,7 +206,10 @@ pub async fn end_earlier_runs(
     let mut failure = None;
     let records = Records::new(state_directory);
     // Its presence tells an installer that this node agent writes records.
-    own_state(&records.0, std::fs::create_dir_all(&records.0).map_err(AgentError::from))?;
+    own_state(
+        &records.0,
+        std::fs::create_dir_all(&records.0).map_err(AgentError::from),
+    )?;
     for record in own_state(&records.0, records.read())? {
         let mut processes = Descendants::with_marker(record.marker.clone());
         let pid = Pid::from_u32(record.process_id);
@@ -223,7 +229,7 @@ pub async fn end_earlier_runs(
         }
     }
     // A node agent before this record existed left nothing but the environment of its runs.
-    for (run, pid, started, marker) in unrecorded(&table, state_directory, runmat_executable) {
+    for (run, marker, pid, started) in unrecorded(&table, state_directory) {
         let mut processes = Descendants::with_marker(marker);
         processes.insert(pid, started);
         match end(&mut table, processes, &run.allocation_id).await {
@@ -240,10 +246,7 @@ pub async fn end_earlier_runs(
 /// The programs of cluster runs that a node agent has started and that still run, for example
 /// before its service is replaced. `None` if the system cannot tell: Windows does not show those
 /// of a node agent that wrote no records.
-pub fn active_runs(
-    state_directory: &Path,
-    runmat_executable: &Path,
-) -> AgentResult<Option<Vec<EarlierRun>>> {
+pub fn active_runs(state_directory: &Path) -> AgentResult<Option<Vec<EarlierRun>>> {
     let records = Records::new(state_directory);
     if cfg!(windows) && !records.0.is_dir() {
         return Ok(None);
@@ -258,12 +261,11 @@ pub fn active_runs(
                 .is_some_and(|process| living(process) && is_recorded(record, process))
         })
         .map(|record| record.run);
-    let unrecorded = unrecorded(&table, state_directory, runmat_executable);
-    // A program may have started further ones of the same kind.
+    let unrecorded = unrecorded(&table, state_directory);
     let runs = recorded
         .chain(unrecorded.into_iter().map(|(run, ..)| run))
         .map(|run| (run.allocation_id.clone(), run))
-        .collect::<std::collections::BTreeMap<_, _>>();
+        .collect::<BTreeMap<_, _>>();
     Ok(Some(runs.into_values().collect()))
 }
 
@@ -285,7 +287,9 @@ async fn end(
         return Ok(());
     }
     processes.end(table).await?;
-    eprintln!("allocation {allocation_id}: ended what an earlier node agent left behind: {names}");
+    for name in names {
+        eprintln!("allocation {allocation_id}: ended {name}, left behind by an earlier node agent");
+    }
     Ok(())
 }
 
@@ -303,9 +307,10 @@ fn runs_program(process: &Process, program: &Path) -> bool {
     })
 }
 
-fn is_of_this_user(table: &ProcessTable, process: &Process) -> bool {
-    let own = table.process(Pid::from_u32(std::process::id()));
-    own.is_some_and(|own| own.user_id().is_some() && own.user_id() == process.user_id())
+/// `None` if the system does not show the user.
+fn is_of_this_user(table: &ProcessTable, process: &Process) -> Option<bool> {
+    let own = table.process(Pid::from_u32(std::process::id()))?;
+    Some(own.user_id()? == process.user_id()?)
 }
 
 /// The part of `environment` after `prefix`, up to the next `/`.
@@ -321,35 +326,82 @@ fn sandbox_prefix(state_directory: &Path) -> String {
     format!("{IDENTITY_FILE}={}/", allocations.display())
 }
 
-/// The leaders without a record: programs of this user that run the RunMat executable with a
-/// sandbox in this state directory and a launch nonce.
-fn unrecorded(
-    table: &ProcessTable,
-    state_directory: &Path,
-    runmat_executable: &Path,
-) -> Vec<(EarlierRun, Pid, u64, String)> {
+/// What a process without a record is, as far as the system shows it.
+#[derive(Debug, PartialEq)]
+enum Unrecorded {
+    /// The program that a node agent with this state directory started for a run, and its
+    /// environment entry with the launch number.
+    Leader(EarlierRun, String),
+    /// Perhaps a part of an earlier run, but not certainly, for this reason.
+    Uncertain(&'static str),
+    Other,
+}
+
+/// The program file may be any, because an update by hand can put the new RunMat elsewhere.
+/// `environment` and `arguments` are empty if the system does not show them.
+fn recognize(
+    of_this_user: Option<bool>,
+    environment: &[String],
+    arguments: &[String],
+    prefix: &str,
+    runs_runmat: bool,
+) -> Unrecorded {
+    if of_this_user == Some(false) {
+        return Unrecorded::Other;
+    }
+    let started_as = |mode: HiddenMode| {
+        arguments.len() > 1 && arguments.last().is_some_and(|last| last == mode.marker())
+    };
+    let [driver, worker] = [HiddenMode::ExecutionDriver, HiddenMode::ExecutionWorker];
+    if environment.is_empty() {
+        return if runs_runmat || started_as(driver) || started_as(worker) {
+            Unrecorded::Uncertain("the system does not show its environment")
+        } else {
+            Unrecorded::Other
+        };
+    }
+    let Some(allocation_id) = allocation_of(environment, prefix) else {
+        return Unrecorded::Other;
+    };
+    if of_this_user.is_none() {
+        return Unrecorded::Uncertain("the system does not show its user");
+    }
+    let launch = [(DRIVER_NONCE, driver), (WORKER_NONCE, worker)]
+        .into_iter()
+        .find_map(|(name, mode)| {
+            let entry = environment
+                .iter()
+                .find(|entry| entry.split('=').next() == Some(name))?;
+            Some((entry, mode))
+        });
+    let Some((marker, mode)) = launch else {
+        return Unrecorded::Uncertain("it has no launch number");
+    };
+    if arguments.is_empty() {
+        return Unrecorded::Uncertain("the system does not show its arguments");
+    }
+    if !started_as(mode) {
+        return Unrecorded::Uncertain("a node agent starts its programs with another argument");
+    }
+    let run = EarlierRun {
+        allocation_id: allocation_id.to_owned(),
+        driver: mode == driver,
+    };
+    Unrecorded::Leader(run, marker.clone())
+}
+
+/// The programs of runs without a record.
+fn unrecorded(table: &ProcessTable, state_directory: &Path) -> Vec<(EarlierRun, String, Pid, u64)> {
     let prefix = sandbox_prefix(state_directory);
-    let agent = std::process::id();
-    table
-        .living()
-        .filter(|(pid, process)| {
-            pid.as_u32() != agent
-                && is_of_this_user(table, process)
-                && runs_program(process, runmat_executable)
-        })
+    let agent = Pid::from_u32(std::process::id());
+    let others = table.living().filter(|(pid, _)| *pid != agent);
+    others
         .filter_map(|(pid, process)| {
-            let allocation_id = allocation_of(process.environ(), &prefix)?.to_owned();
-            let marker = process.environ().iter().find(|entry| {
-                [DRIVER_NONCE, WORKER_NONCE]
-                    .iter()
-                    .any(|name| entry.split('=').next() == Some(name))
-            })?;
-            let driver = marker.starts_with(DRIVER_NONCE);
-            let run = EarlierRun {
-                allocation_id,
-                driver,
-            };
-            Some((run, pid, process.start_time(), marker.clone()))
+            let user = is_of_this_user(table, process);
+            match recognize(user, process.environ(), process.cmd(), &prefix, false) {
+                Unrecorded::Leader(run, marker) => Some((run, marker, pid, process.start_time())),
+                _ => None,
+            }
         })
         .collect()
 }
@@ -359,21 +411,71 @@ fn report_uncertain(table: &mut ProcessTable, state_directory: &Path, runmat_exe
     table.refresh_with(UpdateKind::OnlyIfNotSet);
     let prefix = sandbox_prefix(state_directory);
     for (pid, process) in table.living() {
-        if pid.as_u32() == std::process::id() || !is_of_this_user(table, process) {
+        if pid.as_u32() == std::process::id() {
             continue;
         }
-        if let Some(allocation_id) = allocation_of(process.environ(), &prefix) {
+        let user = is_of_this_user(table, process);
+        let runs_runmat = runs_program(process, runmat_executable);
+        if let Unrecorded::Uncertain(reason) =
+            recognize(user, process.environ(), process.cmd(), &prefix, runs_runmat)
+        {
             eprintln!(
-                "process {pid} ({}) may belong to allocation {allocation_id} of an earlier node \
-                 agent, but this is not certain, so it is left alone",
+                "process {pid} ({}) may belong to an earlier node agent, but this is not certain, \
+                 so it is left alone: {reason}",
                 process.name()
             );
-        } else if process.environ().is_empty() && runs_program(process, runmat_executable) {
-            eprintln!(
-                "process {pid} ({}) may belong to an earlier node agent, but the system does not \
-                 show its environment, so it is left alone",
-                process.name()
-            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_without_a_record_is_ended_only_if_everything_is_shown_and_fits() {
+        let prefix = sandbox_prefix(Path::new("/state"));
+        let text = |entries: &[&str]| entries.iter().map(|e| e.to_string()).collect::<Vec<_>>();
+        let sandbox = format!("{prefix}lease-1/endpoint-identity.json");
+        let elsewhere = sandbox.replace("/state/", "/state-of-another/");
+        let number = format!("{DRIVER_NONCE}=7");
+        let environment = text(&["HOME=/", &sandbox, &number]);
+        let driver = HiddenMode::ExecutionDriver.marker();
+        let arguments = text(&["/old/runmat", driver]);
+        let own = Some(true);
+        let look = |user, environment: &[String], arguments: &[String]| {
+            recognize(user, environment, arguments, &prefix, false)
+        };
+
+        let run = EarlierRun {
+            allocation_id: "lease-1".into(),
+            driver: true,
+        };
+        assert_eq!(
+            look(own, &environment, &arguments),
+            Unrecorded::Leader(run, number.clone())
+        );
+
+        let worker = HiddenMode::ExecutionWorker.marker();
+        for (user, environment, arguments) in [
+            // Not shown.
+            (None, environment.clone(), arguments.clone()),
+            (own, Vec::new(), arguments.clone()),
+            (own, environment.clone(), Vec::new()),
+            // Something else.
+            (own, text(&[sandbox.as_str()]), arguments.clone()),
+            (own, environment.clone(), text(&["/old/runmat"])),
+            (own, environment.clone(), text(&["/old/runmat", "run.m"])),
+            (own, environment.clone(), text(&["/old/runmat", worker])),
+        ] {
+            let found = look(user, &environment, &arguments);
+            assert!(matches!(found, Unrecorded::Uncertain(_)), "{found:?}");
+        }
+        for (user, environment) in [
+            (Some(false), environment.clone()),
+            (own, text(&[elsewhere.as_str(), number.as_str()])),
+        ] {
+            assert_eq!(look(user, &environment, &arguments), Unrecorded::Other);
         }
     }
 }

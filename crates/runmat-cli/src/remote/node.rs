@@ -272,14 +272,11 @@ fn active_runs_notice(runs: Option<&[EarlierRun]>) -> Option<String> {
         );
     };
     let drivers = runs.iter().filter(|run| run.driver).count();
-    let parts = [
-        (drivers, "main program"),
-        (runs.len() - drivers, "worker"),
-    ]
-    .into_iter()
-    .filter(|(count, _)| *count > 0)
-    .map(|(count, name)| format!("{count} {name}{}", if count == 1 { "" } else { "s" }))
-    .collect::<Vec<_>>();
+    let parts = [(drivers, "main program"), (runs.len() - drivers, "worker")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, name)| format!("{count} {name}{}", if count == 1 { "" } else { "s" }))
+        .collect::<Vec<_>>();
     (!parts.is_empty()).then(|| {
         format!(
             "Cluster runs are active on this machine ({}). Installing the service would end \
@@ -312,7 +309,7 @@ fn install_service(args: &NodeOptions, dry_run: bool, end_active_runs: bool) -> 
             anyhow::bail!("node credentials belong to a different Server; service configuration was not installed");
         }
         if let Some(installed) = installed.as_ref().filter(|_| !end_active_runs) {
-            let runs = active_runs(&installed.state_directory, &installed.runmat_executable)?;
+            let runs = active_runs(&installed.state_directory)?;
             if let Some(notice) = active_runs_notice(runs.as_deref()) {
                 anyhow::bail!(notice);
             }
