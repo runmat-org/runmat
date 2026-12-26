@@ -85,10 +85,7 @@ pub(in crate::analysis) fn load_mode_values(
     quantity: runmat_analysis_core::ObservationQuantity,
     maximum_values: usize,
 ) -> Result<Option<ModeValues>, AssessmentStoreError> {
-    if let Some(origin) = store
-        .record_origin(run_id)
-        .map_err(AssessmentStoreError::Invalid)?
-    {
+    if let Some(origin) = store.record_origin(run_id)? {
         origin
             .admit(run_id, super::record_format::ResultUse::Assess)
             .map_err(AssessmentStoreError::Invalid)?;
@@ -157,6 +154,11 @@ pub struct SavedFileTooLarge {
     pub available_bytes: u64,
 }
 
+/// Run records up to this size open under the estimate of one decode, which can be below what
+/// opening takes: results of this size have always been opened that way and must stay readable.
+/// It decides which estimate applies and refuses nothing by itself.
+const ESTABLISHED_RUN_RECORD_BYTES: usize = 64 * 1024 * 1024;
+
 /// What a saved file holds, and what makes it smaller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SavedContent {
@@ -171,6 +173,19 @@ impl SavedContent {
             Self::StudyRecord => "study record",
             Self::RunRecord => "run record",
         }
+    }
+    /// Refuse a file whose opening would pass `maximum` bytes. A run record of up to
+    /// [`ESTABLISHED_RUN_RECORD_BYTES`] is held to the estimate of one decode.
+    pub(super) fn admit(
+        self,
+        bytes: &[u8],
+        maximum: u64,
+    ) -> Result<(), runmat_canonical_codec::CanonicalCodecError> {
+        let counted = match self {
+            Self::RunRecord if bytes.len() <= ESTABLISHED_RUN_RECORD_BYTES => Self::StudyRecord,
+            content => content,
+        };
+        counted.resident_bytes(bytes, maximum).map(|_| ())
     }
     /// The memory that opening a file with this content takes, or a refusal above `maximum`.
     /// Opening a run record holds its value tree and a second one that authenticates it, beside

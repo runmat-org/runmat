@@ -15,8 +15,7 @@ impl FilesystemAccess<'_> {
     /// Refuse a run record whose decoding would pass the memory this process may use.
     fn admit_run_record(&self, bytes: &[u8]) -> Result<(), AnalysisPublicationError> {
         crate::analysis::storage::assessment::SavedContent::RunRecord
-            .resident_bytes(bytes, self.remaining_bytes())
-            .map(|_| ())
+            .admit(bytes, self.remaining_bytes())
             .map_err(AnalysisPublicationError::from)
     }
 

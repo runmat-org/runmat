@@ -30,8 +30,8 @@ struct Saved {
 }
 
 /// Save one study under `root`: its study record carries `study_texts` texts and its run record
-/// `run_texts` texts beside one measured output.
-fn save(root: &std::path::Path, study_texts: usize, run_texts: usize) -> Saved {
+/// `run_texts` texts and `run_notes` short notes beside one measured output.
+fn save(root: &std::path::Path, study_texts: usize, run_texts: usize, run_notes: usize) -> Saved {
     let store = Arc::new(FilesystemAnalysisArtifactStore::new(root.to_path_buf()));
     set_artifact_store_for_tests(store.clone());
     let (mut publication, _) = fixture();
@@ -57,13 +57,15 @@ fn save(root: &std::path::Path, study_texts: usize, run_texts: usize) -> Saved {
             recovery_difference: None,
         },
     ];
-    run.run
-        .diagnostics
-        .extend(texts(run_texts).map(|message| FeaDiagnostic {
-            code: "TEST_NOTE".into(),
-            severity: FeaDiagnosticSeverity::Info,
-            message,
-        }));
+    run.run.diagnostics.extend(
+        texts(run_texts)
+            .chain((0..run_notes).map(|_| String::new()))
+            .map(|message| FeaDiagnostic {
+                code: "TEST_NOTE".into(),
+                severity: FeaDiagnosticSeverity::Info,
+                message,
+            }),
+    );
     // The saved step is the one the checked output reads, with an accepted solution.
     run.numerically_acceptable = true;
     let step = &mut publication.completion.published.data.steps[0];
@@ -145,7 +147,7 @@ fn large_saved_studies_are_reassessed_within_the_memory_this_process_may_use() {
     let _guard = crate::analysis::tests::analysis_test_guard();
     let directory = tempfile::tempdir().unwrap();
     let small_root = directory.path().join("small");
-    let small = save(&small_root, 0, 0);
+    let small = save(&small_root, 0, 0, 0);
     let passed = reassess(&small_root, &small, 1 << 30, 0.001).unwrap();
     let failed = reassess(&small_root, &small, 1 << 30, 0.0005).unwrap();
     let result = &passed.assessments[0].result;
@@ -162,7 +164,7 @@ fn large_saved_studies_are_reassessed_within_the_memory_this_process_may_use() {
         ("run", 0, LARGE_TEXTS, SavedContent::RunRecord),
     ] {
         let root = directory.path().join(name);
-        let saved = save(&root, study_texts, run_texts);
+        let saved = save(&root, study_texts, run_texts, 0);
         let large = if name == "study" {
             &saved.manifest
         } else {
@@ -208,5 +210,47 @@ fn large_saved_studies_are_reassessed_within_the_memory_this_process_may_use() {
                 assert!(message.contains(&part), "{message}");
             }
         }
+    }
+}
+
+#[test]
+fn run_records_up_to_the_established_size_open_where_larger_ones_are_refused() {
+    const ESTABLISHED: u64 = 64 * 1024 * 1024;
+    /// Small maps, which take many times their text in memory.
+    const NOTES: usize = 100_000;
+    /// Between the estimate of one decode and the memory that opening takes.
+    const MEMORY: u64 = 390_000_000;
+    let _guard = crate::analysis::tests::analysis_test_guard();
+    let directory = tempfile::tempdir().unwrap();
+    let size = |saved: &Saved| std::fs::metadata(&saved.run_record).unwrap().len();
+    let notes = size(&save(&directory.path().join("notes"), 0, 0, NOTES));
+    let below = usize::try_from((ESTABLISHED - notes) / (TEXT_BYTES as u64 + 200)).unwrap();
+    for (name, run_texts, opens) in [("below", below, true), ("above", below + 10, false)] {
+        let root = directory.path().join(name);
+        let saved = save(&root, 0, run_texts, NOTES);
+        let bytes = size(&saved);
+        assert_eq!(bytes <= ESTABLISHED, opens, "{name}: {bytes}");
+        assert!(bytes.abs_diff(ESTABLISHED) < 1024 * 1024, "{name}: {bytes}");
+        let checked = reassess(&root, &saved, MEMORY, 0.001);
+        if opens {
+            let status = checked.unwrap().assessments[0].result.status;
+            assert_eq!(status, AssessmentStatus::Passed);
+            continue;
+        }
+        let error = checked.err().unwrap();
+        let AssessmentEvaluationError::SavedFileTooLarge(refused) = &error else {
+            panic!("{error}");
+        };
+        assert_eq!(refused.content, SavedContent::RunRecord);
+        assert!(refused.needed_bytes > MEMORY && MEMORY > bytes);
+        assert!(
+            error.to_string().contains("too large to open here"),
+            "{error}"
+        );
+        let report = reassess(&root, &saved, refused.needed_bytes * 2, 0.001).unwrap();
+        assert_eq!(
+            report.assessments[0].result.status,
+            AssessmentStatus::Passed
+        );
     }
 }
