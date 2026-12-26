@@ -74,18 +74,26 @@ fn reverse_postorder_ranks(
     ranks
 }
 
+/// Successors in depth-first order from the back: a loop exit first, so that the body ranks before it.
 fn successor_indices(
     body: &MirBody,
     block_index: &BTreeMap<BasicBlockId, usize>,
     node: usize,
 ) -> Vec<usize> {
-    let mut successors: Vec<usize> =
-        crate::analysis::regions::successors(&body.blocks[node].terminator.kind)
-            .into_iter()
-            .filter_map(|id| block_index.get(&id).copied())
-            .collect();
-    successors.reverse();
+    let kind = &body.blocks[node].terminator.kind;
+    let mut successors = crate::analysis::regions::successors(kind);
+    let last = match kind {
+        MirTerminatorKind::Branch { else_block, .. } => Some(*else_block),
+        MirTerminatorKind::For { exit_block, .. }
+        | MirTerminatorKind::ParFor { exit_block, .. }
+        | MirTerminatorKind::Spmd { exit_block, .. } => Some(*exit_block),
+        _ => None,
+    };
+    successors.sort_by_key(|id| Some(*id) == last);
     successors
+        .into_iter()
+        .filter_map(|id| block_index.get(&id).copied())
+        .collect()
 }
 
 pub(crate) struct BodyFlow {
@@ -920,5 +928,52 @@ end
                 .count(),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    #[test]
+    fn loop_bodies_rank_between_the_header_and_the_exit() {
+        for source in [
+            "for k = 1:3\n x = k;\nend\ny = 1;",
+            "n = 3;\nwhile n > 0\n n = n - 1;\nend\ny = 1;",
+        ] {
+            let ast = runmat_parser::parse(source).expect("fixture parses");
+            let hir =
+                runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).expect("HIR lowers");
+            let mir = crate::lowering::lower_assembly(&hir.assembly).expect("MIR lowers");
+            let mut loops = 0;
+            for body in mir.bodies.values() {
+                let index: BTreeMap<_, _> = body
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| (b.id, i))
+                    .collect();
+                let ranks = reverse_postorder_ranks(body, &index);
+                for (header, block) in body.blocks.iter().enumerate() {
+                    let (inside, exit) = match &block.terminator.kind {
+                        MirTerminatorKind::For {
+                            body_block,
+                            exit_block,
+                            ..
+                        } => (body_block, exit_block),
+                        MirTerminatorKind::Branch {
+                            then_block,
+                            else_block,
+                            ..
+                        } => (then_block, else_block),
+                        _ => continue,
+                    };
+                    assert!(ranks[header] < ranks[index[inside]], "{source}");
+                    assert!(ranks[index[inside]] < ranks[index[exit]], "{source}");
+                    loops += 1;
+                }
+            }
+            assert!(loops > 0, "{source}");
+        }
     }
 }
