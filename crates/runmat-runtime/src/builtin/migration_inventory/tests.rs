@@ -200,7 +200,20 @@ fn catalog_provenance_covers_every_canonical_binding_identity() {
         for form in entry.descriptor.signatures {
             // The job wrapper takes only the job. UniformOutput belongs to
             // the VM's FetchOutputs instruction for arrays of futures.
-            if implementation.name == "fetchOutputs" && form.inputs.len() == 3 {
+            if implementation.name == "fetchOutputs"
+                && form
+                    .inputs
+                    .get(1)
+                    .is_some_and(|input| input.name == "UniformOutput")
+            {
+                assert_eq!(wrapper.fixed, 1);
+                assert!(!wrapper.variadic);
+                for count in 1..=7 {
+                    assert_eq!(
+                        form.accepts_input_count(count),
+                        count >= 3 && count % 2 == 1
+                    );
+                }
                 continue;
             }
             let minimum = form
