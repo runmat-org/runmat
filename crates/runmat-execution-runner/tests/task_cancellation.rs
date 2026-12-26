@@ -78,6 +78,80 @@ fn wall_limit_records_original_attempt_and_never_relabels_it_from_a_later_report
 }
 
 #[test]
+fn a_task_without_a_chosen_limit_runs_past_its_planned_hour() {
+    const DAY: u64 = 86_400_000;
+    let mut f = common::fixture(1, 1);
+    let mut task = common::task("no-limit", f.scope, f.pool, RetryPolicy::Never);
+    task.request.resources.max_wall_millis = runmat_types::planned_duration::STANDING_WALL_MILLIS;
+    let request = common::submit(&mut f.driver, task);
+    assert_eq!(f.driver.next_timer_deadline_millis(), None);
+    let actions = f
+        .driver
+        .handle(DriverCommand::Tick { now_millis: DAY })
+        .unwrap();
+    assert!(actions.is_empty(), "nothing stops the task: {actions:?}");
+    assert!(cold(&f.driver).tasks[&request.task_id]
+        .cancellation
+        .is_none());
+
+    // The result of the long task is accepted.
+    let result = runmat_execution_runner::AttemptSuccess::new(
+        &request,
+        vec![runmat_execution::value::ValuePayload::Inline(Box::new(
+            runmat_execution::value::InlineValue::Null,
+        ))],
+        Vec::new(),
+        DAY,
+        0,
+        0,
+    )
+    .unwrap();
+    result.validate_accounting().unwrap();
+
+    // A person can still stop it.
+    let actions = f
+        .driver
+        .handle(DriverCommand::CancelTask {
+            task_id: request.task_id,
+            reason: CancellationReason::User,
+            now_millis: DAY,
+        })
+        .unwrap();
+    assert!(actions.iter().any(
+        |action| matches!(action, DriverAction::Cancel(cancelled) if cancelled.id == request.id)
+    ));
+}
+
+#[test]
+fn a_granted_hour_still_stops_the_task() {
+    let mut f = common::fixture(1, 1);
+    let mut task = common::task("granted-hour", f.scope, f.pool, RetryPolicy::Never);
+    let hour = runmat_types::planned_duration::STANDING_WALL_MILLIS;
+    task.request.resources.max_wall_millis = hour;
+    task.request.deadline_unix_millis = task.request.resources.granted_deadline_millis(0);
+    let request = common::submit(&mut f.driver, task);
+    assert_eq!(f.driver.next_timer_deadline_millis(), Some(hour));
+    f.driver
+        .handle(DriverCommand::Tick {
+            now_millis: hour - 1,
+        })
+        .unwrap();
+    assert!(cold(&f.driver).tasks[&request.task_id]
+        .cancellation
+        .is_none());
+    f.driver
+        .handle(DriverCommand::Tick { now_millis: hour })
+        .unwrap();
+    assert_eq!(
+        cold(&f.driver).tasks[&request.task_id]
+            .cancellation
+            .unwrap()
+            .cause,
+        Cause::Deadline
+    );
+}
+
+#[test]
 fn absolute_deadline_cancels_live_and_late_dependents_with_original_dependency_identity() {
     let mut f = common::fixture(1, 1);
     let mut parent = common::task("deadline-cause", f.scope, f.pool, RetryPolicy::Never);

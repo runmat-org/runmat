@@ -20,6 +20,9 @@ use runmat_runtime::analysis::{
 #[path = "large_publication.rs"]
 pub(super) mod large_publication;
 
+#[path = "cancelled_run.rs"]
+mod cancelled_run;
+
 #[path = "transaction_server.rs"]
 mod transaction_server;
 use transaction_server::TransactionServer;
@@ -107,6 +110,7 @@ pub(super) async fn run() {
     )
     .unwrap();
     std::env::set_var("RUNMAT_EXECUTION_STATE_DIR", project.join("native-state"));
+    cancelled_run::run(&source).await;
 
     // A shared cloud project: the store's provider refuses direct access and
     // commits through the project server's transactions.

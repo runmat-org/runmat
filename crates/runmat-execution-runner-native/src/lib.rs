@@ -125,7 +125,9 @@ pub use study_family::{CompletedFamilyStudy, StudyFamilyKind};
 pub mod supervisor;
 #[cfg(target_os = "linux")]
 mod shared_root_transfer;
+mod limit_text;
 mod task_outcome;
+pub use limit_text::reached_cluster_time;
 pub use task_outcome::NativeTaskQuiescence;
 mod program_workload;
 mod test_workload;
@@ -325,6 +327,6 @@ pub use typed_fea::{
     CompletedAuthoredThermalStudy, CompletedFeaStudyResult, CompletedImpactStudy,
     CompletedLineParametersStudy, CompletedLocalFeaCase, FamilyResultImportLimits,
     FeaExecutionError, LocalFeaExecution, LocalFeaExecutionOptions, LocalFeaMeshObserver,
-    LocalFeaProgressObserver, LocalSweepCase,
+    LocalFeaProgressObserver, LocalSweepCase, RunTimeLimit, RunTimeLimitReached,
 };
 pub use worker::{run_parquet_worker_stdio, run_worker_stdio};

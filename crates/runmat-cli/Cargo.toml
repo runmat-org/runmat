@@ -18,7 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 runmat-value = { workspace = true }
-tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal", "time"] }
 futures = "0.3"
 clap = { workspace = true }
 serde = { workspace = true }

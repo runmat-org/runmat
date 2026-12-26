@@ -84,3 +84,68 @@ pub struct SnapshotPresentationArgs {
     #[arg(long, default_value_t = 16 * 1024 * 1024, value_name = "BYTES")]
     pub max_scene_bytes: usize,
 }
+
+/// Reads a duration such as `45min`, `2h`, `1h30min`, `90s` or `1d`. A number needs its unit.
+pub(crate) fn parse_time_limit(text: &str) -> Result<std::time::Duration, String> {
+    let expected = || {
+        format!("`{text}` is not a duration; write a number and a unit: d, h, min or s, such as 2h or 1h30min")
+    };
+    let mut rest = text.trim();
+    let mut total = 0_u64;
+    while !rest.is_empty() {
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let count = rest[..digits].parse::<u64>().map_err(|_| expected())?;
+        rest = rest[digits..].trim_start();
+        let letters = rest.len()
+            - rest
+                .trim_start_matches(|c: char| c.is_ascii_alphabetic())
+                .len();
+        let unit = match &rest[..letters] {
+            "d" => 86_400,
+            "h" => 3_600,
+            "min" | "m" => 60,
+            "s" => 1,
+            _ => return Err(expected()),
+        };
+        rest = rest[letters..].trim_start();
+        total = count
+            .checked_mul(unit)
+            .and_then(|seconds| total.checked_add(seconds))
+            .ok_or_else(expected)?;
+    }
+    if total == 0 {
+        return Err("the time limit must be longer than zero; leave it out for no limit".into());
+    }
+    Ok(std::time::Duration::from_secs(total))
+}
+
+#[cfg(test)]
+mod time_limit_tests {
+    use super::parse_time_limit;
+
+    #[test]
+    fn a_time_limit_is_a_number_with_a_unit() {
+        for (text, seconds) in [
+            ("90s", 90),
+            ("45min", 2_700),
+            ("45m", 2_700),
+            ("2h", 7_200),
+            ("1h30min", 5_400),
+            ("1d 2h", 93_600),
+        ] {
+            assert_eq!(parse_time_limit(text).unwrap().as_secs(), seconds, "{text}");
+        }
+        for text in [
+            "",
+            "0h",
+            "2",
+            "h",
+            "2 hours",
+            "-1h",
+            "1.5h",
+            "99999999999999999999h",
+        ] {
+            assert!(parse_time_limit(text).is_err(), "{text}");
+        }
+    }
+}

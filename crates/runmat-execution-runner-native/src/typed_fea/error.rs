@@ -13,6 +13,10 @@ use runmat_runtime::operations::OperationErrorEnvelope;
 pub enum FeaExecutionError {
     Operation(Box<OperationErrorEnvelope>),
     Publication(Box<AnalysisPublicationError>),
+    /// The run reached the time limit it was started with.
+    TimeLimit(Box<super::RunTimeLimitReached>),
+    /// The host cancelled the run.
+    Cancelled,
     Message(String),
 }
 
@@ -39,6 +43,8 @@ impl std::fmt::Display for FeaExecutionError {
         match self {
             Self::Operation(error) => write!(formatter, "{}: {}", error.error_code, error.message),
             Self::Publication(error) => write!(formatter, "{error}"),
+            Self::TimeLimit(reached) => write!(formatter, "{reached}"),
+            Self::Cancelled => formatter.write_str("the run was cancelled; no result was saved"),
             Self::Message(message) => formatter.write_str(message),
         }
     }

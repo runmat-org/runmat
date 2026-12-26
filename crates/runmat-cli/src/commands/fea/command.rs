@@ -28,15 +28,21 @@ pub(crate) async fn run(
     file: PathBuf,
     root: FeaRootArgs,
     execution: ExecutionTargetArgs,
+    time_limit: Option<std::time::Duration>,
     json: bool,
     cli: &Cli,
     config: &RunMatRuntimeConfig,
 ) -> Result<()> {
+    let time_limit = time_limit
+        .map(|limit| runmat_execution_runner_native::RunTimeLimit::starting_now(Some(limit)));
     let file = resolve_script_input(file)?;
     let checked = super::source::check_source(&file, cli, config).await?;
     require_valid(&checked, &file, json)?;
     let selected = resolve_root(&checked, &root)?;
-    super::run::execute(file, checked, selected, execution, cli, config, json).await
+    super::run::execute(
+        file, checked, selected, execution, time_limit, cli, config, json,
+    )
+    .await
 }
 
 /// `runmat snapshot <file>.fea --out <metadata>`

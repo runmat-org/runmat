@@ -100,7 +100,7 @@ pub enum Reply {
     Denied { denied: FeaRunDenied },
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(u64::MAX, |time| {

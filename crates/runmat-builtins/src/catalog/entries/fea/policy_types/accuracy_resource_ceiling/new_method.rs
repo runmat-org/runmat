@@ -146,7 +146,10 @@ policy_entry!(
         (
             "maximumWallTimeMilliseconds",
             IntegerScalar,
-            "Wall-time ceiling in milliseconds; must be nonzero at validation.",
+            concat!(
+                "Longest time, in milliseconds, that one task of the step may run. The default, ",
+                "3600000, sets no limit; any other value stops the task when it is reached.",
+            ),
             PolicyArg::Count,
         ),
         (

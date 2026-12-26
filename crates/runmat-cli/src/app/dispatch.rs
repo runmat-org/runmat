@@ -75,6 +75,7 @@ pub(crate) async fn dispatch_with_graphics(
                         emit_bytecode_path: emit_bytecode,
                         json: cli.script_json,
                         fea_root: crate::cli::FeaRootArgs::default(),
+                        time_limit: None,
                         execution: cli.execution.clone(),
                     },
                     cli,
@@ -118,6 +119,7 @@ async fn execute_command(
             root,
             execution,
             function,
+            time_limit,
             json,
             args,
         } => {
@@ -130,6 +132,7 @@ async fn execute_command(
                         emit_bytecode_path: cli.emit_bytecode.clone(),
                         json,
                         fea_root: root,
+                        time_limit,
                         execution,
                     },
                     cli,

@@ -78,9 +78,11 @@ pub(crate) fn validate_cancellation(
                 .find(|attempt| attempt.request.id == attempt_id)
                 .ok_or_else(|| invalid("wall-time cancellation references a foreign attempt"))?;
             if attempt
-                .assigned_at_millis
-                .saturating_add(attempt.request.task.resources.max_wall_millis)
-                > at
+                .request
+                .task
+                .resources
+                .wall_deadline_millis(attempt.assigned_at_millis)
+                .is_none_or(|deadline| deadline > at)
                 || attempt.cancellation_requested_at != Some(at)
             {
                 return Err(invalid(

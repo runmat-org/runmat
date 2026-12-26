@@ -44,6 +44,16 @@ runmat run model.fea --study static --json
 
 The native runner executes portable geometry, meshing, generated-input, and analysis tasks through the shared process-isolated task substrate. Independent generated-input chunks, sweep cases, and frequency samples may run concurrently. Procedures with state dependencies preserve their declared order and recovery closure.
 
+A run lasts as long as it needs. To stop it after a chosen time, give a limit with the run:
+
+```sh
+runmat run model.fea --study static --time-limit 2h
+```
+
+The limit covers the whole run. It is not part of the study and changes no result. A run that
+reaches it says which phase it was in and for how long. Ctrl-C stops a run in any phase. A stopped
+run saves no result.
+
 ## Run On A Cluster
 
 ```sh

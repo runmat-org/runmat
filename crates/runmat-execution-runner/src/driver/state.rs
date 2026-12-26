@@ -114,9 +114,11 @@ impl Driver {
             .filter(|attempt| attempt.cancellation_requested_at.is_none())
             .filter(|attempt| {
                 attempt
-                    .assigned_at_millis
-                    .saturating_add(attempt.request.task.resources.max_wall_millis)
-                    <= now_millis
+                    .request
+                    .task
+                    .resources
+                    .wall_deadline_millis(attempt.assigned_at_millis)
+                    .is_some_and(|deadline| deadline <= now_millis)
             })
             .map(|attempt| (attempt.request.task_id, attempt.request.id))
             .collect::<Vec<_>>();

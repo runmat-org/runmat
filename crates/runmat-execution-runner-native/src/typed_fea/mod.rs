@@ -21,7 +21,9 @@ pub use line_parameters::CompletedLineParametersStudy;
 mod preparation;
 mod prepared_validation;
 mod duration;
+mod time_limit;
 pub use duration::execute_checked_fea_locally_with_timing;
+pub use time_limit::{RunTimeLimit, RunTimeLimitReached};
 mod planning;
 use execution::execute_prepared_with_source;
 pub use execution::{execute_prepared_fea_study_locally, prepare_study_publication};
@@ -137,6 +139,8 @@ pub struct LocalFeaExecutionOptions {
     pub progress_observer: Option<LocalFeaProgressObserver>,
     /// Receives the canonical solver mesh as soon as meshing completes, before assembly/solve.
     pub mesh_observer: Option<LocalFeaMeshObserver>,
+    /// Stops the run when it takes longer. `None` places no limit.
+    pub time_limit: Option<RunTimeLimit>,
 }
 
 impl Default for LocalFeaExecutionOptions {
@@ -151,6 +155,7 @@ impl Default for LocalFeaExecutionOptions {
             accelerator_placement: Default::default(),
             progress_observer: None,
             mesh_observer: None,
+            time_limit: None,
         }
     }
 }
@@ -167,6 +172,7 @@ impl std::fmt::Debug for LocalFeaExecutionOptions {
             .field("accelerators", &self.accelerators)
             .field("progress_observer", &self.progress_observer.is_some())
             .field("mesh_observer", &self.mesh_observer.is_some())
+            .field("time_limit", &self.time_limit)
             .finish()
     }
 }
@@ -298,9 +304,10 @@ pub async fn execute_checked_fea_locally(
     use runmat_analysis_fea::progress::trace;
     use tracing::Instrument;
     let study = trace::study_span(&source.physical_path().display().to_string());
-    execute_checked_fea_in_study_span(source, options, &study)
-        .instrument(study.clone())
-        .await
+    time_limit::supervise(options, |options| {
+        execute_checked_fea_in_study_span(source, options, &study).instrument(study.clone())
+    })
+    .await
 }
 
 async fn execute_checked_fea_in_study_span(

@@ -263,7 +263,9 @@ impl AccuracyPlan {
                 maximum_refinement_cycles: 0,
                 maximum_solver_tightenings: 0,
                 maximum_samples: 1_000_000,
-                maximum_wall_time_milliseconds: 3_600_000,
+                // Nobody chose a limit: stored with the study, stops nothing.
+                maximum_wall_time_milliseconds:
+                    runmat_types::planned_duration::STANDING_WALL_MILLIS,
                 // No authored limit by default: resident memory is execution policy, limited at
                 // placement by the machine-capacity authority. An authored ceiling stays in the definition.
                 maximum_resident_bytes: None,

@@ -51,6 +51,7 @@ pub(crate) async fn execute_locally(
     if materializations.is_empty() {
         return Ok(Vec::new());
     }
+    let limit = LOCAL_GENERATOR_TIMEOUT;
     for prepared in materializations {
         validate_materialization_mesh(prepared, Some(mesh))?;
     }
@@ -76,7 +77,7 @@ pub(crate) async fn execute_locally(
         cpu_millicores: 1_000,
         memory_bytes: 512 * 1024 * 1024,
         scratch_bytes: 128 * 1024 * 1024,
-        max_wall_millis: LOCAL_GENERATOR_TIMEOUT.as_millis() as u64,
+        max_wall_millis: limit.as_millis() as u64,
         max_artifact_bytes: ValueLimits::default().max_inline_bytes,
         max_egress_bytes: 0,
         max_relay_bytes: 0,
@@ -172,6 +173,11 @@ pub(crate) async fn execute_locally(
                 Ok(success) => success,
                 Err(error) => {
                     session.cancel(CancellationReason::ParentScope);
+                    if started.elapsed() >= limit {
+                        return Err(NativeExecutionError::TimeLimit(
+                            crate::limit_text::input_functions(limit),
+                        ));
+                    }
                     return Err(protocol(error));
                 }
             };
@@ -189,10 +195,14 @@ pub(crate) async fn execute_locally(
         if remaining == 0 {
             break;
         }
-        if started.elapsed() >= LOCAL_GENERATOR_TIMEOUT {
+        if runmat_runtime::interrupt::is_cancelled() {
+            session.cancel(CancellationReason::User);
+            return Err(NativeExecutionError::Cancelled);
+        }
+        if started.elapsed() >= limit {
             session.cancel(CancellationReason::Deadline);
-            return Err(protocol(
-                "generated solver input exceeded its execution limit",
+            return Err(NativeExecutionError::TimeLimit(
+                crate::limit_text::input_functions(limit),
             ));
         }
         tokio::time::sleep(Duration::from_millis(10)).await;

@@ -159,7 +159,7 @@ fn native_cancellation_uses_original_cause_and_requires_physical_evidence_for_qu
         }
         assert!(
             matches!(completion.delivery_result(), Err(NativeExecutionError::TaskCancelled {
-            task_id, cancellation, quiescence
+            task_id, cancellation, quiescence, ..
         }) if task_id == original.task.id()
             && cancellation == original.task.cancellation.unwrap()
             && matches!(cancellation.cause, TaskCancellationCause::WallTime { .. })

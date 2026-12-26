@@ -18,6 +18,7 @@ pub(crate) enum NativeTaskFailure {
         task_id: TaskId,
         cancellation: TaskCancellation,
         quiescence: NativeTaskQuiescence,
+        wall_limit_millis: Option<u64>,
     },
     Scheduler(String),
 }
@@ -55,6 +56,12 @@ impl NativeTaskFailure {
                 } else {
                     NativeTaskQuiescence::Unconfirmed
                 },
+                wall_limit_millis: evidence
+                    .task
+                    .submission
+                    .request
+                    .resources
+                    .wall_limit_millis(),
             }),
             None => Some(Self::Scheduler(diagnostic.clone())),
         }
@@ -82,10 +89,12 @@ impl NativeTaskFailure {
                 task_id,
                 cancellation,
                 quiescence,
+                wall_limit_millis,
             } => NativeExecutionError::TaskCancelled {
                 task_id: *task_id,
                 cancellation: *cancellation,
                 quiescence: *quiescence,
+                wall_limit_millis: *wall_limit_millis,
             },
             Self::Scheduler(message) => NativeExecutionError::Protocol(message.clone()),
         }

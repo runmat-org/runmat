@@ -1,5 +1,5 @@
 //! Shared local exact-geometry and meshing authority for typed study families.
-use crate::local_structural_study::emit_local_progress;
+use crate::local_structural_study::{emit_local_progress, stop_if_cancelled};
 use crate::{
     FilesystemObjectStore, LocalStructuralStudyObservers, NativeExactMeshingExecutor,
     NativeExecutionConfig, NativeExecutionError, NativeExecutionResult,
@@ -52,6 +52,8 @@ pub(crate) async fn execute_local_study_geometry(
         composition_store,
         NativeGeometryMaterializationLimits { inventory },
     );
+    // The CAD library reads a file in one call. A run cancelled meanwhile starts no meshing worker.
+    stop_if_cancelled()?;
     let output_root = materialization_output_root(response)?;
     let output = runmat_analysis_execution::import_geometry_materialization_output(
         composition_store,

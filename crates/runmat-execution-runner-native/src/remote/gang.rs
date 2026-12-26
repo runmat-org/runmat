@@ -121,9 +121,11 @@ impl RemotePoolDriver {
                         requested_outputs: program.requested_outputs,
                         owned_work: None,
                     },
+                    deadline_unix_millis: program
+                        .resources
+                        .granted_deadline_millis(super::fea_admission::now()),
                     resources: program.resources.clone(),
                     retry: RetryPolicy::Never,
-                    deadline_unix_millis: None,
                 },
                 dependencies: BTreeSet::new(),
                 priority: 0,

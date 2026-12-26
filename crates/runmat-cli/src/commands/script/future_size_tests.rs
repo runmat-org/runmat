@@ -27,6 +27,7 @@ fn script_route_and_request_futures_keep_bounded_inline_state() {
                 emit_bytecode_path: None,
                 json: false,
                 fea_root: crate::cli::FeaRootArgs::default(),
+                time_limit: None,
                 execution: ExecutionTargetArgs::default(),
             },
             &cli,

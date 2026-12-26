@@ -90,3 +90,42 @@ pub fn current_interrupt() -> Option<CancellationToken> {
     }
     INTERRUPT_HANDLE.with(|slot| slot.borrow().clone())
 }
+
+/// Runs `future` with `token` as its interrupt. The token is installed only while the future is
+/// polled, so other tasks on the same thread keep their own interrupt. An interrupt the caller
+/// already installed still stops the future.
+pub async fn with_interrupt<F: std::future::Future>(
+    token: CancellationToken,
+    future: F,
+) -> F::Output {
+    let mut future = Box::pin(future);
+    std::future::poll_fn(move |context| {
+        let token = current_interrupt().map_or_else(|| token.clone(), |outer| outer.or(&token));
+        let _guard = replace_interrupt(Some(token));
+        future.as_mut().poll(context)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scoped_interrupt_adds_to_the_callers_and_ends_with_the_future() {
+        let outer = CancellationSource::new();
+        let inner = CancellationSource::new();
+        let _outer = replace_interrupt(Some(outer.token()));
+        futures::executor::block_on(with_interrupt(inner.token(), async {
+            assert!(!is_cancelled());
+            inner.cancel(CancellationReason::Deadline);
+            assert!(is_cancelled());
+        }));
+        assert!(!is_cancelled());
+        let inner = CancellationSource::new();
+        futures::executor::block_on(with_interrupt(inner.token(), async {
+            outer.cancel(CancellationReason::User);
+            assert!(is_cancelled());
+        }));
+    }
+}

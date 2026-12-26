@@ -485,3 +485,34 @@ fn worker_loss_remains_observable_during_blocked_admission_and_late_permit_settl
     assert_eq!(events.settles[0].0, FeaRunOutcome::Failed);
     assert_eq!(events.settles[0].1.resources.wall_millis, 0);
 }
+
+#[test]
+fn a_worker_without_a_chosen_limit_keeps_its_lease_after_an_hour() {
+    let (original, _) = fixture();
+    let hour = runmat_types::planned_duration::STANDING_WALL_MILLIS;
+    let parent = |max_wall_millis: u64, deadline: Option<u64>| {
+        let mut resources = original.resources.clone();
+        resources.max_wall_millis = max_wall_millis;
+        let mut parent = Parent::new(
+            original.provider.clone(),
+            original.assignment.clone(),
+            resources,
+            deadline,
+            0,
+        )
+        .unwrap();
+        Arc::get_mut(&mut parent).unwrap().started =
+            Instant::now() - Duration::from_millis(hour + 60_000);
+        parent
+    };
+    assert_eq!(parent(hour, None).check(), Ok(()));
+    assert_eq!(
+        parent(hour - 1, None).check(),
+        Err(FeaRunDenied::LeaseExpired)
+    );
+    // The deadline of a cluster allocation still ends the lease.
+    assert_eq!(
+        parent(hour, Some(now() - 1)).check(),
+        Err(FeaRunDenied::LeaseExpired)
+    );
+}

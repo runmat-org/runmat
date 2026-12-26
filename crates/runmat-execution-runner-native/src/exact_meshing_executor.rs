@@ -7,7 +7,7 @@ mod console;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use runmat_execution::ProgramRevision;
+use runmat_execution::{CancellationReason, ProgramRevision};
 use runmat_execution_artifact::cache::{CacheExport, CacheImport};
 use runmat_execution_artifact::{ArtifactResult, LogicalObject};
 use runmat_execution_runner::AttemptSuccess;
@@ -164,7 +164,13 @@ impl NativeExactMeshingExecutor<'_> {
         let partition = crate::local_progress::partition_faces(stage.host());
         let waiting_since = std::time::Instant::now();
         self.console.stage_waiting();
+        let mut stopping = false;
         loop {
+            // The task then ends as cancelled; a worker that computes on is killed.
+            if !stopping && runmat_runtime::interrupt::is_cancelled() {
+                self.session.cancel(CancellationReason::User);
+                stopping = true;
+            }
             self.record_progress(task.drain_progress(), stage, partition, waiting_since);
             if let Some(completion) = task.try_completion() {
                 let result = completion.into_delivery_result();

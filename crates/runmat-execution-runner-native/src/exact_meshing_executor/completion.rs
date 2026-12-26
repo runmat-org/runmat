@@ -72,6 +72,7 @@ mod tests {
                     requested_at_driver_millis: 1000,
                 },
                 quiescence: crate::NativeTaskQuiescence::Confirmed,
+                wall_limit_millis: Some(5_000),
             };
             let diagnostic = original.to_string();
             let MeshingStageExecutionError::Failure(failure) =

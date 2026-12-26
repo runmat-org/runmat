@@ -275,9 +275,10 @@ fn admit_launch(
         request
             .resources()
             .map(|resources| {
-                let deadline = started_unix_millis
-                    .checked_add(resources.max_wall_millis)
-                    .ok_or_else(|| protocol("worker FEA deadline overflow"))?;
+                // Without a limit the provider's own lease expiry is the only deadline.
+                let deadline = resources
+                    .wall_deadline_millis(started_unix_millis)
+                    .unwrap_or(u64::MAX);
                 let make = || {
                     FeaRunAdmissionContext::with_current_resource_bounds(
                         u64::from(resources.cpu_millicores),

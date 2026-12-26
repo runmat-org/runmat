@@ -197,7 +197,7 @@ fn late_worker_success_cannot_override_scheduler_cancellation() {
     let completion = completion.try_native_completion().unwrap();
     assert!(
         matches!(completion.delivery_result(), Err(crate::NativeExecutionError::TaskCancelled {
-        task_id, cancellation, quiescence: crate::NativeTaskQuiescence::Unconfirmed,
+        task_id, cancellation, quiescence: crate::NativeTaskQuiescence::Unconfirmed, ..
     }) if task_id == request.task_id && cancellation == original_cancellation)
     );
 }

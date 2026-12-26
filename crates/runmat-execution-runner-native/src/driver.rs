@@ -814,6 +814,23 @@ impl LocalDriver {
             crate::graph_submission::validate_scratch(&admitted, &original)?;
             original
         } else {
+            let resources = ResourceRequest {
+                cpu_millicores: 1000,
+                memory_bytes,
+                scratch_bytes,
+                max_wall_millis: self
+                    .remote_graph_max_wall_millis
+                    .unwrap_or(24 * 60 * 60 * 1000),
+                max_artifact_bytes,
+                max_egress_bytes: 0,
+                max_relay_bytes: 0,
+                accelerators: recipe.accelerators.clone(),
+                required_capabilities,
+            };
+            // A granted time that equals the standing duration needs a deadline to stay a limit.
+            let deadline_unix_millis = self
+                .remote_graph_max_wall_millis
+                .and_then(|_| resources.granted_deadline_millis(crate::fea_proxy::now()));
             TaskSubmission {
                 request: TaskRequest {
                     controls: Default::default(),
@@ -831,21 +848,9 @@ impl LocalDriver {
                     environment: invocation_controls.environment.clone(),
                     console: invocation_controls.console,
                     outputs: recipe.outputs.clone(),
-                    resources: ResourceRequest {
-                        cpu_millicores: 1000,
-                        memory_bytes,
-                        scratch_bytes,
-                        max_wall_millis: self
-                            .remote_graph_max_wall_millis
-                            .unwrap_or(24 * 60 * 60 * 1000),
-                        max_artifact_bytes,
-                        max_egress_bytes: 0,
-                        max_relay_bytes: 0,
-                        accelerators: recipe.accelerators.clone(),
-                        required_capabilities,
-                    },
+                    resources,
                     retry: graph.retry,
-                    deadline_unix_millis: None,
+                    deadline_unix_millis,
                 },
                 dependencies: BTreeSet::new(),
                 priority: 0,

@@ -19,9 +19,8 @@ impl Parent {
         if resources.memory_bytes < storage_bytes(0, role)? {
             return Err("FEA proxy metadata exceeds worker reservation".into());
         }
-        let deadline = now()
-            .checked_add(resources.max_wall_millis)
-            .ok_or("FEA proxy deadline overflow")?;
+        // Without a limit the provider's own lease expiry is the only deadline.
+        let deadline = resources.wall_deadline_millis(now()).unwrap_or(u64::MAX);
         let deadline = original_deadline.map_or(deadline, |original| original.min(deadline));
         let root_minimum_bytes = storage_bytes(invocation_bytes, StorageRole::FirstRoot)?;
         Ok(Arc::new(Self {

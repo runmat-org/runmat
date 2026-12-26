@@ -1481,6 +1481,48 @@ fn reconciliation_without_a_wall_time_ceiling_plans_unbounded_cpu_time() {
 }
 
 #[test]
+fn a_plan_without_a_chosen_limit_accepts_any_duration() {
+    let plan = build_resource_plan(input(PartitioningPolicy::Monolithic)).unwrap();
+    let mut request = plan.request.clone();
+    let hour = runmat_types::planned_duration::STANDING_WALL_MILLIS;
+    let day = 24 * hour;
+    let actual = AnalysisResourceUsage {
+        scheduler: ResourceUsage {
+            cpu_core_millis: u64::from(request.cpu_millicores).div_ceil(1_000) * day,
+            memory_byte_millis: u128::from(request.memory_bytes) * u128::from(day),
+            retained_byte_millis: u128::from(request.max_artifact_bytes) * u128::from(day),
+            wall_millis: day,
+            ..ResourceUsage::default()
+        },
+        peak_cpu_millicores: 0,
+        peak_memory_bytes: ByteCount(0),
+        peak_scratch_bytes: ByteCount(0),
+        artifact_bytes: ByteCount(0),
+    };
+    request.max_wall_millis = hour;
+    assert_eq!(
+        super::reconciliation::reconcile_resource_request(&request, &actual).unwrap(),
+        Vec::new()
+    );
+    // A chosen limit still counts, however close to the standing hour.
+    request.max_wall_millis = hour + 1;
+    let overruns = super::reconciliation::reconcile_resource_request(&request, &actual).unwrap();
+    assert!(overruns
+        .iter()
+        .any(|overrun| matches!(overrun, ResourceOverrun::WallTime { .. })));
+    // Memory above the plan is an overrun with or without a limit on time.
+    request.max_wall_millis = hour;
+    let mut heavy = actual;
+    heavy.peak_memory_bytes = ByteCount(request.memory_bytes + 1);
+    assert!(matches!(
+        super::reconciliation::reconcile_resource_request(&request, &heavy)
+            .unwrap()
+            .as_slice(),
+        [ResourceOverrun::Memory { .. }]
+    ));
+}
+
+#[test]
 fn reconciliation_checks_accelerator_device_time() {
     let mut accelerated = input(PartitioningPolicy::Monolithic);
     accelerated.worker.accelerators = vec![AcceleratorRequirement {

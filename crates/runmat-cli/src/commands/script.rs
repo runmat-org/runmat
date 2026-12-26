@@ -68,6 +68,7 @@ pub async fn execute_script_with_args(
             emit_bytecode_path,
             json,
             fea_root: crate::cli::FeaRootArgs::default(),
+            time_limit: None,
             execution,
         },
         cli,
@@ -85,6 +86,8 @@ pub(crate) struct ScriptInvocation {
     pub(crate) json: bool,
     /// `--study`/`--sweep` selection; only `.fea` documents accept it.
     pub(crate) fea_root: crate::cli::FeaRootArgs,
+    /// `--time-limit`; only local runs of `.fea` documents accept it.
+    pub(crate) time_limit: Option<std::time::Duration>,
     pub(crate) execution: ExecutionTargetArgs,
 }
 
@@ -101,6 +104,7 @@ pub(crate) async fn execute_script_with_graphics(
         emit_bytecode_path,
         json,
         fea_root,
+        time_limit,
         execution,
     } = invocation;
     if function.is_some()
@@ -129,8 +133,10 @@ pub(crate) async fn execute_script_with_graphics(
         if !args.is_empty() {
             anyhow::bail!(".fea files do not accept positional script arguments");
         }
-        return boxed_command(|| execute_fea_path(script, fea_root, cli, config, json, execution))
-            .await;
+        return boxed_command(|| {
+            execute_fea_path(script, fea_root, cli, config, json, execution, time_limit)
+        })
+        .await;
     }
     if !fea_root.is_empty() {
         anyhow::bail!(
@@ -164,6 +170,11 @@ pub(crate) async fn execute_script_with_graphics(
         .await;
     }
 
+    if time_limit.is_some() {
+        anyhow::bail!(
+            "on this computer --time-limit applies to .fea documents; {script:?} is not one"
+        );
+    }
     validate_local_script_arguments(&args)?;
 
     if let Some(path) = &emit_bytecode_path {

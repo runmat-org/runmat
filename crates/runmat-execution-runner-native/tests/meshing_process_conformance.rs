@@ -482,6 +482,7 @@ async fn parent() {
 
     exact_input::native_conformance().await;
     exact_input::native_dag_conformance();
+    exact_input::cancelled_run_stops_meshing();
     faceted_input::native_conformance().await;
     curve_pipeline::native_conformance().await;
     curve_pipeline::durable_conformance().await;

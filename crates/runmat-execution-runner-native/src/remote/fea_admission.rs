@@ -96,7 +96,11 @@ pub(super) fn for_verified_attempt(
     bounded(
         AllocationWindow {
             cpu_millicores: u64::from(attempt.task.resources.cpu_millicores),
-            maximum_wall_millis: attempt.task.resources.max_wall_millis,
+            maximum_wall_millis: attempt_wall_millis(
+                &attempt.task.resources,
+                attempt.task.deadline_unix_millis,
+                clock,
+            ),
             clock,
             original_deadline: attempt.task.deadline_unix_millis,
         },
@@ -112,6 +116,19 @@ pub(super) fn for_verified_attempt(
             driver_fence: attempt.driver_fence,
         },
     )
+}
+
+/// How long an attempt may hold its lease. Without a limit of its own a task runs until the
+/// deadline its allocation gave it; a task with neither keeps its planned duration.
+fn attempt_wall_millis(
+    resources: &runmat_execution::resource::ResourceRequest,
+    deadline_unix_millis: Option<u64>,
+    clock: AllocationClock,
+) -> u64 {
+    match (resources.wall_limit_millis(), deadline_unix_millis) {
+        (None, Some(deadline)) => deadline.saturating_sub(clock.unix_millis).max(1),
+        _ => resources.max_wall_millis,
+    }
 }
 
 fn bounded(
@@ -298,5 +315,33 @@ mod tests {
             admission.admit(&request),
             Err(FeaRunDenied::LeaseExpired)
         ));
+    }
+
+    #[test]
+    fn an_attempt_without_a_limit_runs_until_its_allocation_deadline() {
+        const HOUR: u64 = runmat_types::planned_duration::STANDING_WALL_MILLIS;
+        let clock = AllocationClock::begin();
+        let mut resources = runmat_execution::resource::ResourceRequest {
+            cpu_millicores: 1_000,
+            memory_bytes: 1,
+            scratch_bytes: 0,
+            max_wall_millis: HOUR,
+            max_artifact_bytes: 0,
+            max_egress_bytes: 0,
+            max_relay_bytes: 0,
+            accelerators: Vec::new(),
+            required_capabilities: Default::default(),
+        };
+        let day = clock.unix_millis + 24 * HOUR;
+        assert_eq!(attempt_wall_millis(&resources, Some(day), clock), 24 * HOUR);
+        let quarter = clock.unix_millis + HOUR / 4;
+        assert_eq!(
+            attempt_wall_millis(&resources, Some(quarter), clock),
+            HOUR / 4
+        );
+        // With no deadline anywhere the planned hour stays.
+        assert_eq!(attempt_wall_millis(&resources, None, clock), HOUR);
+        resources.max_wall_millis = 5;
+        assert_eq!(attempt_wall_millis(&resources, Some(day), clock), 5);
     }
 }

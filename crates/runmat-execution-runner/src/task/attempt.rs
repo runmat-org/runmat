@@ -188,7 +188,10 @@ impl AttemptSuccess {
             .resources()
             .ok_or_else(|| "attempt success has no worker resource accounting".to_string())?;
         let measured = &resources.resources;
-        if measured.usage.wall_millis > measured.allocation.max_wall_millis
+        if measured
+            .allocation
+            .wall_limit_millis()
+            .is_some_and(|limit| measured.usage.wall_millis > limit)
             || measured.artifact_bytes > measured.allocation.max_artifact_bytes
             || measured.usage.egress_bytes > measured.allocation.max_egress_bytes
             || measured.usage.relay_bytes > measured.allocation.max_relay_bytes

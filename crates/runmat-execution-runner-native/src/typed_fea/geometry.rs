@@ -159,7 +159,7 @@ async fn prepare_generated_source(
     access: &ArtifactAccess,
 ) -> Result<PreparedGeometrySource, String> {
     let prepared = compile_geometry_generator(source, definition, bindings).await?;
-    let response = execute_generator(&prepared).await?;
+    let response = execute_generator(&prepared, GENERATOR_LIMIT).await?;
     let product = prepare_generated_geometry_product(&prepared.admitted, response, access)
         .map_err(|error| error.to_string())?;
     Ok(PreparedGeometrySource {
@@ -202,8 +202,12 @@ async fn compile_geometry_generator(
         .map_err(|error| error.to_string())
 }
 
+/// The longest a geometry script may run.
+const GENERATOR_LIMIT: Duration = Duration::from_secs(5 * 60);
+
 async fn execute_generator(
     prepared: &runmat_analysis_execution::PreparedGeometryGenerator,
+    limit: Duration,
 ) -> Result<ProgramExecutionResponse, String> {
     let [chunk] = prepared.program.chunks.as_slice() else {
         return Err("geometry generator must contain exactly one frozen invocation".into());
@@ -218,7 +222,7 @@ async fn execute_generator(
         cpu_millicores: 1_000,
         memory_bytes: 512 * 1024 * 1024,
         scratch_bytes: 128 * 1024 * 1024,
-        max_wall_millis: 5 * 60 * 1_000,
+        max_wall_millis: limit.as_millis() as u64,
         max_artifact_bytes: ValueLimits::default().max_inline_bytes,
         max_egress_bytes: 0,
         max_relay_bytes: 0,
@@ -256,7 +260,13 @@ async fn execute_generator(
     let started = Instant::now();
     loop {
         if let Some(result) = task.try_result() {
-            let success = result.map_err(|failure| failure.to_string())?;
+            let success = result.map_err(|failure| {
+                if started.elapsed() >= limit {
+                    crate::limit_text::geometry_script(limit)
+                } else {
+                    failure.to_string()
+                }
+            })?;
             if !success.result_objects().is_empty() {
                 return Err("geometry generator returned an external object closure".into());
             }
@@ -267,9 +277,13 @@ async fn execute_generator(
                 outputs: vec![value.clone()],
             });
         }
-        if started.elapsed() >= Duration::from_millis(5 * 60 * 1_000) {
+        if runmat_runtime::interrupt::is_cancelled() {
+            session.cancel(CancellationReason::User);
+            return Err("the geometry script was cancelled".into());
+        }
+        if started.elapsed() >= limit {
             session.cancel(CancellationReason::Deadline);
-            return Err("geometry generator exceeded its bounded execution time".into());
+            return Err(crate::limit_text::geometry_script(limit));
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }

@@ -117,12 +117,19 @@ async fn materialize_signals(
     Ok(materialized)
 }
 
+/// The longest limit of any step. A step without a limit leaves the generators unlimited, which
+/// the largest wire integer expresses.
 fn materialization_wall_millis(model: &AnalysisModel) -> u64 {
     model
         .sequence
         .steps
         .iter()
-        .map(|step| step.accuracy.resources.maximum_wall_time_milliseconds)
+        .map(|step| {
+            runmat_types::planned_duration::wall_limit_millis(
+                step.accuracy.resources.maximum_wall_time_milliseconds,
+            )
+            .unwrap_or(runmat_types::wire_integer::MAX_WIRE_INTEGER)
+        })
         .max()
         .unwrap_or(60_000)
         .max(1)

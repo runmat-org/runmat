@@ -376,6 +376,10 @@ fn wait_for_outputs(
         if outputs.iter().all(Option::is_some) {
             break;
         }
+        if runmat_runtime::interrupt::is_cancelled() {
+            session.cancel(CancellationReason::User);
+            bail!("input materialization was cancelled");
+        }
         if started.elapsed() >= Duration::from_millis(maximum_wall_millis) {
             session.cancel(CancellationReason::Deadline);
             bail!("input materialization exceeded its authored wall-time limit");

@@ -11,11 +11,13 @@ pub enum NativeExecutionError {
     },
     #[error("native execution was cancelled")]
     Cancelled,
-    #[error("native task {task_id} was cancelled: {cancellation:?}; quiescence={quiescence:?}")]
+    #[error("{}", task_cancelled(*task_id, *cancellation, *quiescence, *wall_limit_millis))]
     TaskCancelled {
         task_id: runmat_execution::TaskId,
         cancellation: runmat_execution_runner::TaskCancellation,
         quiescence: crate::NativeTaskQuiescence,
+        /// The limit on the task's own duration, when it had one.
+        wall_limit_millis: Option<u64>,
     },
     #[error("{diagnostic}")]
     CheckpointDelivery {
@@ -49,6 +51,9 @@ pub enum NativeExecutionError {
     Encoding(#[from] runmat_canonical_codec::CanonicalCodecError),
     #[error("native execution protocol failed: {0}")]
     Protocol(String),
+    /// A part of the run reached its own fixed time limit; the text is complete.
+    #[error("{0}")]
+    TimeLimit(String),
     #[error("native simulation operation accounting failed: {0}")]
     Usage(#[from] runmat_simulation_usage::LedgerError),
     #[error(
@@ -61,6 +66,25 @@ pub enum NativeExecutionError {
     /// scratch request exceeds what the target pool offers.
     #[error("{}", resource_failure(.0))]
     Resource(runmat_analysis_fea::planning::resource::ResourcePlanningError),
+}
+
+/// A task that ran out of time names its limit; every other cancellation keeps its evidence.
+fn task_cancelled(
+    task_id: runmat_execution::TaskId,
+    cancellation: runmat_execution_runner::TaskCancellation,
+    quiescence: crate::NativeTaskQuiescence,
+    wall_limit_millis: Option<u64>,
+) -> String {
+    use runmat_execution_runner::TaskCancellationCause;
+    match (cancellation.cause, wall_limit_millis) {
+        (TaskCancellationCause::WallTime { .. }, Some(limit)) => {
+            crate::limit_text::task(std::time::Duration::from_millis(limit))
+        }
+        (TaskCancellationCause::Deadline, _) => crate::limit_text::cluster_time(),
+        _ => format!(
+            "native task {task_id} was cancelled: {cancellation:?}; quiescence={quiescence:?}"
+        ),
+    }
 }
 
 /// The refusal for memory is a complete sentence for the person who runs the study.

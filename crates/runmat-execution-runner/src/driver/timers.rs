@@ -30,11 +30,11 @@ impl Driver {
             .values()
             .filter(|attempt| !attempt_state_is_terminal(attempt.state))
             .filter_map(|attempt| match attempt.cancellation_requested_at {
-                None if attempt.unverified_retirement.is_none() => Some(
-                    attempt
-                        .assigned_at_millis
-                        .saturating_add(attempt.request.task.resources.max_wall_millis),
-                ),
+                None if attempt.unverified_retirement.is_none() => attempt
+                    .request
+                    .task
+                    .resources
+                    .wall_deadline_millis(attempt.assigned_at_millis),
                 None => None,
                 Some(at) => match attempt.cancellation_escalation {
                     Some(CancellationEscalation::Fence) => None,

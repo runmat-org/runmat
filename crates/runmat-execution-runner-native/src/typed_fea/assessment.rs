@@ -323,6 +323,30 @@ pub async fn reassess_saved_locally(
     .map_err(|error| error.to_string())?
 }
 
+/// The outcome of a function that ran longer than one evaluation may.
+fn limit_reached(
+    failure: Option<&crate::task_outcome::NativeTaskFailure>,
+) -> Option<runmat_execution_artifact::ProgramExecutionResponse> {
+    match failure? {
+        crate::task_outcome::NativeTaskFailure::Cancelled {
+            cancellation:
+                runmat_execution_runner::TaskCancellation {
+                    cause: runmat_execution_runner::TaskCancellationCause::WallTime { .. },
+                    ..
+                },
+            wall_limit_millis: Some(limit),
+            ..
+        } => Some(
+            runmat_execution_artifact::ProgramExecutionResponse::Failure {
+                message: crate::limit_text::assessment_function(std::time::Duration::from_millis(
+                    *limit,
+                )),
+            },
+        ),
+        _ => None,
+    }
+}
+
 async fn execute_program<P: AnalysisTaskPool>(
     program: PreparedAssessmentProgram,
     pool: &mut P,
@@ -357,7 +381,10 @@ async fn execute_program<P: AnalysisTaskPool>(
         Ok(_) if runmat_runtime::interrupt::is_cancelled() => {
             return Err("assessment execution was cancelled".into())
         }
-        Ok(mut responses) if responses.len() == 1 => responses.remove(0).response,
+        Ok(mut responses) if responses.len() == 1 => {
+            let completion = responses.remove(0);
+            limit_reached(completion.failure.as_ref()).unwrap_or(completion.response)
+        }
         Ok(_) => return Err("assessment host returned the wrong number of receipts".into()),
         Err(crate::NativeExecutionError::Cancelled) => {
             return Err("assessment execution was cancelled".into())

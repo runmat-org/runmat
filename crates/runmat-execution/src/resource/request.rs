@@ -23,6 +23,34 @@ pub struct ResourceRequest {
 }
 
 impl ResourceRequest {
+    /// The time after which this task is stopped, or `None` when nobody chose a limit.
+    ///
+    /// `max_wall_millis` is always present because plans and reservations are compared by it. Code
+    /// that stops a task, or rejects its result for the time it took, uses this method.
+    pub const fn wall_limit_millis(&self) -> Option<u64> {
+        runmat_types::planned_duration::wall_limit_millis(self.max_wall_millis)
+    }
+
+    /// The absolute time at which a task started at `started_millis` reaches its limit.
+    pub const fn wall_deadline_millis(&self, started_millis: u64) -> Option<u64> {
+        match self.wall_limit_millis() {
+            Some(limit) => Some(started_millis.saturating_add(limit)),
+            None => None,
+        }
+    }
+
+    /// The task deadline that a granted duration needs to stay a limit.
+    ///
+    /// A host that grants a fixed time, such as a cluster allocation, may grant exactly the
+    /// standing duration, which stops nothing by itself. The task then has to carry this deadline.
+    /// Any other granted duration is already a limit and needs none.
+    pub const fn granted_deadline_millis(&self, granted_at_millis: u64) -> Option<u64> {
+        match self.wall_limit_millis() {
+            Some(_) => None,
+            None => Some(granted_at_millis.saturating_add(self.max_wall_millis)),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), ContractError> {
         if self.cpu_millicores == 0 {
             return Err(ContractError::invalid(

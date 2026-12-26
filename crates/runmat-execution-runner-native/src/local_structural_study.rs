@@ -431,6 +431,13 @@ fn solved_message(analyses: usize) -> &'static str {
     }
 }
 
+pub(crate) fn stop_if_cancelled() -> NativeExecutionResult<()> {
+    if runmat_runtime::interrupt::is_cancelled() {
+        return Err(NativeExecutionError::Cancelled);
+    }
+    Ok(())
+}
+
 pub(crate) fn emit_local_progress(
     observers: &LocalStructuralStudyObservers,
     operation: impl Into<String>,

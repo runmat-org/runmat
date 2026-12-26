@@ -40,8 +40,8 @@ pub(super) async fn native_conformance() {
 }
 
 pub(super) fn native_dag_conformance() {
-    let serial_layout = execute_native_dag(1, 1, 1);
-    let parallel_layout = execute_native_dag(2, 3, 32);
+    let serial_layout = execute_native_dag(1, 1, 1).unwrap();
+    let parallel_layout = execute_native_dag(2, 3, 32).unwrap();
 
     assert_eq!(serial_layout.topology, parallel_layout.topology);
     assert_eq!(
@@ -50,11 +50,20 @@ pub(super) fn native_dag_conformance() {
     );
 }
 
+/// The run's cancellation reaches the meshing worker, so a mesh does not run to its end first.
+pub(super) fn cancelled_run_stops_meshing() {
+    let run = runmat_execution::cancellation::CancellationSource::new();
+    run.cancel(runmat_execution::CancellationReason::User);
+    let _guard = runmat_runtime::interrupt::replace_interrupt(Some(run.token()));
+    let error = execute_native_dag(1, 1, 1).expect_err("a cancelled run has no mesh");
+    assert!(error.to_lowercase().contains("cancelled"), "{error}");
+}
+
 fn execute_native_dag(
     max_workers: u32,
     preferred_edges_per_partition: u32,
     preferred_faces_per_partition: u32,
-) -> runmat_meshing_core::SolverMeshArtifact {
+) -> Result<runmat_meshing_core::SolverMeshArtifact, String> {
     let directory = tempfile::tempdir().unwrap();
     let mut config = config(directory.path(), "--exact-dag-child");
     config.max_workers = max_workers;
@@ -132,12 +141,12 @@ fn execute_native_dag(
         },
         &mut executor,
     )
-    .unwrap();
+    .map_err(|error| error.to_string())?;
     result.evidence.validate(&result.artifact).unwrap();
     let elements = result.artifact.topology.volume_elements.len() as u64;
     assert!(elements > 4 && elements <= result.artifact.resolved_request.limits.maximum_elements);
     assert!(!executor.drain_progress().is_empty());
-    result.artifact
+    Ok(result.artifact)
 }
 
 pub(super) fn fixture(revision: ProgramRevision, authorization_scope: &str) -> ExactFixture {

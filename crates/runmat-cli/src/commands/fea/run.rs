@@ -17,6 +17,7 @@ use super::preparation::{portable_root, prepare_study, FeaComputeAllocation};
 use super::result_presentation::{print_completed_fea_result, print_fea_sweep_result};
 use super::source::NativeCheckedFeaSource;
 
+mod local;
 mod remote_study;
 use remote_study::execute_study_remotely;
 
@@ -25,6 +26,7 @@ pub(super) async fn execute(
     mut source: NativeCheckedFeaSource,
     mut root: ResolvedFeaRoot,
     execution: ExecutionTargetArgs,
+    time_limit: Option<runmat_execution_runner_native::RunTimeLimit>,
     cli: &Cli,
     config: &RunMatRuntimeConfig,
     json: bool,
@@ -65,6 +67,7 @@ pub(super) async fn execute(
         resolved_execution = resolve_execution(&source, &root, &execution)?;
     }
     resolved_execution.project_runtime_policy = project_policy;
+    resolved_execution.time_limit = time_limit;
     match root {
         ResolvedFeaRoot::Study(study) => {
             execute_study(&source, study, Vec::new(), resolved_execution, config, json).await
@@ -91,20 +94,8 @@ async fn execute_study(
             let selector = runmat_runtime::analysis::FeaRootSelector::Study {
                 id: study.study.study_id.clone(),
             };
-            let completed = runmat_execution_runner_native::execute_checked_fea_locally(
-                &source.session_source,
-                runmat_execution_runner_native::LocalFeaExecutionOptions {
-                    root: Some(selector),
-                    workers: None,
-                    backend: execution.compute.backend,
-                    accelerators: execution.compute.accelerators.clone(),
-                    accelerator_placement: execution.compute.placement.clone(),
-                    progress_observer: super::progress::observer_from_env(),
-                    ..Default::default()
-                },
-            )
-            .await
-            .map_err(anyhow::Error::msg)?;
+            let completed =
+                local::execute(source, selector, &execution.compute, execution.time_limit).await?;
             match completed {
                 runmat_execution_runner_native::LocalFeaExecution::Study(completed) => {
                     print_completed_fea_result(
@@ -154,20 +145,8 @@ async fn execute_sweep(
             let selector = runmat_runtime::analysis::FeaRootSelector::Sweep {
                 id: sweep.sweep.sweep_id.clone(),
             };
-            let completed = runmat_execution_runner_native::execute_checked_fea_locally(
-                &source.session_source,
-                runmat_execution_runner_native::LocalFeaExecutionOptions {
-                    root: Some(selector),
-                    workers: None,
-                    backend: execution.compute.backend,
-                    accelerators: execution.compute.accelerators.clone(),
-                    accelerator_placement: execution.compute.placement.clone(),
-                    progress_observer: super::progress::observer_from_env(),
-                    ..Default::default()
-                },
-            )
-            .await
-            .map_err(anyhow::Error::msg)?;
+            let completed =
+                local::execute(source, selector, &execution.compute, execution.time_limit).await?;
             let runmat_execution_runner_native::LocalFeaExecution::Sweep {
                 cases: completed, ..
             } = completed
@@ -438,6 +417,7 @@ struct ResolvedFeaExecution {
     target: ExecutionTarget,
     compute: FeaComputeAllocation,
     project_runtime_policy: Option<runmat_config::runtime::ClusterRuntimePolicy>,
+    time_limit: Option<runmat_execution_runner_native::RunTimeLimit>,
 }
 
 fn resolve_execution(
@@ -517,6 +497,7 @@ fn resolve_execution(
         target,
         compute,
         project_runtime_policy: None,
+        time_limit: None,
     })
 }
 

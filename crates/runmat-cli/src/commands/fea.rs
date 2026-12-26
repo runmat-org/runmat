@@ -13,6 +13,7 @@ use crate::cli::{Cli, ExecutionTargetArgs};
 use crate::presentation;
 use crate::AlreadyReportedCliError;
 
+mod child_run;
 pub(crate) mod command;
 mod input_materialization;
 mod plan;
@@ -116,13 +117,16 @@ fn run_document_through_cli(
     };
     let executable = std::env::current_exe()
         .map_err(|error| failure(format!("cannot locate the RunMat executable: {error}")))?;
-    let output = std::process::Command::new(executable)
-        .arg("run")
-        .arg(path)
-        .arg("--json")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|error| failure(format!("cannot start `runmat run`: {error}")))?;
+    let mut command = std::process::Command::new(executable);
+    command.arg("run").arg(path).arg("--json");
+    let output = child_run::output(command)
+        .map_err(|error| failure(format!("cannot run `runmat run`: {error}")))?;
+    if runmat_runtime::interrupt::is_cancelled() {
+        return Err(failure(format!(
+            "`runmat run {}` was cancelled",
+            path.display()
+        )));
+    }
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr
@@ -186,8 +190,9 @@ pub async fn execute_fea_path(
     config: &RunMatRuntimeConfig,
     json: bool,
     execution: ExecutionTargetArgs,
+    time_limit: Option<std::time::Duration>,
 ) -> Result<()> {
-    command::run(path, root, execution, json, cli, config).await
+    command::run(path, root, execution, time_limit, json, cli, config).await
 }
 
 pub(crate) fn print_study_run_summary(data: &AnalysisStudyRunData, verbose: bool) {

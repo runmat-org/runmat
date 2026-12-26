@@ -83,7 +83,10 @@ impl Parent {
             return Err(denied);
         }
         if now() >= self.deadline
-            || self.started.elapsed().as_millis() >= u128::from(self.resources.max_wall_millis)
+            || self
+                .resources
+                .wall_limit_millis()
+                .is_some_and(|limit| self.started.elapsed().as_millis() >= u128::from(limit))
         {
             return Err(FeaRunDenied::LeaseExpired);
         }
@@ -123,7 +126,10 @@ impl Parent {
         let observed = active.observed();
         let expected = usage(active.cpu, reported.resources.wall_millis);
         if reported.resources.wall_millis < active.last_wall
-            || reported.resources.wall_millis > self.resources.max_wall_millis
+            || self
+                .resources
+                .wall_limit_millis()
+                .is_some_and(|limit| reported.resources.wall_millis > limit)
             || reported.resources.wall_millis > observed.wall_millis.saturating_add(1)
             || reported.resources != expected
         {
@@ -233,11 +239,14 @@ impl Parent {
                 {
                     return Err(FeaRunDenied::LicenseInvalid);
                 }
-                let remaining = self.deadline.saturating_sub(now()).min(
-                    self.resources.max_wall_millis.saturating_sub(
-                        self.started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
-                    ),
-                );
+                let elapsed = self.started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                let until_deadline = self.deadline.saturating_sub(now());
+                let remaining = self
+                    .resources
+                    .wall_limit_millis()
+                    .map_or(until_deadline, |limit| {
+                        until_deadline.min(limit.saturating_sub(elapsed))
+                    });
                 if remaining == 0 {
                     return Err(FeaRunDenied::LeaseExpired);
                 }
