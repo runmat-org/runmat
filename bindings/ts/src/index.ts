@@ -2115,8 +2115,8 @@ interface RunMatNativeModule extends OpenTelemetryNativeExports, StudyGeometryNa
   executeProgramArtifact?: (
     request: Record<string, unknown>
   ) => Promise<Record<string, unknown>>;
-  executePreparedFeaStudy?: (json: string, memoryBytes: number, context?: LocalFeaWorkerContext, admission?: FeaRunWorkerAdmission) => Promise<string>;
-  executeOwnedFeaStudyStep?: (json: string, memoryBytes: number, context?: LocalFeaWorkerContext, admission?: FeaRunWorkerAdmission) => Promise<string>;
+  executePreparedFeaStudy?: (request: Uint8Array, memoryBytes: number, context?: LocalFeaWorkerContext, admission?: FeaRunWorkerAdmission) => Promise<Uint8Array>;
+  executeOwnedFeaStudyStep?: (request: Uint8Array, memoryBytes: number, context?: LocalFeaWorkerContext, admission?: FeaRunWorkerAdmission) => Promise<Uint8Array>;
   executeWorkerProgram?: (
     request: Record<string, unknown>
   ) => Promise<Record<string, unknown>>;
@@ -2427,19 +2427,19 @@ export async function prepareClusterGraph(programJson: Uint8Array, project: NonN
 }
 
 /** Execute only an owned worker's exact admitted root delegation. */
-export async function executePreparedFeaStudy(json: string, memoryBytes: number, wasmModule?: WasmInitInput, context?: LocalFeaWorkerContext, admission?: FeaRunWorkerAdmission): Promise<string> {
+export async function executePreparedFeaStudy(request: Uint8Array, memoryBytes: number, wasmModule?: WasmInitInput, context?: LocalFeaWorkerContext, admission?: FeaRunWorkerAdmission): Promise<Uint8Array> {
   const native = await loadNativeModule(wasmModule);
   if (!native.executePreparedFeaStudy) throw new Error("Rebuild the browser numerical runtime assets with prepared FEA execution support.");
   if (!context || !admission) throw new FeaRunAdmissionError({ reason: "signInRequired" });
-  return native.executePreparedFeaStudy(json, memoryBytes, context, admission);
+  return native.executePreparedFeaStudy(request, memoryBytes, context, admission);
 }
 
 /** Execute one original typed study step inside its supervised numerical worker. */
-export async function executeOwnedFeaStudyStep(json: string, memoryBytes: number, wasmModule?: WasmInitInput, context?: LocalFeaWorkerContext, admission?: FeaRunWorkerAdmission): Promise<string> {
+export async function executeOwnedFeaStudyStep(request: Uint8Array, memoryBytes: number, wasmModule?: WasmInitInput, context?: LocalFeaWorkerContext, admission?: FeaRunWorkerAdmission): Promise<Uint8Array> {
   const native = await loadNativeModule(wasmModule);
   if (!native.executeOwnedFeaStudyStep) throw new Error("Rebuild the browser numerical runtime assets with owned FEA study-step support.");
   if (!context || !admission) throw new FeaRunAdmissionError({ reason: "signInRequired" });
-  return native.executeOwnedFeaStudyStep(json, memoryBytes, context, admission);
+  return native.executeOwnedFeaStudyStep(request, memoryBytes, context, admission);
 }
 
 export async function executeWorkerProgram(

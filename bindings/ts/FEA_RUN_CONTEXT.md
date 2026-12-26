@@ -59,9 +59,12 @@ const workerAdmission = {
   validateWorker: (context, phase) => uiRpc.validateWorker(context, phase),
 };
 await executePreparedFeaStudy(
-  json, memoryBytes, wasmModule, context, workerAdmission,
+  request, memoryBytes, wasmModule, context, workerAdmission,
 );
 ```
+
+`request` and the returned result are JSON in UTF-8 bytes (`Uint8Array`). Pass
+them between workers as bytes: a large study is longer than a browser string.
 
 The worker validates `start` before computation and `finish` before returning
 result bytes. Both calls consult the parent's authentic lease state. Workers

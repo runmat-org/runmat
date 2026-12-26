@@ -18,11 +18,12 @@ pub(super) struct OwnedFeaStudyStepPayload {
 
 #[wasm_bindgen(js_name=executeOwnedFeaStudyStep)]
 pub async fn execute_owned_fea_study_step(
-    json: String,
+    request: Vec<u8>,
     memory_bytes: f64,
     worker_context: JsValue,
     worker_admission: JsValue,
-) -> Result<String, JsValue> {
+) -> Result<js_sys::Uint8Array, JsValue> {
+    let json = super::fea_execution::request_text(request)?;
     super::fea_execution::validate_numerical_input(json.len(), memory_bytes)?;
     let payload: OwnedFeaStudyStepPayload =
         serde_json::from_str(&json).map_err(|error| js_error(&error.to_string()))?;
@@ -113,7 +114,7 @@ pub async fn execute_owned_fea_study_step(
             &operation_context,
         );
         let successful = result.is_ok();
-        let json = serde_json::to_string(&result).map_err(|error| js_error(&error.to_string()))?;
+        let json = serde_json::to_vec(&result).map_err(|error| js_error(&error.to_string()))?;
         super::fea_execution::validate_numerical_input(json.len(), memory_bytes)?;
         Ok((json, successful))
     }
@@ -130,12 +131,15 @@ pub async fn execute_owned_fea_study_step(
     let settled = context.settle(outcome).await;
     if let Ok((json, false)) = &result {
         // The step's own error travels in the response; show it here as well.
-        super::fea_lease::log_worker_failure("executeOwnedFeaStudyStep", &JsValue::from_str(json));
+        super::fea_lease::log_worker_failure(
+            "executeOwnedFeaStudyStep",
+            &JsValue::from_str(&String::from_utf8_lossy(json)),
+        );
     }
     let result =
         super::fea_lease::merge_js_lease_error(result.map(|(json, _)| json), settled.err());
     if let Err(error) = &result {
         super::fea_lease::log_worker_failure("executeOwnedFeaStudyStep", error);
     }
-    result
+    result.map(|json| js_sys::Uint8Array::from(json.as_slice()))
 }

@@ -6,6 +6,8 @@ import { createHermeticFeaAdmission } from "./test/fea-admission.js";
 
 afterEach(() => __internals.setNativeModuleOverride(null));
 
+const utf8 = (text: string) => new TextEncoder().encode(text);
+
 describe("metered browser FEA boundary", () => {
   it("initializes signed out without calling a lease provider", async () => {
     __internals.setNativeModuleOverride({ stringElementWireSchemaVersion: () => 1, default: async () => {}, initRunMat: async () => ({}) } as never);
@@ -14,9 +16,9 @@ describe("metered browser FEA boundary", () => {
   });
 
   it("denies standalone numerical work without an admitted delegation", async () => {
-    const execute = vi.fn(async () => "numerical-result");
+    const execute = vi.fn(async () => utf8("numerical-result"));
     __internals.setNativeModuleOverride({ stringElementWireSchemaVersion: () => 1, default: async () => {}, executePreparedFeaStudy: execute } as never);
-    await expect(executePreparedFeaStudy("prepared-json", 1024)).rejects.toMatchObject({ code: "RM.FEA.SignInRequired" });
+    await expect(executePreparedFeaStudy(utf8("prepared-json"), 1024)).rejects.toMatchObject({ code: "RM.FEA.SignInRequired" });
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -32,13 +34,13 @@ describe("metered browser FEA boundary", () => {
       await authority.validateWorker(delegated, { phase: "start", usage });
       ownedWorkLive = true;
       await authority.validateWorker(delegated, { phase: "finish", usage });
-      return "numerical-result";
+      return utf8("numerical-result");
     });
     __internals.setNativeModuleOverride({ stringElementWireSchemaVersion: () => 1, default: async () => {}, executePreparedFeaStudy: execute } as never);
-    await expect(executePreparedFeaStudy("prepared-json", 1024, undefined, context)).rejects.toMatchObject({ code: "RM.FEA.SignInRequired" });
+    await expect(executePreparedFeaStudy(utf8("prepared-json"), 1024, undefined, context)).rejects.toMatchObject({ code: "RM.FEA.SignInRequired" });
     expect(execute).not.toHaveBeenCalled();
-    await expect(executePreparedFeaStudy("prepared-json", 1024, undefined, context, admission)).resolves.toBe("numerical-result");
-    expect(execute).toHaveBeenCalledWith("prepared-json", 1024, context, admission);
+    await expect(executePreparedFeaStudy(utf8("prepared-json"), 1024, undefined, context, admission)).resolves.toEqual(utf8("numerical-result"));
+    expect(execute).toHaveBeenCalledWith(utf8("prepared-json"), 1024, context, admission);
     expect(ownedWorkLive).toBe(true);
     const stepContext = await fixture.delegate(request, "step-json");
     expect(ownedWorkLive).toBe(false);
@@ -46,13 +48,13 @@ describe("metered browser FEA boundary", () => {
       await authority.validateWorker(delegated, { phase: "start", usage });
       ownedWorkLive = true;
       await authority.validateWorker(delegated, { phase: "finish", usage });
-      return "typed-step-result";
+      return utf8("typed-step-result");
     });
     __internals.setNativeModuleOverride({ stringElementWireSchemaVersion: () => 1, default: async () => {}, executeOwnedFeaStudyStep: step } as never);
-    await expect(executeOwnedFeaStudyStep("step-json", 1024, undefined, context)).rejects.toMatchObject({ code: "RM.FEA.SignInRequired" });
+    await expect(executeOwnedFeaStudyStep(utf8("step-json"), 1024, undefined, context)).rejects.toMatchObject({ code: "RM.FEA.SignInRequired" });
     expect(step).not.toHaveBeenCalled();
-    await expect(executeOwnedFeaStudyStep("step-json", 1024, undefined, stepContext, admission)).resolves.toBe("typed-step-result");
-    expect(step).toHaveBeenCalledWith("step-json", 1024, stepContext, admission);
+    await expect(executeOwnedFeaStudyStep(utf8("step-json"), 1024, undefined, stepContext, admission)).resolves.toEqual(utf8("typed-step-result"));
+    expect(step).toHaveBeenCalledWith(utf8("step-json"), 1024, stepContext, admission);
     expect(ownedWorkLive).toBe(true);
     await fixture.hook.settle(request, { outcome: "completed", usage });
     expect(ownedWorkLive).toBe(false);
@@ -63,6 +65,6 @@ describe("metered browser FEA boundary", () => {
 
   it("reports missing numerical assets without a sign-in denial", async () => {
     __internals.setNativeModuleOverride({ stringElementWireSchemaVersion: () => 1, default: async () => {} } as never);
-    await expect(executePreparedFeaStudy("json", 1024)).rejects.toThrow("prepared FEA execution support");
+    await expect(executePreparedFeaStudy(utf8("json"), 1024)).rejects.toThrow("prepared FEA execution support");
   });
 });

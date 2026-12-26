@@ -19,7 +19,7 @@ pub(super) struct BrowserAnalysisService {
 extern "C" {
     #[wasm_bindgen(catch, js_name=__runmatExecuteOwnedFeaStudyStep)]
     async fn execute_step(
-        json: &str,
+        request: js_sys::Uint8Array,
         memory_bytes: f64,
         delegation: JsValue,
     ) -> Result<JsValue, JsValue>;
@@ -92,7 +92,12 @@ impl AnalysisStudyStepExecutor for BrowserAnalysisService {
                         super::fea_run_context::WorkerWorkClass::Numerical,
                     )
                     .await?;
-                let value = execute_step(&json, budget as f64, delegation).await?;
+                let value = execute_step(
+                    js_sys::Uint8Array::from(json.as_bytes()),
+                    budget as f64,
+                    delegation,
+                )
+                .await?;
                 drop(json);
                 active.retire_finished(&host).await?;
                 active
@@ -100,23 +105,18 @@ impl AnalysisStudyStepExecutor for BrowserAnalysisService {
                     .check()
                     .map_err(super::fea_lease::denied_to_js)?;
                 use wasm_bindgen::JsCast;
-                let units = value
-                    .dyn_ref::<js_sys::JsString>()
-                    .map(|text| u64::from(text.length()))
-                    .ok_or_else(|| {
-                        crate::wire::errors::js_error("Invalid owned study-step response.")
-                    })?;
-                // JSON text: one UTF-16 unit per byte outside non-ASCII names.
+                let response = value.dyn_into::<js_sys::Uint8Array>().map_err(|_| {
+                    crate::wire::errors::js_error("Invalid owned study-step response.")
+                })?;
                 runmat_core::BrowserResourceLimit::check(
                     runmat_core::BrowserResourceTerm::NumericalResult,
-                    units,
+                    u64::from(response.length()),
                     super::fea_execution::free_heap_bytes(),
                 )
                 .map_err(StepFailure::Limit)?;
-                let json = value.as_string().ok_or_else(|| {
-                    crate::wire::errors::js_error("Invalid owned study-step response.")
-                })?;
-                serde_json::from_str::<Result<AnalysisStudyStepResult, OperationErrorEnvelope>>(
+                let json = response.to_vec();
+                drop(response);
+                serde_json::from_slice::<Result<AnalysisStudyStepResult, OperationErrorEnvelope>>(
                     &json,
                 )
                 .map_err(|error| StepFailure::Js(crate::wire::errors::js_error(&error.to_string())))

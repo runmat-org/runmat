@@ -76,7 +76,7 @@ extern "C" {
     pub(super) async fn exact_execute(json: &str, delegation: JsValue) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch,js_name=__runmatExecutePreparedFeaStudy)]
     async fn execute_prepared(
-        json: &str,
+        request: js_sys::Uint8Array,
         memory_bytes: f64,
         delegation: JsValue,
     ) -> Result<JsValue, JsValue>;
@@ -557,7 +557,7 @@ impl RunMatWasm {
             let steps = study.compiled.model.sequence.steps.len();
             let response = async {
                 execute_prepared(
-                    &request,
+                    js_sys::Uint8Array::from(request.as_bytes()),
                     budget as f64,
                     context.worker_context(&request, super::fea_run_context::WorkerWorkClass::Numerical).await?,
                 )
@@ -569,23 +569,21 @@ impl RunMatWasm {
             drop(solve_step);
             drop(request);
             context.retire_finished().await?;
-            // The result is JSON text: one UTF-16 unit per byte outside non-ASCII names.
-            let result_units = response
-                .dyn_ref::<js_sys::JsString>()
-                .map(|text| u64::from(text.length()))
-                .ok_or_else(|| js_error("Invalid numerical execution response."))?;
+            let response = response
+                .dyn_into::<js_sys::Uint8Array>()
+                .map_err(|_| js_error("Invalid numerical execution response."))?;
             admit(BrowserResourceLimit::check(
                 BrowserResourceTerm::NumericalResult,
-                result_units,
+                u64::from(response.length()),
                 free_heap_bytes(),
             ))?;
-            let json = response
-            .as_string()
-            .ok_or_else(|| js_error("Invalid numerical execution response."))?;
+            let json = response.to_vec();
+            drop(response);
             context.check().await?;
             ensure_not_cancelled(&cancellation)?;
             let numerical: runmat_core::SerialFeaNumericalResult =
-                serde_json::from_str(&json).map_err(|e| js_error(&e.to_string()))?;
+                serde_json::from_slice(&json).map_err(|e| js_error(&e.to_string()))?;
+            drop(json);
             let recover_step = StudyStep::Recover.span();
             let outputs = study.compiled.outputs.len();
             let result = recover_step
@@ -683,13 +681,16 @@ fn forward_progress(event: runmat_analysis_fea::FeaProgressEvent) {
 
 /// Runs inside an owned worker. Its scheduler, receipts and result validation
 /// are the same as the in-process serial host; termination belongs to the host.
+/// The request and the result are JSON in UTF-8 bytes. A browser string holds less
+/// than a large study needs, and Chrome decodes a longer text to an empty string.
 #[wasm_bindgen(js_name=executePreparedFeaStudy)]
 pub async fn execute_prepared_fea_study(
-    json: String,
+    request: Vec<u8>,
     memory_bytes: f64,
     worker_context: JsValue,
     worker_admission: JsValue,
-) -> Result<String, JsValue> {
+) -> Result<js_sys::Uint8Array, JsValue> {
+    let json = request_text(request)?;
     // Content JSON is not authority: the trusted parent revalidates its cached
     // admitted root and exact delegation before this worker can solve.
     validate_numerical_input(json.len(), memory_bytes)?;
@@ -755,7 +756,12 @@ pub async fn execute_prepared_fea_study(
     if let Err(error) = &result {
         super::fea_lease::log_worker_failure("executePreparedFeaStudy", error);
     }
-    result
+    result.map(|json| js_sys::Uint8Array::from(json.as_slice()))
+}
+
+/// The JSON text of a worker's request.
+pub(super) fn request_text(request: Vec<u8>) -> Result<String, JsValue> {
+    String::from_utf8(request).map_err(|error| js_error(&error.to_string()))
 }
 
 /// A numerical worker accepts its parent's allowance only within its own budget,
@@ -778,7 +784,7 @@ async fn execute_prepared_fea_study_local(
     study: PreparedSerialFeaStudy,
     memory_bytes: f64,
     capacity: &dyn runmat_analysis_execution::AsyncCapacityOwner,
-) -> Result<String, JsValue> {
+) -> Result<Vec<u8>, JsValue> {
     let progress = runmat_analysis_fea::FeaProgressContext {
         handler: Some(browser_progress_handler()),
         cancellation: runmat_runtime::interrupt::current_interrupt()
@@ -836,7 +842,7 @@ async fn execute_prepared_fea_study_local(
                 }
                 js_error(&error.to_string())
             })?;
-        serde_json::to_string(&numerical).map_err(|e| js_error(&e.to_string()))
+        serde_json::to_vec(&numerical).map_err(|e| js_error(&e.to_string()))
     };
     let mut future = std::pin::pin!(future);
     std::future::poll_fn(|cx| {
