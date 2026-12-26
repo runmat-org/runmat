@@ -141,10 +141,21 @@ async fn run(config: AgentConfig) -> Result<()> {
 }
 
 fn config(args: &NodeOptions, service_defaults: bool) -> Result<AgentConfig> {
+    let installed = if service_defaults && args.node_config.is_none() {
+        installed_settings()?
+    } else {
+        None
+    };
     let mut config = if let Some(path) = &args.node_config {
         AgentFileConfig::load(path)?.into_runtime()?
-    } else if let Some(installed) = installed_settings(args, service_defaults)? {
-        installed.into_runtime()?
+    } else if let Some(installed) = installed {
+        let mut settings = installed.for_reinstall();
+        // The node agent and the program it starts must be of the same version.
+        settings.runmat_executable = match &args.runmat {
+            Some(executable) => executable.clone(),
+            None => std::env::current_exe()?,
+        };
+        settings.into_runtime()?
     } else {
         AgentConfig {
             state_directory: if service_defaults {
@@ -187,14 +198,8 @@ fn config(args: &NodeOptions, service_defaults: bool) -> Result<AgentConfig> {
     Ok(config)
 }
 
-/// The settings of the service that is installed already, when it is installed again.
-fn installed_settings(
-    args: &NodeOptions,
-    service_defaults: bool,
-) -> Result<Option<AgentFileConfig>> {
-    if !service_defaults {
-        return Ok(None);
-    }
+/// The settings of the service that is installed already.
+fn installed_settings() -> Result<Option<AgentFileConfig>> {
     let path = runmat_node_agent::service_install::service_config_path()?;
     if !path.try_exists()? {
         return Ok(None);
@@ -205,20 +210,23 @@ fn installed_settings(
             path.display()
         )
     })?;
-    let (mut settings, limit_removed) = settings.for_reinstall();
-    if limit_removed {
-        eprintln!(
-            "this machine now takes as many runs as fit. To set a number, add the line \
-             \"maximumAllocations\": NUMBER, to {} and restart the service",
-            path.display()
-        );
-    }
-    // The node agent and the program it starts must be of the same version.
-    settings.runmat_executable = match &args.runmat {
-        Some(executable) => executable.clone(),
-        None => std::env::current_exe()?,
-    };
     Ok(Some(settings))
+}
+
+/// What installing again changed beside the version.
+fn limit_notice(
+    before: Option<&AgentFileConfig>,
+    after: &AgentFileConfig,
+    path: &std::path::Path,
+) -> Option<String> {
+    let removed = before?.maximum_allocations == Some(1) && after.maximum_allocations.is_none();
+    removed.then(|| {
+        format!(
+            "Removed the limit of one run at a time that an earlier version had set. To keep a \
+             limit, set `maximumAllocations` in `{}` and restart the service.",
+            path.display()
+        )
+    })
 }
 
 fn trust_tier(args: &NodeOptions) -> runmat_execution::security::ExecutionTrustTier {
@@ -251,6 +259,9 @@ fn execute_service(args: &NodeOptions, command: &NodeServiceCommand) -> Result<(
 
 fn install_service(args: &NodeOptions, dry_run: bool) -> Result<()> {
     let config = config(args, true)?;
+    // Settings that cannot be read do not keep others, given with --node-config, from replacing
+    // them.
+    let installed = installed_settings().ok().flatten();
     let file_config = AgentFileConfig::from_runtime(&config);
     let plan =
         runmat_node_agent::service_install::install_plan(&file_config, &std::env::current_exe()?)?;
@@ -269,6 +280,10 @@ fn install_service(args: &NodeOptions, dry_run: bool) -> Result<()> {
         }
         runmat_node_agent::service_install::apply_install(&plan, &config.state_directory)?;
         println!("installed and started RunMat execution-node service");
+        let path = runmat_node_agent::service_install::service_config_path()?;
+        if let Some(notice) = limit_notice(installed.as_ref(), &file_config, &path) {
+            println!("{notice}");
+        }
     }
     Ok(())
 }
@@ -277,7 +292,35 @@ fn install_service(args: &NodeOptions, dry_run: bool) -> Result<()> {
 mod tests {
     use clap::Parser as _;
 
+    use super::limit_notice;
     use crate::cli::{Cli, ClusterCommand, Commands, NodeCommand};
+    use runmat_node_agent::{AgentConfig, AgentFileConfig};
+
+    #[test]
+    fn installing_again_says_that_it_removed_the_limit() {
+        let settings = |maximum_allocations| {
+            AgentFileConfig::from_runtime(&AgentConfig {
+                server_url: "https://api.runmat.com".into(),
+                runmat_executable: "/runmat".into(),
+                state_directory: "/state".into(),
+                heartbeat_interval: AgentConfig::DEFAULT_HEARTBEAT_INTERVAL,
+                heartbeat_ttl: AgentConfig::DEFAULT_HEARTBEAT_TTL,
+                drain_timeout: AgentConfig::DEFAULT_DRAIN_TIMEOUT,
+                maximum_allocations,
+                trust_tier: runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
+            })
+        };
+        let notice = |before: Option<&AgentFileConfig>, after| {
+            limit_notice(before, &settings(after), "/etc/node.json".as_ref())
+        };
+        let one = settings(Some(1));
+        let text = notice(Some(&one), None).unwrap();
+        assert!(text.contains("one run at a time") && text.contains("`/etc/node.json`"));
+        assert_eq!(notice(Some(&one), Some(1)), None);
+        assert_eq!(notice(Some(&settings(Some(3))), None), None);
+        assert_eq!(notice(Some(&settings(None)), None), None);
+        assert_eq!(notice(None, None), None);
+    }
 
     #[test]
     fn named_join_and_node_lifecycle_have_distinct_entrypoints() {

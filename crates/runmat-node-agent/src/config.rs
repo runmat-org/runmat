@@ -104,13 +104,9 @@ impl AgentFileConfig {
 
     /// The settings of an installed service, for installing it again. Everything stays except a
     /// limit of one allocation, because earlier versions wrote it into every file by themselves.
-    /// Returns whether such a limit was removed.
-    pub fn for_reinstall(mut self) -> (Self, bool) {
-        let removed = self.maximum_allocations == Some(1);
-        if removed {
-            self.maximum_allocations = None;
-        }
-        (self, removed)
+    pub fn for_reinstall(mut self) -> Self {
+        self.maximum_allocations = self.maximum_allocations.filter(|limit| *limit != 1);
+        self
     }
 
     pub fn load(path: &std::path::Path) -> AgentResult<Self> {
@@ -147,8 +143,7 @@ mod tests {
         for (limit, kept) in [(1, None), (3, Some(3))] {
             let limit = format!(r#""maximumAllocations":{limit},"#);
             let before: AgentFileConfig = serde_json::from_str(&text(&limit)).unwrap();
-            let (after, removed) = before.clone().for_reinstall();
-            assert_eq!(removed, kept.is_none());
+            let after = before.clone().for_reinstall();
             assert_eq!(after.maximum_allocations, kept);
             let maximum_allocations = before.maximum_allocations;
             assert_eq!(
