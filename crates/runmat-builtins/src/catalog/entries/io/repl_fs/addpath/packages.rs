@@ -89,7 +89,12 @@ capabilities:&[CapabilityRequirement::Filesystem],..ADDPATH_CATALOG_ENTRY.contra
 package!(
     MPMCREATE_CATALOG_ENTRY,
     "mpmcreate",
-    &[crate::BuiltinExample::checked("Create a versioned package","p = mpmcreate('example','work','Version','2.1.0');","assert(strcmp(p.Version,'2.1.0'));",crate::BuiltinExampleHarness::NativeFilesystem)],
+    &[crate::BuiltinExample::checked(
+        "Create a versioned package",
+        "p = mpmcreate('example','work','Version','2.1.0');",
+        "assert(strcmp(p.Version,'2.1.0'));",
+        crate::BuiltinExampleHarness::NativeFilesystem
+    )],
     "Create a package definition and activate local source folders.",
     true,
     false,
@@ -107,7 +112,12 @@ package!(
 package!(
     MPMLIST_CATALOG_ENTRY,
     "mpmlist",
-    &[crate::BuiltinExample::checked("Look up a package by name","mpmcreate('example','work'); p = mpmlist('Name','example');","assert(numel(p)==1);",crate::BuiltinExampleHarness::NativeFilesystem)],
+    &[crate::BuiltinExample::checked(
+        "Look up a package by name",
+        "mpmcreate('example','work'); p = mpmlist('Name','example');",
+        "assert(numel(p)==1);",
+        crate::BuiltinExampleHarness::NativeFilesystem
+    )],
     "List local packages by keyword or exact name.",
     false,
     true,

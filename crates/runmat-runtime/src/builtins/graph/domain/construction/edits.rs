@@ -1,9 +1,9 @@
 //! Graph edits preserve the node table when only the edge set changes.
 //! Rebuild endpoint columns after sorting to keep multiedges stable.
+use super::super::gather_if_needed_async;
 use super::super::parsing::{
     is_numeric_weight_arg, parse_string_vector, positive_integer_scalar, weights_from_value,
 };
-use super::super::gather_if_needed_async;
 use super::{edge_lists, object, *};
 use crate::builtins::table::{is_table_value, table_height, table_variable_names_from_object};
 use crate::call::FunctionArgumentView;

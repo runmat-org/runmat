@@ -40,7 +40,11 @@ const AUTO_ROWS: &[BuiltinExample] = &[BuiltinExample::checked(
     "assert(isequal(first.Sample,[1;2])); assert(isequal(rest.Sample,3));",
     BuiltinExampleHarness::NativeFilesystem,
 )];
-const fn entry(name: &'static str, descriptor: &'static BuiltinDescriptor, examples: &'static [BuiltinExample]) -> BuiltinCatalogEntry {
+const fn entry(
+    name: &'static str,
+    descriptor: &'static BuiltinDescriptor,
+    examples: &'static [BuiltinExample],
+) -> BuiltinCatalogEntry {
     let mut entry=super::contract::entry(super::contract::Definition{
         provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
         name,category:"io/tabular",
@@ -169,8 +173,11 @@ pub const TEXT_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[],
 };
-pub const TEXT_DATASTORE_ENTRY: BuiltinCatalogEntry =
-    entry("tabularTextDatastore", &TEXT_DATASTORE_DESCRIPTOR, TEXT_ROWS);
+pub const TEXT_DATASTORE_ENTRY: BuiltinCatalogEntry = entry(
+    "tabularTextDatastore",
+    &TEXT_DATASTORE_DESCRIPTOR,
+    TEXT_ROWS,
+);
 pub const DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "ds = datastore(location, Name, Value, ...)",
@@ -181,4 +188,5 @@ pub const DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[],
 };
-pub const DATASTORE_ENTRY: BuiltinCatalogEntry = entry("datastore", &DATASTORE_DESCRIPTOR, AUTO_ROWS);
+pub const DATASTORE_ENTRY: BuiltinCatalogEntry =
+    entry("datastore", &DATASTORE_DESCRIPTOR, AUTO_ROWS);

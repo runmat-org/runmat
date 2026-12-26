@@ -40,7 +40,11 @@ const fn entry(
             } else {
                 &[]
             },
-            async_behavior: if open { BuiltinAsyncBehavior::MaySuspend } else { BuiltinAsyncBehavior::NeverSuspends },
+            async_behavior: if open {
+                BuiltinAsyncBehavior::MaySuspend
+            } else {
+                BuiltinAsyncBehavior::NeverSuspends
+            },
             effects: if open {
                 &[
                     EffectKind::FilesystemRead,

@@ -167,6 +167,4 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     finish_fixed(entry, request, output, errors)
 }
 
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
-    &SPALLOC_CATALOG_ENTRY,
-];
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&SPALLOC_CATALOG_ENTRY];

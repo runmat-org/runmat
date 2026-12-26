@@ -104,7 +104,12 @@ macro_rules! layout {
 layout!(
     TILEDLAYOUT_CATALOG_ENTRY,
     "tiledlayout",
-    &[crate::BuiltinExample::checked("Create a two-panel layout","t = tiledlayout(1,2); a = nexttile(t,1);","assert(nexttile(t,1)==a);",crate::BuiltinExampleHarness::BrowserGraphics)],
+    &[crate::BuiltinExample::checked(
+        "Create a two-panel layout",
+        "t = tiledlayout(1,2); a = nexttile(t,1);",
+        "assert(nexttile(t,1)==a);",
+        crate::BuiltinExampleHarness::BrowserGraphics
+    )],
     "Replace the current figure contents with a fixed grid.",
     SUBPLOT_CATALOG_ENTRY,
     "t = tiledlayout(m,n)",
@@ -117,7 +122,12 @@ layout!(
 layout!(
     NEXTTILE_CATALOG_ENTRY,
     "nexttile",
-    &[crate::BuiltinExample::checked("Return to the first tile","t = tiledlayout(1,2); a = nexttile(t,1); b = nexttile(t,2);","assert(nexttile(t,1)==a);",crate::BuiltinExampleHarness::BrowserGraphics)],
+    &[crate::BuiltinExample::checked(
+        "Return to the first tile",
+        "t = tiledlayout(1,2); a = nexttile(t,1); b = nexttile(t,2);",
+        "assert(nexttile(t,1)==a);",
+        crate::BuiltinExampleHarness::BrowserGraphics
+    )],
     "Select or create axes in a chart grid.",
     SUBPLOT_CATALOG_ENTRY,
     "ax = nexttile(t,index,span)",
@@ -131,7 +141,12 @@ layout!(
 layout!(
     EXPORTGRAPHICS_CATALOG_ENTRY,
     "exportgraphics",
-    &[crate::BuiltinExample::checked("Export a tiled figure","t = tiledlayout(1,1); nexttile(t); plot(1:3); exportgraphics(t,'chart.png');","assert(isfile('chart.png'));",crate::BuiltinExampleHarness::NativeFilesystem)],
+    &[crate::BuiltinExample::checked(
+        "Export a tiled figure",
+        "t = tiledlayout(1,1); nexttile(t); plot(1:3); exportgraphics(t,'chart.png');",
+        "assert(isfile('chart.png'));",
+        crate::BuiltinExampleHarness::NativeFilesystem
+    )],
     "Write a figure, layout or axes to PNG.",
     PRINT_CATALOG_ENTRY,
     "exportgraphics(target,filename,'Resolution',dpi)",
@@ -183,7 +198,13 @@ pub const GETFRAME_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     documentation: BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("getframe"),
-        keywords: &["figure","pixels","capture"],examples: &[crate::BuiltinExample::checked("Capture a line plot","f = figure; plot([1 2],[2 4]); fr = getframe(f);","assert(isa(fr.cdata,'uint8'));",crate::BuiltinExampleHarness::BrowserGraphics)],
+        keywords: &["figure", "pixels", "capture"],
+        examples: &[crate::BuiltinExample::checked(
+            "Capture a line plot",
+            "f = figure; plot([1 2],[2 4]); fr = getframe(f);",
+            "assert(isa(fr.cdata,'uint8'));",
+            crate::BuiltinExampleHarness::BrowserGraphics,
+        )],
 
         summary: "Capture a figure or axes as RGB pixels.",
         description: concat!(

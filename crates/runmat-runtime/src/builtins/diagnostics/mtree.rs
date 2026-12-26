@@ -478,7 +478,9 @@ async fn mtree_builtin(
         .ok_or_else(|| invalid("mtree: not enough input arguments"))?;
     let mut from_file = false;
     if !runmat_builtins::MTREE_DESCRIPTOR.accepts_input_count(args.len()) {
-        return Err(invalid("mtree: expected source and an optional '-file' flag"));
+        return Err(invalid(
+            "mtree: expected source and an optional '-file' flag",
+        ));
     }
     if let Some(flag) = args.get(1) {
         match text_of(flag).as_deref() {

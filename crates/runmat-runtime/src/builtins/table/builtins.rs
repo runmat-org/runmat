@@ -25,7 +25,7 @@ pub(super) use variables::edit_variables;
 pub(crate) use tall::{count_tall, extract_tall, gather_tall, unary_tall};
 #[allow(unused_imports)]
 pub(crate) use {
-    analytics::*, apply::*, custom::*, categorical_indexing::*, constructors::*, conversions::*,
-    dictionary_methods::*, indexing::*, io::*, joins::*, predicates::*, reshape::*, resample::*, selectors::*,
-    timetable::*, variables::*,
+    analytics::*, apply::*, categorical_indexing::*, constructors::*, conversions::*, custom::*,
+    dictionary_methods::*, indexing::*, io::*, joins::*, predicates::*, resample::*, reshape::*,
+    selectors::*, timetable::*, variables::*,
 };

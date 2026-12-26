@@ -429,7 +429,11 @@ pub const VORONOI_CATALOG_ENTRY: BuiltinCatalogEntry = {
         &VORONOI_DESCRIPTOR,
 );
     result.contract.purity = BuiltinPurity::Impure;
-    result.contract.effects = &[EffectKind::UserInterface, EffectKind::MaySuspend, EffectKind::MayThrow];
+    result.contract.effects = &[
+        EffectKind::UserInterface,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ];
     result.suppress_auto_output = true;
     result
 };

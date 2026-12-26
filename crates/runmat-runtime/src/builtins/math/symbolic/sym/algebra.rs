@@ -62,7 +62,8 @@ fn names(name: &'static str, x: &Value) -> BuiltinResult<Vec<String>> {
             .iter()
             .map(|e| e.variable_name().map(str::to_owned).ok_or_else(invalid))
             .collect::<BuiltinResult<Vec<_>>>()?,
-        Value::Cell(c) => c.iter_column_major()
+        Value::Cell(c) => c
+            .iter_column_major()
             .map(|v| {
                 symbolic_variable_name_from_value(v)
                     .ok()

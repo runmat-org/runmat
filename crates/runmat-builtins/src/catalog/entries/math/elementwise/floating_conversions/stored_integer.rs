@@ -61,7 +61,10 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    if !entry.descriptor.accepts_input_count(request.arguments.len()) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         return crate::catalog::inference::finish_positional(
             entry,
             request,

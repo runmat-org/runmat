@@ -58,7 +58,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         request.arguments.clone()
     };
-    if !entry.descriptor.accepts_input_count(request.arguments.len()) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-FMINCON-ARITY",
             "expected objective, x0 and complete public constraint/bound forms",

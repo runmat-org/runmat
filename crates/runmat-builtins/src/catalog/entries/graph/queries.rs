@@ -75,7 +75,11 @@ const G: BuiltinParamDescriptor = param("G", BuiltinParamType::Any, "Input graph
 const NODE: BuiltinParamDescriptor = param("nodeID", BuiltinParamType::Any, "Node index or name.");
 const OPT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
-    ..param("options", BuiltinParamType::NameValuePairs, "Name-value options.")
+    ..param(
+        "options",
+        BuiltinParamType::NameValuePairs,
+        "Name-value options.",
+    )
 };
 const IDS: BuiltinParamDescriptor = param("eid", BuiltinParamType::Any, "Edge indices.");
 const NODES: BuiltinParamDescriptor = param(

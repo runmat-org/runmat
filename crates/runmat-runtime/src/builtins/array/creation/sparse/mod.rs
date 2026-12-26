@@ -801,39 +801,40 @@ fn sprand_sparse(
     distribution: Distribution,
 ) -> BuiltinResult<SparseTensor> {
     let dtype = take_optional_sparse_float_typename(&mut args, distribution.name())?;
-    let sparse =
-        match args.len() {
-            1 => {
-                let pattern = sparse_pattern_from_value(args.into_iter().next().expect("pattern"))?;
-                let values = distribution.sample(turn, pattern.nnz())?;
-                SparseTensor::new(
-                    pattern.rows,
-                    pattern.cols,
-                    pattern.col_ptrs,
-                    pattern.row_indices,
-                    values,
-                )
-                .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sprand: {err}")))?
+    let sparse = match args.len() {
+        1 => {
+            let pattern = sparse_pattern_from_value(args.into_iter().next().expect("pattern"))?;
+            let values = distribution.sample(turn, pattern.nnz())?;
+            SparseTensor::new(
+                pattern.rows,
+                pattern.cols,
+                pattern.col_ptrs,
+                pattern.row_indices,
+                values,
+            )
+            .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sprand: {err}")))?
+        }
+        3 | 4 => {
+            let rows = parse_size_arg(&args[0], "m")?;
+            let cols = parse_size_arg(&args[1], "n")?;
+            let density = parse_density_arg(&args[2])?;
+            if args.len() == 4 {
+                let profile = parse_sprand_condition_profile(&args[3], rows, cols)?;
+                sprand_from_condition_profile(turn, rows, cols, density, &profile)?
+            } else {
+                sprand_from_density(turn, rows, cols, density, distribution)?
             }
-            3 | 4 => {
-                let rows = parse_size_arg(&args[0], "m")?;
-                let cols = parse_size_arg(&args[1], "n")?;
-                let density = parse_density_arg(&args[2])?;
-                if args.len() == 4 {
-                    let profile = parse_sprand_condition_profile(&args[3], rows, cols)?;
-                    sprand_from_condition_profile(turn, rows, cols, density, &profile)?
-                } else {
-                    sprand_from_density(turn, rows, cols, density, distribution)?
-                }
-            }
-            _ => return Err(sparse_error(
+        }
+        _ => {
+            return Err(sparse_error(
                 &SPARSE_ERROR_INVALID_INPUT,
                 format!(
                     "{}: expected a pattern or dimensions, density and optional condition profile",
                     distribution.name()
                 ),
-            )),
-        };
+            ))
+        }
+    };
     sparse_with_float_dtype(sparse, dtype, distribution.name())
 }
 

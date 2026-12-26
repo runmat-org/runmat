@@ -158,11 +158,20 @@ pub const CLEAR_PERSONAL_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     true,
 );
 pub const CLEAR_INSTALLATION_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
-    "clearInstallationValue", "Clear the installation value of a live setting.",
+    "clearInstallationValue",
+    "Clear the installation value of a live setting.",
     &BuiltinDescriptor {
-        signatures: &[BuiltinSignatureDescriptor { label: "clearInstallationValue(setting)", inputs: &[RECEIVER], outputs: &[] }],
-        output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: ERRORS,
-    }, true, false,
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "clearInstallationValue(setting)",
+            inputs: &[RECEIVER],
+            outputs: &[],
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: ERRORS,
+    },
+    true,
+    false,
 );
 pub const HAS_ACTIVE_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = {
     let mut result = entry(

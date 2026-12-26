@@ -148,6 +148,4 @@ fn infer(
     finish_fixed(entry, request, result, errors)
 }
 
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
-    &SPFUN_CATALOG_ENTRY,
-];
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&SPFUN_CATALOG_ENTRY];

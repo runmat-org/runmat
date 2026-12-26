@@ -76,7 +76,8 @@ const EXAMPLES: &[BuiltinExample] = &[
         verification: BuiltinExampleVerification::Figure {
             minimum_figures: 1,
 
-            assertions: "assert(get(f1,'Number') == 1); assert(get(f2,'Number') == 4); assert(gcf() == f2);",
+            assertions:
+                "assert(get(f1,'Number') == 1); assert(get(f2,'Number') == 4); assert(gcf() == f2);",
         },
     },
 ];

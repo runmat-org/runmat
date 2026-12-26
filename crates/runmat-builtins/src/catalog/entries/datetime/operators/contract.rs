@@ -1,7 +1,20 @@
 use super::*;
 const INPUTS: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor { name: "lhs", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Datetime value receiver, with host serial-date storage." },
-    BuiltinParamDescriptor { name: "rhs", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Compare with datetime or date text. Arithmetic accepts durations and day offsets." },
+    BuiltinParamDescriptor {
+        name: "lhs",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Datetime value receiver, with host serial-date storage.",
+    },
+    BuiltinParamDescriptor {
+        name: "rhs",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description:
+            "Compare with datetime or date text. Arithmetic accepts durations and day offsets.",
+    },
 ];
 const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "out", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None,
@@ -67,7 +80,11 @@ const fn entry(
         },
         bindings: &REQUIRED_DEFAULT_BINDING,
         extensions: if arithmetic { &EXTENSIONS } else { &[] },
-        integer_capabilities: if arithmetic { &DATETIME_OPERATOR_INTEGER_CAPABILITIES } else { &[] },
+        integer_capabilities: if arithmetic {
+            &DATETIME_OPERATOR_INTEGER_CAPABILITIES
+        } else {
+            &[]
+        },
         integer_audit: None,
         suppress_auto_output: false,
     }
@@ -96,8 +113,13 @@ macro_rules! method {
             completion_policy: BuiltinCompletionPolicy::MethodOnly,
             errors: &[$argument, DATETIME_OPERATOR_ERROR_INVALID_INPUT, $outputs],
         };
-        pub const $catalog: BuiltinCatalogEntry =
-            entry($arithmetic, $name, &$descriptor, documentation::$doc, inference::$infer);
+        pub const $catalog: BuiltinCatalogEntry = entry(
+            $arithmetic,
+            $name,
+            &$descriptor,
+            documentation::$doc,
+            inference::$infer,
+        );
     };
 }
 method!(

@@ -34,7 +34,8 @@ const fn matrix_plot(
         documentation: BuiltinDocumentation {
             authority: BuiltinDocumentationAuthority::Catalog,
             title: Some(name),
-            keywords: &["graphics","plot"], examples,
+            keywords: &["graphics", "plot"],
+            examples,
             summary,
             description,
             status: Some(BuiltinDocumentationStatus::Partial),

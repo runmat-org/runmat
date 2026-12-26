@@ -28,11 +28,7 @@ impl Arithmetic {
             Self::EndQuarter => "endofquarter",
         }
     }
-    pub(crate) fn shift(
-        self,
-        value: NaiveDateTime,
-        months: i64,
-    ) -> BuiltinResult<NaiveDateTime> {
+    pub(crate) fn shift(self, value: NaiveDateTime, months: i64) -> BuiltinResult<NaiveDateTime> {
         let shifted = add_months_clamped(value, months)?;
         if self == Self::Default
             || months == 0

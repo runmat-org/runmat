@@ -156,6 +156,4 @@ fn infer(
     )
 }
 
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
-    &SMOOTHDATA_CATALOG_ENTRY,
-];
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&SMOOTHDATA_CATALOG_ENTRY];

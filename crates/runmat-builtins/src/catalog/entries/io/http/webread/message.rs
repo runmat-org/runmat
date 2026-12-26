@@ -90,7 +90,12 @@ macro_rules! message {
 message!(
     HTTP_REQUEST_CATALOG_ENTRY,
     "matlab.net.http.RequestMessage",
-    &[crate::BuiltinExample::checked("Create a GET request","r = matlab.net.http.RequestMessage('GET');","assert(isa(r,'matlab.net.http.RequestMessage'));",crate::BuiltinExampleHarness::Native)],
+    &[crate::BuiltinExample::checked(
+        "Create a GET request",
+        "r = matlab.net.http.RequestMessage('GET');",
+        "assert(isa(r,'matlab.net.http.RequestMessage'));",
+        crate::BuiltinExampleHarness::Native
+    )],
     "Construct an HTTP request without sending it.",
     HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
@@ -108,7 +113,12 @@ message!(
 message!(
     HTTP_FIELD_CATALOG_ENTRY,
     "matlab.net.http.HeaderField",
-    &[crate::BuiltinExample::checked("Set the accepted media type","h = matlab.net.http.HeaderField('Accept','application/json');","assert(isa(h,'matlab.net.http.HeaderField'));",crate::BuiltinExampleHarness::Native)],
+    &[crate::BuiltinExample::checked(
+        "Set the accepted media type",
+        "h = matlab.net.http.HeaderField('Accept','application/json');",
+        "assert(isa(h,'matlab.net.http.HeaderField'));",
+        crate::BuiltinExampleHarness::Native
+    )],
     "Create a single HTTP header.",
     HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
@@ -121,7 +131,12 @@ message!(
 message!(
     HTTP_BODY_CATALOG_ENTRY,
     "matlab.net.http.MessageBody",
-    &[crate::BuiltinExample::checked("Wrap text in a message body","b = matlab.net.http.MessageBody('hello');","assert(isa(b,'matlab.net.http.MessageBody'));",crate::BuiltinExampleHarness::Native)],
+    &[crate::BuiltinExample::checked(
+        "Wrap text in a message body",
+        "b = matlab.net.http.MessageBody('hello');",
+        "assert(isa(b,'matlab.net.http.MessageBody'));",
+        crate::BuiltinExampleHarness::Native
+    )],
     "Wrap the payload of an HTTP message.",
     HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
