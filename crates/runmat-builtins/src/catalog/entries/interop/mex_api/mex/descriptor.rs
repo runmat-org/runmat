@@ -1,7 +1,7 @@
 use super::super::contract::BUILD_ERRORS;
 use crate::*;
 
-const INPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+const INPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {name:"file_or_flag",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Required,default:None,description:"First source file or compiler option."},BuiltinParamDescriptor {
     name: "arguments",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Variadic,

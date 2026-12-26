@@ -29,6 +29,32 @@ async fn syms_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Valu
         &SYMS_ERROR_TOO_MANY_OUTPUTS,
         "syms",
     )?;
+    if args.view().is_empty() {
+        let mut names: Vec<_> = workspace::try_snapshot()?
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(name, value)| {
+                matches!(value, Value::Symbolic(_) | Value::SymbolicArray(_)).then_some(name)
+            })
+            .collect();
+        names.sort_unstable();
+        if crate::output_count::current_output_count() == Some(0) {
+            if !names.is_empty() {
+                crate::console::record_console_line(
+                    crate::console::ConsoleStream::Stdout,
+                    names.join("  "),
+                )?;
+            }
+            return Ok(empty_return_value());
+        }
+        let rows = names.len();
+        let cells = names
+            .into_iter()
+            .map(|name| Value::CharArray(runmat_value::CharArray::new_row(&name)))
+            .collect();
+        return crate::make_cell(cells, rows, 1)
+            .map_err(|err| build_runtime_error(err).with_builtin(BUILTIN_NAME).build());
+    }
     let declarations = declared_symbols(args.view())?;
     if declarations.is_empty() {
         return Err(syms_error(&SYMS_ERRORS[0]));
@@ -266,6 +292,13 @@ mod tests {
 
         assert_eq!(crate::workspace::lookup("X").unwrap().to_string(), "X");
         assert_eq!(crate::workspace::lookup("Y").unwrap().to_string(), "Y(X)");
+        let _outputs = crate::output_count::push_output_count(Some(1)).unwrap();
+        let names = block_on(syms_builtin_source(vec![])).unwrap();
+        let expected = ["X", "Y"]
+            .into_iter()
+            .map(|name| Value::CharArray(runmat_value::CharArray::new_row(name)))
+            .collect();
+        assert_eq!(names, crate::make_cell(expected, 2, 1).unwrap());
     }
 
     #[test]

@@ -24,7 +24,14 @@ const FOLDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "One or more folders or text containers to remove.",
 };
-const INPUTS: [BuiltinParamDescriptor; 1] = [FOLDER];
+const INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "folder1",
+        arity: BuiltinParamArity::Required,
+        ..FOLDER
+    },
+    FOLDER,
+];
 const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "oldpath = rmpath(folder1, ..., folderN)",
     inputs: &INPUTS,

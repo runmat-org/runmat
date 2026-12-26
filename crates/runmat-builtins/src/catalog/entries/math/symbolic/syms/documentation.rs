@@ -5,9 +5,9 @@ BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
 "Declared identifiers are assigned scalar symbolic variables of the same name in the active workspace.",
 "Symbolic function declarations such as `syms Y(X)` assign `X` as a symbolic variable and `Y` as a symbolic function expression. Calls such as `Y(0)` then produce symbolic applications rather than numeric indexing.",
 "Common assumption tokens after the first declaration, such as `real`, `positive`, and `integer`, are accepted and ignored by the current scalar symbolic core.",
-"`syms` is a sink builtin: it does not print or return a useful value when called as a statement.",
+"Use `syms` alone to display symbolic names in the active workspace. `S = syms` returns those names in alphabetical order as a column cell array of character vectors.",
 "All declaration syntax is validated before workspace writes begin. Existing bindings are overwritten. A workspace assignment failure can leave earlier assignments in place; callers must not replay this operation as a pure computation.",
-"A writable caller workspace is required. Statements suppress automatic output; requesting one value yields an empty 0-by-0 double placeholder. Zero outputs still declares symbols. More than one output fails before mutation.",
+"Declarations require a writable caller workspace. They run silently and return an empty 0-by-0 double when assigned to an output. More than one output fails before mutation.",
 "Array declarations are not implemented. Assumptions are accepted but not enforced. The clear token after a declaration is ignored rather than clearing workspace bindings.",
 ] },
 BuiltinDocumentationSection { heading: "Placement and effects", paragraphs: &[
@@ -40,7 +40,7 @@ BuiltinExample {
 ];
 pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  authority: BuiltinDocumentationAuthority::Catalog, title: Some("syms"), slug: Some("syms"),
- summary: "Declare scalar symbolic variables in the active workspace.", description: "`syms` supports MATLAB command syntax such as `syms x h`, symbolic function declarations such as `syms Y(X)`, and string function syntax such as `syms('x')` by declaring each named symbol in the caller workspace before later expressions are resolved.",
+ summary: "Declare symbolic variables or list symbolic names in the active workspace.", description: "`syms` supports MATLAB command syntax such as `syms x h`, symbolic function declarations such as `syms Y(X)`, and string function syntax such as `syms('x')` by declaring each named symbol in the caller workspace before later expressions are resolved.",
  keywords: &["syms","symbolic","variable","workspace"], related: &["sym","limit","int"],
  sections: SECTIONS, examples: EXAMPLES, example_exemption: None,
  faqs: &[

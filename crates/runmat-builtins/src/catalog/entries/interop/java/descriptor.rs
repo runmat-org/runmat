@@ -154,7 +154,15 @@ const METHOD_EDT_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureD
 }];
 const ARRAY_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "array = javaArray(className, dimensions...)",
-    inputs: &[CLASS, DIMENSIONS],
+    inputs: &[
+        CLASS,
+        BuiltinParamDescriptor {
+            name: "dim1",
+            arity: BuiltinParamArity::Required,
+            ..DIMENSIONS
+        },
+        DIMENSIONS,
+    ],
     outputs: OUTPUT,
 }];
 const ADD_PATH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[

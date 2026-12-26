@@ -19,9 +19,8 @@ const OUTPUTS:&[BuiltinParamDescriptor]=&[BuiltinParamDescriptor {
 pub const OPTIMVAR_DESCRIPTOR:BuiltinDescriptor=BuiltinDescriptor {
     signatures:&[BuiltinSignatureDescriptor {
         label:"x = optimvar(name,dimensions...,Name,Value,...)",
-        inputs:&[BuiltinParamDescriptor {
-            name:"name,dimensions,properties",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Variadic,
-            default:None,description:"Variable name; positive double dimensions, dimension vector or named axes; Type, LowerBound and UpperBound property pairs.",
+        inputs:&[BuiltinParamDescriptor {name:"name",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Required,default:None,description:"Variable name."},BuiltinParamDescriptor {name:"dimensions,properties",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Variadic,
+            default:None,description:"Positive double dimensions, dimension vector or named axes; Type, LowerBound and UpperBound property pairs.",
         }],outputs:OUTPUTS,
     }],
     output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,

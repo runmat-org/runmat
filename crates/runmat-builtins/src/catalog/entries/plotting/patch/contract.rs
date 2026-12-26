@@ -167,7 +167,7 @@ const PATCH_INPUTS_FACEVERT_PROPS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
         name: "facevert",
         ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Faces/Vertices property/value pairs.",
     },

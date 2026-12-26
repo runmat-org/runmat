@@ -16,7 +16,14 @@ const FOLDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "One or more folders or text containers, followed by optional position flags.",
 };
-const INPUTS: [BuiltinParamDescriptor; 1] = [FOLDER];
+const INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "folder1",
+        arity: BuiltinParamArity::Required,
+        ..FOLDER
+    },
+    FOLDER,
+];
 const SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
         label: "oldpath = addpath(folder1, ..., folderN)",

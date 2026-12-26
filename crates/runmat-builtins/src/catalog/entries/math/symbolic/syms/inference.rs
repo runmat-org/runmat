@@ -7,11 +7,21 @@ use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     if request.arguments.is_empty() {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-SYMS-ARITY",
-            "syms requires at least one declaration",
-            0,
-        ));
+        let element = ValueFact::proven(
+            ValueKindFact::Character,
+            ShapeFact::from(vec![Some(1), None]),
+            StorageFact::Dense,
+        );
+        let names = ValueFact::proven(
+            ValueKindFact::Cell(CellFact {
+                element: Box::new(element),
+                elements: Vec::new(),
+                elements_complete: false,
+            }),
+            ShapeFact::from(vec![None, Some(1)]),
+            StorageFact::Dense,
+        );
+        return finish_fixed(entry, request, names, diagnostics);
     }
     for (index, input) in request.arguments.iter().enumerate() {
         let invalid = match input.kind {

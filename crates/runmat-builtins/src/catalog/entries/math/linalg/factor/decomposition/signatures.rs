@@ -15,13 +15,22 @@ pub(super) const SOLVE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescri
     description: "Numeric solution.",
 }];
 
-const CONSTRUCTOR_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Coefficient matrix, optional type, triangular flag, and name-value options.",
-}];
+const CONSTRUCTOR_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "A",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Coefficient matrix.",
+    },
+    BuiltinParamDescriptor {
+        name: "args",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Optional type, triangular flag, and name-value options.",
+    },
+];
 
 pub(super) const METHOD_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {

@@ -1,12 +1,21 @@
 use crate::*;
 
-const MATRICES: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "A, B, ...",
-    ty: BuiltinParamType::NumericArray,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "One or more finite numeric scalars or two-dimensional matrices.",
-}];
+const MATRICES: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "A",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "First input matrix.",
+    },
+    BuiltinParamDescriptor {
+        name: "B, ...",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Additional finite numeric scalars or two-dimensional matrices.",
+    },
+];
 const SEQUENCES: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "sequences",
     ty: BuiltinParamType::Any,

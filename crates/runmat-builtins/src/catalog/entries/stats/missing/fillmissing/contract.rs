@@ -1,6 +1,6 @@
 use crate::*;
 
-const INPUTS: [BuiltinParamDescriptor; 2] = [
+const INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "A",
         ty: BuiltinParamType::Any,
@@ -9,11 +9,18 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "Numeric, string, cell, or table data.",
     },
     BuiltinParamDescriptor {
-        name: "method_and_options",
+        name: "method",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Fill method.",
+    },
+    BuiltinParamDescriptor {
+        name: "options",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Supported fill method, value, and optional dimension.",
+        description: "Method arguments and optional dimension.",
     },
 ];
 const OUTPUTS: [BuiltinParamDescriptor; 2] = [

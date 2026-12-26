@@ -8,7 +8,7 @@ const SYMS_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Empty return value for command declarations.",
+    description: "Column cell array of names for a query, or an empty value for a declaration.",
 }];
 
 const SYMS_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -29,7 +29,7 @@ pub const SYMS_ERRORS: [BuiltinErrorDescriptor; 4] = [
     BuiltinErrorDescriptor {
         code: "RM.SYMS.EMPTY",
         identifier: Some("RunMat:syms:EmptyDeclaration"),
-        when: "No symbol names were supplied.",
+        when: "The supplied text contains no symbol names.",
         message: "syms: expected at least one symbolic variable name",
     },
     BuiltinErrorDescriptor {

@@ -239,13 +239,22 @@ const PLOT_INPUTS_AX_X_Y_PROPS: [BuiltinParamDescriptor; 4] = [
     },
 ];
 
-const PLOT_INPUTS_MULTI_SERIES: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "series",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Interleaved X/Y series pairs with optional per-series style tokens.",
-}];
+const PLOT_INPUTS_MULTI_SERIES: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "first",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "First data argument.",
+    },
+    BuiltinParamDescriptor {
+        name: "series",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Interleaved X/Y series pairs with optional per-series style tokens.",
+    },
+];
 
 const PLOT_INPUTS_AX_MULTI_SERIES: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
