@@ -311,6 +311,8 @@ pub struct AxesMetadata {
     pub hidden_line_removal: bool,
     pub box_enabled: bool,
     pub axis_equal: bool,
+    /// Square 2-D plot box (`axis square`).
+    pub axis_square: bool,
     pub data_aspect_ratio: [f64; 3],
     pub data_aspect_ratio_mode: String,
     pub legend_enabled: bool,
@@ -720,6 +722,7 @@ impl Figure {
             hidden_line_removal: true,
             box_enabled: true,
             axis_equal: false,
+            axis_square: false,
             data_aspect_ratio: [1.0, 1.0, 1.0],
             data_aspect_ratio_mode: "auto".into(),
             // As in MATLAB, a legend is shown only once `legend` is called.
@@ -2266,11 +2269,24 @@ impl Figure {
             meta.data_aspect_ratio_mode = if enabled { "manual" } else { "auto" }.into();
             if enabled {
                 meta.data_aspect_ratio = [1.0, 1.0, 1.0];
+                meta.axis_square = false;
             }
         }
         self.refresh_prepared_tick_readback(axes_index);
         if axes_index == self.active_axes_index {
             self.sync_legacy_fields_from_active_axes();
+        }
+        self.dirty = true;
+    }
+
+    /// Set or clear a square plot box; a square box releases the data aspect ratio.
+    pub fn set_axes_axis_square(&mut self, axes_index: usize, enabled: bool) {
+        if enabled {
+            self.set_axes_axis_equal(axes_index, false);
+        }
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.axis_square = enabled;
         }
         self.dirty = true;
     }
@@ -2285,7 +2301,9 @@ impl Figure {
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
             meta.data_aspect_ratio = ratio;
             meta.data_aspect_ratio_mode = mode.into();
-            meta.axis_equal = meta.data_aspect_ratio_mode == "manual" && ratio == [1.0, 1.0, 1.0];
+            let manual = meta.data_aspect_ratio_mode == "manual";
+            meta.axis_equal = manual && ratio == [1.0, 1.0, 1.0];
+            meta.axis_square &= !manual;
         }
         self.refresh_prepared_tick_readback(axes_index);
         if axes_index == self.active_axes_index {

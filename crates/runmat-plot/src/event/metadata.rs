@@ -365,6 +365,8 @@ pub struct SerializedAxesMetadata {
     pub box_enabled: bool,
     #[serde(default)]
     pub axis_equal: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub axis_square: bool,
     #[serde(
         default = "default_data_aspect_ratio",
         skip_serializing_if = "is_default_data_aspect_ratio"
