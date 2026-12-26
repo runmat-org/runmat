@@ -518,7 +518,7 @@ async fn setdatatype_builtin(
     arguments: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     validate_output_count(&SETDATATYPE_DESCRIPTOR, "setdatatype", requested_outputs)?;
-    if arguments.len() < 3 {
+    if !SETDATATYPE_DESCRIPTOR.accepts_input_count(arguments.len()) {
         return Err(invalid_builtin_call(
             "setdatatype expects a pointer, type, and one or more dimensions",
         ));

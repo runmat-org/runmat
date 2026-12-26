@@ -2,7 +2,18 @@ use super::super::super::random_inference::*;
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let diagnostics = arity(request, 2, Some(4));
+    let diagnostics = if entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        Vec::new()
+    } else {
+        vec![crate::catalog::inference::argument_error(
+            "RM-CATALOG-RANDOM-ARITY",
+            "unsupported number of random-function inputs",
+            request.arguments.len(),
+        )]
+    };
     let k = literal_count(request, 1);
     let population = request.arguments.first();
     let range = population.is_some_and(|arg| {

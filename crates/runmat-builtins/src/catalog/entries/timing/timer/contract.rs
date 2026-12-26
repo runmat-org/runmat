@@ -134,32 +134,43 @@ pub const TIMER_STARTAT_ABSOLUTE_INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "Absolute datetime, date text, date vector, or serial-date array.",
     },
 ];
-pub const TIMER_STARTAT_COMPONENT_INPUTS: [BuiltinParamDescriptor; 2] = [
+const fn calendar_component(name: &'static str) -> BuiltinParamDescriptor {
     BuiltinParamDescriptor {
-        name: "t",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Timer handle or timer cell array.",
-    },
-    BuiltinParamDescriptor {
-        name: "year, month, day[, hour, minute, second]",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Three or six broadcast-compatible calendar components.",
-    },
+        name,
+        description: "Broadcast-compatible calendar component.",
+        ..TIMER_STARTAT_INPUTS[0]
+    }
+}
+const DATE: [BuiltinParamDescriptor; 4] = [
+    TIMER_STARTAT_INPUTS[0],
+    calendar_component("year"),
+    calendar_component("month"),
+    calendar_component("day"),
 ];
-pub const TIMER_STARTAT_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+const DATE_TIME: [BuiltinParamDescriptor; 7] = [
+    DATE[0],
+    DATE[1],
+    DATE[2],
+    DATE[3],
+    calendar_component("hour"),
+    calendar_component("minute"),
+    calendar_component("second"),
+];
+pub const TIMER_STARTAT_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "startat(t, firingTime)",
         inputs: &TIMER_STARTAT_ABSOLUTE_INPUTS,
         outputs: &[],
     },
     BuiltinSignatureDescriptor {
-        label: "startat(t, year, month, day[, hour, minute, second])",
-        inputs: &TIMER_STARTAT_COMPONENT_INPUTS,
-        outputs: &[],
+        label: "startat(t, year, month, day)",
+        inputs: &DATE,
+        outputs: &TIMER_METHOD_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "startat(t, year, month, day, hour, minute, second)",
+        inputs: &DATE_TIME,
+        outputs: &TIMER_METHOD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "startat(t, relativeSeconds) (RunMat extension)",

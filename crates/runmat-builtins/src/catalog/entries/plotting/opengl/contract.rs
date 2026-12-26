@@ -9,14 +9,18 @@ const OUTPUT_VALUE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
 
 const INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
 
-const INPUTS_COMMANDS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "commands",
+const COMMAND: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "command",
     ty: BuiltinParamType::StringScalar,
-    arity: BuiltinParamArity::Variadic,
+    arity: BuiltinParamArity::Required,
     default: None,
-    description:
-        "Commands such as info, data, hardware, hardwarebasic, software, save, autoselect, or neverselect.",
-}];
+    description: "Renderer query or selection command.",
+};
+const MODE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "mode",
+    description: "Renderer selection for the save command.",
+    ..COMMAND
+};
 
 const SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
@@ -25,13 +29,13 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
         outputs: &OUTPUT_VALUE,
     },
     BuiltinSignatureDescriptor {
-        label: "info = opengl('info')",
-        inputs: &INPUTS_COMMANDS,
+        label: "result = opengl(command)",
+        inputs: &[COMMAND],
         outputs: &OUTPUT_VALUE,
     },
     BuiltinSignatureDescriptor {
-        label: "status = opengl(command, ...)",
-        inputs: &INPUTS_COMMANDS,
+        label: "status = opengl('save', mode)",
+        inputs: &[COMMAND, MODE],
         outputs: &OUTPUT_VALUE,
     },
 ];

@@ -27,8 +27,12 @@ pub async fn spy_builtin(
             "expected a matrix, optional marker specification and positive marker size",
         )
     };
-    if !(1..=3).contains(&args.len())
-        || crate::output_count::current_output_count().unwrap_or(0) > 0
+    if !runmat_builtins::SPY_CATALOG_ENTRY
+        .descriptor
+        .accepts_counts(
+            args.len(),
+            crate::output_count::current_output_count().unwrap_or(0),
+        )
     {
         return Err(invalid());
     }
@@ -153,8 +157,12 @@ pub fn alpha_builtin(
             "expected optional graphics target and a scalar opacity from zero to one",
         )
     };
-    if !(1..=2).contains(&args.len())
-        || crate::output_count::current_output_count().unwrap_or(0) > 0
+    if !runmat_builtins::ALPHA_CATALOG_ENTRY
+        .descriptor
+        .accepts_counts(
+            args.len(),
+            crate::output_count::current_output_count().unwrap_or(0),
+        )
     {
         return Err(invalid());
     }

@@ -8,13 +8,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = runmat_types::infer_call(&contract, request);
-    if request
-        .arguments
-        .first()
-        .is_some_and(|value| matches!(value.kind, ValueKindFact::Execution(_)))
-    {
+    if request.arguments.first().is_some_and(|value| {
+        matches!(value.kind, ValueKindFact::Execution(_))
+            || (request.arguments.len() == 2
+                && matches!(value.kind, ValueKindFact::Unknown)
+                && request.literals.literal_string_at(0).is_none())
+    }) {
         // diary(job) and diary(job, filename) read the job's console journal.
-        if request.arguments.len() > 2 {
+        if request.arguments.get(1).is_some_and(definitely_nontext) {
+            result.diagnostics.push(argument_error(
+                "RM-CATALOG-DIARY-TEXT",
+                "job diary filename must be scalar text",
+                1,
+            ));
+        }
+        if !entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
+        {
             result.diagnostics.push(argument_error(
                 "RM-CATALOG-DIARY-ARITY",
                 "diary(job) accepts at most a filename after the job",

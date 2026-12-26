@@ -31,12 +31,34 @@ pub const GA_MUTATION_HELPER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[super::GA_ERROR_INVALID_ARGUMENT],
 };
-pub const GA_PARAMETRIC_MUTATION_HELPER_DESCRIPTOR:BuiltinDescriptor=BuiltinDescriptor{
-    signatures:&[
-        BuiltinSignatureDescriptor{label:"children=mutationFcn(parents,options,nvars,problem,state,scores,population)",inputs:INPUTS,outputs:OUTPUTS},
-        BuiltinSignatureDescriptor{label:"children=mutationFcn(parents,options,nvars,problem,state,scores,population,parameters...)",inputs:&[
-            p("parents","One-based member indices."),p("options","Active genetic mutation controls."),p("nvars","Positive exact genome length."),p("problem","Original operator problem context."),p("state","Mutation schedule state."),p("scores","Inactive score context."),p("population","Real member-by-variable matrix."),
-            BuiltinParamDescriptor{name:"parameters",description:"Gaussian accepts scale and optional shrink; uniform accepts rate. Other mutation kinds accept no parameters.",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Variadic,default:None}],outputs:OUTPUTS}],
+const fn optional(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        arity: BuiltinParamArity::Optional,
+        ..p(name, description)
+    }
+}
+pub const GA_GAUSSIAN_MUTATION_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures:&[BuiltinSignatureDescriptor{
+        label:"children=mutationgaussian(parents,options,nvars,problem,state,scores,population,scale,shrink)",
+        inputs:&[INPUTS[0],INPUTS[1],INPUTS[2],INPUTS[3],INPUTS[4],INPUTS[5],INPUTS[6],optional("scale","Initial standard deviation scale."), optional("shrink","Reduction over generations.")],outputs:OUTPUTS}],
+    ..GA_MUTATION_HELPER_DESCRIPTOR
+};
+pub const GA_UNIFORM_MUTATION_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label:
+            "children=mutationuniform(parents,options,nvars,problem,state,scores,population,rate)",
+        inputs: &[
+            INPUTS[0],
+            INPUTS[1],
+            INPUTS[2],
+            INPUTS[3],
+            INPUTS[4],
+            INPUTS[5],
+            INPUTS[6],
+            optional("rate", "Probability of mutation per coordinate."),
+        ],
+        outputs: OUTPUTS,
+    }],
     ..GA_MUTATION_HELPER_DESCRIPTOR
 };
 pub(super) const INTEGERS:&[BuiltinIntegerCapabilityDescriptor]=&[

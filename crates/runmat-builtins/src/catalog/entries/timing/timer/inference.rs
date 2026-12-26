@@ -133,23 +133,23 @@ fn receiver(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) {
 }
 
 pub(super) fn start(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_method(request, entry, false, CallbackPhase::Start)
+    infer_method(request, entry, CallbackPhase::Start)
 }
 
 pub(super) fn startat(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_method(request, entry, true, CallbackPhase::Start)
+    infer_method(request, entry, CallbackPhase::Start)
 }
 
 pub(super) fn stop(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_method(request, entry, false, CallbackPhase::Stop)
+    infer_method(request, entry, CallbackPhase::Stop)
 }
 
 pub(super) fn wait(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_method(request, entry, false, CallbackPhase::Wait)
+    infer_method(request, entry, CallbackPhase::Wait)
 }
 
 pub(super) fn delete(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_method(request, entry, false, CallbackPhase::Stop)
+    infer_method(request, entry, CallbackPhase::Stop)
 }
 
 #[derive(Clone, Copy)]
@@ -176,16 +176,13 @@ impl CallbackPhase {
 fn infer_method(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
-    optional_delay: bool,
     callbacks: CallbackPhase,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
-    let valid_arity = if optional_delay {
-        matches!(request.arguments.len(), 1 | 2 | 4 | 7)
-    } else {
-        request.arguments.len() == 1
-    };
-    if !valid_arity {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-TIMER-METHOD-ARITY",
             "timer method has an invalid number of arguments",

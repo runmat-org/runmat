@@ -780,10 +780,14 @@ struct RandsampleArgs {
 async fn parse_randsample_args(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RandsampleArgs> {
-    if args.len() < 2 {
+    if !runmat_builtins::RANDSAMPLE_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(sampling_error(
             "randsample",
-            "randsample: population and k are required",
+            if args.len() < 2 {
+                "randsample: population and k are required"
+            } else {
+                "randsample: too many arguments"
+            },
         ));
     }
     let runtime = crate::context::legacy::active();
@@ -798,22 +802,13 @@ async fn parse_randsample_args(
         .await?;
     let first = args[0].clone();
     let k = parse_positive_usize("randsample", &args[1], "k")?;
-    let mut replacement = false;
-    let mut weights_value = None;
-    match args.len() {
-        2 => {}
-        3 => replacement = parse_bool("randsample", &args[2], "replacement")?,
-        4 => {
-            replacement = parse_bool("randsample", &args[2], "replacement")?;
-            weights_value = Some(gathered(args[3].clone(), "randsample").await?);
-        }
-        _ => {
-            return Err(sampling_error(
-                "randsample",
-                "randsample: too many arguments",
-            ))
-        }
-    }
+    let replacement = args
+        .get(2)
+        .map(|value| parse_bool("randsample", value, "replacement"))
+        .transpose()?
+        .unwrap_or(false);
+    // The population and weights have already been gathered above.
+    let weights_value = args.get(3).cloned();
     let population = match &first {
         Value::Num(_) | Value::Int(_) | Value::Bool(_) => {
             RandsamplePopulation::Range(parse_positive_usize("randsample", &first, "n")?)

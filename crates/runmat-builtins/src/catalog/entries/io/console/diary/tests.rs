@@ -11,6 +11,19 @@ fn known_off_removes_file_write_but_filename_requires_filesystem() {
         literals: LiteralContext::new(vec![LiteralValue::String(literal.into())]),
         outputs: OutputSelection::new(RequestedOutputCount::Zero),
     };
+    let mut job = request("session.log");
+    job.arguments.insert(
+        0,
+        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+    );
+    job.literals = LiteralContext::default();
+    assert!(inference::infer(&job, &DIARY_CATALOG_ENTRY)
+        .diagnostics
+        .is_empty());
+    job.arguments[1] = ValueFact::scalar(ValueKindFact::Logical);
+    assert!(!inference::infer(&job, &DIARY_CATALOG_ENTRY)
+        .diagnostics
+        .is_empty());
     let off = inference::infer(&request("off"), &DIARY_CATALOG_ENTRY);
     assert!(!off
         .capabilities

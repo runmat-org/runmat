@@ -1,16 +1,9 @@
 use super::super::nonlinear_facts as facts;
-use crate::{
-    catalog::inference::argument_error, BuiltinCatalogEntry, OptimGeneticMutation as Kind,
-};
+use crate::{catalog::inference::argument_error, BuiltinCatalogEntry};
 use runmat_types::*;
-fn infer(r: &CallRequest, e: &BuiltinCatalogEntry, kind: Kind) -> CallInference {
+pub(super) fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    let maximum = match kind {
-        Kind::Gaussian => 9,
-        Kind::Uniform => 8,
-        _ => 7,
-    };
-    if !(7..=maximum).contains(&r.arguments.len()) {
+    if !e.descriptor.accepts_input_count(r.arguments.len()) {
         diagnostics.push(argument_error(
             "RM-CATALOG-GA-MUTATION-ARITY",
             "expected seven mutation inputs and only supported numerical parameters",
@@ -76,19 +69,4 @@ fn infer(r: &CallRequest, e: &BuiltinCatalogEntry, kind: Kind) -> CallInference 
     }
     let rows = r.arguments.first().and_then(|v| v.shape.element_count());
     facts::finish(r, e, vec![facts::matrix(rows, columns)], diagnostics, None)
-}
-pub(super) fn gaussian(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
-    infer(r, e, Kind::Gaussian)
-}
-pub(super) fn uniform(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
-    infer(r, e, Kind::Uniform)
-}
-pub(super) fn power(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
-    infer(r, e, Kind::Power)
-}
-pub(super) fn adaptive(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
-    infer(r, e, Kind::AdaptiveFeasible)
-}
-pub(super) fn positive(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
-    infer(r, e, Kind::PositiveBasis)
 }

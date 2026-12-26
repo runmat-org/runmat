@@ -204,7 +204,27 @@ pub const INPUTS_DATA_K_OPTIONS: [BuiltinParamDescriptor; 3] = [PARAM_DATA, PARA
 
 pub const INPUTS_N_K: [BuiltinParamDescriptor; 2] = [PARAM_N, PARAM_K];
 
-pub const INPUTS_N_K_OPTIONS: [BuiltinParamDescriptor; 3] = [PARAM_N, PARAM_K, PARAM_OPTIONS];
+pub const INPUTS_N_K_OPTIONS: [BuiltinParamDescriptor; 4] = [
+    BuiltinParamDescriptor {
+        name: "population",
+        ty: BuiltinParamType::Any,
+        description: "Population vector or upper bound.",
+        ..PARAM_N
+    },
+    PARAM_K,
+    BuiltinParamDescriptor {
+        name: "replacement",
+        arity: BuiltinParamArity::Optional,
+        description: "Allow repeated draws.",
+        ..PARAM_OPTIONS
+    },
+    BuiltinParamDescriptor {
+        name: "w",
+        arity: BuiltinParamArity::Optional,
+        description: "Sampling weights.",
+        ..PARAM_OPTIONS
+    },
+];
 
 pub const INPUTS_N: [BuiltinParamDescriptor; 1] = [PARAM_N];
 

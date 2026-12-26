@@ -37,18 +37,18 @@ const fn mutation(
     result.integer_capabilities = super::mutation_descriptors::INTEGERS;
     result
 }
-pub const MUTATIONGAUSSIAN_CATALOG_ENTRY:BuiltinCatalogEntry=mutation("mutationgaussian",&GA_PARAMETRIC_MUTATION_HELPER_DESCRIPTOR,"Apply the recursive Gaussian mutation schedule.",&[example(
+pub const MUTATIONGAUSSIAN_CATALOG_ENTRY:BuiltinCatalogEntry=mutation("mutationgaussian",&GA_GAUSSIAN_MUTATION_DESCRIPTOR,"Apply the recursive Gaussian mutation schedule.",&[example(
     "o=optimoptions('ga','MaxGenerations',5); p=struct('FitnessFcn',@(x)x(1)^2); s=struct('Generation',0); C=mutationgaussian([2 1],o,1,p,s,[],[1;3],0,1);",
-    "assert(isequal(C,[3;1]));")],infer::gaussian);
-pub const MUTATIONUNIFORM_CATALOG_ENTRY:BuiltinCatalogEntry=mutation("mutationuniform",&GA_PARAMETRIC_MUTATION_HELPER_DESCRIPTOR,"Replace selected coordinates or flip selected bits.",&[example(
+    "assert(isequal(C,[3;1]));")],infer::infer);
+pub const MUTATIONUNIFORM_CATALOG_ENTRY:BuiltinCatalogEntry=mutation("mutationuniform",&GA_UNIFORM_MUTATION_DESCRIPTOR,"Replace selected coordinates or flip selected bits.",&[example(
     "p=struct('FitnessFcn',@(x)x(1)^2); C=mutationuniform([1 2],[],2,p,struct(),[],[1 2;3 4],0);",
-    "assert(isequal(C,[1 2;3 4]));")],infer::uniform);
+    "assert(isequal(C,[1 2;3 4]));")],infer::infer);
 pub const MUTATIONPOWER_CATALOG_ENTRY:BuiltinCatalogEntry=mutation("mutationpower",&GA_MUTATION_HELPER_DESCRIPTOR,"Move toward interval endpoints with a squared uniform fraction.",&[example(
     "p=struct('FitnessFcn',@(x)x(1)^2,'lb',2,'ub',2,'intcon',1); C=mutationpower(1,[],1,p,struct(),[],2);",
-    "assert(isequal(C,2));")],infer::power);
+    "assert(isequal(C,2));")],infer::infer);
 pub const MUTATIONADAPTFEASIBLE_CATALOG_ENTRY:BuiltinCatalogEntry=mutation("mutationadaptfeasible",&GA_MUTATION_HELPER_DESCRIPTOR,"Sample adaptive original-domain feasible directions.",&[example(
     "p=struct('FitnessFcn',@(x)x(1)^2,'Aeq',1,'Beq',2,'lb',0,'ub',3); s=struct('Best',[4 3]); C=mutationadaptfeasible(1,[],1,p,s,[],2);",
-    "assert(abs(C-2)<1e-8);")],infer::adaptive);
+    "assert(abs(C-2)<1e-8);")],infer::infer);
 pub const MUTATIONPOSITIVEBASIS_CATALOG_ENTRY:BuiltinCatalogEntry=mutation("mutationpositivebasis",&GA_MUTATION_HELPER_DESCRIPTOR,"Cycle the minimal feasible positive basis.",&[example(
     "p=struct('FitnessFcn',@(x)x(1)^2,'lb',2,'ub',2,'intcon',1); C=mutationpositivebasis(1,[],1,p,struct('Best',4),[],2);",
-    "assert(isequal(C,2));")],infer::positive);
+    "assert(isequal(C,2));")],infer::infer);

@@ -67,7 +67,10 @@ pub(super) fn error(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 
 pub(super) fn rethrow(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() > 1 {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(InferenceDiagnostic::error(
             "RM-CATALOG-RETHROW-ARITY",
             "rethrow accepts one exception or the active catch exception",

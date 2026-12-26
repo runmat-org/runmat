@@ -3,7 +3,7 @@ use super::descriptor::{scalar_text, ERRORS};
 use super::documentation_support::{
     NATIVE_FIXTURE, NATIVE_HOST, POINTER_IMPLEMENTATION as IMPLEMENTATION,
 };
-use super::inference_support::{arity, infer_with, text_at};
+use super::inference_support::{infer_with, text_at};
 use crate::*;
 use runmat_types::*;
 
@@ -14,7 +14,7 @@ const POINTER: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Opaque borrowed native pointer handle.",
 };
-const DIMENSIONS: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "dimensions", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "One or more positive, checked scalar integer values in exact integer or integral-double storage." };
+const DIMENSIONS: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "dimensions", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Additional positive, checked scalar integer values in exact integer or integral-double storage." };
 pub const SETDATATYPE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "setdatatype(pointer, type, dimensions...)",
@@ -24,6 +24,12 @@ pub const SETDATATYPE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 "type",
                 "Scalar text, number, or logical normalized C pointer type.",
             ),
+            BuiltinParamDescriptor {
+                name: "dim1",
+                arity: BuiltinParamArity::Required,
+                description: "First positive dimension.",
+                ..DIMENSIONS
+            },
             DIMENSIONS,
         ],
         outputs: &[],
@@ -75,7 +81,16 @@ pub const SETDATATYPE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    arity(request, 3, None, &mut diagnostics);
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(crate::catalog::inference::argument_error(
+            "RM-NATIVE-FFI-ARITY",
+            "native library call has an invalid number of arguments",
+            request.arguments.len(),
+        ));
+    }
     if request.arguments.first().is_some_and(|fact| {
         !matches!(
             fact.kind,
