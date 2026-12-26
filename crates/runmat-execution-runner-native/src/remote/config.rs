@@ -331,7 +331,7 @@ fn invalid(message: &str) -> NativeExecutionError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runmat_execution::security::{EndpointIdentitySigner, NodeClockOwnerV1};
+    use runmat_execution::security::{EndpointIdentitySigner, NodeClockEndV1, NodeClockOwnerV1};
     use runmat_execution_transport_native::control::{
         ClockDriverHeartbeatResponseV1, DriverArtifactDownload, DriverBootstrap, DriverHeartbeat,
         DriverRunTransition, StoreDriverArtifact, StoredDriverArtifact,
@@ -400,16 +400,21 @@ mod tests {
         }
     }
 
-    /// A server that refuses each start, after it has stored what `stored` makes of it.
-    struct Refuses {
+    /// A server that refuses each start, after it has stored what `stored` makes of it. It has the
+    /// signed end of a wave when the node agent has seen `signal` for the second time.
+    #[derive(Default)]
+    struct Server {
         stored: Option<fn(&mut NodeClockStartV1)>,
-        signer: EndpointIdentitySigner,
+        signal: Option<PathBuf>,
+        demands: std::sync::atomic::AtomicU32,
+        signals: std::sync::atomic::AtomicU32,
+        signer: Option<EndpointIdentitySigner>,
         starts: std::sync::Mutex<Vec<NodeClockStartV1>>,
         lookups: std::sync::atomic::AtomicU32,
     }
 
     #[async_trait::async_trait]
-    impl DriverControlPlane for Refuses {
+    impl DriverControlPlane for Server {
         async fn clock_heartbeat(
             &self,
             _: &DriverAuthority,
@@ -420,7 +425,8 @@ mod tests {
                 if let Some(change) = self.stored {
                     let mut start = start.clone();
                     change(&mut start);
-                    self.signer.sign_node_clock_start(&mut start).unwrap();
+                    let signer = self.signer.as_ref().unwrap();
+                    signer.sign_node_clock_start(&mut start).unwrap();
                     self.starts.lock().unwrap().push(start);
                 }
                 return Err(TransportError::Unavailable("409 Conflict".into()));
@@ -428,6 +434,27 @@ mod tests {
             if !request.lookup_ids.is_empty() {
                 self.lookups
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            let mut ends = Vec::new();
+            if let [demand] = request.end_demands.as_slice() {
+                let order = std::sync::atomic::Ordering::SeqCst;
+                let signalled = std::fs::remove_file(self.signal.as_ref().unwrap()).is_ok();
+                let first = self.demands.fetch_add(1, order) == 0;
+                assert!(!(first && signalled), "the server had no demand yet");
+                if signalled && self.signals.fetch_add(1, order) == 1 {
+                    let start = self.starts.lock().unwrap()[0].clone();
+                    let mut end = NodeClockEndV1 {
+                        schema_version: 1,
+                        start_receipt_digest: demand.start_receipt_digest,
+                        demand_challenge: demand.demand_challenge,
+                        ended_monotonic_ticks: start.started_monotonic_ticks + 1,
+                        owner: start.owner,
+                        signature: Vec::new(),
+                    };
+                    let signer = self.signer.as_ref().unwrap();
+                    signer.sign_node_clock_end(&mut end).unwrap();
+                    ends.push(end);
+                }
             }
             Ok(ClockDriverHeartbeatResponseV1 {
                 run: DriverHeartbeat {
@@ -438,7 +465,7 @@ mod tests {
                 reserved_start_ids: request.start_reservations,
                 acked_start_ids: Vec::new(),
                 starts: self.starts.lock().unwrap().clone(),
-                ends: Vec::new(),
+                ends,
                 pending_end_demands: Vec::new(),
                 release_accepted: false,
                 latest_accepted_release_manifest: None,
@@ -472,19 +499,10 @@ mod tests {
         }
     }
 
-    /// Sign the one request in `requests`, like the node agent.
-    async fn answer(signer: &EndpointIdentitySigner, requests: PathBuf, receipts: PathBuf) {
-        let (name, request) = loop {
-            let mut files = std::fs::read_dir(&requests).unwrap().map(Result::unwrap);
-            match files.find(|file| file.file_name() != ".pending") {
-                Some(file) => {
-                    let bytes = std::fs::read(file.path()).unwrap();
-                    let request: NodeClockStartRequestV1 = serde_json::from_slice(&bytes).unwrap();
-                    break (file.file_name(), request);
-                }
-                None => tokio::time::sleep(Duration::from_millis(5)).await,
-            }
-        };
+    fn signed_start(
+        signer: &EndpointIdentitySigner,
+        request: NodeClockStartRequestV1,
+    ) -> NodeClockStartV1 {
         let mut start = NodeClockStartV1 {
             schema_version: 1,
             owner: NodeClockOwnerV1 {
@@ -505,6 +523,23 @@ mod tests {
             signature: Vec::new(),
         };
         signer.sign_node_clock_start(&mut start).unwrap();
+        start
+    }
+
+    /// Sign the one request in `requests`, like the node agent.
+    async fn answer(signer: &EndpointIdentitySigner, requests: PathBuf, receipts: PathBuf) {
+        let (name, request) = loop {
+            let mut files = std::fs::read_dir(&requests).unwrap().map(Result::unwrap);
+            match files.find(|file| file.file_name() != ".pending") {
+                Some(file) => {
+                    let bytes = std::fs::read(file.path()).unwrap();
+                    let request: NodeClockStartRequestV1 = serde_json::from_slice(&bytes).unwrap();
+                    break (file.file_name(), request);
+                }
+                None => tokio::time::sleep(Duration::from_millis(5)).await,
+            }
+        };
+        let start = signed_start(signer, request);
         let staged = receipts.join(".pending");
         std::fs::write(&staged, serde_json::to_vec(&start).unwrap()).unwrap();
         std::fs::rename(staged, receipts.join(name)).unwrap();
@@ -538,11 +573,10 @@ mod tests {
                 receipt_directory: directory("receipts"),
                 signal_directory: None,
             };
-            let server = Refuses {
+            let server = Server {
                 stored,
-                signer: EndpointIdentitySigner::from_secret(secret).unwrap(),
-                starts: Default::default(),
-                lookups: Default::default(),
+                signer: EndpointIdentitySigner::from_secret(secret).ok(),
+                ..Default::default()
             };
             let (began, ()) = tokio::join!(
                 parent.begin(&authority, &server),
@@ -565,5 +599,46 @@ mod tests {
             let lookups = server.lookups.load(std::sync::atomic::Ordering::SeqCst);
             assert_eq!(lookups, 1, "case {case}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_end_of_a_wave_is_demanded_first_and_then_signalled_until_it_is_there() {
+        let lease = crate::remote::test_ids::test_driver_lease_id(3);
+        let authority = read(crate::remote::test_ids::TEST_ORG_ID, lease.as_str()).unwrap();
+        let signer = EndpointIdentitySigner::from_secret([47; 32]).unwrap();
+        let start = signed_start(
+            &signer,
+            NodeClockStartRequestV1 {
+                schema_version: 1,
+                run_id: authority.run_id.clone(),
+                driver_allocation_lease_id: authority.allocation_lease_id.clone(),
+                driver_allocation_fence: 1,
+                driver_process_launch_nonce: [1; 16],
+                observation_id: [3; 16],
+                clock_domain_nonce: [2; 16],
+            },
+        );
+        let root = tempfile::tempdir().unwrap();
+        let parent = DriverClockParent {
+            allocation_fence: 1,
+            process_launch_nonce: [1; 16],
+            clock_domain_nonce: [2; 16],
+            node_fingerprint: signer.fingerprint(),
+            request_directory: root.path().into(),
+            receipt_directory: root.path().into(),
+            signal_directory: Some(root.path().into()),
+        };
+        let server = Server {
+            signal: Some(root.path().join("clock-end")),
+            signer: Some(signer),
+            starts: vec![start.clone()].into(),
+            ..Default::default()
+        };
+        let end = super::super::clock_observer::observe_end(&server, &authority, &parent, &start);
+        let end = tokio::time::timeout(Duration::from_secs(10), end)
+            .await
+            .expect("the node agent got too few signals")
+            .unwrap();
+        assert_eq!(end.owner, start.owner);
     }
 }
