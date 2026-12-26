@@ -6,6 +6,7 @@ mod impact;
 mod initial_conditions;
 mod load_cases;
 mod lower;
+mod member_properties;
 mod modal_reduction;
 mod output;
 mod prestressed_harmonic;
@@ -16,7 +17,7 @@ mod thermal_preload;
 mod turbulence;
 mod values;
 
-use super::CheckedFeaDeclaration;
+use super::{CheckedFeaDeclaration, CheckedGeometryInspection};
 use crate::{BoundFeaProgram, FeaDiagnostic, FeaSymbolKey, FeaSymbolKind, LogicalSourcePath};
 use runmat_analysis_core::{AuthoredModel, AuthoredStudy};
 use runmat_geometry_core::GeometryDefinition;
@@ -36,6 +37,7 @@ pub fn lower_studies(
     models: &BTreeMap<(LogicalSourcePath, FeaSymbolKey), AuthoredModel>,
     geometries: &BTreeMap<(LogicalSourcePath, FeaSymbolKey), GeometryDefinition>,
     meshes: &BTreeMap<(LogicalSourcePath, FeaSymbolKey), MeshDefinition>,
+    inspections: &BTreeMap<(LogicalSourcePath, String), CheckedGeometryInspection>,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> BTreeMap<(LogicalSourcePath, FeaSymbolKey), AuthoredStudy> {
     let context = study::StudyLowering {
@@ -44,6 +46,7 @@ pub fn lower_studies(
         models,
         geometries,
         meshes,
+        inspections,
     };
     declarations
         .iter()

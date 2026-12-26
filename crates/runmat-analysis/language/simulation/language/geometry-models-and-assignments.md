@@ -197,7 +197,9 @@ A boundary face does not own the material of the solid behind it. Before any coe
 
 ### Beams
 
-A frame of edges takes a material, a beam section and an orientation on each member:
+A frame of edges takes a material, a beam section and an orientation on each member.
+A `lines` mesh covers every edge of the geometry file, so `runmat check` names the members that
+have no section or no material:
 
 ```fea source=portal-frame.fea
     section member { rectangular_beam {

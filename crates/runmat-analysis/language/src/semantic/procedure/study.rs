@@ -14,7 +14,8 @@ use runmat_analysis_core::{
 use runmat_geometry_core::GeometryDefinition;
 use runmat_meshing_core::{MeshDefinition, MeshDimension};
 
-use super::{lower, values};
+use super::{lower, member_properties, values};
+use crate::semantic::CheckedGeometryInspection;
 
 pub(super) struct StudyLowering<'a> {
     pub bound: &'a BoundFeaProgram,
@@ -22,6 +23,7 @@ pub(super) struct StudyLowering<'a> {
     pub models: &'a BTreeMap<(LogicalSourcePath, FeaSymbolKey), AuthoredModel>,
     pub geometries: &'a BTreeMap<(LogicalSourcePath, FeaSymbolKey), GeometryDefinition>,
     pub meshes: &'a BTreeMap<(LogicalSourcePath, FeaSymbolKey), MeshDefinition>,
+    pub inspections: &'a BTreeMap<(LogicalSourcePath, String), CheckedGeometryInspection>,
 }
 
 pub(super) fn lower(
@@ -94,6 +96,7 @@ pub(super) fn lower(
                 declaration,
                 expression.span,
                 &closure,
+                mesh_definition.settings.dimension,
                 diagnostics,
             );
             closure
@@ -109,6 +112,20 @@ pub(super) fn lower(
             model,
             &model_closure,
             &sequence.steps,
+            diagnostics,
+        );
+        member_properties::require(
+            &member_properties::MeshedStudy {
+                geometry: geometry_definition,
+                mesh: mesh_definition,
+                inspection: context
+                    .inspections
+                    .get(&(geometry.0.clone(), geometry.1.name.clone())),
+                models: &model_closure,
+                steps: &sequence.steps,
+            },
+            declaration,
+            expression.span,
             diagnostics,
         );
     }
@@ -244,6 +261,7 @@ fn require_sections_for_structural_domains(
     declaration: &CheckedFeaDeclaration,
     span: runmat_types::Span,
     closure: &[&AuthoredModel],
+    mesh: MeshDimension,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) {
     use runmat_analysis_core::{
@@ -265,6 +283,7 @@ fn require_sections_for_structural_domains(
                 })
         })
     };
+    let mut members = Vec::new();
     for model in closure {
         for assignment in &model.material_assignments {
             let (kind, needs) = match &assignment.target {
@@ -281,6 +300,14 @@ fn require_sections_for_structural_domains(
                 continue;
             };
             let region = match source {
+                AuthoredRegionSource::Geometry(region)
+                    if kind == "edge" && mesh == MeshDimension::Curve =>
+                {
+                    if !members.contains(&region.region_id.as_str()) {
+                        members.push(region.region_id.as_str());
+                    }
+                    continue;
+                }
                 AuthoredRegionSource::Geometry(region) => {
                     format!(
                         "geometry.{}.region.{}",
@@ -299,6 +326,14 @@ fn require_sections_for_structural_domains(
                 diagnostics,
             );
         }
+    }
+    if !members.is_empty() {
+        lower::error(
+            declaration,
+            span,
+            member_properties::message("member", &members, member_properties::Missing::Section),
+            diagnostics,
+        );
     }
 }
 

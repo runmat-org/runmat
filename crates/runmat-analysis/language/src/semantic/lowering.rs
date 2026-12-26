@@ -52,6 +52,7 @@ pub(super) fn lower_products<
         &models,
         &geometries,
         &meshes,
+        &geometry_inspections,
         diagnostics,
     );
     super::mesh::cap_flow_mesh_non_orthogonality(&mut meshes, &studies);
