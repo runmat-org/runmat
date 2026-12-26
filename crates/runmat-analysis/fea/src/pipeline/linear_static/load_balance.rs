@@ -7,7 +7,9 @@ use runmat_meshing_core::SolverMeshArtifact;
 
 use crate::{
     connectors::{CanonicalConnectorEntry, CanonicalStructuralConnectorResult},
-    constraints::{CanonicalStructuralConstraintPlan, CanonicalStructuralConstraintResult},
+    constraints::{
+        CanonicalStructuralConstraintPlan, CanonicalStructuralConstraintResult, ConstraintViolation,
+    },
     contracts::{
         FeaRunError, StructuralAppliedLoad, StructuralLoadBalance, StructuralSupportReaction,
     },
@@ -128,7 +130,26 @@ pub(super) fn structural_load_balance(
         supports,
         constraint_result.resultant_force_newtons,
         ground_connector_reactions(connectors, connector_result, mesh),
-    ))
+    )
+    .measured_against_held_force(held_force_n(constraint_result)))
+}
+
+/// The largest force that one constraint carries each way: half the sum of its force
+/// magnitudes, which the net force of the constraint hides when they cancel.
+fn held_force_n(constraints: &CanonicalStructuralConstraintResult) -> f64 {
+    constraints
+        .groups
+        .iter()
+        .map(|group| {
+            group
+                .row_reactions
+                .iter()
+                .filter(|row| matches!(row.violation, ConstraintViolation::DisplacementMeters(_)))
+                .map(|row| row.generalized_reaction.abs())
+                .sum::<f64>()
+                / 2.0
+        })
+        .fold(0.0, f64::max)
 }
 
 /// The connectors that hold the structure to ground. An axial spring or dashpot pulls on two

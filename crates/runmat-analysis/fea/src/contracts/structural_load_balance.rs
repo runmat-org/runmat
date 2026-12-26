@@ -17,7 +17,8 @@ pub struct StructuralLoadBalance {
     /// `applied_force_n + reaction_force_n`; zero for a balanced solve.
     pub residual_force_n: [f64; 3],
     /// `|residual_force_n|` over the largest of the applied force, the reaction force and the
-    /// force of any one support.
+    /// force of any one support. Where all of these are rounding, over the force that one support
+    /// carries each way.
     pub relative_residual: f64,
 }
 
@@ -56,6 +57,9 @@ pub struct StructuralSupportReaction {
     pub node_count: usize,
 }
 
+/// A net force below this share of the force a support carries each way is rounding.
+const NET_FORCE_ROUNDING: f64 = 1.0e-9;
+
 impl StructuralLoadBalance {
     pub(crate) fn new(
         loads: Vec<StructuralAppliedLoad>,
@@ -75,23 +79,40 @@ impl StructuralLoadBalance {
         let residual_force_n: [f64; 3] =
             std::array::from_fn(|axis| applied_force_n[axis] + reaction_force_n[axis]);
         supports.extend(ground_connectors);
-        let scale = supports
-            .iter()
-            .map(|support| norm(support.reaction_force_n))
-            .fold(norm(applied_force_n).max(norm(reaction_force_n)), f64::max);
-        let relative_residual = if scale > 0.0 {
-            norm(residual_force_n) / scale
-        } else {
-            0.0
-        };
-        Self {
+        let mut balance = Self {
             loads,
             supports,
             applied_force_n,
             reaction_force_n,
             residual_force_n,
-            relative_residual,
+            relative_residual: 0.0,
+        };
+        let scale = balance.largest_net_force_n();
+        if scale > 0.0 {
+            balance.relative_residual = norm(residual_force_n) / scale;
         }
+        balance
+    }
+
+    /// One support can hold the structure at several places with forces that cancel, as a part
+    /// that is clamped at both ends by one constraint and heated. Every net force is then
+    /// rounding beside `held_force_n`, the force that support carries each way, and the residual
+    /// is measured against it. A net force above rounding leaves the balance as it is.
+    pub(crate) fn measured_against_held_force(mut self, held_force_n: f64) -> Self {
+        if self.largest_net_force_n() < NET_FORCE_ROUNDING * held_force_n {
+            self.relative_residual = norm(self.residual_force_n) / held_force_n;
+        }
+        self
+    }
+
+    fn largest_net_force_n(&self) -> f64 {
+        self.supports
+            .iter()
+            .map(|support| norm(support.reaction_force_n))
+            .fold(
+                norm(self.applied_force_n).max(norm(self.reaction_force_n)),
+                f64::max,
+            )
     }
 }
 
@@ -195,5 +216,44 @@ mod tests {
         };
         assert!(balance(250.0 + 1.0e-11).relative_residual < 1.0e-12);
         assert_eq!(balance(200.0).relative_residual, 0.2);
+    }
+
+    /// A bar heated by 80 K between two walls that carry 960 kN each.
+    fn heated_bar(held_by: &[[f64; 3]], held_force_n: f64) -> StructuralLoadBalance {
+        let sum = held_by.iter().fold([0.0; 3], |sum: [f64; 3], force| {
+            std::array::from_fn(|axis| sum[axis] + force[axis])
+        });
+        StructuralLoadBalance::new(
+            Vec::new(),
+            held_by.iter().map(|force| connector(*force)).collect(),
+            sum,
+            Vec::new(),
+        )
+        .measured_against_held_force(held_force_n)
+    }
+
+    #[test]
+    fn a_heated_bar_between_two_walls_balances_with_one_constraint_or_two() {
+        let two = heated_bar(
+            &[[960.0e3, 0.0, 0.0], [-960.0e3 - 1.0e-9, 0.0, 0.0]],
+            480.0e3,
+        );
+        assert!(two.relative_residual < 1.0e-12);
+        let one = heated_bar(&[[1.0e-9, 0.0, 0.0]], 960.0e3);
+        assert!(one.relative_residual < 1.0e-12);
+        assert!(one.relative_residual > 0.0);
+    }
+
+    #[test]
+    fn a_wall_force_that_is_missing_stays_a_full_residual() {
+        for held_force_n in [480.0e3, 960.0e3] {
+            let missing = heated_bar(&[[960.0e3, 0.0, 0.0]], held_force_n);
+            assert_eq!(missing.relative_residual, 1.0);
+        }
+        // A small missing force stays too, as long as it is more than rounding.
+        assert_eq!(
+            heated_bar(&[[1.0, 0.0, 0.0]], 960.0e3).relative_residual,
+            1.0
+        );
     }
 }

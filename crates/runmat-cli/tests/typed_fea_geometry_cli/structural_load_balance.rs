@@ -376,3 +376,82 @@ fn a_ground_spring_counts_and_a_spring_between_two_points_adds_nothing() {
     assert!(close(footings, -wind, 1.0e-6), "{braced:#}");
     assert_balanced(&braced);
 }
+
+/// The plate heated by 80 K with both ends clamped by one constraint, or by one for each end.
+#[test]
+fn a_heated_plate_clamped_at_both_ends_balances() {
+    const HEAT: &str = "load hot { temperature_field on geometry.plate.region.body = 373.15 K }";
+    const DOMAINS: &str = "thermal { reference_temperature = 293.15 K }
+    thermomechanical { reference_temperature = 293.15 K }";
+    let far_end = CLAMP
+        .replace("mounting", "far_mounting")
+        .replace("region.clamp", "region.far_end");
+    // E at 373.15 K is half of 20 GPa, and E alpha dT acts on 12 mm x 0.75 mm.
+    let wall_n = 10.0e9 * 1.2e-5 * 80.0 * 12.0e-3 * 0.75e-3;
+    const NEXT: &str = "expect = exactly_one }\n  region surface";
+    let near_side = "feature.solid.face.side(outline.e3)";
+    let far_side = "feature.solid.face.side(outline.e1)";
+    for (hold, two) in [
+        (format!("{CLAMP}\n{far_end}"), true),
+        (CLAMP.to_owned(), false),
+    ] {
+        let project = held_plate_project(&format!("{DOMAINS}\n{hold}"), HEAT);
+        let source = project.path().join("src");
+        let edit = |file: &str, from: &str, to: &str| {
+            let path = source.join(file);
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(text.contains(from), "{from}");
+            fs::write(path, text.replace(from, to)).unwrap();
+        };
+        if two {
+            edit(
+                "parts/P2.part",
+                NEXT,
+                &format!("expect = exactly_one }}\n  region far_end : face = {{ select = [{far_side}], {NEXT}"),
+            );
+            edit(
+                "main.fea",
+                "    region surface",
+                "    region far_end : face { select name \"far_end\"; expect exactly_one }\n    region surface",
+            );
+        } else {
+            edit(
+                "parts/P2.part",
+                &format!("[{near_side}], expect = exactly_one"),
+                &format!("[{near_side}, {far_side}], expect = one_or_more"),
+            );
+            edit(
+                "main.fea",
+                "name \"clamp\"; expect exactly_one",
+                "name \"clamp\"; expect one_or_more",
+            );
+        }
+        edit(
+            "main.fea",
+            "structural static {}",
+            "thermomechanical steady {}",
+        );
+        edit(
+            "analysis/materials.module",
+            "poisson_ratio = 0.18 }",
+            "poisson_ratio = 0 }
+    thermal = {
+        reference_temperature = 293.15 K
+        modulus_temperature_coefficient = -0.00625 K^-1
+        conductivity = 45 W/m/K
+        specific_heat = 500 J/kg/K
+        expansion_coefficient = 0.000012 K^-1
+    }",
+        );
+        let (output, text) = run(&project);
+        assert!(output.status.success(), "{text}");
+        let balance = &json_summary(&output)["load_balance"][0];
+        assert!(
+            balance["relative_residual"].as_f64().unwrap() < 1.0e-9,
+            "{balance:#}"
+        );
+        if two {
+            assert!(close(held_by(balance, "mounting", 0).abs(), wall_n, 1.0e-3));
+        }
+    }
+}

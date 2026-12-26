@@ -282,7 +282,7 @@ it under `load_balance`, and the step's results summary carries it as `structura
 | `supports[].face_count`, `supports[].node_count` | Faces and nodes the support's selection resolved to. |
 | `applied_force_n`, `reaction_force_n` | Sums over all loads and all supports. |
 | `residual_force_n` | `applied_force_n + reaction_force_n`. A balanced solve has a residual near zero. |
-| `relative_residual` | Magnitude of `residual_force_n` divided by the largest of three forces: the magnitude of `applied_force_n`, the magnitude of `reaction_force_n`, and the force of the support that carries the most. The last one counts when a study applies only a moment or a displacement, because its forces add up to zero. |
+| `relative_residual` | Magnitude of `residual_force_n` divided by the largest of three forces: the magnitude of `applied_force_n`, the magnitude of `reaction_force_n`, and the force of the support that carries the most. The last one counts when a study applies only a moment or a displacement, because its forces add up to zero. If one constraint holds the structure at several places and even its own forces cancel, as for a part clamped at both ends and heated, the divisor is the force that constraint carries each way. |
 
 An `axial_spring` or `axial_dashpot` pulls on two points of the structure with equal and opposite
 forces. It adds nothing to the balance and is not listed under `supports`.
