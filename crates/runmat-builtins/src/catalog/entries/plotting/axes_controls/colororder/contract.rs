@@ -7,7 +7,11 @@ const COLORORDER_OUTPUT_COLORS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescr
     default: None,
     description: "Current color order as an m-by-3 RGB triplet matrix.",
 }];
-const COLORORDER_OUTPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
+const SETTER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    description: AXES_CONTROL_SETTER_OUTPUT_EXTENSION.description,
+    ..COLORORDER_OUTPUT_COLORS[0]
+}];
 
 const COLORORDER_INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
 
@@ -59,17 +63,17 @@ const COLORORDER_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "colororder(colors)",
         inputs: &COLORORDER_INPUTS_COLORS,
-        outputs: &COLORORDER_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "colororder(palettename)",
         inputs: &COLORORDER_INPUTS_COLORS,
-        outputs: &COLORORDER_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "colororder(target, colors)",
         inputs: &COLORORDER_INPUTS_TARGET_COLORS,
-        outputs: &COLORORDER_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
 ];
 

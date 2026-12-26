@@ -26,6 +26,9 @@ fn axis_query_is_dynamic_length_while_known_setters_return_logical() {
         result.outputs[0].shape,
         ShapeFact::from(vec![Some(1), None])
     );
+    for count in 0..=2 {
+        assert_eq!(AXIS_DESCRIPTOR.accepts_counts(2, count), count <= 1);
+    }
     let limits = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Int64,

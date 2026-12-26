@@ -9,7 +9,11 @@ const OUTPUT_FORMAT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Current Y-axis tick label format.",
 }];
-const NO_OUTPUTS: [BuiltinParamDescriptor; 0] = [];
+const SETTER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    description: AXES_CONTROL_SETTER_OUTPUT_EXTENSION.description,
+    ..OUTPUT_FORMAT[0]
+}];
 
 const INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
 
@@ -55,7 +59,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "ytickformat(fmt)",
         inputs: &INPUTS_FORMAT,
-        outputs: &NO_OUTPUTS,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "fmt = ytickformat(ax)",
@@ -65,7 +69,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "ytickformat(ax, fmt)",
         inputs: &INPUTS_AX_FORMAT,
-        outputs: &NO_OUTPUTS,
+        outputs: &SETTER_OUTPUT,
     },
 ];
 

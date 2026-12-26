@@ -45,7 +45,11 @@ const XSCALE_INPUTS_AX_SCALE: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const XSCALE_OUTPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
+const SETTER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    description: AXES_CONTROL_SETTER_OUTPUT_EXTENSION.description,
+    ..XSCALE_OUTPUT_SCALE[0]
+}];
 
 const XSCALE_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
@@ -61,12 +65,12 @@ const XSCALE_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "xscale(scale)",
         inputs: &XSCALE_INPUTS_SCALE,
-        outputs: &XSCALE_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "xscale(ax, scale)",
         inputs: &XSCALE_INPUTS_AX_SCALE,
-        outputs: &XSCALE_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
 ];
 

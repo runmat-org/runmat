@@ -9,7 +9,11 @@ const CLIM_OUTPUT_LIMITS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor 
 }];
 
 const CLIM_INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
-const CLIM_OUTPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
+const SETTER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    description: AXES_CONTROL_SETTER_OUTPUT_EXTENSION.description,
+    ..CLIM_OUTPUT_LIMITS[0]
+}];
 
 const CLIM_INPUTS_LIMIT_VECTOR: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "limits",
@@ -65,12 +69,12 @@ const CLIM_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
         label: "clim([cmin cmax])",
         inputs: &CLIM_INPUTS_LIMIT_VECTOR,
-        outputs: &CLIM_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "clim('auto'|'manual')",
         inputs: &CLIM_INPUTS_MODE,
-        outputs: &CLIM_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "limits = clim(axes)",
@@ -80,12 +84,12 @@ const CLIM_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
         label: "clim(axes,[cmin cmax])",
         inputs: &CLIM_INPUTS_TARGET_LIMITS,
-        outputs: &CLIM_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "clim(axes,'auto'|'manual')",
         inputs: &CLIM_INPUTS_TARGET_MODE,
-        outputs: &CLIM_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
 ];
 

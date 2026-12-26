@@ -45,7 +45,11 @@ const YSCALE_INPUTS_AX_SCALE: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const YSCALE_OUTPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
+const SETTER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    description: AXES_CONTROL_SETTER_OUTPUT_EXTENSION.description,
+    ..YSCALE_OUTPUT_SCALE[0]
+}];
 
 const YSCALE_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
@@ -61,12 +65,12 @@ const YSCALE_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "yscale(scale)",
         inputs: &YSCALE_INPUTS_SCALE,
-        outputs: &YSCALE_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "yscale(ax, scale)",
         inputs: &YSCALE_INPUTS_AX_SCALE,
-        outputs: &YSCALE_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
 ];
 

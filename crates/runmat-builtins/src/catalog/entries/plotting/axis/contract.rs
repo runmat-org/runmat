@@ -8,7 +8,13 @@ pub const AXIS_OUTPUT_LIMITS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescrip
     default: None,
     description: "Current x/y limits, with z limits included for a configured 3-D view.",
 }];
-pub const AXIS_OUTPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
+const AXIS_SETTER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "success",
+    ty: BuiltinParamType::LogicalArray,
+    arity: BuiltinParamArity::Optional,
+    default: None,
+    description: AXIS_STATE_OUTPUT_EXTENSION.description,
+}];
 pub const AXIS_INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
 pub const AXIS_TARGET_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "ax",
@@ -83,32 +89,32 @@ pub const AXIS_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
         label: "axis([xmin xmax ymin ymax | ... cmin cmax])",
         inputs: &AXIS_INPUTS_LIMITS,
-        outputs: &AXIS_OUTPUTS_NONE,
+        outputs: &AXIS_SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "axis(mode)",
         inputs: &AXIS_INPUTS_MODE,
-        outputs: &AXIS_OUTPUTS_NONE,
+        outputs: &AXIS_SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "axis(visibility)",
         inputs: &AXIS_INPUTS_VISIBILITY,
-        outputs: &AXIS_OUTPUTS_NONE,
+        outputs: &AXIS_SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "axis(ax, [xmin xmax ymin ymax | ... cmin cmax])",
         inputs: &AXIS_INPUTS_TARGET_LIMITS,
-        outputs: &AXIS_OUTPUTS_NONE,
+        outputs: &AXIS_SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "axis(ax, mode)",
         inputs: &AXIS_INPUTS_TARGET_MODE,
-        outputs: &AXIS_OUTPUTS_NONE,
+        outputs: &AXIS_SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "axis(ax, visibility)",
         inputs: &AXIS_INPUTS_TARGET_VISIBILITY,
-        outputs: &AXIS_OUTPUTS_NONE,
+        outputs: &AXIS_SETTER_OUTPUT,
     },
 ];
 pub const AXIS_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

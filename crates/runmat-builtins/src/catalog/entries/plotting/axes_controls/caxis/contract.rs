@@ -13,7 +13,11 @@ const CAXIS_OUTPUT_LIMITS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor
 }];
 
 const CAXIS_INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
-const CAXIS_OUTPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
+const SETTER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    description: AXES_CONTROL_SETTER_OUTPUT_EXTENSION.description,
+    ..CAXIS_OUTPUT_LIMITS[0]
+}];
 
 const CAXIS_INPUTS_LIMIT_VECTOR: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "limits",
@@ -69,12 +73,12 @@ const CAXIS_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
         label: "caxis([cmin cmax])",
         inputs: &CAXIS_INPUTS_LIMIT_VECTOR,
-        outputs: &CAXIS_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "caxis('auto'|'manual')",
         inputs: &CAXIS_INPUTS_MODE,
-        outputs: &CAXIS_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "limits = caxis(axes)",
@@ -84,12 +88,12 @@ const CAXIS_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
         label: "caxis(axes,[cmin cmax])",
         inputs: &CAXIS_INPUTS_TARGET_LIMITS,
-        outputs: &CAXIS_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "caxis(axes,'auto'|'manual')",
         inputs: &CAXIS_INPUTS_TARGET_MODE,
-        outputs: &CAXIS_OUTPUTS_NONE,
+        outputs: &SETTER_OUTPUT,
     },
 ];
 

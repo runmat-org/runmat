@@ -57,7 +57,11 @@ const OUTPUT_ANGLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Current Y-axis tick label rotation in degrees.",
 }];
-const NO_OUTPUTS: [BuiltinParamDescriptor; 0] = [];
+const SETTER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    description: AXES_CONTROL_SETTER_OUTPUT_EXTENSION.description,
+    ..OUTPUT_ANGLE[0]
+}];
 
 const INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
 
@@ -103,7 +107,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "ytickangle(angle)",
         inputs: &INPUTS_ANGLE,
-        outputs: &NO_OUTPUTS,
+        outputs: &SETTER_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "angle = ytickangle(ax)",
@@ -113,7 +117,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "ytickangle(ax, angle)",
         inputs: &INPUTS_AX_ANGLE,
-        outputs: &NO_OUTPUTS,
+        outputs: &SETTER_OUTPUT,
     },
 ];
 

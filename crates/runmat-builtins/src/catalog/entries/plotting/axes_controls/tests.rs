@@ -91,6 +91,20 @@ fn every_axes_control_keeps_effects_when_results_are_discarded_and_rejects_two_o
     ];
     assert_eq!(cases.len(), 18);
     for &(entry, inputs) in cases {
+        if entry
+            .extensions
+            .iter()
+            .any(|ext| ext.id == AXES_CONTROL_SETTER_OUTPUT_EXTENSION.id)
+        {
+            for count in 0..=2 {
+                assert_eq!(
+                    entry.descriptor.accepts_counts(2, count),
+                    count <= 1,
+                    "{}",
+                    entry.identity.name
+                );
+            }
+        }
         let arguments = vec![scalar(); inputs];
         for output_count in [0, 1, 2] {
             let inferred = crate::catalog::inference::infer_catalog_call(
