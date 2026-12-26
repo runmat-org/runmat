@@ -151,7 +151,8 @@ struct PrintedStudy {
     step_run_ids: Vec<String>,
 }
 
-/// What `runmat run <sweep> --json` prints: one study for each case that succeeded.
+/// What `runmat run <path> --json` prints for a sweep, or for a study that solves one case per
+/// frequency: one study for each case that succeeded.
 #[derive(serde::Deserialize)]
 struct PrintedSweep {
     cases: Vec<PrintedCase>,
@@ -187,8 +188,10 @@ fn read_printed_study(
 ) -> Result<AnalysisStudyRunData, String> {
     if let Ok(sweep) = serde_json::from_slice::<PrintedSweep>(printed) {
         return Err(format!(
-            "`runmat run {}` solved a sweep, and fea.run returns the result of one study{}",
+            "`runmat run {}` solved and saved {} cases, but fea.run returns the result of one \
+             study when it runs a file{}",
             path.display(),
+            sweep.cases.len(),
             sweep.saved_cases()
         ));
     }
@@ -421,7 +424,7 @@ mod tests {
             PRINTED_SWEEP.as_bytes(),
         )
         .unwrap_err();
-        assert!(error.contains("fea.run returns the result of one study"));
+        assert!(error.contains("fea.run returns the result of one study when it runs a file"));
         for case in cases {
             let run_ids = case["result"]["step_run_ids"].as_array().unwrap();
             let call = format!(
