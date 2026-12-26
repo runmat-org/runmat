@@ -742,12 +742,14 @@ async fn execute_with_allocated_workers(
         }
         // Persist the final scheduler state before exposing any terminal outcome,
         // including when the last task and packaging finish in one executor turn.
-        if let Some(publisher) = terminal_publisher {
-            tokio::time::timeout(WORKER_READY_TIMEOUT, publisher.publish_pool())
+        let published = match terminal_publisher {
+            Some(publisher) => tokio::time::timeout(WORKER_READY_TIMEOUT, publisher.publish_pool())
                 .await
-                .map_err(|_| protocol("terminal recovery publication exceeded its deadline"))??;
-        }
-        outcome
+                .map_err(|_| protocol("terminal recovery publication exceeded its deadline"))
+                .and_then(|published| published.map(|_| ())),
+            None => Ok(()),
+        };
+        outcome_after_final_checkpoint(outcome, published)
     }) as std::pin::Pin<Box<dyn std::future::Future<Output = _> + '_>>;
     let mut reconcile_ticks = tokio::time::interval(RECONCILE_INTERVAL);
     reconcile_ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1061,6 +1063,30 @@ async fn await_graph_capability(wait: GraphCapabilityWait<'_, '_>) -> NativeExec
     }
 }
 
+/// A run that failed or stopped keeps its own reason when the final checkpoint
+/// fails too. A successful run still needs that checkpoint.
+fn outcome_after_final_checkpoint(
+    outcome: NativeExecutionResult<RemotePoolExecutionOutcome>,
+    published: NativeExecutionResult<()>,
+) -> NativeExecutionResult<RemotePoolExecutionOutcome> {
+    let Err(error) = published else {
+        return outcome;
+    };
+    let succeeded = matches!(
+        &outcome,
+        Ok(Ok(result)) if !matches!(
+            result.response,
+            ProgramExecutionResponse::Failure { .. }
+                | ProgramExecutionResponse::RuntimeFailure { .. }
+        )
+    );
+    if succeeded {
+        return Err(error);
+    }
+    eprintln!("the final checkpoint of the run could not be saved: {error}");
+    outcome
+}
+
 /// A Graph root keeps scheduler time moving and, on cancellation, waits a
 /// bounded interval for the worker's retirement report before resolving.
 async fn run_graph_root(
@@ -1099,4 +1125,59 @@ async fn run_graph_root(
 
 fn protocol(error: impl std::fmt::Display) -> NativeExecutionError {
     NativeExecutionError::Protocol(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response(response: ProgramExecutionResponse) -> RemotePoolExecutionOutcome {
+        Ok(RemotePoolExecutionResult::without_objects(response))
+    }
+
+    #[test]
+    fn a_failed_run_keeps_its_reason_when_the_final_checkpoint_fails() {
+        let lost = || Err(protocol("checkpoint refused"));
+
+        let refused = outcome_after_final_checkpoint(Err(protocol("task refused")), lost());
+        assert!(refused.err().unwrap().to_string().contains("task refused"));
+
+        let failure = ProgramExecutionResponse::Failure {
+            message: "study refused".into(),
+        };
+        let failed = outcome_after_final_checkpoint(Ok(response(failure)), lost());
+        assert!(matches!(
+            failed.unwrap().ok().unwrap().response,
+            ProgramExecutionResponse::Failure { message } if message == "study refused"
+        ));
+
+        let stopped = outcome_after_final_checkpoint(
+            Ok(Err(RemoteExecutionStop::Indeterminate(
+                "worker lost".into(),
+            ))),
+            lost(),
+        );
+        assert!(matches!(
+            stopped.unwrap(),
+            Err(RemoteExecutionStop::Indeterminate(message)) if message == "worker lost"
+        ));
+    }
+
+    #[test]
+    fn a_successful_run_still_needs_its_final_checkpoint() {
+        let success = || {
+            Ok(response(ProgramExecutionResponse::Success {
+                outputs: Vec::new(),
+            }))
+        };
+        let error = outcome_after_final_checkpoint(success(), Err(protocol("checkpoint refused")));
+        assert!(error
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("checkpoint refused"));
+        assert!(outcome_after_final_checkpoint(success(), Ok(()))
+            .unwrap()
+            .is_ok());
+    }
 }

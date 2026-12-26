@@ -8,6 +8,8 @@ use runmat_execution_runner::{
     AttemptReport, AttemptSuccess, DriverAction, DriverCommand, WorkerSpec,
 };
 
+mod refused_wave;
+
 #[test]
 fn typed_clock_checkpoint_entries_roundtrip_and_reject_duplicate_authority() {
     #[derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]

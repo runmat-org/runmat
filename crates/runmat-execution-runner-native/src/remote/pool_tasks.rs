@@ -174,45 +174,44 @@ pub(super) fn submit_root_task(
     wave: &mut RemoteObservedWave,
 ) -> NativeExecutionResult<(TaskId, crate::RemoteTaskCompletion)> {
     let artifact_id = ArtifactId::derive(&[request.artifact.id.0.bytes()]);
-    wave.arm(&[task_id])?;
     let host = request
         .artifact
         .execution_host_requirement(&request.recipe, admitted_trust())
         .map_err(protocol)?;
-    let completion = pool.submit(
-        TaskSubmission {
-            request: TaskRequest {
-                controls: Default::default(),
-                schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
-                console: request.console,
-                environment: request.environment.clone(),
-                id: task_id,
-                scope_id: pool.scope_id(),
-                pool_id: pool.pool_id(),
-                executable: runmat_execution::TaskExecutableIdentity::ProgramArtifact(artifact_id),
-                callable: Callable::for_program("remote-run", &request.callable),
-                host,
-                invocation_context: request.context.clone(),
-                inputs: request.arguments.clone(),
-                outputs: OutputContract {
-                    requested_outputs: request.requested_outputs,
-                    owned_work: None,
-                },
-                resources: {
-                    let mut task_resources = task_resources(resources)?;
-                    task_resources.required_capabilities = required_capabilities;
-                    task_resources
-                },
-                retry,
-                deadline_unix_millis: Some(super::pool_resources::task_deadline_unix_millis(
-                    resources,
-                )?),
+    let submission = TaskSubmission {
+        request: TaskRequest {
+            controls: Default::default(),
+            schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
+            console: request.console,
+            environment: request.environment.clone(),
+            id: task_id,
+            scope_id: pool.scope_id(),
+            pool_id: pool.pool_id(),
+            executable: runmat_execution::TaskExecutableIdentity::ProgramArtifact(artifact_id),
+            callable: Callable::for_program("remote-run", &request.callable),
+            host,
+            invocation_context: request.context.clone(),
+            inputs: request.arguments.clone(),
+            outputs: OutputContract {
+                requested_outputs: request.requested_outputs,
+                owned_work: None,
             },
-            dependencies: BTreeSet::new(),
-            priority: 0,
+            resources: {
+                let mut task_resources = task_resources(resources)?;
+                task_resources.required_capabilities = required_capabilities;
+                task_resources
+            },
+            retry,
+            deadline_unix_millis: Some(super::pool_resources::task_deadline_unix_millis(
+                resources,
+            )?),
         },
-        request.clone(),
-    )?;
+        dependencies: BTreeSet::new(),
+        priority: 0,
+    };
+    // Nothing may fail between arming the clock and the submission.
+    wave.arm(&[task_id])?;
+    let completion = pool.submit(submission, request.clone())?;
     Ok((task_id, completion))
 }
 

@@ -296,6 +296,38 @@ impl RemotePoolDriver {
         Ok(())
     }
 
+    /// Take back what `arm_clock_wave` recorded for tasks the scheduler refused.
+    /// The wave keeps its signed start, as before arming; tasks the scheduler
+    /// holds keep their clock.
+    pub(super) fn disarm_refused_tasks(&self, tasks: &[TaskId]) {
+        let _clock_state = self.clock_state.lock().expect("clock state poisoned");
+        let refused = {
+            let driver = self.driver.lock().expect("remote driver poisoned");
+            tasks
+                .iter()
+                .filter(|task| driver.task_record(**task).is_err())
+                .collect::<Vec<_>>()
+        };
+        let mut intervals = self
+            .task_wall_intervals
+            .lock()
+            .expect("remote task wall intervals poisoned");
+        let mut assigned = self
+            .task_clocks
+            .lock()
+            .expect("task clock bindings poisoned");
+        let mut barrier = self
+            .uncheckpointed_tasks
+            .lock()
+            .expect("clock launch barrier poisoned");
+        for task in refused {
+            if barrier.remove(task) {
+                assigned.remove(task);
+                intervals.remove(task);
+            }
+        }
+    }
+
     pub(in crate::remote) async fn acknowledge_clock_wave(
         self: &Arc<Self>,
         tasks: &[TaskId],

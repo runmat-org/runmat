@@ -224,6 +224,18 @@ impl RemotePoolDriver {
         self: &Arc<Self>,
         tasks: Vec<(ProgramExecutionRequest, TaskSubmission)>,
     ) -> NativeExecutionResult<Vec<RemoteTaskCompletion>> {
+        let task_ids = tasks
+            .iter()
+            .map(|(_, submission)| submission.request.id)
+            .collect::<Vec<_>>();
+        self.admit_graph(tasks)
+            .inspect_err(|_| self.disarm_refused_tasks(&task_ids))
+    }
+
+    fn admit_graph(
+        self: &Arc<Self>,
+        tasks: Vec<(ProgramExecutionRequest, TaskSubmission)>,
+    ) -> NativeExecutionResult<Vec<RemoteTaskCompletion>> {
         if tasks.is_empty() {
             return Err(NativeExecutionError::Protocol(
                 "remote task graph must not be empty".into(),

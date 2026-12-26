@@ -397,14 +397,25 @@ impl RemotePoolCheckpoint {
         }
         self.scheduler.validate()?;
         let snapshot = &self.scheduler.snapshot;
-        if self.clock_starts.len() > runmat_execution::security::MAX_CLOCK_OBSERVATIONS_PER_NODE
-            || self.clock_ends.len() > self.clock_starts.len()
-            || self.task_clocks.len() > snapshot.tasks.len()
-            || self.wave_clocks.len() != self.clock_starts.len()
-        {
-            return Err(invalid(
-                "remote checkpoint clock ownership exceeds its bounded scope",
-            ));
+        let (starts, ends) = (self.clock_starts.len(), self.clock_ends.len());
+        let (waves, task_clocks) = (self.wave_clocks.len(), self.task_clocks.len());
+        let tasks = snapshot.tasks.len();
+        let excess = if starts > runmat_execution::security::MAX_CLOCK_OBSERVATIONS_PER_NODE {
+            Some("more starts than one node may hold")
+        } else if ends > starts {
+            Some("more ends than starts")
+        } else if task_clocks > tasks {
+            Some("more task clocks than tasks")
+        } else if waves != starts {
+            Some("a different number of waves and starts")
+        } else {
+            None
+        };
+        if let Some(excess) = excess {
+            return Err(invalid(format!(
+                "remote checkpoint clock ownership exceeds its bounded scope: {excess} \
+                 ({starts} starts, {ends} ends, {waves} waves, {task_clocks} task clocks, {tasks} tasks)"
+            )));
         }
         for (id, start) in &self.clock_starts {
             start.validate_shape().map_err(invalid)?;
