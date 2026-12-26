@@ -83,6 +83,22 @@ const AXES: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Target axes.",
     ..SAMPLE
 };
+const TABLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "tbl",
+    ty: BuiltinParamType::Any,
+    description: "Table or timetable.",
+    ..SAMPLE
+};
+const XVAR: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "xvar",
+    description: "Variables containing numeric group coordinates.",
+    ..TABLE
+};
+const YVAR: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "yvar",
+    description: "Numeric sample variables.",
+    ..TABLE
+};
 const PROPS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
     ty: BuiltinParamType::NameValuePairs,
@@ -118,6 +134,26 @@ pub const BOXCHART_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             inputs: &[AXES, GROUP, SAMPLE, PROPS],
             outputs: OUTPUT,
         },
+        BuiltinSignatureDescriptor {
+            label: "b = boxchart(ax,tbl,xvar,yvar,...)",
+            inputs: &[AXES, TABLE, XVAR, YVAR, PROPS],
+            outputs: OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "b = boxchart(ax,tbl,yvar,...)",
+            inputs: &[AXES, TABLE, YVAR, PROPS],
+            outputs: OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "b = boxchart(tbl,xvar,yvar,...)",
+            inputs: &[TABLE, XVAR, YVAR, PROPS],
+            outputs: OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "b = boxchart(tbl,yvar,...)",
+            inputs: &[TABLE, YVAR, PROPS],
+            outputs: OUTPUT,
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
@@ -136,7 +172,7 @@ fn infer_chart(
     {
         errors.push(argument_error(
             "RM-CATALOG-BOXCHART-ARITY",
-            "provide numeric samples",
+            "provide numeric samples or a table and variable selectors",
             0,
         ));
     }
@@ -151,7 +187,9 @@ fn infer_chart(
                 properties_complete: false,
                 handle_semantics: Some(true),
             }),
-            ShapeFact::Scalar,
+            if request.arguments.iter().take(2).any(|arg| matches!(
+                &arg.kind, ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|class| class.is(standard::TABLE) || class.is(standard::TIMETABLE))
+            )) { ShapeFact::Unknown } else { ShapeFact::Scalar },
             StorageFact::Opaque,
         ),
         errors,
@@ -169,12 +207,12 @@ pub const BOXCHART_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
  description:concat!(
     "Supply a vector, a matrix of sample columns or numeric group coordinates and a sample vector. ",
     "Set Orientation and BoxWidth at creation. Change BoxFaceColor on the returned chart. ",
-    "Table inputs and GroupByColor are unavailable.",
+    "For a table, select numeric columns by name or index. Pair each sample column with a group column or share one column across series. GroupByColor is unavailable.",
  ),
  examples:&[BuiltinExample::checked(
     "Compare sample columns",
     "b = boxchart([1 10;2 20;3 30]); b.BoxFaceColor = 'red';",
-    "assert(isequal(b.BoxFaceColor,[1 0 0]));",
+    "assert(isequal(b.BoxFaceColor,[1 0 0])); t=table([1;2;3],[4;5;6]); h=boxchart(t,[1 2]); assert(numel(h)==2); assert(isequal(h(2).YData,[4;5;6]));",
     BuiltinExampleHarness::BrowserGraphics,
  )],
  status:Some(BuiltinDocumentationStatus::Partial),

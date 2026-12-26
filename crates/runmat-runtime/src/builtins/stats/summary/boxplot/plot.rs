@@ -98,13 +98,49 @@ pub(super) fn publish_boxplot(
     prepared: PreparedBoxplot,
     options: &BoxplotOptions,
 ) -> BuiltinResult<Vec<f64>> {
-    publish(prepared, options, None)
+    publish(prepared, options, Vec::new())
 }
 
-pub(super) fn publish(
+use crate::builtins::plotting::state::BoxChartData;
+
+pub(super) fn publish_charts(
+    charts: Vec<(PreparedBoxplot, BoxChartData)>,
+    options: &BoxplotOptions,
+) -> BuiltinResult<Vec<f64>> {
+    let mut combined = PreparedBoxplot {
+        plans: Vec::new(),
+        labels: Vec::new(),
+        ticks: Vec::new(),
+        limits: (None, None),
+    };
+    let mut series = Vec::with_capacity(charts.len());
+    let mut ticks = Vec::new();
+    for (chart, data) in charts {
+        if chart.plans.is_empty() {
+            return Err(invalid("boxchart requires nonmissing data"));
+        }
+        series.push((chart.plans.len(), data));
+        combined.plans.extend(chart.plans);
+        ticks.extend(chart.ticks.into_iter().zip(chart.labels));
+        for (axis, range) in [
+            (&mut combined.limits.0, chart.limits.0),
+            (&mut combined.limits.1, chart.limits.1),
+        ] {
+            if let Some((lo, hi)) = range {
+                *axis = Some(axis.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+            }
+        }
+    }
+    ticks.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ticks.dedup_by(|a, b| a.0 == b.0);
+    (combined.ticks, combined.labels) = ticks.into_iter().unzip();
+    publish(combined, options, series)
+}
+
+fn publish(
     prepared: PreparedBoxplot,
     options: &BoxplotOptions,
-    chart: Option<crate::builtins::plotting::state::BoxChartData>,
+    charts: Vec<(usize, BoxChartData)>,
 ) -> BuiltinResult<Vec<f64>> {
     let PreparedBoxplot {
         plans,
@@ -158,19 +194,30 @@ pub(super) fn publish(
         Ok(())
     });
 
-    let handles = if let Some(data) = chart {
+    let handles = if !charts.is_empty() {
         use crate::builtins::plotting::state::{register_box_chart, BoxChartHandleState};
         let Some(&(_, axes_index, _)) = recorded.first() else {
             return Err(render_result
                 .err()
                 .unwrap_or_else(|| invalid("boxchart requires at least one nonmissing sample")));
         };
-        vec![register_box_chart(BoxChartHandleState {
-            figure: figure_handle,
-            axes_index,
-            data,
-            indices: recorded.into_iter().map(|(_, _, i)| i).collect(),
-        })]
+        if recorded.len() != charts.iter().map(|(count, _)| *count).sum::<usize>() {
+            return Err(render_result
+                .err()
+                .unwrap_or_else(|| invalid("incomplete box chart")));
+        }
+        let mut indices = recorded.into_iter().map(|(_, _, i)| i);
+        charts
+            .into_iter()
+            .map(|(count, data)| {
+                register_box_chart(BoxChartHandleState {
+                    figure: figure_handle,
+                    axes_index,
+                    data,
+                    indices: indices.by_ref().take(count).collect(),
+                })
+            })
+            .collect()
     } else {
         recorded
             .iter()
