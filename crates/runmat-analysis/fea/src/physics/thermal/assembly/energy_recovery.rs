@@ -7,9 +7,37 @@ use super::{
 use crate::{
     contracts::{ThermalEnergyBalance, ThermalPowerScale, ThermalPrescribedHeatFlow},
     excitation::ExcitationSamplePoint,
+    physics::thermal_interface,
 };
 
 impl ThermalOperatorAssembly {
+    /// Heat across the joints with a thermal resistance: `visit(first, second, power)` with the
+    /// power that the first side gives.
+    fn visit_joint_exchange(
+        &self,
+        model: &AnalysisModel,
+        temperature_k: &[f64],
+        visit: impl FnMut(usize, usize, f64),
+    ) -> Result<(), ThermalAssemblyError> {
+        let (joints, _) =
+            thermal_interface::plan(&self.projection, &model.interfaces, |first, second| {
+                Ok(thermal_interface::solid_sides(
+                    &self.projection,
+                    first,
+                    second,
+                ))
+            })
+            .map_err(ThermalAssemblyError::InvalidProjection)?;
+        thermal_interface::visit_conductance_exchange(
+            &self.projection,
+            &joints,
+            &self.dofs,
+            temperature_k,
+            visit,
+        )
+        .map_err(ThermalAssemblyError::InvalidProjection)
+    }
+
     /// The immutable model and exact sample (including signal approach) must match assembly.
     /// Re-sampling avoids retaining an input-sized inventory of boundary quadrature descriptors.
     pub(crate) fn energy_balance(
@@ -97,6 +125,23 @@ impl ThermalOperatorAssembly {
                     }
                 })
                 .map_err(ThermalAssemblyError::from)?;
+        }
+
+        // A held face whose edge lies on a joint also gives heat straight across the joint.
+        if self
+            .dofs
+            .second()
+            .iter()
+            .any(|&(first, second)| reacting[first] || reacting[second])
+        {
+            self.visit_joint_exchange(model, temperature_k, |first, second, power| {
+                if reacting[first] {
+                    nodal_reaction[first] -= power;
+                }
+                if reacting[second] {
+                    nodal_reaction[second] += power;
+                }
+            })?;
         }
 
         let mut boundary_loss = PowerSum::default();

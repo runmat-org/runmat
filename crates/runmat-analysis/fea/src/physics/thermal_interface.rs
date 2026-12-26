@@ -580,3 +580,34 @@ pub(crate) fn add_conductance(
     }
     Ok(())
 }
+
+/// Heat the first side gives the second between each pair of facing nodes, `h M (T_first -
+/// T_second)` summed from the differences: `visit(first, second, power)`. Two sides at one
+/// temperature exchange exactly nothing, and what one side loses the other gains to the bit.
+pub(crate) fn visit_conductance_exchange(
+    projection: &AnalysisProjection,
+    plans: &[InterfacePlan],
+    dofs: &InterfaceDofs,
+    temperature_k: &[f64],
+    mut visit: impl FnMut(usize, usize, f64),
+) -> Result<(), String> {
+    for plan in plans {
+        let InterfaceLaw::Conductance(h) = plan.law else {
+            continue;
+        };
+        for &(face, first, second) in &plan.faces {
+            let f = &projection.boundary_faces[face];
+            let mass = interface_mass(projection, f)?;
+            let n = f.node_indices.len();
+            let a = dofs.face_dofs(f, first);
+            let b = dofs.face_dofs(f, second);
+            for i in 0..n {
+                let power = (0..n)
+                    .map(|j| h * mass[i * n + j] * (temperature_k[a[j]] - temperature_k[b[j]]))
+                    .sum::<f64>();
+                visit(a[i], b[i], power);
+            }
+        }
+    }
+    Ok(())
+}
