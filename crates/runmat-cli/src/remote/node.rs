@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
+use runmat_node_agent::allocation::{active_runs, EarlierRun};
 use runmat_node_agent::enrollment::CredentialStore;
 use runmat_node_agent::service::{HttpNodeControlPlane, NodeAgentService, Shutdown};
 use runmat_node_agent::{AgentConfig, AgentFileConfig};
@@ -35,7 +36,7 @@ pub(super) async fn join(args: ClusterJoinArgs) -> Result<()> {
     drop(client);
     drop(token);
     if args.service {
-        install_service(&args.options, false)
+        install_service(&args.options, false, false)
     } else {
         run(config).await
     }
@@ -242,8 +243,11 @@ fn trust_tier(args: &NodeOptions) -> runmat_execution::security::ExecutionTrustT
 
 fn execute_service(args: &NodeOptions, command: &NodeServiceCommand) -> Result<()> {
     match command {
-        NodeServiceCommand::Install { dry_run } => install_service(args, *dry_run),
-        NodeServiceCommand::Print => install_service(args, true),
+        NodeServiceCommand::Install {
+            dry_run,
+            end_active_runs,
+        } => install_service(args, *dry_run, *end_active_runs),
+        NodeServiceCommand::Print => install_service(args, true, false),
         NodeServiceCommand::Uninstall { dry_run } => {
             let plan = runmat_node_agent::service_install::uninstall_plan()?;
             if *dry_run {
@@ -257,7 +261,36 @@ fn execute_service(args: &NodeOptions, command: &NodeServiceCommand) -> Result<(
     }
 }
 
-fn install_service(args: &NodeOptions, dry_run: bool) -> Result<()> {
+/// Why the service must not be replaced now. `runs` is `None` if the system cannot tell.
+fn active_runs_notice(runs: Option<&[EarlierRun]>) -> Option<String> {
+    let Some(runs) = runs else {
+        return Some(
+            "RunMat can't tell on Windows whether runs of the earlier version are still active, \
+             and installing the service would end them. Nothing was changed. Make sure that no \
+             run is active, then run the command again with `--end-active-runs`."
+                .into(),
+        );
+    };
+    let drivers = runs.iter().filter(|run| run.driver).count();
+    let parts = [
+        (drivers, "main program"),
+        (runs.len() - drivers, "worker"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, name)| format!("{count} {name}{}", if count == 1 { "" } else { "s" }))
+    .collect::<Vec<_>>();
+    (!parts.is_empty()).then(|| {
+        format!(
+            "Cluster runs are active on this machine ({}). Installing the service would end \
+             them. Nothing was changed. Wait until they have ended, or run the command again \
+             with `--end-active-runs`.",
+            parts.join(", ")
+        )
+    })
+}
+
+fn install_service(args: &NodeOptions, dry_run: bool, end_active_runs: bool) -> Result<()> {
     let config = config(args, true)?;
     // Settings that cannot be read do not keep others, given with --node-config, from replacing
     // them.
@@ -278,6 +311,12 @@ fn install_service(args: &NodeOptions, dry_run: bool) -> Result<()> {
         {
             anyhow::bail!("node credentials belong to a different Server; service configuration was not installed");
         }
+        if let Some(installed) = installed.as_ref().filter(|_| !end_active_runs) {
+            let runs = active_runs(&installed.state_directory, &installed.runmat_executable)?;
+            if let Some(notice) = active_runs_notice(runs.as_deref()) {
+                anyhow::bail!(notice);
+            }
+        }
         runmat_node_agent::service_install::apply_install(&plan, &config.state_directory)?;
         println!("installed and started RunMat execution-node service");
         let path = runmat_node_agent::service_install::service_config_path()?;
@@ -292,7 +331,7 @@ fn install_service(args: &NodeOptions, dry_run: bool) -> Result<()> {
 mod tests {
     use clap::Parser as _;
 
-    use super::limit_notice;
+    use super::{active_runs_notice, limit_notice, EarlierRun};
     use crate::cli::{Cli, ClusterCommand, Commands, NodeCommand};
     use runmat_node_agent::{AgentConfig, AgentFileConfig};
 
@@ -320,6 +359,31 @@ mod tests {
         assert_eq!(notice(Some(&settings(Some(3))), None), None);
         assert_eq!(notice(Some(&settings(None)), None), None);
         assert_eq!(notice(None, None), None);
+    }
+
+    #[test]
+    fn an_installation_names_the_runs_it_would_end() {
+        let notice = |drivers: usize, workers: usize| {
+            let run = |driver| EarlierRun {
+                allocation_id: "lease".into(),
+                driver,
+            };
+            let mut runs = vec![run(true); drivers];
+            runs.extend(vec![run(false); workers]);
+            active_runs_notice(Some(&runs))
+        };
+        assert_eq!(notice(0, 0), None);
+        for (drivers, workers, text) in [
+            (1, 1, "(1 main program, 1 worker)"),
+            (2, 3, "(2 main programs, 3 workers)"),
+            (1, 0, "(1 main program)"),
+            (0, 1, "(1 worker)"),
+        ] {
+            let notice = notice(drivers, workers).unwrap();
+            assert!(notice.contains(text), "{notice}");
+        }
+        let unknown = active_runs_notice(None).unwrap();
+        assert!(unknown.contains("can't tell") && unknown.contains("`--end-active-runs`"));
     }
 
     #[test]

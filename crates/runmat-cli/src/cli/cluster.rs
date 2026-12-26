@@ -174,7 +174,7 @@ impl NodeCommand {
                 | Self::Inventory
                 | Self::Service {
                     command: NodeServiceCommand::Print
-                        | NodeServiceCommand::Install { dry_run: true }
+                        | NodeServiceCommand::Install { dry_run: true, .. }
                         | NodeServiceCommand::Uninstall { dry_run: true }
                 }
         )
@@ -188,6 +188,9 @@ pub enum NodeServiceCommand {
         /// Print the exact installation plan without changing the host
         #[arg(long)]
         dry_run: bool,
+        /// Install also while cluster runs are active on this machine, which ends them
+        #[arg(long)]
+        end_active_runs: bool,
     },
     /// Stop and remove the operating-system service
     Uninstall {

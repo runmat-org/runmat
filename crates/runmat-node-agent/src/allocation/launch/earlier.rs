@@ -202,6 +202,8 @@ pub async fn end_earlier_runs(
     let mut ended = Vec::new();
     let mut failure = None;
     let records = Records::new(state_directory);
+    // Its presence tells an installer that this node agent writes records.
+    own_state(&records.0, std::fs::create_dir_all(&records.0).map_err(AgentError::from))?;
     for record in own_state(&records.0, records.read())? {
         let mut processes = Descendants::with_marker(record.marker.clone());
         let pid = Pid::from_u32(record.process_id);
@@ -233,6 +235,36 @@ pub async fn end_earlier_runs(
         report_uncertain(&mut table, state_directory, runmat_executable);
     }
     Ok((ended, failure))
+}
+
+/// The programs of cluster runs that a node agent has started and that still run, for example
+/// before its service is replaced. `None` if the system cannot tell: Windows does not show those
+/// of a node agent that wrote no records.
+pub fn active_runs(
+    state_directory: &Path,
+    runmat_executable: &Path,
+) -> AgentResult<Option<Vec<EarlierRun>>> {
+    let records = Records::new(state_directory);
+    if cfg!(windows) && !records.0.is_dir() {
+        return Ok(None);
+    }
+    let mut table = ProcessTable::default();
+    table.refresh_with(UpdateKind::OnlyIfNotSet);
+    let recorded = own_state(&records.0, records.read())?
+        .into_iter()
+        .filter(|record| {
+            table
+                .process(Pid::from_u32(record.process_id))
+                .is_some_and(|process| living(process) && is_recorded(record, process))
+        })
+        .map(|record| record.run);
+    let unrecorded = unrecorded(&table, state_directory, runmat_executable);
+    // A program may have started further ones of the same kind.
+    let runs = recorded
+        .chain(unrecorded.into_iter().map(|(run, ..)| run))
+        .map(|run| (run.allocation_id.clone(), run))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    Ok(Some(runs.into_values().collect()))
 }
 
 /// Forget runs that no node agent has to end any more.

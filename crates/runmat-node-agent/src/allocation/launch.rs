@@ -27,7 +27,7 @@ use authority::ProcessLaunchAuthority;
 pub use authority::{AllocationLaunchContext, DriverClockScope, WorkerRetirementScope};
 use descendants::{Descendants, ProcessTable};
 pub use earlier::{
-    end_earlier_runs, forget_earlier_runs, EarlierRun, EarlierRuns, SystemProcesses,
+    active_runs, end_earlier_runs, forget_earlier_runs, EarlierRun, EarlierRuns, SystemProcesses,
 };
 use memory::RunMemory;
 

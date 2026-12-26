@@ -6,7 +6,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use runmat_execution_transport_native::control::AllocationRole;
-use runmat_node_agent::allocation::{end_earlier_runs, AllocationProcesses, EarlierRun, Sandbox};
+use runmat_node_agent::allocation::{
+    active_runs, end_earlier_runs, AllocationProcesses, EarlierRun, Sandbox,
+};
 use runmat_process_host::is_process_alive;
 
 mod support;
@@ -87,6 +89,12 @@ async fn a_run_of_a_killed_node_agent_is_ended_with_all_its_processes() {
     for role in [AllocationRole::Driver, AllocationRole::Worker] {
         let left = left_behind(role).await;
         assert_eq!(left.processes.len(), 4);
+        let active = || {
+            active_runs(left.state.path(), Path::new("/none"))
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(active(), [run("lease-old", role == AllocationRole::Driver)]);
         let (ended, failure) = end_earlier_runs(left.state.path(), Path::new("/none"))
             .await
             .unwrap();
@@ -95,6 +103,7 @@ async fn a_run_of_a_killed_node_agent_is_ended_with_all_its_processes() {
         for process in &left.processes {
             assert!(!runs(*process), "process {process} goes on");
         }
+        assert_eq!(active(), []);
     }
 }
 
@@ -128,6 +137,8 @@ async fn another_program_with_the_same_number_is_left_alone() {
             _ => (own[different].as_u64().unwrap() - 100).into(),
         };
         std::fs::write(&path, record.to_string()).unwrap();
+        let active = active_runs(left.state.path(), Path::new("/none")).unwrap();
+        assert_eq!(active, Some(Vec::new()), "counted despite another {different}");
         let (ended, failure) = end_earlier_runs(left.state.path(), Path::new("/none"))
             .await
             .unwrap();
@@ -158,6 +169,8 @@ async fn a_run_without_a_record_is_ended_only_if_it_is_certain() {
     assert_eq!(ended, []);
     assert!(own.goes_on(), "ended although it runs another program");
 
+    let active = active_runs(state.path(), &bash()).unwrap();
+    assert_eq!(active, Some(vec![run("lease-old", true)]));
     let (ended, _) = end_earlier_runs(state.path(), &bash()).await.unwrap();
     assert_eq!(ended, [run("lease-old", true)]);
     assert!(!own.goes_on());
