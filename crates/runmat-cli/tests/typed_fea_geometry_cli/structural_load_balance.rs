@@ -127,7 +127,7 @@ fn run(project: &TempDir) -> (std::process::Output, String) {
     (output, text)
 }
 
-fn json_summary(output: &std::process::Output) -> Value {
+pub(super) fn json_summary(output: &std::process::Output) -> Value {
     // The CAD kernel prints its own transfer banner on stdout before the JSON summary.
     let stdout = String::from_utf8_lossy(&output.stdout);
     let summary_start = stdout
@@ -144,7 +144,7 @@ fn balance_of(project: &TempDir) -> Value {
 }
 
 /// Force along `axis` that the constraint or connector `name` exerts on the structure.
-fn held_by(balance: &Value, name: &str, axis: usize) -> f64 {
+pub(super) fn held_by(balance: &Value, name: &str, axis: usize) -> f64 {
     balance["supports"]
         .as_array()
         .unwrap()
@@ -162,7 +162,7 @@ fn assert_balanced(balance: &Value) {
     );
 }
 
-fn close(actual: f64, expected: f64, relative: f64) -> bool {
+pub(super) fn close(actual: f64, expected: f64, relative: f64) -> bool {
     (actual - expected).abs() <= relative * expected.abs()
 }
 

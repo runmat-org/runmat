@@ -657,6 +657,9 @@ pub enum SolverMeshRegionMappingError {
         load_id: String,
         load_kind: StructuralLoadKind,
     },
+    MomentWithoutRotations {
+        load_id: String,
+    },
     ProjectionConservation {
         load_id: String,
         resultant_relative_error: f64,
@@ -679,6 +682,11 @@ impl fmt::Display for SolverMeshRegionMappingError {
             } => write!(
                 f,
                 "solver mesh load region did not resolve to persistent boundary provenance: load_id={load_id} region_id={region_id} load_kind={load_kind}"
+            ),
+            SolverMeshRegionMappingError::MomentWithoutRotations { load_id } => write!(
+                f,
+                "Load `{}` puts a moment on a vertex or edge of a solid, which can't carry one. Put the moment on a face, or use a pair of forces.",
+                load_id.strip_prefix("load.").unwrap_or(load_id)
             ),
             SolverMeshRegionMappingError::UncoupledReferencePoint {
                 load_id,

@@ -40,6 +40,8 @@ mod thermal_domain;
 mod structural_impact;
 #[path = "typed_fea_geometry_cli/structural_load_balance.rs"]
 mod structural_load_balance;
+#[path = "typed_fea_geometry_cli/structural_vertex_moment.rs"]
+mod structural_vertex_moment;
 
 fn runmat(project: &TempDir, args: &[&str]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));

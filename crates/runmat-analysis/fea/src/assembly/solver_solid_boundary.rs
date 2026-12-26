@@ -40,6 +40,7 @@ pub(super) fn apply_solver_mesh_structural_loads_on_projection(
         .collect::<Vec<_>>();
 
     let mut moment_projection = Vec::new();
+    let mut direct_rotational_moment_count = 0;
     let mut evidence = Vec::new();
     for load in excitations.iter() {
         if matches!(load.target, RealizedExcitationTarget::ReferencePoint { .. }) {
@@ -112,6 +113,23 @@ pub(super) fn apply_solver_mesh_structural_loads_on_projection(
             }
             RealizedExcitationKind::Moment(value) => {
                 if target_nodes.is_empty() {
+                    // A moment on an exact vertex or edge turns the mesh nodes of that entity,
+                    // spread along an edge as a force is.
+                    if let Some(nodal) = entity_nodal_weights(mesh, target) {
+                        record_spatial_evidence(
+                            &mut evidence,
+                            apply_entity_moment(
+                                &projection,
+                                layout,
+                                rhs,
+                                load,
+                                &nodal,
+                                value.real,
+                            )?,
+                        )?;
+                        direct_rotational_moment_count += 1;
+                        continue;
+                    }
                     if strict_region_mapping {
                         return Err(SolverMeshRegionMappingError::UnmappedLoadRegion {
                             load_id: load.excitation_id.0.clone(),
@@ -198,12 +216,14 @@ pub(super) fn apply_solver_mesh_structural_loads_on_projection(
     }
 
     Ok(StructuralSourceProjection {
+        direct_rotational_moment_count,
         moment_projection,
         evidence,
     })
 }
 
 pub(super) struct StructuralSourceProjection {
+    pub direct_rotational_moment_count: usize,
     pub moment_projection: Vec<MomentProjectionSummary>,
     pub evidence: Vec<SpatialProjectionEvidence>,
 }
@@ -368,14 +388,7 @@ fn apply_entity_force(
     nodal: &[(usize, f64)],
     components: [f64; 3],
 ) -> Result<SpatialProjectionEvidence, SolverMeshRegionMappingError> {
-    let point = nodal.iter().fold([0.0; 3], |mut total, (node, weight)| {
-        add_scaled(
-            &mut total,
-            projection.nodes[*node].coordinates_m.canonical_value(),
-            *weight,
-        );
-        total
-    });
+    let point = weighted_point(projection, nodal);
     let force = resolve_vector(load, components, point, None)?;
     let mut evidence = SpatialProjectionAccumulator::new(
         load,
@@ -391,6 +404,60 @@ fn apply_entity_force(
         evidence.add_projected_force(*node, nodal_force);
     }
     Ok(evidence.finish())
+}
+
+fn apply_entity_moment(
+    projection: &AnalysisProjection,
+    layout: &StructuralDofLayout,
+    rhs: &mut [f64],
+    load: &RealizedExcitation,
+    nodal: &[(usize, f64)],
+    components: [f64; 3],
+) -> Result<SpatialProjectionEvidence, SolverMeshRegionMappingError> {
+    const ROTATIONS: [StructuralDofKind; 3] = [
+        StructuralDofKind::Rx,
+        StructuralDofKind::Ry,
+        StructuralDofKind::Rz,
+    ];
+    if nodal.iter().any(|(node, _)| {
+        ROTATIONS
+            .iter()
+            .any(|kind| layout.index(*node, *kind).is_none())
+    }) {
+        return Err(SolverMeshRegionMappingError::MomentWithoutRotations {
+            load_id: load.excitation_id.0.clone(),
+        });
+    }
+    let point = weighted_point(projection, nodal);
+    let moment = resolve_vector(load, components, point, None)?;
+    let mut evidence = SpatialProjectionAccumulator::new(
+        load,
+        projection,
+        SpatialIntegrationRule::UniformResultant,
+        nodal.len(),
+        point,
+    );
+    evidence.add_requested_moment(moment);
+    evidence.register_nodes(nodal.iter().map(|(node, _)| *node));
+    for (node, weight) in nodal {
+        let nodal_moment = scale_vector(moment, *weight);
+        for (kind, value) in ROTATIONS.into_iter().zip(nodal_moment) {
+            add_rhs(layout, rhs, *node, kind, value);
+        }
+        evidence.add_projected_moment(nodal_moment);
+    }
+    Ok(evidence.finish())
+}
+
+fn weighted_point(projection: &AnalysisProjection, nodal: &[(usize, f64)]) -> [f64; 3] {
+    nodal.iter().fold([0.0; 3], |mut total, (node, weight)| {
+        add_scaled(
+            &mut total,
+            projection.nodes[*node].coordinates_m.canonical_value(),
+            *weight,
+        );
+        total
+    })
 }
 
 fn projection_region_nodes(

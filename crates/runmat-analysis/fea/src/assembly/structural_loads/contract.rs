@@ -73,6 +73,9 @@ pub(crate) enum StructuralLoadPlanError {
         excitation_id: String,
         reason: String,
     },
+    /// The message names the load itself, so it is shown without another subject before it.
+    #[error("{0}")]
+    MomentWithoutRotations(String),
     #[error("structural excitation `{excitation_id}` projection is invalid: {reason}")]
     InvalidProjection {
         excitation_id: String,

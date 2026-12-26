@@ -74,6 +74,9 @@ pub(super) fn solid_load_error(
         crate::assembly::SolverMeshRegionMappingError::Projection(
             crate::topology::AnalysisProjectionError::Cancelled,
         ) => StructuralLoadPlanError::Cancelled,
+        error @ crate::assembly::SolverMeshRegionMappingError::MomentWithoutRotations { .. } => {
+            StructuralLoadPlanError::MomentWithoutRotations(error.to_string())
+        }
         other => StructuralLoadPlanError::UnresolvedTarget {
             excitation_id: load.excitation_id.0.clone(),
             reason: other.to_string(),

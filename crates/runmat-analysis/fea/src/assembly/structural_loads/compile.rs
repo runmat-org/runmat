@@ -81,7 +81,7 @@ pub(crate) fn compile_solid(
             .map_err(|error| solid_load_error(load, error))?;
             Ok(ProjectedLoad {
                 evidence: require_evidence(load, projection.evidence)?,
-                direct_rotational_moment_count: 0,
+                direct_rotational_moment_count: projection.direct_rotational_moment_count,
                 moment_projection: projection.moment_projection,
             })
         },
@@ -284,7 +284,7 @@ where
                 Ok(ProjectedLoad {
                     evidence: require_evidence(load, projection.evidence)
                         .map_err(MixedLoadCapacityError::Plan)?,
-                    direct_rotational_moment_count: 0,
+                    direct_rotational_moment_count: projection.direct_rotational_moment_count,
                     moment_projection: projection.moment_projection,
                 })
             }

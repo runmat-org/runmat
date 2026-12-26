@@ -24,7 +24,7 @@ family currently admitted by the native whole-study executor. The direct form
 | Kind | Quantity and typical target | Projection invariant |
 | --- | --- | --- |
 | `force` | Resultant force; compatible point/edge/face target | $\sum\mathbf f_i=\mathbf F$ |
-| `moment` | Resultant moment on a compatible target | resultant moment |
+| `moment` | Resultant moment on a face, or on a vertex or edge of a beam or shell | resultant moment |
 | `traction` | Force per area on faces | traction intensity |
 | `pressure` | Normal pressure on faces | scalar pressure intensity |
 | `body_force` | Force per volume on a solid region, or an explicit whole-model excitation | body-force density |
