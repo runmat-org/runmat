@@ -17,10 +17,17 @@ mod entrypoints;
 mod registration;
 mod constructor;
 mod polygon;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use polygon::{
+    __runmat_wasm_register_builtin_polygon_area_builtin,
+    __runmat_wasm_register_builtin_polyshape_builtin,
+};
 pub use polygon::{polygon_area_builtin, polyshape_builtin};
 mod planar;
 pub use planar::*;
 mod voronoi;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use voronoi::__runmat_wasm_register_builtin_voronoi_builtin;
 pub use voronoi::voronoi_builtin;
 mod queries;
 mod coordinates;
