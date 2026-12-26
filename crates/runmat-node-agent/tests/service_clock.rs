@@ -38,6 +38,9 @@ const TAKEN_BACK: u8 = 8;
 /// The run is active and its cancellation was requested.
 const CANCELLED: u8 = 200;
 
+/// The allocation that a node gives back, and the reason in the header.
+type ReleaseRequest = (String, Option<String>);
+
 struct Control {
     state: AtomicU8,
     after_launch: u8,
@@ -47,7 +50,7 @@ struct Control {
     wall: Duration,
     released: std::sync::Mutex<Vec<String>>,
     /// The releases as a server reads them: the allocation, and the reason in the header.
-    release_requests: Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>,
+    release_requests: Arc<std::sync::Mutex<Vec<ReleaseRequest>>>,
     accepted: std::sync::Mutex<Vec<String>>,
     refuses_evidence: std::sync::atomic::AtomicBool,
     unanswered: std::sync::Mutex<Vec<Instant>>,
@@ -316,13 +319,13 @@ impl Control {
     }
 
     /// The releases that a server has read so far, each with the reason in its header.
-    fn release_requests(&self) -> Vec<(String, Option<String>)> {
+    fn release_requests(&self) -> Vec<ReleaseRequest> {
         self.release_requests.lock().unwrap().clone()
     }
 }
 
 /// A release with this reason in the header, or without the header.
-fn request(lease: &str, reason: Option<&str>) -> (String, Option<String>) {
+fn request(lease: &str, reason: Option<&str>) -> ReleaseRequest {
     (lease.into(), reason.map(Into::into))
 }
 
