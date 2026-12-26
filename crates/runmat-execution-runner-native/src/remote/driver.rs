@@ -18,6 +18,7 @@ use runmat_execution_transport_native::identity::EndpointIdentityMaterial;
 use super::checkpoint::{RemoteDriverCheckpoint, RemoteDriverCheckpointPhase};
 use super::config::RemoteDriverConfig;
 use super::crypto::{ciphertext_digest, open_object, seal_object};
+use crate::limit_text::CLUSTER_TIME;
 use crate::{NativeExecutionError, NativeExecutionResult};
 
 pub(super) mod lease;
@@ -27,8 +28,6 @@ pub(super) use program::AdmittedRemoteProgram;
 pub(super) mod local_graph;
 
 const MEDIA_TYPE: &str = "application/vnd.runmat.execution+ciphertext";
-/// A host recognizes these words and adds the length of the cluster time and its own setting.
-const CLUSTER_TIME_OVER: &str = "the run reached the end of its cluster time";
 /// The driver of a pool waits for this report, so it stays short.
 const USAGE_TIMEOUT: Duration = Duration::from_secs(5);
 /// The server closes the run when the node agent releases it, should this report not arrive.
@@ -554,14 +553,14 @@ async fn end_with_cluster_time(
             run_key,
             DriverArtifactKind::Diagnostic,
             EncryptionPurpose::DetailedEvent,
-            CLUSTER_TIME_OVER.as_bytes(),
+            CLUSTER_TIME.as_bytes(),
             None,
         ),
     )
     .await;
     // The reason code alone also says why the run ended.
     let text = text.ok().and_then(Result::ok);
-    eprintln!("{CLUSTER_TIME_OVER}");
+    eprintln!("{CLUSTER_TIME}");
     transition(
         control,
         config,

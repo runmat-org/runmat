@@ -108,7 +108,6 @@ pub struct RemotePoolDriver {
     /// Workers this process has admitted. A replacement process starts empty,
     /// so it may admit a worker that its checkpoint records as lost.
     admitted_workers: Mutex<HashSet<runmat_execution::identity::WorkerId>>,
-    /// Workers whose failed admission has been reported.
     /// The last fault of each worker that hasn't joined; the newest is at the end.
     admission_faults: Mutex<Vec<(runmat_execution::identity::WorkerId, String)>>,
     next_route_generation: AtomicU64,

@@ -51,7 +51,8 @@ pub(crate) fn task(limit: Duration) -> String {
     )
 }
 
-const CLUSTER_TIME: &str = "the run reached the end of its cluster time";
+/// A host recognizes these words and adds the length of the cluster time and its own setting.
+pub(crate) const CLUSTER_TIME: &str = "the run reached the end of its cluster time";
 
 pub(crate) fn cluster_time() -> String {
     CLUSTER_TIME.into()
