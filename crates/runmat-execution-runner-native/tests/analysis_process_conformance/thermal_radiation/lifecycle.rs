@@ -28,6 +28,9 @@ pub(super) async fn run(
     balance.criterion_id = "physical-heat-balance".into();
     balance.evidence = RequiredAccuracyEvidence::ConservationBalance;
     step.accuracy.criteria.push(balance);
+    // Nothing here proves the spatial criterion. A plan refuses such a result unless it asks for
+    // it to be published as indeterminate, which is what this study checks.
+    step.accuracy.unavailable_evidence = UnavailableEvidencePolicy::MarkIndeterminate;
     step.accuracy.criteria.push(AccuracyCriterion {
         criterion_id: "mandatory-spatial".into(),
         target: AccuracyTarget::NumericalResult,
@@ -141,7 +144,7 @@ pub(super) async fn run(
     .unwrap();
     assert_eq!(
         gate.decision,
-        runmat_analysis_fea::results::accuracy::PublicationDecision::Block
+        runmat_analysis_fea::results::accuracy::PublicationDecision::Allow
     );
     cold
 }

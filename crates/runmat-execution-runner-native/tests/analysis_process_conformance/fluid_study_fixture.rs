@@ -45,18 +45,18 @@ pub(super) async fn cold_fixture(
             .collect(),
         activation: ExcitationCaseActivation::Always,
     }];
-    // Independent matrix evidence does not become an arbitrary authored spatial certificate.
-    model.sequence.steps[0]
-        .accuracy
-        .criteria
-        .push(AccuracyCriterion {
-            criterion_id: "mandatory-spatial".into(),
-            target: AccuracyTarget::NumericalResult,
-            contribution: ErrorContributionKind::SpatialDiscretization,
-            evidence: RequiredAccuracyEvidence::ConvergenceStudy,
-            tolerance: AccuracyTolerance::Relative(0.35),
-            mandatory: true,
-        });
+    // Independent matrix evidence does not become an arbitrary authored spatial certificate. The
+    // plan asks for such a result to be published as indeterminate; by default it is refused.
+    let accuracy = &mut model.sequence.steps[0].accuracy;
+    accuracy.unavailable_evidence = UnavailableEvidencePolicy::MarkIndeterminate;
+    accuracy.criteria.push(AccuracyCriterion {
+        criterion_id: "mandatory-spatial".into(),
+        target: AccuracyTarget::NumericalResult,
+        contribution: ErrorContributionKind::SpatialDiscretization,
+        evidence: RequiredAccuracyEvidence::ConvergenceStudy,
+        tolerance: AccuracyTolerance::Relative(0.35),
+        mandatory: true,
+    });
     let ceiling = model.sequence.steps[0]
         .accuracy
         .resources
@@ -187,7 +187,25 @@ pub(super) async fn cold_fixture(
     assert_eq!(cold.accuracy, done.accuracy);
     assert_eq!(cold.publication, done.publication);
     assert_eq!(cold.states, done.states);
-    assert_eq!(cold.fields.manifest.fields.len(), 3);
+    let mut stored: Vec<_> = cold
+        .fields
+        .manifest
+        .fields
+        .iter()
+        .map(|entry| entry.definition.field_id())
+        .collect();
+    stored.sort_unstable();
+    assert_eq!(
+        stored,
+        [
+            "cfd.face_pressure",
+            "cfd.pressure",
+            "cfd.velocity",
+            "cfd.volume_flux",
+            "cfd.vorticity",
+            "cfd.wall_shear_stress",
+        ]
+    );
     assert_eq!(cold.product.workload().policy, planned_policy);
     let request = cold
         .result
@@ -243,7 +261,7 @@ pub(super) async fn cold_fixture(
     .unwrap();
     assert_eq!(
         gate.decision,
-        runmat_analysis_fea::results::accuracy::PublicationDecision::Block
+        runmat_analysis_fea::results::accuracy::PublicationDecision::Allow
     );
 
     cold.result
