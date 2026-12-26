@@ -189,14 +189,7 @@ pub(super) fn resolve_field_target(
                     ExpectedTopology::MeshElement | ExpectedTopology::Cell,
                     FieldLocation::Element | FieldLocation::Cell,
                 ) => {
-                    if region.expected_topology == ExpectedTopology::Cell
-                        && topology.finite_volume.is_none()
-                    {
-                        return Err(target_error(
-                            spec,
-                            "Cell selection requires exact finite-volume topology",
-                        ));
-                    }
+                    require_cells(region, topology, spec)?;
                     let indices = matching_elements(
                         region,
                         field_domain,

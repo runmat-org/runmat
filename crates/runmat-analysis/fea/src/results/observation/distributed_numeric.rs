@@ -132,7 +132,7 @@ fn required_entities(
                 }
                 nodes.into_iter().collect()
             }
-            FieldLocation::Element => element_indices.clone(),
+            FieldLocation::Element | FieldLocation::Cell => element_indices.clone(),
             _ => {
                 return Err(ObservationError::Unsupported(
                     "volume observation field location is unsupported",
@@ -583,7 +583,8 @@ pub(super) fn weighted_volume_contribution(
                     return Err(error);
                 }
             }
-            FieldLocation::Element => {
+            // One value per element or cell, constant over its volume.
+            FieldLocation::Element | FieldLocation::Cell => {
                 let value = field
                     .value(element_index)
                     .ok_or(ObservationError::Identity(

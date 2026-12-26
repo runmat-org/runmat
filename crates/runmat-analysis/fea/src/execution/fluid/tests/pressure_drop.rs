@@ -4,7 +4,9 @@
 use super::*;
 use crate::results::{
     field::RecoveredFieldCatalog,
-    observation::{evaluate_observations, resolve_observation_plan, ObservationLimits},
+    observation::{
+        evaluate_observations, resolve_observation_plan, ObservationLimits, ObservationResult,
+    },
 };
 use runmat_meshing_core::{PersistentEntityId, PersistentEntityKind};
 
@@ -204,11 +206,19 @@ fn pipe(lateral: usize, axial: usize) -> Ported {
 
 /// The observed drop, the discrete mean inlet speed and the inlet area.
 fn pressure_drop((workload, mesh, mean_speed, area): Ported) -> (f64, f64, f64) {
-    let result = workload.execute(&mesh).unwrap();
-    let source = workload.prepare(&mesh).unwrap();
-    let request = result.native_field_request(&workload, &mesh).unwrap();
+    let observed = observed(&workload, &mesh);
+    let drop = observed[0].field.as_host_f64().unwrap()[0];
+    assert_eq!(observed[0].quantity, ObservationQuantity::FluidPressure);
+    (drop, mean_speed, area)
+}
+
+/// Solves the flow and evaluates the outputs of its step.
+fn observed(workload: &FluidSteadyWorkload, mesh: &SolverMeshArtifact) -> Vec<ObservationResult> {
+    let result = workload.execute(mesh).unwrap();
+    let source = workload.prepare(mesh).unwrap();
+    let request = result.native_field_request(workload, mesh).unwrap();
     let artifact = result
-        .recover_native_fields(&workload, &mesh, &request)
+        .recover_native_fields(workload, mesh, &request)
         .unwrap();
     let definitions = artifact
         .fields()
@@ -228,10 +238,7 @@ fn pressure_drop((workload, mesh, mean_speed, area): Ported) -> (f64, f64, f64) 
         ObservationLimits::default(),
     )
     .unwrap();
-    let observed = evaluate_observations(&plan, &source.source, &catalog).unwrap();
-    let drop = observed[0].field.as_host_f64().unwrap()[0];
-    assert_eq!(observed[0].quantity, ObservationQuantity::FluidPressure);
-    (drop, mean_speed, area)
+    evaluate_observations(&plan, &source.source, &catalog).unwrap()
 }
 
 // witness: FEA-FLUID-OUTPUTS-001/pressure_drop_and_flow_rate @ incompressible_laminar_steady/tet4/numerical_kernel;
@@ -272,4 +279,81 @@ fn pressure_drop_of_a_tetrahedral_pipe_is_hagen_poiseuille() {
     }
     assert!(errors[1] < errors[0], "no refinement gain: {errors:?}");
     assert!(errors[1] < 0.05, "relative error {:?}", errors[1]);
+}
+
+/// Outputs of the plane channel over its whole body, the unit cube, declared as cells. With the
+/// parabola u = 6 Ū y (1 − y) and a pressure that falls linearly to 0 at the outlet: the mean speed
+/// is 2/3 of the peak 1.5 Ū, the rms speed is √(6/5) Ū, the integral of the speed is Ū, and the
+/// mean pressure is half the drop, 6 µ Ū.
+#[test]
+fn cell_fields_of_plane_poiseuille_flow_are_reduced_over_the_body() {
+    let mut errors: Vec<[f64; 4]> = Vec::new();
+    for n in [3, 6] {
+        let (mut workload, mesh, mean_speed, _) = channel(n);
+        let projection = workload.prepare(&mesh).unwrap().source;
+        let entities = projection
+            .elements
+            .iter()
+            .map(|element| element.region_id.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut body = RegionTarget::volume("channel");
+        body.bind_resolved_entities(entities.into_iter().collect())
+            .unwrap();
+        let mut cells = body.clone();
+        cells.expected_topology = ExpectedTopology::Cell;
+        let observations = &mut workload.model.sequence.steps[0].observations;
+        let Some(ObservationRequest::Reduction(template)) = observations.pop() else {
+            unreachable!()
+        };
+        for (target, quantity, spatial) in [
+            (
+                &cells,
+                ObservationQuantity::FluidVelocity,
+                SpatialReduction::Average,
+            ),
+            (
+                &cells,
+                ObservationQuantity::FluidVelocity,
+                SpatialReduction::RootMeanSquare,
+            ),
+            (
+                &body,
+                ObservationQuantity::FluidVelocity,
+                SpatialReduction::Integral,
+            ),
+            (
+                &cells,
+                ObservationQuantity::FluidPressure,
+                SpatialReduction::Average,
+            ),
+        ] {
+            let mut spec = template.clone();
+            spec.observation_id = ObservationId(format!("output_{}", observations.len()));
+            spec.quantity = quantity;
+            if quantity == ObservationQuantity::FluidVelocity {
+                spec.value_shape = ObservationValueShape::Vector3;
+                spec.component = ObservationComponent::X;
+            }
+            spec.target = ObservationTarget::Spatial(ExcitationTarget::Region(target.clone()));
+            spec.source_location = FieldLocation::Cell;
+            spec.reduction.as_mut().unwrap().spatial = spatial;
+            observations.push(ObservationRequest::Reduction(spec));
+        }
+        let values = observed(&workload, &mesh)
+            .iter()
+            .map(|result| result.field.as_host_f64().unwrap()[0])
+            .collect::<Vec<_>>();
+        let references = [1.0, 1.2_f64.sqrt(), 1.0, 6.0].map(|value| value * mean_speed);
+        errors.push(std::array::from_fn(|k| {
+            (values[k] - references[k]).abs() / references[k]
+        }));
+        eprintln!("n={n}: {values:?}, by hand {references:?}");
+    }
+    for k in 0..4 {
+        assert!(errors[1][k] < 0.05, "output {k}: {errors:?}");
+        assert!(
+            errors[1][k] <= errors[0][k].max(1e-9),
+            "output {k}: {errors:?}"
+        );
+    }
 }

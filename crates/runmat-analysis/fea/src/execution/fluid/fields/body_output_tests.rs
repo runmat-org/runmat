@@ -184,18 +184,12 @@ fn assert_each_body_reads_its_own_values(
         }
         ObservationRequest::Reduction(spec)
     };
-    // Reductions read element fields; a cell field is given over a body as it is.
-    let reductions = if field.location() == FieldLocation::Cell {
-        vec![None]
-    } else {
-        [
-            None,
-            Some(SpatialReduction::Minimum),
-            Some(SpatialReduction::Average),
-            Some(SpatialReduction::Maximum),
-        ]
-        .to_vec()
-    };
+    let reductions = [
+        None,
+        Some(SpatialReduction::Minimum),
+        Some(SpatialReduction::Average),
+        Some(SpatialReduction::Maximum),
+    ];
     let mut expected = Vec::new();
     let mut step = ProcedureStep::coupled("operating_point", family, AnalysisProcedure::Static);
     for (body, value) in &bodies {

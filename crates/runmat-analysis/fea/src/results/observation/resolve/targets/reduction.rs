@@ -111,7 +111,11 @@ pub(super) fn resolve_reduction_target(
         ),
         ObservationTarget::Spatial(ExcitationTarget::Region(region)) => {
             match (region.entity_dimension, region.expected_topology) {
-                (EntityDimension::Volume, ExpectedTopology::MeshElement) => {
+                (
+                    EntityDimension::Volume,
+                    ExpectedTopology::MeshElement | ExpectedTopology::Cell,
+                ) => {
+                    require_cells(region, topology, spec)?;
                     let indices = matching_elements(
                         region,
                         RecoveredFieldEntityDomain::VolumeElements,

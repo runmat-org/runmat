@@ -129,6 +129,21 @@ pub(super) fn matching_elements<'a>(
     }))
 }
 
+/// A region of cells exists in a finite-volume study alone.
+pub(super) fn require_cells(
+    region: &runmat_analysis_core::RegionTarget,
+    topology: &ObservationTopology,
+    spec: &ObservationSpec,
+) -> Result<(), ObservationError> {
+    if region.expected_topology == ExpectedTopology::Cell && topology.finite_volume.is_none() {
+        return Err(target_error(
+            spec,
+            "Cell selection requires exact finite-volume topology",
+        ));
+    }
+    Ok(())
+}
+
 /// Exact native selections may not silently degrade to a surviving subset.
 pub(super) fn validate_exact_coverage<'a>(
     target: &runmat_analysis_core::RegionTarget,
