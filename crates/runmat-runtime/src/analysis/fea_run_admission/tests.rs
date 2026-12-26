@@ -532,7 +532,7 @@ fn inherited_generation_cancel_wakes_pending_work_and_settles_cancelled() {
 }
 
 #[test]
-fn settlement_failure_preserves_original_typed_solver_error_but_refuses_success() {
+fn settlement_failure_keeps_the_typed_solver_error_and_a_finished_result() {
     use crate::operations::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct FailingHost(Arc<AtomicUsize>);
@@ -591,7 +591,7 @@ fn settlement_failure_preserves_original_typed_solver_error_but_refuses_success(
     let secondary: OperationErrorEnvelope =
         serde_json::from_str(&error.context["fea_lease_error"]).unwrap();
     assert_eq!(secondary.error_code, "RM.FEA.ServerUnreachable");
-    let refused = host
+    let finished = host
         .run_sync(|| {
             crate::analysis::fea_run_admission::entrypoints::run(
                 FeaRunKind::Solve,
@@ -602,8 +602,8 @@ fn settlement_failure_preserves_original_typed_solver_error_but_refuses_success(
                 || Ok(7),
             )
         })
-        .unwrap_err();
-    assert_eq!(refused.error_code, "RM.FEA.ServerUnreachable");
+        .unwrap();
+    assert_eq!(finished, 7);
     assert_eq!(count.load(Ordering::SeqCst), 2);
 }
 
@@ -703,4 +703,82 @@ fn lease_expiry_cancels_only_its_run_before_first_heartbeat() {
         .is_err());
     assert!(scope.settle(FeaRunOutcome::Completed).is_err());
     assert_eq!(events.lock().unwrap().settled.len(), 1);
+}
+
+#[test]
+fn a_refusal_before_the_solve_stops_the_run() {
+    struct RefusingHost;
+    impl FeaRunAdmission for RefusingHost {
+        fn admit(&self, _: &FeaRunRequest) -> Result<Box<dyn FeaRunPermit>, FeaRunDenied> {
+            Err(FeaRunDenied::OrganizationForbidden)
+        }
+    }
+    let host =
+        crate::analysis::fea_run_admission::FeaRunAdmissionContext::new(Arc::new(RefusingHost));
+    let context = crate::operations::OperationContext::new(None, None);
+    let mut solved = false;
+    let refused = host.run_sync(|| {
+        crate::analysis::fea_run_admission::entrypoints::run(
+            FeaRunKind::Solve,
+            runmat_execution::Digest::sha256(b"study"),
+            "solver",
+            "1",
+            &context,
+            || {
+                solved = true;
+                Ok(7)
+            },
+        )
+    });
+    assert_eq!(
+        refused.unwrap_err().error_code,
+        FeaRunDenied::OrganizationForbidden.error_code()
+    );
+    assert!(!solved, "a refused run must not reach the solver");
+}
+
+/// Open work means that a part of the solver still holds a reservation when the result is there.
+#[test]
+fn open_work_closes_the_lease_of_a_finished_run_and_leaves_the_next_run_alone() {
+    let events = Arc::new(Mutex::new(Events::default()));
+    let scope = FeaRunScope::admit_with(request(), &Host(events.clone())).unwrap();
+    let mut counted = scope
+        .state
+        .accounting
+        .ledger()
+        .reserve(UsageCategory::Solve, ops(5))
+        .unwrap();
+    counted.complete(ops(5)).unwrap();
+    drop(counted);
+    let child = scope.control().delegate(ops(3)).unwrap();
+    let capture = crate::console::begin_capture().unwrap();
+    scope.settle(FeaRunOutcome::Completed).unwrap();
+    let console = capture.finish().unwrap();
+    assert_eq!(console.matches(USE_NOT_RECORDED).count(), 1, "{console}");
+    {
+        let events = events.lock().unwrap();
+        assert_eq!(events.settled.len(), 1);
+        assert_eq!(events.settled[0].0, FeaRunOutcome::Completed);
+        assert_eq!(events.settled[0].1.completed_ops.solve, ops(5));
+    }
+    // The next run has its own ledger, also while the old work is still open.
+    let next = FeaRunScope::admit_with(request(), &Host(events.clone())).unwrap();
+    let capture = crate::console::begin_capture().unwrap();
+    next.settle(FeaRunOutcome::Completed).unwrap();
+    assert_eq!(capture.finish().unwrap(), "");
+    drop(child);
+    assert_eq!(events.lock().unwrap().settled.len(), 2);
+}
+
+/// Without a finished result, open work still keeps the lease until its owner is gone.
+#[test]
+fn open_work_of_a_failed_run_is_refused_as_before() {
+    let events = Arc::new(Mutex::new(Events::default()));
+    let scope = FeaRunScope::admit_with(request(), &Host(events.clone())).unwrap();
+    let child = scope.control().delegate(ops(3)).unwrap();
+    assert_eq!(
+        scope.settle(FeaRunOutcome::Failed),
+        Err(FeaRunDenied::Accounting(LedgerError::OutstandingWork))
+    );
+    drop(child);
 }

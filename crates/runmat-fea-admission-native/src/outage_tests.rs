@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
+mod finished_result;
+
 enum Step {
     /// Answer one request as the lease server would.
     Serve,

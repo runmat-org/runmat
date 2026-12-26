@@ -4,9 +4,12 @@ use super::{
 };
 use runmat_execution::cancellation::{CancellationSource, CancellationToken};
 use runmat_execution::resource::ResourceUsage;
-use runmat_simulation_usage::{OperationCount, UsageContext, UsageLedger};
+use runmat_simulation_usage::{LedgerError, OperationCount, UsageContext, UsageLedger};
 use std::sync::{Arc, Mutex};
 mod accounting;
+
+/// What a person reads when a finished run is saved without a record of its use.
+const USE_NOT_RECORDED: &str = "The result is saved. Its use couldn't be recorded with the server.";
 
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "heartbeat.rs"]
@@ -230,6 +233,11 @@ impl RunState {
             .as_ref()
             .map_or(own.clone(), |parent| parent.or(&own))
     }
+    /// End the run and hand its usage to the lease owner.
+    ///
+    /// A finished result is always kept. If its use can't be recorded, the run still succeeds and
+    /// says so on its console. Simulation isn't metered on any plan, so the record only counts
+    /// use. If a metered plan ever comes back, look at this rule again.
     fn settle(&self, outcome: FeaRunOutcome) -> Result<(), FeaRunDenied> {
         // End only this lease's descendant generation before waiting for any
         // in-flight host transport or handing final usage to its owner.
@@ -238,9 +246,17 @@ impl RunState {
         #[cfg(not(target_arch = "wasm32"))]
         self.heartbeat.stop();
         let checked = self.check();
+        let finished = checked.is_ok() && outcome == FeaRunOutcome::Completed;
         // Outstanding numerical/child owners must retire before final usage
-        // can be certified. A failed close retains the original permit/grant.
-        let completed_ops = self.accounting.ledger().finish()?;
+        // can be certified. A failed close retains the original permit/grant,
+        // except for a finished run: it settles with the work counted so far,
+        // so its lease doesn't stay open.
+        let ledger = self.accounting.ledger();
+        let (completed_ops, certified) = match ledger.finish() {
+            Ok(completed) => (completed, true),
+            Err(LedgerError::OutstandingWork) if finished => (ledger.snapshot()?.completed, false),
+            Err(cause) => return Err(cause.into()),
+        };
         let outcome = if checked.is_err() && outcome == FeaRunOutcome::Completed {
             FeaRunOutcome::Failed
         } else {
@@ -253,7 +269,30 @@ impl RunState {
             resources: self.resource_usage(),
         };
         let settled = permit.map_or(Ok(()), |permit| permit.settle(outcome, &usage));
+        if finished {
+            // A local run has no record on a server that open work could leave incomplete.
+            let incomplete = !certified && self.request.site == super::FeaRunSite::Dispatched;
+            if settled.is_err() || incomplete {
+                report_unrecorded_use(settled.err());
+            }
+            return Ok(());
+        }
         checked.and(settled)
+    }
+}
+/// Tell the person that a saved result has no complete record of its use. This isn't a language
+/// warning: a script that turns warnings into errors must not lose the result here.
+fn report_unrecorded_use(denied: Option<FeaRunDenied>) {
+    let cause = denied.map_or_else(
+        || LedgerError::OutstandingWork.to_string(),
+        |denied| format!("{}: {denied}", denied.error_code()),
+    );
+    tracing::warn!(%cause, "the use of a finished simulation was not recorded");
+    if let Err(error) = crate::console::record_console_line(
+        crate::console::ConsoleStream::Stderr,
+        format!("Warning: {USE_NOT_RECORDED}"),
+    ) {
+        tracing::warn!(%error, "the notice about the unrecorded use was not shown");
     }
 }
 fn allocated_usage(millicores: u64, wall_millis: u64) -> ResourceUsage {
