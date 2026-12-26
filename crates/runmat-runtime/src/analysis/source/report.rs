@@ -67,10 +67,8 @@ impl CheckedFeaSource {
     /// is taken and never changes the revision.
     /// The measured preview of a geometry stays out as well: a release may measure it differently,
     /// and the digests of the file and its topology identify the geometry. Mesh sizes that a check
-    /// takes from the measured extent are part of the program.
-    /// The digest of every checked fact. `program.evaluated_signals` is derived from the program,
-    /// so it is set aside while the digest is taken and never changes the revision. Neither does the
-    /// notice about a geometry file's missing closing line, which is not about the study.
+    /// takes from the measured extent are part of the program. The notice about a geometry file's
+    /// missing closing line isn't about the study and stays out too.
     pub(super) fn checked_revision(
         &self,
         program: &mut FeaSemanticProgram,
