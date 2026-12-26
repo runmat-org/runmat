@@ -140,7 +140,7 @@ pub(in crate::analysis) fn over_budget_message(required: u64, maximum: u64, fact
 }
 
 /// Bytes as decimal megabytes or gigabytes with one decimal place.
-fn byte_text(bytes: u64) -> String {
+pub(in crate::analysis) fn byte_text(bytes: u64) -> String {
     const MB: f64 = 1e6;
     const GB: f64 = 1e9;
     let value = bytes as f64;

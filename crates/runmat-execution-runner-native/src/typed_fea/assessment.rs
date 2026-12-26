@@ -294,7 +294,6 @@ pub async fn reassess_saved_locally(
     manifest_path: &std::path::Path,
     study: &runmat_analysis_core::AuthoredStudy,
     limits: runmat_runtime::analysis::assessment::AssessmentEvaluationLimits,
-    maximum_manifest_bytes: u64,
 ) -> Result<runmat_runtime::analysis::assessment::PublishedStudyReassessment, String> {
     runmat_runtime::analysis::storage::with_artifact_access_async(true, |scope| async move {
         let publication = scope
@@ -304,7 +303,6 @@ pub async fn reassess_saved_locally(
                     manifest_path,
                     study,
                     limits,
-                    maximum_manifest_bytes,
                     runmat_runtime::interrupt::is_cancelled,
                 )
             })

@@ -122,7 +122,6 @@ pub async fn reassess(
         &result_manifest,
         &study.study,
         runmat_runtime::analysis::assessment::AssessmentEvaluationLimits::default(),
-        super::SAVED_PUBLICATION_MANIFEST_MAX_BYTES,
     )
     .await
     .map_err(anyhow::Error::msg)?;

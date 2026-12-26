@@ -109,11 +109,12 @@ pub use reassessment::{
 #[cfg(test)]
 use reassessment::{publish_study_reassessment, validate_reassessment_outputs};
 
+/// Counts one evaluation accepts. The bytes it may read are not a setting: they follow the memory
+/// this process may use, as saving a study's results does.
 #[derive(Debug, Clone, Copy)]
 pub struct AssessmentEvaluationLimits {
     pub maximum_assessments: usize,
     pub maximum_runs: usize,
-    pub maximum_run_artifact_bytes: u64,
 }
 
 impl Default for AssessmentEvaluationLimits {
@@ -121,7 +122,6 @@ impl Default for AssessmentEvaluationLimits {
         Self {
             maximum_assessments: 4096,
             maximum_runs: 4096,
-            maximum_run_artifact_bytes: 64 * 1024 * 1024,
         }
     }
 }
@@ -136,8 +136,37 @@ pub enum AssessmentEvaluationError {
     InvalidEvidence(String),
     #[error("assessment evaluation was cancelled")]
     Cancelled,
-    #[error("assessment evaluation exceeds the configured resource limit")]
+    #[error("the study has {count} assessments; one evaluation accepts {maximum}")]
+    TooManyAssessments { count: usize, maximum: usize },
+    #[error("the assessments read more than {maximum} runs, the most one evaluation accepts")]
+    TooManyRuns { maximum: usize },
+    #[error(transparent)]
+    SavedFileTooLarge(#[from] storage::SavedFileTooLarge),
+    #[error("evaluating the assessments needs more memory than RunMat may use for them")]
     ResourceLimit,
+}
+
+impl AssessmentEvaluationError {
+    /// Whether the evaluation stopped at a capacity limit, not at invalid criteria or evidence.
+    pub(in crate::analysis) fn is_capacity(&self) -> bool {
+        matches!(
+            self,
+            Self::TooManyAssessments { .. }
+                | Self::TooManyRuns { .. }
+                | Self::SavedFileTooLarge(_)
+                | Self::ResourceLimit
+        )
+    }
+}
+
+impl From<storage::AssessmentStoreError> for AssessmentEvaluationError {
+    fn from(error: storage::AssessmentStoreError) -> Self {
+        match error {
+            storage::AssessmentStoreError::ResourceLimit => Self::ResourceLimit,
+            storage::AssessmentStoreError::SavedFileTooLarge(file) => Self::SavedFileTooLarge(file),
+            storage::AssessmentStoreError::Invalid(message) => Self::InvalidEvidence(message),
+        }
+    }
 }
 
 /// Evaluate only the authored outputs belonging to this checked study and publication.
@@ -193,7 +222,7 @@ mod workspace;
 
 pub(in crate::analysis) trait ScalarEvidenceSource {
     /// Prepared publication supplies a captured cumulative host allowance. Standalone
-    /// reassessment retains its existing explicit artifact/count limits.
+    /// reassessment reads each saved file within the memory this process may use.
     fn workspace_limit(&self) -> Result<Option<u64>, storage::AssessmentStoreError> {
         Ok(None)
     }
@@ -297,7 +326,10 @@ pub(in crate::analysis) fn evaluate_with_source(
         return Err(Error::Cancelled);
     }
     if assessments.len() > limits.maximum_assessments {
-        return Err(Error::ResourceLimit);
+        return Err(Error::TooManyAssessments {
+            count: assessments.len(),
+            maximum: limits.maximum_assessments,
+        });
     }
     let study_definition = compiled
         .definition_digest()
@@ -354,25 +386,20 @@ pub(in crate::analysis) fn evaluate_with_source(
             if !metadata_by_run.contains_key(step.run_id.as_str())
                 && metadata_by_run.len() >= limits.maximum_runs
             {
-                return Err(Error::ResourceLimit);
+                return Err(Error::TooManyRuns {
+                    maximum: limits.maximum_runs,
+                });
             }
             let retained_workspace =
                 workspace.admit(&(&output_types, &observations, &metadata_by_run, &reports))?;
             if !metadata_by_run.contains_key(step.run_id.as_str()) {
                 // The original store authenticates this projection; cumulative admission
                 // occurs before its copy and before joining the existing cache.
-                let loaded = source
-                    .load_scalar_evidence(
-                        &step.run_id,
-                        workspace.run_artifact_bytes(limits.maximum_run_artifact_bytes),
-                        retained_workspace,
-                    )
-                    .map_err(|error| match error {
-                        storage::AssessmentStoreError::ResourceLimit => Error::ResourceLimit,
-                        storage::AssessmentStoreError::Invalid(message) => {
-                            Error::InvalidEvidence(message)
-                        }
-                    })?;
+                let loaded = source.load_scalar_evidence(
+                    &step.run_id,
+                    workspace.run_artifact_bytes()?,
+                    retained_workspace,
+                )?;
                 metadata_by_run.insert(step.run_id.as_str(), loaded);
             }
             let metadata = &metadata_by_run[step.run_id.as_str()];
@@ -583,12 +610,7 @@ fn assess_per_mode(
         .ok_or_else(|| Error::InvalidCriteria("per-mode output has no field quantity".into()))?;
     let dimension = runmat_analysis_core::assessment_output_descriptor(output)
         .ok_or_else(|| Error::InvalidCriteria("output has no scalar physical dimension".into()))?;
-    let Some(modes) = source
-        .load_mode_values(&step.run_id, quantity, MAXIMUM_ASSESSED_MODES)
-        .map_err(|error| match error {
-            storage::AssessmentStoreError::ResourceLimit => Error::ResourceLimit,
-            storage::AssessmentStoreError::Invalid(message) => Error::InvalidEvidence(message),
-        })?
+    let Some(modes) = source.load_mode_values(&step.run_id, quantity, MAXIMUM_ASSESSED_MODES)?
     else {
         return Ok(None);
     };

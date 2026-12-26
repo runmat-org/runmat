@@ -319,11 +319,13 @@ fn reassessment_rejects_wrong_dimensions_and_honors_limits_and_cancellation() {
             AssessmentEvaluationLimits {
                 maximum_assessments: 0,
                 maximum_runs: 1,
-                ..AssessmentEvaluationLimits::default()
             },
             || false
         ),
-        Err(AssessmentEvaluationError::ResourceLimit)
+        Err(AssessmentEvaluationError::TooManyAssessments {
+            count: 1,
+            maximum: 0
+        })
     ));
     assert!(matches!(
         reassess_study_results_with_limits(

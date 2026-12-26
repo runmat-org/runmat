@@ -27,10 +27,6 @@ pub(crate) mod source;
 
 pub use command::{plan, reassess, render_snapshot, snapshot, verify_snapshot, SnapshotRequest};
 
-/// Largest saved study publication manifest that reassessment and snapshot rendering read. A
-/// manifest grows with the mesh: the 241,984-tetrahedron battery-module study writes 20.5 MB.
-const SAVED_PUBLICATION_MANIFEST_MAX_BYTES: u64 = 64 * 1024 * 1024;
-
 #[derive(Debug)]
 pub(crate) struct NativeAnalysisService {
     compatibility_mode: runmat_core::CompatMode,
@@ -140,27 +136,55 @@ fn run_document_through_cli(
             path.display()
         )));
     }
+    read_printed_study(path, &output.stdout).map_err(failure)
+}
+
+/// The study that a finished `runmat run <path> --json` printed, read back from its saved
+/// publication. The study is solved and saved by then, so an error names its last run.
+fn read_printed_study(
+    path: &std::path::Path,
+    printed: &[u8],
+) -> Result<AnalysisStudyRunData, String> {
     #[derive(serde::Deserialize)]
     struct PrintedStudy {
         study_definition_digest: String,
         result_manifest_artifact_path: String,
+        steps: Vec<PrintedStep>,
     }
-    let printed: PrintedStudy = serde_json::from_slice(&output.stdout).map_err(|error| {
-        failure(format!(
+    #[derive(serde::Deserialize)]
+    struct PrintedStep {
+        run_id: String,
+    }
+    let printed: PrintedStudy = serde_json::from_slice(printed).map_err(|error| {
+        format!(
             "`runmat run {}` did not print one study result: {error}",
             path.display()
-        ))
+        )
     })?;
-    let definition: runmat_execution::Digest = printed
-        .study_definition_digest
-        .parse()
-        .map_err(|error| failure(format!("invalid study definition digest: {error}")))?;
-    runmat_runtime::analysis::study_result_manifest::read_saved_study_publication(
-        definition,
-        std::path::Path::new(&printed.result_manifest_artifact_path),
-        16 * 1024 * 1024,
-    )
-    .map_err(failure)
+    let read_back = || {
+        let definition: runmat_execution::Digest = printed
+            .study_definition_digest
+            .parse()
+            .map_err(|error| format!("invalid study definition digest: {error}"))?;
+        runmat_runtime::analysis::study_result_manifest::read_saved_study_publication(
+            definition,
+            std::path::Path::new(&printed.result_manifest_artifact_path),
+        )
+    };
+    // One place for every cause: a program always learns where its finished study is.
+    read_back().map_err(|error| {
+        let open = printed.steps.last().map_or_else(String::new, |step| {
+            format!(
+                " To read the saved result, use fea.results(\"{}\").",
+                step.run_id
+            )
+        });
+        format!(
+            "`runmat run {}` solved the study and saved its result, but this program could not \
+             read the study back.{open} Cause: {error}",
+            path.display()
+        )
+    })
 }
 
 fn host_placement_error(
@@ -314,4 +338,33 @@ fn report_operation_error(error: OperationErrorEnvelope) -> anyhow::Error {
         Err(_) => eprintln!("{}: {}", error.error_code, error.message.replace('\n', " ")),
     }
     AlreadyReportedCliError.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_study_that_cannot_be_read_back_is_named_by_its_run() {
+        let digest = runmat_execution::Digest::sha256(b"study").to_string();
+        for (definition, cause) in [
+            (digest.as_str(), "publication"),
+            ("damaged", "invalid study definition digest"),
+        ] {
+            let printed = serde_json::json!({
+                "study_definition_digest": definition,
+                "result_manifest_artifact_path": "absent/manifest.json",
+                "steps": [{ "run_id": "run_first" }, { "run_id": "run_last" }],
+            });
+            let error = read_printed_study(
+                std::path::Path::new("bracket.fea"),
+                printed.to_string().as_bytes(),
+            )
+            .unwrap_err();
+            assert!(error.contains("solved the study and saved its result"));
+            assert!(error.contains("fea.results(\"run_last\")"), "{error}");
+            let (_, stated) = error.split_once("Cause: ").unwrap();
+            assert!(stated.contains(cause), "{error}");
+        }
+    }
 }

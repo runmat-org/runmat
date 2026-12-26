@@ -2,7 +2,7 @@
 use super::*;
 use crate::analysis::storage::AnalysisPublicationError;
 
-fn manifest(
+pub(super) fn manifest(
     publication: &mut PreparedStudyPublication,
     compiled: &runmat_analysis_fea::study::CompiledAnalysisStudy,
 ) -> (

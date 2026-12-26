@@ -202,8 +202,8 @@ pub(in crate::analysis) fn run_evidence_stage(run_id: &str) -> String {
 /// Bound the stream itself as well as its metadata, so a changing file cannot bypass the limit.
 #[derive(Debug, thiserror::Error)]
 pub(in crate::analysis) enum StudyEvidenceReadError {
-    #[error("study evidence exceeds its byte budget")]
-    ResourceLimit,
+    #[error(transparent)]
+    Store(#[from] storage::AssessmentStoreError),
     #[error("invalid study evidence: {0}")]
     Invalid(String),
 }

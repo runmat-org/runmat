@@ -19,7 +19,6 @@ pub fn reassess_saved_study(
     manifest_path: &std::path::Path,
     assessments: &[AuthoredAssessment],
     limits: AssessmentEvaluationLimits,
-    maximum_manifest_bytes: u64,
     is_cancelled: impl Fn() -> bool,
 ) -> Result<PublishedStudyReassessment, AssessmentEvaluationError> {
     prepare_saved_study_reassessment(
@@ -27,7 +26,6 @@ pub fn reassess_saved_study(
         manifest_path,
         assessments,
         limits,
-        maximum_manifest_bytes,
         &is_cancelled,
     )?
     .publish_without_function_execution(is_cancelled)
@@ -38,7 +36,6 @@ pub fn prepare_saved_study_reassessment(
     manifest_path: &std::path::Path,
     assessments: &[AuthoredAssessment],
     limits: AssessmentEvaluationLimits,
-    maximum_manifest_bytes: u64,
     is_cancelled: impl Fn() -> bool,
 ) -> Result<PreparedStudyReassessment, AssessmentEvaluationError> {
     prepare_saved_reassessment(
@@ -46,7 +43,6 @@ pub fn prepare_saved_study_reassessment(
         manifest_path,
         assessments,
         limits,
-        maximum_manifest_bytes,
         is_cancelled,
         None,
         |_| Ok(()),
@@ -61,7 +57,6 @@ pub fn prepare_saved_study_reassessment_for_source(
     manifest_path: &std::path::Path,
     study: &runmat_analysis_core::AuthoredStudy,
     limits: AssessmentEvaluationLimits,
-    maximum_manifest_bytes: u64,
     is_cancelled: impl Fn() -> bool,
 ) -> Result<PreparedStudyReassessment, AssessmentEvaluationError> {
     prepare_saved_reassessment(
@@ -69,7 +64,6 @@ pub fn prepare_saved_study_reassessment_for_source(
         manifest_path,
         &study.assessments,
         limits,
-        maximum_manifest_bytes,
         is_cancelled,
         Some(&study.displays),
         |compiled| validate_reassessment_source(compiled, study),
@@ -141,7 +135,6 @@ fn prepare_saved_reassessment(
     manifest_path: &std::path::Path,
     assessments: &[AuthoredAssessment],
     limits: AssessmentEvaluationLimits,
-    maximum_manifest_bytes: u64,
     is_cancelled: impl Fn() -> bool,
     displays: Option<&[runmat_analysis_core::AuthoredOutputDisplay]>,
     validate_source: impl FnOnce(&CompiledAnalysisStudy) -> Result<(), AssessmentEvaluationError>,
@@ -150,21 +143,21 @@ fn prepare_saved_reassessment(
         return Err(AssessmentEvaluationError::Cancelled);
     }
     if assessments.len() > limits.maximum_assessments {
-        return Err(AssessmentEvaluationError::ResourceLimit);
+        return Err(AssessmentEvaluationError::TooManyAssessments {
+            count: assessments.len(),
+            maximum: limits.maximum_assessments,
+        });
     }
-    let (mut compiled, published) = crate::analysis::study_result_manifest::load_for_reassessment(
-        definition,
-        manifest_path,
-        maximum_manifest_bytes,
-    )
-    .map_err(|error| match error {
-        crate::analysis::structural_study::StudyEvidenceReadError::ResourceLimit => {
-            AssessmentEvaluationError::ResourceLimit
-        }
-        crate::analysis::structural_study::StudyEvidenceReadError::Invalid(message) => {
-            AssessmentEvaluationError::InvalidEvidence(message)
-        }
-    })?;
+    let (mut compiled, published) =
+        crate::analysis::study_result_manifest::load_for_reassessment(definition, manifest_path)
+            .map_err(|error| match error {
+                crate::analysis::structural_study::StudyEvidenceReadError::Store(error) => {
+                    error.into()
+                }
+                crate::analysis::structural_study::StudyEvidenceReadError::Invalid(message) => {
+                    AssessmentEvaluationError::InvalidEvidence(message)
+                }
+            })?;
     validate_source(&compiled)?;
     // The assessment lines read the current source's displays, as its legends do. Displays
     // never enter the study identity the saved evidence is checked against.

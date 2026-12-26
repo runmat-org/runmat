@@ -148,12 +148,16 @@ impl access::FilesystemAccess<'_> {
         else {
             return Ok(None);
         };
-        let Some(bytes) = self.read_bounded_artifact(&path, remaining)? else {
+        let Some((record, record_bytes)) = assessment::read_saved_file(
+            self,
+            SavedContent::RunRecord,
+            &path,
+            remaining,
+            |bytes| self.decode_record(bytes, run_id),
+        )?
+        else {
             return Ok(None);
         };
-        let record = self
-            .decode_record(&bytes, run_id)
-            .map_err(AssessmentStoreError::from)?;
         record
             .admit(run_id, ResultUse::Assess)
             .map_err(AssessmentStoreError::Invalid)?;
@@ -172,7 +176,7 @@ impl access::FilesystemAccess<'_> {
             }
             PersistedAnalysisArtifact::StructuralFrequency(run) => frequency::assessment_evidence(
                 &run,
-                remaining - bytes.len() as u64,
+                remaining - record_bytes,
                 self.remaining_bytes(),
                 |digest, limit| self.read_bounded_artifact(&self.object_path(digest), limit),
             )

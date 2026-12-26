@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
 mod publication_memory;
-pub(super) use publication_memory::over_budget_message;
+pub(super) use publication_memory::{byte_text, over_budget_message};
 pub use publication_memory::{
     clear_publication_memory_authority, install_publication_memory_authority, PublicationMemory,
     PublicationMemoryAuthority,
@@ -33,7 +33,8 @@ pub(super) fn current_fea_runtime_config() -> FeaRuntimeConfig {
         .unwrap_or_default()
 }
 
-/// The memory one whole-study publication may stage, read when a publication starts. Resource
+/// The memory one whole-study publication may stage, read when a publication starts. Reading a
+/// saved study is bounded by the same value, read when the reading starts. Resource
 /// authority cannot silently revert to a default ceiling after lock poisoning.
 pub(super) fn publication_staging_budget() -> Result<u64, String> {
     let cap = fea_runtime_config()

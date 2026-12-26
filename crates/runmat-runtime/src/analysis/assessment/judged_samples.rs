@@ -216,7 +216,7 @@ fn over_times(
             Ok(Some(values)) => values,
             Ok(None) => return Ok(all(&pending, Judged::NotSaved)),
             Err(error) => {
-                let reason = super::workspace::store_error(error).to_string();
+                let reason = Error::from(error).to_string();
                 return Ok(all(&pending, Judged::Unreadable(reason)));
             }
         };

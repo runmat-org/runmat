@@ -46,7 +46,6 @@ fn authenticate(saved: &super::CapturedRun) -> Result<()> {
         runmat_runtime::analysis::study_result_manifest::read_saved_study_publication(
             definition,
             Path::new(manifest),
-            super::super::SAVED_PUBLICATION_MANIFEST_MAX_BYTES,
         )
         .map_err(anyhow::Error::msg)?;
     // The manifest records the publication before the manifest itself is written, so its copy

@@ -1,7 +1,6 @@
 //! Small typed reservations prevent standalone and study writers stealing run identities.
 use super::*;
 
-const LOOKUP_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum RunBinding {
@@ -207,7 +206,8 @@ impl access::FilesystemAccess<'_> {
                 Ok(Some((path, None)))
             }
             Some(RunBinding::Study { publication }) => {
-                let Some(descriptor) = filesystem::descriptor(self, publication, LOOKUP_BYTES)?
+                let Some(descriptor) =
+                    filesystem::descriptor(self, publication, self.remaining_bytes())?
                 else {
                     return Ok(None);
                 };
@@ -347,7 +347,7 @@ impl access::FilesystemAccess<'_> {
         attachment: &observations::ObservationAttachment,
     ) -> Result<(), AnalysisPublicationError> {
         if let Some(RunBinding::Study { publication }) = self.read_binding(run_id)? {
-            let descriptor = filesystem::descriptor(self, publication, LOOKUP_BYTES)?
+            let descriptor = filesystem::descriptor(self, publication, self.remaining_bytes())?
                 .ok_or("publication is not committed")?;
             if descriptor.observations.get(run_id).copied()
                 != Some(canonical_digest(
@@ -416,7 +416,9 @@ impl access::FilesystemAccess<'_> {
         // Resolve each visibility marker once; a commit during discovery cannot expose
         // only the suffix of a group's run inventory.
         for publication in groups {
-            let Some(descriptor) = filesystem::descriptor(self, publication, LOOKUP_BYTES)? else {
+            let Some(descriptor) =
+                filesystem::descriptor(self, publication, self.remaining_bytes())?
+            else {
                 continue;
             };
             let _descriptor_reservation =

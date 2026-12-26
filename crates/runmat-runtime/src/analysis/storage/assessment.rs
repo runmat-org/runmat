@@ -139,9 +139,64 @@ pub(in crate::analysis) fn load_mode_values(
 pub enum AssessmentStoreError {
     #[error("assessment artifact exceeds its byte budget")]
     ResourceLimit,
+    #[error(transparent)]
+    SavedFileTooLarge(#[from] SavedFileTooLarge),
     #[error("invalid assessment artifact: {0}")]
     Invalid(String),
 }
+
+/// A saved file that this process cannot read within the memory it may use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedFileTooLarge {
+    pub content: SavedContent,
+    pub path: std::path::PathBuf,
+    pub file_bytes: u64,
+    /// The least memory that reading the file takes: the file and the values decoded from it.
+    pub needed_bytes: u64,
+    /// The memory the reading was allowed.
+    pub available_bytes: u64,
+}
+
+/// What a saved file holds, and what makes it smaller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavedContent {
+    /// The checked study with the material of every element.
+    StudyRecord,
+    /// One run's metadata, with its mode shapes and state layout.
+    RunRecord,
+}
+impl SavedContent {
+    fn name(self) -> &'static str {
+        match self {
+            Self::StudyRecord => "study record",
+            Self::RunRecord => "run record",
+        }
+    }
+    fn make_smaller(self) -> &'static str {
+        match self {
+            Self::StudyRecord => "a larger element size",
+            Self::RunRecord => "a larger element size or fewer modes",
+        }
+    }
+}
+impl std::fmt::Display for SavedFileTooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::analysis::configuration::byte_text;
+        write!(
+            f,
+            "The saved {} is too large to open here: its file has {}, opening it needs at least \
+             {} of memory, and RunMat may use {} now. The saved result is intact. Open it on a \
+             computer with more memory, or run the study again with {}. File: {}",
+            self.content.name(),
+            byte_text(self.file_bytes),
+            byte_text(self.needed_bytes),
+            byte_text(self.available_bytes),
+            self.content.make_smaller(),
+            self.path.display(),
+        )
+    }
+}
+impl std::error::Error for SavedFileTooLarge {}
 
 struct BoundedSize {
     remaining: u64,
@@ -213,6 +268,55 @@ pub(super) fn read_bounded_artifact(
         return Err(AssessmentStoreError::ResourceLimit);
     }
     Ok(Some(bytes))
+}
+
+/// Read one saved JSON file and decode it with `decode`. Both the file and the values decoded
+/// from it must fit `maximum_bytes` and the memory left to `store`; a file that does not fit is
+/// reported with its size and that allowance.
+pub(super) fn read_saved_file<T>(
+    store: &super::access::FilesystemAccess<'_>,
+    content: SavedContent,
+    path: &Path,
+    maximum_bytes: u64,
+    decode: impl FnOnce(&[u8]) -> Result<T, super::AnalysisPublicationError>,
+) -> Result<Option<(T, u64)>, AssessmentStoreError> {
+    let too_large = |file_bytes, needed_bytes| {
+        AssessmentStoreError::SavedFileTooLarge(SavedFileTooLarge {
+            content,
+            path: path.to_path_buf(),
+            file_bytes,
+            needed_bytes,
+            available_bytes: maximum_bytes.min(store.remaining_bytes()),
+        })
+    };
+    let bytes = match read_bounded_artifact(store, path, maximum_bytes) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Ok(None),
+        Err(AssessmentStoreError::ResourceLimit) => {
+            let metadata = store.fs_symlink_metadata(path).map_err(|error| {
+                AssessmentStoreError::from(super::AnalysisPublicationError::from_io(error))
+            })?;
+            // Not read, so its values are not counted: the decoder's estimate starts at twice
+            // the encoded bytes.
+            let file_bytes = metadata.len();
+            return Err(too_large(file_bytes, file_bytes.saturating_mul(2)));
+        }
+        Err(error) => return Err(error),
+    };
+    let length = bytes.len() as u64;
+    match decode(&bytes).map_err(AssessmentStoreError::from) {
+        Ok(value) => Ok(Some((value, length))),
+        Err(AssessmentStoreError::ResourceLimit) => {
+            let needed = runmat_canonical_codec::json_materialization_resident_bytes_estimate(
+                &bytes,
+                runmat_canonical_codec::CanonicalLimits::platform_content(65_536, 64),
+                u64::MAX,
+            )
+            .map_err(|error| AssessmentStoreError::Invalid(error.to_string()))?;
+            Err(too_large(length, needed))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]

@@ -693,7 +693,6 @@ async fn reassess(
         Path::new(&manifest),
         &study.study,
         runmat_runtime::analysis::assessment::AssessmentEvaluationLimits::default(),
-        64 * 1024 * 1024,
     )
     .await
     .unwrap_or_err(label, "reassessment");

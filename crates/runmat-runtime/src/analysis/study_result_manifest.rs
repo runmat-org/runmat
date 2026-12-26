@@ -39,12 +39,11 @@ struct SavedStudyStep {
 pub(super) fn load_for_reassessment(
     definition: Digest,
     path: &std::path::Path,
-    maximum_bytes: u64,
 ) -> Result<
     (CompiledAnalysisStudy, AnalysisStudyRunData),
     super::structural_study::StudyEvidenceReadError,
 > {
-    let payload = load_payload(path, maximum_bytes)?;
+    let payload = load_payload(path)?;
     // Before the study itself is read: this version may not know every entry of an earlier one,
     // and a study without criteria is refused as well.
     let saved = <SavedStudyRuns as serde::Deserialize>::deserialize(&payload)
@@ -57,20 +56,15 @@ pub(super) fn load_for_reassessment(
     decode(definition, payload)
 }
 
+/// A manifest grows with the mesh and the stored times, so it is read within the memory this
+/// process may use, the authority that bounded saving it.
 fn load_payload(
     path: &std::path::Path,
-    maximum_bytes: u64,
 ) -> Result<serde_json::Value, super::structural_study::StudyEvidenceReadError> {
+    let maximum_bytes = super::configuration::publication_staging_budget()?;
     super::storage::capture_artifact_store()?
         .load_publication_manifest_path(path, maximum_bytes)
-        .map_err(|e| match e {
-            super::storage::AssessmentStoreError::ResourceLimit => {
-                super::structural_study::StudyEvidenceReadError::ResourceLimit
-            }
-            super::storage::AssessmentStoreError::Invalid(message) => {
-                super::structural_study::StudyEvidenceReadError::Invalid(message)
-            }
-        })
+        .map_err(Into::into)
 }
 
 pub(super) fn decode(
@@ -177,12 +171,11 @@ impl<Workloads, NumericalEvidence> StudyResultManifest<Workloads, NumericalEvide
 pub fn read_saved_study_publication(
     definition: Digest,
     path: &std::path::Path,
-    maximum_bytes: u64,
 ) -> Result<AnalysisStudyRunData, String> {
-    load_payload(path, maximum_bytes)
+    load_payload(path)
         .and_then(|payload| decode(definition, payload))
         .map(|(_, publication)| publication)
-        .map_err(|error| format!("{error:?}"))
+        .map_err(|error| error.to_string())
 }
 
 /// A solver state held by reference. The state itself is persisted once as canonical binary in

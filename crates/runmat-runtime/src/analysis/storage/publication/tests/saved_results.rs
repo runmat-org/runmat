@@ -513,7 +513,6 @@ fn results_of_earlier_releases_are_refused_where_this_version_must_have_solved_t
                     &path,
                     &[],
                     AssessmentEvaluationLimits::default(),
-                    1 << 30,
                     || false,
                 )
                 .err()
@@ -555,7 +554,7 @@ fn the_studies_of_earlier_releases_are_read_for_a_redraw() {
             store.persist_run(&run_with_id("current")).unwrap();
             for (definition, path, manifest) in manifests(root) {
                 let label = format!("{}/{}", study.release, study.name);
-                let published = read_saved_study_publication(definition, &path, 1 << 30)
+                let published = read_saved_study_publication(definition, &path)
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
                 // A snapshot file holds the published study; it reads back as the same study.
                 let text = serde_json::to_string(&published).unwrap();

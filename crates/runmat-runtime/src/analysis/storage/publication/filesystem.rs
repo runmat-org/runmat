@@ -1,4 +1,5 @@
 //! Private immutable records become visible only after one atomic commit marker.
+use super::super::assessment::read_saved_file;
 use super::*;
 mod cleanup;
 mod inventory;
@@ -200,14 +201,14 @@ pub(in crate::analysis::storage) fn load_bounded(
     let remaining = maximum_bytes
         .checked_sub(descriptor_bytes)
         .ok_or(AssessmentStoreError::ResourceLimit)?;
-    let bytes = store
-        .read_bounded_artifact(&directory(store, identity).join("manifest.json"), remaining)?
-        .ok_or_else(|| {
-            AssessmentStoreError::Invalid("committed publication manifest absent".into())
-        })?;
-    let manifest = store
-        .decode_metadata(&bytes)
-        .map_err(|e| AssessmentStoreError::from(e))?;
+    let (manifest, _) = read_saved_file(
+        store,
+        SavedContent::StudyRecord,
+        &directory(store, identity).join("manifest.json"),
+        remaining,
+        |bytes| store.decode_metadata(bytes),
+    )?
+    .ok_or_else(|| AssessmentStoreError::Invalid("committed publication manifest absent".into()))?;
     validate_manifest(identity, &descriptor, &manifest).map_err(AssessmentStoreError::Invalid)?;
     Ok(Some(manifest))
 }

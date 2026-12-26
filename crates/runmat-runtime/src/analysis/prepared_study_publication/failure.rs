@@ -14,11 +14,9 @@ pub(super) fn assessment_failure(
     error: crate::analysis::assessment::AssessmentEvaluationError,
 ) -> AnalysisPublicationError {
     match error {
-        limited @ crate::analysis::assessment::AssessmentEvaluationError::ResourceLimit => {
-            AnalysisPublicationError::ResourceLimit {
-                message: limited.to_string(),
-            }
-        }
+        limited if limited.is_capacity() => AnalysisPublicationError::ResourceLimit {
+            message: limited.to_string(),
+        },
         rejected => AnalysisPublicationError::Rejected {
             message: rejected.to_string(),
         },

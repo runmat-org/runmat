@@ -128,7 +128,8 @@ impl From<std::io::Error> for AnalysisPublicationError {
 impl From<super::super::AssessmentStoreError> for AnalysisPublicationError {
     fn from(error: super::super::AssessmentStoreError) -> Self {
         match error {
-            super::super::AssessmentStoreError::ResourceLimit => Self::ResourceLimit {
+            super::super::AssessmentStoreError::ResourceLimit
+            | super::super::AssessmentStoreError::SavedFileTooLarge(_) => Self::ResourceLimit {
                 message: error.to_string(),
             },
             super::super::AssessmentStoreError::Invalid(message) => Self::Rejected { message },

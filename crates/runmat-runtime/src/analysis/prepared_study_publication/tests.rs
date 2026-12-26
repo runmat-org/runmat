@@ -224,4 +224,5 @@ fn changing_the_global_backend_cannot_redirect_a_prepared_commit() {
     assert!(replacement.list_runs().unwrap().is_empty());
 }
 
+mod large_saved_results;
 mod preparation;

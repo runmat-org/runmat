@@ -36,7 +36,9 @@ pub use initial_fields::{
 use metadata_identity::persisted_run_digest;
 mod discovery;
 pub(in crate::analysis) use assessment::load_mode_values;
-pub use assessment::{AssessmentRunEvidence, AssessmentStoreError, ModeValues};
+pub use assessment::{
+    AssessmentRunEvidence, AssessmentStoreError, ModeValues, SavedContent, SavedFileTooLarge,
+};
 mod filesystem;
 mod frequency;
 pub(super) mod frequency_page;
