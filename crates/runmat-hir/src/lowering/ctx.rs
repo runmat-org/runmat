@@ -3380,7 +3380,7 @@ impl LoweringCtx {
                     let qualified_name = format!("{package}.{name}");
                     if self.lookup_binding(package).is_none()
                         && self.class_id_for_unqualified_name(package).is_none()
-                        && is_builtin(&qualified_name)
+                        && self.names_package_function(&qualified_name, span)?
                     {
                         return Ok(HirExpr {
                             id: self.alloc_expr_id(),
@@ -4201,6 +4201,40 @@ impl LoweringCtx {
         Ok(crate::FunctionHandleTarget::DynamicName(SymbolName(
             name.to_string(),
         )))
+    }
+
+    /// Whether a dotted name is a built-in or project package function, which runs without `()`.
+    fn names_package_function(&self, qualified: &str, span: Span) -> Result<bool, HirError> {
+        if is_builtin(qualified) {
+            return Ok(true);
+        }
+        let Some((root, _)) = qualified.split_once('.') else {
+            return Ok(false);
+        };
+        let is_project_function = self.external_function_names.contains_key(qualified)
+            || self.known_project_symbols.contains(qualified);
+        // A variable, class, local function or imported name equal to the package name comes first.
+        if !is_project_function
+            || self.current_scope().external_bindings_visible
+            || self.resolve_scoped_function_name(root).is_some()
+            || self
+                .resolve_imported_static_property_target(root, span)?
+                .is_some()
+            || matches!(self.resolve_imported_call_target(root, span), Ok(Some(_)))
+            || self
+                .resolve_imported_class_name_target(root, span)?
+                .is_some()
+        {
+            return Ok(false);
+        }
+        let names_class = |name: &str| {
+            self.class_id_for_name(name).is_some()
+                || self.external_class_declaration(name).is_some()
+        };
+        Ok(!names_class(qualified)
+            && !qualified
+                .match_indices('.')
+                .any(|(end, _)| names_class(&qualified[..end])))
     }
 
     fn unbound_qualified_member_base(&self, expr: &AstExpr) -> Option<String> {
