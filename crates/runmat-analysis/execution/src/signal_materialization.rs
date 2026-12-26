@@ -251,6 +251,16 @@ pub fn canonicalize_signal_generator_outputs(
     )?)
 }
 
+const LOGICAL_HINT: &str = " Use `double(...)` to turn true and false into 1 and 0.";
+
+fn is_logical(value: &InlineValue) -> bool {
+    match value {
+        InlineValue::Logical(_) => true,
+        InlineValue::Dense(dense) => dense.element_type == ElementType::Logical,
+        _ => false,
+    }
+}
+
 /// Name the function whose result can't become the signal. The check doesn't always know the type
 /// of the result, for example of a power.
 fn admit_function_result(
@@ -288,11 +298,16 @@ fn admit_function_result(
         ),
         Some((count, _)) if !scalar || Ok(count) == u64::try_from(sample_count) => return Ok(()),
         _ if scalar => format!(
-            "The load function `{function}` must return one number per {}.",
+            "The load function `{function}` must return one number per {}.{}",
             match generator.domain {
                 GeneratorDomain::TimeSeconds => "time",
                 GeneratorDomain::FrequencyHertz => "frequency",
                 GeneratorDomain::StudyParameter { .. } => "parameter value",
+            },
+            if is_logical(value) {
+                LOGICAL_HINT
+            } else {
+                ""
             }
         ),
         _ => format!("The load function `{function}` must return numbers."),

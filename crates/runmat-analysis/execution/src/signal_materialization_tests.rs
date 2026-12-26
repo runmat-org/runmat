@@ -723,13 +723,23 @@ fn a_result_that_cannot_be_a_load_names_the_function() {
     assert!(refusal(inline(complex)).contains(
         "The load function `loads.pulse` returned complex values, but a load needs real ones. A power of a negative number can cause this."
     ));
-    for value in [
-        inline(InlineValue::Logical(true)),
-        inline(InlineValue::F64Bits(1.0_f64.to_bits())),
-        dense_f64(vec![4, 1], &[1.0; 4]),
+    let logical = InlineValue::Dense(DenseValue {
+        element_type: ElementType::Logical,
+        shape: vec![5, 1],
+        little_endian_data: vec![1; 5],
+    });
+    for (value, hint) in [
+        (inline(logical), true),
+        (inline(InlineValue::F64Bits(1.0_f64.to_bits())), false),
+        (dense_f64(vec![4, 1], &[1.0; 4]), false),
     ] {
-        assert!(refusal(value)
-            .contains("The load function `loads.pulse` must return one number per time."));
+        let text = refusal(value);
+        assert!(text.contains("The load function `loads.pulse` must return one number per time."));
+        assert_eq!(
+            text.contains("Use `double(...)` to turn true and false into 1 and 0."),
+            hint,
+            "{text}"
+        );
     }
 }
 

@@ -196,7 +196,12 @@ fn validate_callable(
         error(
             declaration,
             declaration.span,
-            format!("{label} generator must return exactly one numeric array"),
+            match facts.outputs.as_slice() {
+                [OperationTypePattern::LogicalScalar | OperationTypePattern::LogicalArray] => format!(
+                    "{label} generator must return exactly one numeric array. Use `double(...)` to turn true and false into 1 and 0."
+                ),
+                _ => format!("{label} generator must return exactly one numeric array"),
+            },
             diagnostics,
         );
     }

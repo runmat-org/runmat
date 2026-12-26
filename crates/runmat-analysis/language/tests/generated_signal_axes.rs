@@ -164,6 +164,7 @@ fn generated_signal_purity_agrees_with_callable_admission() {
         for (output, valid) in [
             (OperationTypePattern::Any, true),
             (OperationTypePattern::StringScalar, false),
+            (OperationTypePattern::LogicalArray, false),
         ] {
             let program = check_effects_returning(
                 "frequency",
@@ -172,6 +173,10 @@ fn generated_signal_purity_agrees_with_callable_admission() {
                 output.clone(),
             );
             assert_eq!(program.is_valid(), valid, "{effect:?} {output:?}");
+            assert_eq!(
+                format!("{:?}", program.diagnostics).contains("Use `double(...)`"),
+                output == OperationTypePattern::LogicalArray
+            );
         }
     }
     // Effects that name the clock, randomness, files, the network or the workspace stay
