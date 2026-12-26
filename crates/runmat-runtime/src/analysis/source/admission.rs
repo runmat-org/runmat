@@ -14,16 +14,17 @@
 use super::beam_and_shell_regions::{outputs_without_elements, Regions};
 use runmat_analysis_core::AuthoredStudyInputBinding;
 use runmat_analysis_fea::admission::{
-    admit_accelerator_policy, admit_study, load_warnings, AdmissionIssue,
+    admit_accelerator_policy, admit_study, load_warnings, unused_input_warnings, AdmissionIssue,
+    InputKind, UnusedInput,
 };
 use runmat_analysis_fea::diagnostics::{
     FeaDiagnostic as RunDiagnostic, FeaDiagnosticSeverity as RunSeverity,
 };
 use runmat_analysis_fea::properties::undetermined_beam_stresses_of_study;
 use runmat_analysis_language::{
-    CheckedFeaProgram, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase,
-    FeaDiagnosticSeverity, FeaSymbolKey, FeaSymbolKind, GeometryInspection, LogicalSourcePath,
-    ResolvedAnalysisStudy,
+    CheckedFeaProgram, CheckedFeaStatementKind, FeaDiagnostic, FeaDiagnosticLocation,
+    FeaDiagnosticPhase, FeaDiagnosticSeverity, FeaModelDefinitionKind, FeaRelatedDiagnostic,
+    FeaSymbolKey, FeaSymbolKind, GeometryInspection, LogicalSourcePath, ResolvedAnalysisStudy,
 };
 
 /// Sweep cases admitted per sweep. Admission depends on the authored shape, which inputs rarely
@@ -125,13 +126,20 @@ fn inspection_of<'a>(
         .map(|(_, inspection)| &inspection.facts)
 }
 
+/// A warning about a study that runs, with the inputs it is about when it names some.
+#[derive(PartialEq)]
+struct AdmissionWarning {
+    diagnostic: RunDiagnostic,
+    inputs: Vec<UnusedInput>,
+}
+
 /// Admission issues and warnings over each input set the root realizes, deduplicated. A study
 /// whose inputs cannot be realized without a sweep case is left to run time.
 fn admit_resolved(
     resolved: &ResolvedAnalysisStudy,
     inspection: Option<&GeometryInspection>,
     input_sets: &[Vec<AuthoredStudyInputBinding>],
-) -> (Vec<AdmissionIssue>, Vec<RunDiagnostic>) {
+) -> (Vec<AdmissionIssue>, Vec<AdmissionWarning>) {
     let regions = Regions {
         definitions: &resolved.geometry.regions,
         inspection,
@@ -149,6 +157,10 @@ fn admit_resolved(
         let may_share =
             |first: &str, second: &str| regions.share_an_entity(first, second) != Some(false);
         for warning in undetermined_beam_stresses_of_study(&realized, &may_share) {
+            let warning = AdmissionWarning {
+                diagnostic: warning,
+                inputs: Vec::new(),
+            };
             if !warnings.contains(&warning) {
                 warnings.push(warning);
             }
@@ -163,12 +175,19 @@ fn admit_resolved(
             .collect(),
             Err(found) => found,
         };
-        for warning in load_warnings(&realized) {
-            let warning = RunDiagnostic {
-                code: warning.code.into(),
+        let unused = unused_input_warnings(&realized)
+            .into_iter()
+            .map(|warning| (warning.issue, warning.inputs));
+        let loads = load_warnings(&realized)
+            .into_iter()
+            .map(|issue| (issue, Vec::new()));
+        for (issue, inputs) in unused.chain(loads) {
+            let diagnostic = RunDiagnostic {
+                code: issue.code.into(),
                 severity: RunSeverity::Warning,
-                message: warning.display_message(),
+                message: issue.display_message(),
             };
+            let warning = AdmissionWarning { diagnostic, inputs };
             if !warnings.contains(&warning) {
                 warnings.push(warning);
             }
@@ -195,13 +214,46 @@ pub(in crate::analysis) fn root_message(
     format!("{noun} `{id}`: {message}")
 }
 
+/// The statement of the model that declares `input`.
+fn declaration_of(
+    program: &CheckedFeaProgram,
+    input: &UnusedInput,
+) -> Option<FeaDiagnosticLocation> {
+    let declared = match input.kind {
+        InputKind::Constraint => FeaModelDefinitionKind::Constraint,
+        InputKind::Boundary => FeaModelDefinitionKind::Load,
+    };
+    program
+        .declarations
+        .iter()
+        .filter(|((module, key), _)| {
+            module.as_str() == input.module_path
+                && key.kind == FeaSymbolKind::Model
+                && key.name == input.model_id
+        })
+        .flat_map(|((module, _), model)| {
+            model
+                .statements
+                .iter()
+                .map(move |statement| (module, statement))
+        })
+        .find(|(_, statement)| {
+            matches!(&statement.kind, CheckedFeaStatementKind::ModelDefinition { kind, name, .. }
+                if *kind == declared && *name == input.name)
+        })
+        .map(|(module, statement)| FeaDiagnosticLocation {
+            path: module.clone(),
+            span: statement.span,
+        })
+}
+
 fn push(
     program: &CheckedFeaProgram,
     root: &LogicalSourcePath,
     kind: FeaSymbolKind,
     id: &str,
     issues: Vec<AdmissionIssue>,
-    warnings: Vec<RunDiagnostic>,
+    warnings: Vec<AdmissionWarning>,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) {
     let location = program
@@ -233,14 +285,31 @@ fn push(
         }
         diagnostics.push(diagnostic);
     }
-    for warning in warnings {
+    for AdmissionWarning {
+        diagnostic: warning,
+        inputs,
+    } in warnings
+    {
+        // The warning points at its first item, or at the study, and lists the lines of the others.
+        let mut items = inputs
+            .iter()
+            .filter_map(|input| Some((declaration_of(program, input)?, &input.name)));
         let mut diagnostic = FeaDiagnostic::error(
             warning.code,
             root_message(noun, id, &warning.message),
             FeaDiagnosticPhase::Lowering,
-            location.clone(),
+            items
+                .next()
+                .map(|(first, _)| first)
+                .or_else(|| location.clone()),
         );
         diagnostic.severity = FeaDiagnosticSeverity::Warning;
+        for (location, name) in items {
+            diagnostic = diagnostic.with_related(FeaRelatedDiagnostic {
+                message: format!("`{name}` isn't used either"),
+                location,
+            });
+        }
         diagnostics.push(diagnostic);
     }
 }

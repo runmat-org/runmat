@@ -13,6 +13,7 @@ mod realizations;
 mod registry;
 mod static_structure;
 mod step_loads;
+mod step_physics;
 mod structural;
 mod study;
 mod thermal_advice;
@@ -55,6 +56,10 @@ pub(crate) use step_loads::leave_rejected_loads_out;
 pub use step_loads::{
     load_warnings, unread_load_diagnostics, LOAD_NOT_READ_CODE, SECOND_TEMPERATURE_CODE,
     UNREAD_LOAD_CODE, UNUSABLE_LOAD_CODE, UNUSED_LOAD_CASE_CODE,
+};
+pub use step_physics::{
+    unused_input_diagnostics, unused_input_warnings, InputKind, InputWarning, UnusedInput,
+    INPUT_NOT_USED_CODE, UNUSED_INPUT_CODE,
 };
 pub use structural::{
     structural_exact_realization, thermomechanical_exact_realization, StructuralRealizationInput,

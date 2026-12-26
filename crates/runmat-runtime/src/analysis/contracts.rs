@@ -1955,7 +1955,8 @@ pub struct AnalysisStudyRunData {
     /// that modes which respond were left out (`FEA_RANDOM_RESPONSE_MODES_LEFT_OUT`). A
     /// `FEA_BEAM_STRESS_UNDETERMINED` warning names an output whose beam stress the numbers of a
     /// section don't determine. With several steps a movement, border or beam warning names its
-    /// step.
+    /// step. `FEA_INPUT_NOT_USED` names the constraints and boundaries of the model that no step
+    /// of the study uses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<FeaDiagnostic>,
 }

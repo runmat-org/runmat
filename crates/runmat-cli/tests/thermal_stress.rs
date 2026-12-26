@@ -3,7 +3,8 @@
 //! with E alpha d A = 24 kN per K, a little more where the fixed faces stop it from widening.
 //! Thermal inputs without a temperature the step reads are refused by `check` and `run` alike,
 //! with the lines to write instead. A step that has a temperature runs, and the result names
-//! what the solve did not use.
+//! what the solve did not use. A purely structural step runs without the heat, and `check` and
+//! the result say so.
 
 use serde_json::Value;
 use std::fs;
@@ -14,6 +15,7 @@ use tempfile::TempDir;
 const NEWTONS_PER_KELVIN: f64 = 24_000.0;
 const UNREAD: &str = "fea.admission.unread_thermal_input";
 const REFERENCE: &str = "fea.admission.reference_temperature";
+const UNUSED: &str = "fea.admission.unused_input";
 
 const INCLUDE_HEAT: &str = "\nTo include the heat: ";
 const KNOWN_TEMPERATURE: &str = "\nIf you know the temperature: ";
@@ -272,12 +274,49 @@ study stack {{
         self.pushes_like_and_warns(rise_k, &[]);
     }
 
-    /// The bar solves without a warning, and only its weight of 770 N pushes on its two walls.
+    /// The bar solves, and only its weight of 770 N pushes on its two walls. `check` and the
+    /// result say the same about the inputs that a purely structural step doesn't use.
     #[track_caller]
-    fn carries_its_weight(&self) {
-        let [along, down, _] = self.first_support_force_n();
+    fn carries_its_weight(&self) -> Vec<String> {
+        let (success, payload) = self.command("check");
+        assert!(success, "{}\n{payload:#}", self.source);
+        let mut checked = payload["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|warning| {
+                assert_eq!(warning["severity"], "Warning", "{payload:#}");
+                let message = warning["message"].as_str().unwrap();
+                message.strip_prefix("study `bar`: ").unwrap().to_string()
+            })
+            .collect::<Vec<_>>();
+        let ([along, down, _], mut warnings) = self.solved();
+        checked.sort();
+        warnings.sort();
+        assert_eq!(warnings, checked, "{}", self.source);
         assert!(along.abs() < 1.0, "{along}");
         assert!((down.abs() - 385.0).abs() < 1.0, "{down}");
+        warnings
+    }
+
+    /// The bar carries its weight, and the one warning says that `unused` has no part in it.
+    #[track_caller]
+    fn carries_its_weight_without(&self, unused: &str) {
+        self.unused_input();
+        assert_eq!(self.carries_its_weight(), [without_heat(unused)]);
+    }
+
+    /// The one diagnostic of an accepted study: the warning about its unused inputs.
+    #[track_caller]
+    fn unused_input(&self) -> Value {
+        let (success, payload) = self.command("check");
+        assert!(success, "{}\n{payload:#}", self.source);
+        let [warning] = payload["diagnostics"].as_array().unwrap().as_slice() else {
+            panic!("{payload:#}")
+        };
+        assert_eq!(warning["code"], UNUSED, "{payload:#}");
+        assert_eq!(warning["severity"], "Warning", "{payload:#}");
+        warning.clone()
     }
 
     #[track_caller]
@@ -427,7 +466,12 @@ fn every_refusal_says_why_and_its_advice_gives_the_stress_by_hand() {
             assert!(!message.contains(KNOWN_TEMPERATURE), "{message}");
         }
         if model.contains("weight") && analyses == STRESS {
-            study.following(&message, WITHOUT_HEAT, "").carries_its_weight();
+            let warnings = study.following(&message, WITHOUT_HEAT, "").carries_its_weight();
+            let unused = "Analysis `stress` is purely structural, so it doesn't use ";
+            assert!(
+                warnings.iter().any(|warning| warning.starts_with(unused)),
+                "{warnings:?}"
+            );
         } else {
             // A structural step needs a load and doesn't run beside a heat step.
             assert!(!message.contains(WITHOUT_HEAT), "{message}");
@@ -520,6 +564,11 @@ fn the_refusal_names_what_else_the_study_needs() {
         study
             .following(&message, INCLUDE_HEAT, "")
             .pushes_like(80.0);
+    }
+
+    /// The warning of a static structural step whose model has thermal inputs.
+    fn without_heat(unused: &str) -> String {
+        format!("Analysis `stress` is purely structural, so it doesn't use {unused}, and the stresses contain no thermal stress. To include it, solve the temperature in a `thermal steady` analysis and read it in a `thermomechanical preload` analysis.")
     }
 }
 
@@ -697,14 +746,123 @@ fn thermal_inputs_of_the_heat_step_and_of_structural_steps_stay_accepted() {
     for input in [HOT_WALLS, HOT_AIR] {
         Study::bar("293.15 K", "293.15 K", input, HEAT_THEN_STRESS).pushes_like(80.0);
     }
-    let [_, vertical, _] = Study::bar(
+    Study::bar(
         "353.15 K",
         "293.15 K",
         &format!("{HOT_WALLS}{WEIGHT}"),
         "analysis stress { structural static {} }",
     )
-    .first_support_force_n();
-    assert!((vertical.abs() - 385.0).abs() < 1.0, "{vertical}");
+    .carries_its_weight_without("thermal constraints `hot_a` and `hot_b`");
+}
+
+/// `check` points at the first unused input and lists the lines of the others. The terminal
+/// output of `run` has the same sentence.
+#[test]
+fn check_shows_the_line_of_every_unused_input() {
+    let study = Study::bar(
+        "293.15 K",
+        "293.15 K",
+        &format!("{HOT_WALLS}{HOT_AIR}{WEIGHT}"),
+        "analysis stress { structural static {} }",
+    );
+    let expected =
+        without_heat("thermal constraints `hot_a` and `hot_b` and thermal boundary `film`");
+    let line = |declaration: &str| {
+        let at = study.source.find(declaration).unwrap();
+        study.source[..at].matches('\n').count() + 1
+    };
+    let printed = |verb| {
+        let output = study.output(verb, &[]);
+        assert!(output.status.success(), "{verb}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let checked = printed("check");
+    for expected in [
+        expected.clone(),
+        format!("study.fea:{}:", line("constraint hot_a")),
+        format!(
+            "study.fea:{}:5: `hot_b` isn't used either",
+            line("constraint hot_b")
+        ),
+        format!(
+            "study.fea:{}:5: `film` isn't used either",
+            line("load film")
+        ),
+        "0 error(s), 1 warning(s)".into(),
+    ] {
+        assert!(checked.contains(&expected), "no {expected:?} in\n{checked}");
+    }
+    let run = printed("run");
+    assert_eq!(run.matches(&expected).count(), 1, "{run}");
+}
+
+/// A mode study finds its frequencies without the heat, and the warning's way to include it
+/// changes them.
+#[test]
+fn the_frequencies_change_when_the_advice_of_the_warning_is_followed() {
+    let frequency = |study: &Study| {
+        let (success, payload) = study.command("run");
+        assert!(success, "{}\n{payload:#}", study.source);
+        let warnings = payload["diagnostics"].as_array().cloned();
+        let modes = payload["modes"].as_array().unwrap().last().unwrap();
+        (
+            modes["frequencies_hz"][0].as_f64().unwrap(),
+            warnings.unwrap_or_default(),
+        )
+    };
+    let study = |model: &str, analyses: &str| {
+        let mut study = Study::bar("293.15 K", "293.15 K", model, analyses);
+        study.source = study
+            .source
+            .replace("analysis.stress.field", "analysis.modes.field");
+        study
+    };
+    let modal = "analysis modes { structural modal { modes = 1 } }";
+    let expected = "Analysis `modes` is purely structural, so it doesn't use thermal constraints `hot_a` and `hot_b`, and the frequencies don't include thermal stress. To include it, solve the temperature in a `thermal steady` analysis, read it in a `thermomechanical preload` analysis, and find the frequencies with `structural prestressed_modal`.";
+    let ignored = study(HOT_WALLS, modal);
+    assert_eq!(
+        ignored.unused_input()["message"],
+        format!("study `bar`: {expected}")
+    );
+    let (without, warnings) = frequency(&ignored);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0]["code"], "FEA_INPUT_NOT_USED");
+    assert_eq!(warnings[0]["message"], expected);
+    let (plain, none) = frequency(&study("", modal));
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(without, plain);
+
+    let advised = study(
+        HOT_WALLS,
+        "analysis heat { thermal steady {} retain warmed }
+    analysis stress after analysis.heat { thermomechanical preload { temperature = analysis.heat.state.warmed } }
+    analysis modes after analysis.stress { structural prestressed_modal { prestress = analysis.stress.state.geometric_stiffness; modes = 1 } }",
+    );
+    let (heated, none) = frequency(&advised);
+    assert!(none.is_empty(), "{none:?}");
+    // Both ends are held, so the warm bar is compressed and swings slower.
+    assert!(heated < 0.99 * plain, "{heated} Hz, cold {plain} Hz");
+}
+
+/// A thermomechanical step without a temperature is refused. That message covers the inputs, so
+/// the structural step beside it adds none.
+#[test]
+fn a_refused_input_is_not_reported_a_second_time() {
+    let study = Study::bar(
+        "293.15 K",
+        "293.15 K",
+        &format!("{HOT_WALLS}{WEIGHT}"),
+        &format!("{STRESS}\n    analysis cold {{ structural static {{}} }}"),
+    );
+    let (success, payload) = study.command("check");
+    assert!(!success, "{payload:#}");
+    let codes = payload["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|diagnostic| diagnostic["code"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(codes, [UNREAD], "{payload:#}");
 }
 
 /// Thermal strain starts from the material's value on both routes.

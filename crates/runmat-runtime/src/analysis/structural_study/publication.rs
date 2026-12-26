@@ -7,7 +7,8 @@ use runmat_analysis_fea::execution::{
 
 use runmat_analysis_fea::{
     admission::{
-        unread_load_diagnostics, THERMAL_INPUT_NOT_USED_CODE, THERMAL_STRAIN_REFERENCE_CODE,
+        unread_load_diagnostics, unused_input_diagnostics, THERMAL_INPUT_NOT_USED_CODE,
+        THERMAL_STRAIN_REFERENCE_CODE,
     },
     diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity, THERMAL_JOINT_SIDE_CODE},
     results::observation::POINT_ON_PART_BORDER_CODE,
@@ -550,6 +551,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
                 .chain(thermal_stress)
                 .chain(border_points)
                 .chain(random_response_modes)
+                .chain(unused_input_diagnostics(&model))
                 .chain(unread_load_diagnostics(&model))
                 .collect(),
         },
