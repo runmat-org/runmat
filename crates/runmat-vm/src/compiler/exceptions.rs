@@ -98,6 +98,53 @@ fn reachable_blocks(
     reachable
 }
 
+// Structured MIR loops have a single entry. A jump to an active ancestor
+// resumes that loop, even when lowering allocated its source before the header.
+pub(super) fn for_back_edges(body: &MirBody) -> HashSet<(BasicBlockId, BasicBlockId)> {
+    let mut edges = HashSet::new();
+    if !body
+        .blocks
+        .iter()
+        .any(|b| matches!(b.terminator.kind, MirTerminatorKind::For { .. }))
+    {
+        return edges;
+    }
+    let blocks: HashMap<_, _> = body.blocks.iter().map(|b| (b.id, b)).collect();
+    let Some(&entry) = blocks.keys().min_by_key(|id| id.0) else {
+        return edges;
+    };
+    let mut stack = vec![(entry, false)];
+    let mut seen = HashSet::new();
+    let mut active = HashSet::new();
+    while let Some((id, leaving)) = stack.pop() {
+        if leaving {
+            active.remove(&id);
+            continue;
+        }
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(block) = blocks.get(&id) else {
+            continue;
+        };
+        active.insert(id);
+        stack.push((id, true));
+        for target in successors(&block.terminator.kind) {
+            if active.contains(&target) {
+                if matches!(
+                    blocks[&target].terminator.kind,
+                    MirTerminatorKind::For { .. }
+                ) {
+                    edges.insert((id, target));
+                }
+            } else {
+                stack.push((target, false));
+            }
+        }
+    }
+    edges
+}
+
 fn successors(kind: &MirTerminatorKind) -> Vec<BasicBlockId> {
     match kind {
         MirTerminatorKind::Goto(target) => vec![*target],

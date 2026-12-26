@@ -185,6 +185,26 @@ fn nested_break_and_continue_scopes() {
                     x=x+1;
                 end;
             end
+            assert(x == 1);
+            total = 0;
+            for row = 1:3
+                for first = 1:3
+                    assert(first == 1);
+                    break;
+                end
+                for col = [row 9; 10 20]
+                    total = total + col(1);
+                    break;
+                end
+                try
+                    for k = 1:3
+                        total = total + k;
+                        error('stop');
+                    end
+                catch
+                end
+            end
+            assert(total == 9);
         "#,
     )
     .unwrap();
