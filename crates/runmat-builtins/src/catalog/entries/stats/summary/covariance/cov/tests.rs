@@ -117,6 +117,27 @@ fn typed_row_option_and_wide_normalization_are_checked() {
         class: NumericClass::UInt64,
         domain: NumericDomain::Real,
     }));
+    let rows = ValueFact::scalar(ValueKindFact::String);
+    let pair = call(
+        vec![matrix(5, 1), matrix(5, 1), flag.clone(), rows.clone()],
+        1,
+    );
+    assert!(pair.diagnostics.is_empty());
+    assert_eq!(
+        pair.outputs[0].shape,
+        ShapeFact::from(vec![Some(2), Some(2)])
+    );
+    assert!(!call(vec![input.clone(), rows.clone(), rows], 1)
+        .diagnostics
+        .is_empty());
+    assert!(!call(vec![input.clone(), flag.clone(), matrix(5, 1)], 1)
+        .diagnostics
+        .is_empty());
+    assert!(
+        !call(vec![ValueFact::unknown(DynamicReason::RuntimeValue); 5], 1)
+            .diagnostics
+            .is_empty()
+    );
     let result = inference::infer(
         &CallRequest {
             arguments: vec![input, flag],

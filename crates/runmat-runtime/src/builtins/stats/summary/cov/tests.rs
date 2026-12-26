@@ -535,6 +535,21 @@ fn cov_unknown_rows_option_errors() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn cov_duplicate_normalization_flag_errors() {
+    let x = Value::Tensor(Tensor::new(vec![1., 2., 3., 2., 4., 6.], vec![3, 2]).unwrap());
+    let weights = Value::Tensor(Tensor::new(vec![1., 2., 3.], vec![3, 1]).unwrap());
+    for args in [
+        vec![weights.clone(), Value::Num(1.)],
+        vec![Value::Num(1.), weights],
+    ] {
+        let err = cov_builtin_sync(x.clone(), args).unwrap_err();
+        assert_eq!(
+            err.identifier(),
+            COV_ERROR_NORMALIZATION_DUPLICATE.identifier
+        );
+    }
+    assert!(
+        cov_builtin_sync(x, vec![Value::from("omitrows"), Value::from("partialrows")]).is_err()
+    );
     let tensor = Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap();
     let err = block_on(cov_builtin(
         Value::Tensor(tensor),

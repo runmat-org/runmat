@@ -79,12 +79,7 @@ fn same_known_size(left: &ValueFact, right: &ValueFact) -> Option<bool> {
     }
 }
 
-fn dataset_or_weight(
-    first: &ValueFact,
-    candidate: &ValueFact,
-    normalization_explicit: bool,
-    rows_option: Option<CovRowsOption>,
-) -> Option<bool> {
+fn dataset_or_weight(first: &ValueFact, candidate: &ValueFact) -> Option<bool> {
     // Runtime resolves a single array argument as a weight vector when its
     // length equals the observation count, except for the vector/vector
     // cov(x,y) form. Unknown geometry stays dynamic rather than claiming 2x2.
@@ -103,17 +98,10 @@ fn dataset_or_weight(
     let DimensionFact::Known(candidate_columns) = candidate_geometry.columns else {
         return None;
     };
-    let candidate_vector = candidate_rows == 1 || candidate_columns == 1;
-    let weight_length = candidate_rows == rows || candidate_columns == rows;
-    if candidate_vector && weight_length {
-        rows_option.map(|rows_option| {
-            (rows != 1 && columns != 1)
-                || normalization_explicit
-                || rows_option != CovRowsOption::All
-        })
-    } else {
-        Some(false)
-    }
+    Some(super::cov_uses_row_weights(
+        [rows, columns],
+        [candidate_rows, candidate_columns],
+    ))
 }
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -134,10 +122,25 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let geometry = super::super::geometry::observations(first, 0, false, &mut diagnostics);
     let mut arrays = Vec::new();
     let mut normalization_explicit = false;
-    let mut rows_option = Some(CovRowsOption::All);
+    if !entry.descriptor.accepts_counts(request.arguments.len(), 1) {
+        diagnostics.push(diagnostic(
+            "RM-CATALOG-COV-ARITY",
+            "unsupported covariance input count",
+            request.arguments.len() - 1,
+        ));
+    }
+    let mut rows_explicit = false;
     let mut unknown = false;
     for (index, value) in request.arguments.iter().enumerate().skip(1) {
         if is_text(value) {
+            if rows_explicit {
+                diagnostics.push(diagnostic(
+                    "RM-CATALOG-COV-ROWS",
+                    "only one rows option is allowed",
+                    index,
+                ));
+            }
+            rows_explicit = true;
             if let Some(text) = request.literals.literal_string_at(index) {
                 let parsed = CovRowsOption::parse(&text);
                 if parsed.is_none() {
@@ -147,9 +150,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         index,
                     ));
                 }
-                rows_option = parsed;
-            } else {
-                rows_option = None;
             }
         } else if numeric_scalar(value) {
             if normalization_explicit {
@@ -198,8 +198,15 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         let weight = if arrays.len() > 1 {
             Some(false)
         } else {
-            dataset_or_weight(first, second, normalization_explicit, rows_option)
+            dataset_or_weight(first, second)
         };
+        if normalization_explicit && (weight == Some(true) || arrays.len() > 1) {
+            diagnostics.push(diagnostic(
+                "RM-CATALOG-COV-NORMALIZATION",
+                "normalization and weights are mutually exclusive",
+                arrays.get(1).map_or(*index, |arg| arg.0),
+            ));
+        }
         match weight {
             Some(true) => {
                 if let (DimensionFact::Known(rows), Some(length)) =
@@ -245,8 +252,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 false,
                 &mut diagnostics,
             );
-            if let (DimensionFact::Known(rows), Some(length)) =
-                (&geometry.rows, weights.shape.element_count())
+            if let (Some(rows), Some(length)) =
+                (first.shape.element_count(), weights.shape.element_count())
             {
                 if length == 0 {
                     diagnostics.push(diagnostic(
@@ -255,7 +262,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         weight_index,
                     ));
                 }
-                if *rows != length {
+                if rows != length {
                     diagnostics.push(diagnostic(
                         "RM-CATALOG-COV-WEIGHTS",
                         "weight length must equal observation count",

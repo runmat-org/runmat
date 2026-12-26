@@ -62,7 +62,8 @@ const COV_INPUTS_X_ROWS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Required,
         default: Some("\"all\""),
-        description: "Rows handling mode: 'all', 'omitrows', or 'partialrows'.",
+        description:
+            "Include missing observations, omit affected rows, or filter each pair separately.",
     },
 ];
 
@@ -141,11 +142,11 @@ const COV_INPUTS_X_Y_W_OPT: [BuiltinParamDescriptor; 4] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Normalization flag or rows option.",
+        description: "Rows option for weighted observations.",
     },
 ];
 
-const COV_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
+const COV_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
         label: "C = cov(X)",
         inputs: &COV_INPUTS_X,
@@ -174,6 +175,16 @@ const COV_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
     BuiltinSignatureDescriptor {
         label: "C = cov(X, Y, w)",
         inputs: &COV_INPUTS_X_Y_W,
+        outputs: &COV_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "C = cov(X, Y, normalization, rows_option)",
+        inputs: &[
+            COV_INPUTS_X_Y_OPT[0],
+            COV_INPUTS_X_Y_OPT[1],
+            COV_INPUTS_X_NORMALIZATION[1],
+            COV_INPUTS_X_ROWS[1],
+        ],
         outputs: &COV_OUTPUT,
     },
     BuiltinSignatureDescriptor {
@@ -222,15 +233,15 @@ pub const COV_ERROR_WEIGHT_VECTOR_LENGTH_MISMATCH: BuiltinErrorDescriptor =
 pub const COV_ERROR_ROWS_OPTION_UNKNOWN: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.COV.ROWS_OPTION_UNKNOWN",
     identifier: Some("RunMat:cov:RowsOptionUnknown"),
-    when: "Rows option is not one of all/omitrows/partialrows.",
+    when: "Unrecognized missing-value option.",
     message: "cov: unknown rows option",
 };
 
 pub const COV_ERROR_NORMALIZATION_DUPLICATE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.COV.NORMALIZATION_DUPLICATE",
     identifier: Some("RunMat:cov:NormalizationDuplicate"),
-    when: "Normalization flag is provided more than once.",
-    message: "cov: normalization flag specified more than once",
+    when: "Normalization is repeated or combined with observation weights.",
+    message: "cov: specify one normalization flag or one weight vector",
 };
 
 pub const COV_ERROR_TOO_MANY_ARRAY_ARGUMENTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

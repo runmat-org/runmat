@@ -11,8 +11,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[
         BuiltinDocumentationSection { heading: "Inputs and estimators", paragraphs: &[
             "With one matrix, each column is a variable. A vector produces a scalar variance. Two compatible arrays are vectorized into two variables and produce a 2-by-2 result; they are not concatenated as all of their original columns.",
-            "Normalization `0` (default) divides the unweighted covariance by `N-1`; `1` divides by `N`. A row- or column-vector of nonnegative observation weights is a RunMat extension and uses frequency-weighted covariance; ambiguity between a second vector variable and weights is resolved by the argument context.",
-            "`all` retains non-finite observations and propagates missing results. `omitrows` filters a whole row if any variable is non-finite. `partialrows` selects finite observations separately for each covariance entry.",
+            "Normalization `0` (default) divides the unweighted covariance by `N-1`; `1` divides by `N`. Two vectors remain paired when a flag follows them. In RunMat mode a matrix can take a vector of nonnegative frequency weights in place of the normalization flag.",
+            "Each of `includemissing`, `includenan` and `all` retains non-finite observations and propagates missing results. `omitrows` filters a whole row if any variable is non-finite. `partialrows` selects finite observations separately for each covariance entry.",
         ]},
         BuiltinDocumentationSection { heading: "Classes and execution", paragraphs: &[
             "Real typed-integer observations, logical observations, typed-integer/logical normalization flags, and observation weight vectors are RunMat extensions. RunMat returns single covariance for single observations and double if any observation data are double, integer, or logical; controls and weights do not promote the output. The host calculation may accumulate in double precision. Complex observations are rejected by this implementation.",

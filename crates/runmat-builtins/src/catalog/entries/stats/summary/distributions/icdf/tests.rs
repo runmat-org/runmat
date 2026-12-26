@@ -34,6 +34,15 @@ fn shape_class_dynamic_inputs_and_output_arity() {
 fn named_family_alias_and_parameter_count_are_validated() {
     let mut request =
         super::super::test_support::request(super::super::policy::DistributionKind::GenericInv);
+    for count in [4, 5] {
+        let mut dynamic = request.clone();
+        dynamic.arguments = vec![ValueFact::unknown(DynamicReason::RuntimeValue); count];
+        dynamic.literals = LiteralContext::default();
+        assert_eq!(
+            infer(&dynamic, &ICDF_CATALOG_ENTRY).diagnostics.is_empty(),
+            count == 4
+        );
+    }
     request.literals.literal_args[0] = LiteralValue::String("gaussian".into());
     assert!(infer(&request, &ICDF_CATALOG_ENTRY).diagnostics.is_empty());
     request.literals.literal_args[0] = LiteralValue::String("unknown".into());

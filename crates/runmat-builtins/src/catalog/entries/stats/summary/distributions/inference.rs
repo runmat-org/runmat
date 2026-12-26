@@ -19,7 +19,7 @@ pub(super) fn infer(
     let mut numeric_end = arguments.len();
 
     if kind == DistributionKind::GenericInv {
-        validate_family(request, &mut diagnostics);
+        validate_family(request, entry, &mut diagnostics);
     } else if kind.supports_upper_tail() && numeric_end > 0 {
         let last = numeric_end - 1;
         match request.literals.literal_args.get(last) {
@@ -199,12 +199,16 @@ pub(super) fn infer(
     inference
 }
 
-fn validate_family(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) {
+fn validate_family(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    diagnostics: &mut Vec<InferenceDiagnostic>,
+) {
     let arguments = &request.arguments;
-    if arguments.len() < 2 {
+    if !entry.descriptor.accepts_counts(arguments.len(), 1) {
         diagnostics.push(error(
             "ARITY",
-            "icdf requires a family or fitted distribution and a probability",
+            "icdf requires a distribution, a probability and up to two family parameters",
             0,
         ));
         return;

@@ -17,7 +17,7 @@ impl CovArgs {
         let mut normalization = CovNormalization::Unbiased;
         let mut normalization_explicit = false;
         let mut typed_normalization = false;
-        let mut rows = CovRows::All;
+        let mut rows = None;
 
         let iter = rest.into_iter();
         for arg in iter {
@@ -26,7 +26,13 @@ impl CovArgs {
                     let key = tensor::value_to_string(&arg)
                         .ok_or_else(|| cov_error(&COV_ERROR_INVALID_ARGUMENT))?;
                     let lowered = key.trim().to_ascii_lowercase();
-                    rows = parse_rows_option(&lowered)?;
+                    if rows.is_some() {
+                        return Err(cov_error_with_detail(
+                            &COV_ERROR_INVALID_ARGUMENT,
+                            "only one rows option is allowed",
+                        ));
+                    }
+                    rows = Some(parse_rows_option(&lowered)?);
                 }
                 Value::Tensor(_) | Value::LogicalArray(_) | Value::GpuTensor(_) => {
                     if second_candidate.is_none() {
@@ -57,29 +63,21 @@ impl CovArgs {
             }
         }
 
-        if let Some(weight_array) = weight_candidate {
-            // Explicit weight vector always takes precedence over dataset detection.
-            return Ok(Self {
-                first,
-                second: second_candidate,
-                normalization,
-                rows,
-                weight_vector: Some(weight_array),
-                typed_normalization,
-            });
-        }
-
         let mut second = second_candidate;
-        let mut weight_vector: Option<Value> = None;
-
-        if let Some(candidate) = second.take() {
-            if should_treat_as_weight(&first, &candidate, normalization_explicit, rows)? {
-                weight_vector = Some(candidate);
-            } else {
-                second = Some(candidate);
+        let mut weight_vector = weight_candidate;
+        if weight_vector.is_none() {
+            if let Some(candidate) = second.as_ref() {
+                let (r, c) = value_rows_cols(&first)?;
+                let (m, n) = value_rows_cols(candidate)?;
+                if runmat_builtins::cov_uses_row_weights([r, c], [m, n]) {
+                    weight_vector = second.take();
+                }
             }
         }
-
+        if normalization_explicit && weight_vector.is_some() {
+            return Err(cov_error(&COV_ERROR_NORMALIZATION_DUPLICATE));
+        }
+        let rows = rows.unwrap_or(CovRows::All);
         Ok(Self {
             first,
             second,
@@ -191,40 +189,6 @@ fn parse_normalization(value: Value) -> BuiltinResult<CovNormalization> {
             ),
         )),
     }
-}
-
-fn should_treat_as_weight(
-    first: &Value,
-    candidate: &Value,
-    normalization_explicit: bool,
-    rows_option: CovRows,
-) -> BuiltinResult<bool> {
-    let (rows_first, cols_first) = value_rows_cols(first)?;
-    let (rows_candidate, cols_candidate) = value_rows_cols(candidate)?;
-
-    let is_vector = rows_candidate == 1
-        || cols_candidate == 1
-        || rows_candidate * cols_candidate == rows_candidate
-            && (rows_candidate == rows_first || cols_candidate == rows_first);
-
-    if !is_vector {
-        return Ok(false);
-    }
-
-    if rows_candidate != rows_first && cols_candidate != rows_first {
-        // Length mismatch, treat as dataset so the later validation emits the proper error.
-        return Ok(false);
-    }
-
-    if (rows_first == 1 || cols_first == 1)
-        && !normalization_explicit
-        && matches!(rows_option, CovRows::All)
-    {
-        // Ambiguous `cov(x, y)` case – prefer dataset semantics for compatibility.
-        return Ok(false);
-    }
-
-    Ok(true)
 }
 
 pub(super) fn value_rows_cols(value: &Value) -> BuiltinResult<(usize, usize)> {
