@@ -16,7 +16,7 @@ fn project(study: &str) -> TempDir {
     project
 }
 
-fn run(project: &TempDir, study: &str) -> (Value, AnalysisRunResultView) {
+fn run_summary(project: &TempDir, study: &str) -> Value {
     let output = runmat(
         project,
         &["run", "src/main.fea", "--study", study, "--json"],
@@ -27,7 +27,11 @@ fn run(project: &TempDir, study: &str) -> (Value, AnalysisRunResultView) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let summary: Value = serde_json::from_slice(&output.stdout).unwrap();
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn run(project: &TempDir, study: &str) -> (Value, AnalysisRunResultView) {
+    let summary = run_summary(project, study);
     let run_id = summary["step_run_ids"][0].as_str().unwrap().to_string();
     let store = FilesystemAnalysisArtifactStore::new(project.path().join("artifacts"));
     let run = store
@@ -271,6 +275,105 @@ fn pressure_transient_reduces_the_pressure_it_publishes() {
     };
     let highest = sampled.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     assert_eq!(field.as_host_f64().unwrap(), [highest]);
+}
+
+/// The value of output `id` at each frequency of a sweep.
+fn over_frequency(project: &TempDir, summary: &Value, id: &str) -> Vec<f64> {
+    let run_id = summary["step_run_ids"][0].as_str().unwrap();
+    let store = FilesystemAnalysisArtifactStore::new(project.path().join("artifacts"));
+    let retained = store.load_acoustic_frequency(run_id).unwrap().unwrap();
+    let runmat_runtime::analysis::AnalysisStudyStepNumericalResultData::AcousticFrequency(sweep) =
+        &retained.numerical_result
+    else {
+        panic!("an acoustic sweep");
+    };
+    sweep
+        .entries
+        .iter()
+        .map(|entry| {
+            entry
+                .observations
+                .iter()
+                .find(|result| result.observation_id.0 == id)
+                .unwrap_or_else(|| panic!("no output `{id}`"))
+                .field
+                .as_host_f64()
+                .unwrap()[0]
+        })
+        .collect()
+}
+
+/// The level at a point is that of the pressure amplitude there, at every frequency.
+#[test]
+fn a_sound_level_at_a_point_follows_the_amplitude_over_frequency() {
+    const FREQUENCIES_HZ: [f64; 3] = [50.0, 70.0, 90.0];
+    let source = |frequencies: &str, outputs: &str| {
+        let model = MODEL
+            .replace("order = quadratic", "order = linear")
+            .replace("value = signal.pulse", "value = 1 Pa");
+        let (before, rest) = model.split_once("    signal pulse").unwrap();
+        let (_, drive) = rest.split_once("    constraint drive").unwrap();
+        format!(
+            "{before}    constraint drive{drive}
+study response {{
+    geometry = geometry.part
+    mesh = mesh.volume
+    model = model.cavity
+    analysis sound {{ acoustic harmonic {{ frequencies = {frequencies} Hz }} }}
+{outputs}}}
+"
+        )
+    };
+    let pressure = "analysis.sound.field.node.acoustic_pressure";
+    let points = [
+        ("center", "[0.5 m, 0.5 m, 0.5 m]"),
+        ("corner", "[0.3 m, 0.2 m, 0.4 m]"),
+    ];
+    let mut outputs = String::new();
+    for (name, at) in points {
+        outputs += &format!(
+            "    output {name}_level = interpolate(level({pressure}), at = {at})
+    output {name}_amplitude = interpolate(magnitude({pressure}), at = {at})
+    output {name}_levels = sample(output.{name}_level, over = frequency, at = [50, 70, 90] Hz)
+    output {name}_amplitudes = sample(output.{name}_amplitude, over = frequency, at = [50, 70, 90] Hz)
+    output {name}_loudest = max(output.{name}_levels, over = frequency)
+    assessment {name}_limit {{ value = output.{name}_loudest; maximum = 60; evidence = authored_samples }}
+"
+        );
+    }
+    let swept = project(&source("[50, 70, 90]", &outputs));
+    let summary = run_summary(&swept, "response");
+    let history = |id: &str| over_frequency(&swept, &summary, id);
+    // A peak amplitude, referred to its root mean square and 20 uPa.
+    let level = |amplitude: f64| 20.0 * (amplitude / 2.0_f64.sqrt() / 20.0e-6).log10();
+    let mut middle = Vec::new();
+    for (index, (name, _)) in points.iter().enumerate() {
+        let levels = history(&format!("{name}_levels"));
+        let amplitudes = history(&format!("{name}_amplitudes"));
+        assert_eq!(levels.len(), FREQUENCIES_HZ.len());
+        for (decibel, amplitude) in levels.iter().zip(&amplitudes) {
+            assert!((decibel - level(*amplitude)).abs() < 1.0e-9, "{name}");
+        }
+        assert!(amplitudes[0] != amplitudes[1] && amplitudes[1] != amplitudes[2]);
+        let loudest = levels.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let assessment = &summary["assessments"][index]["result"];
+        assert_eq!(assessment["measured"]["value_si"].as_f64(), Some(loudest));
+        // 1 Pa on the walls is 91 dB, so a limit of 60 dB fails.
+        assert_eq!(assessment["status"], "failed");
+        middle.push(levels[1]);
+    }
+    assert_ne!(middle[0], middle[1]);
+
+    let single = project(&source(
+        "[70]",
+        &format!(
+            "    output here = interpolate(level({pressure}), at = {})\n",
+            points[0].1
+        ),
+    ));
+    let summary = run_summary(&single, "response");
+    let here = over_frequency(&single, &summary, "here")[0];
+    assert!((here - middle[0]).abs() < 1.0e-6, "{here} {}", middle[0]);
 }
 
 fn study(analysis: &str, outputs: &str) -> String {
