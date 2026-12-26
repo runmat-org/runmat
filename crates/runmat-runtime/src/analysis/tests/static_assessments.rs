@@ -40,6 +40,40 @@ pub(super) fn displacement_peak(step_id: &str, geometry_id: &str) -> AuthoredOut
     }
 }
 
+/// A solved static study with one displacement limit: the study, its limit and its run.
+pub(in crate::analysis) fn solved_displacement_limit(
+) -> (CompiledAnalysisStudy, AuthoredAssessment, AnalysisRunResult) {
+    let (_mesh_root, mesh_path) =
+        write_ready_minimal_analysis_mesh_artifact("static-displacement-limit");
+    let mesh = SolverMeshArtifact::canonical_decode(&fs::read(&mesh_path).unwrap()).unwrap();
+    let (mut compiled, _, mut limit) = assessment::tests::fixture();
+    let mut model = sample_solid_model();
+    let step_id = model.sequence.steps[0].step_id.0.clone();
+    compiled.outputs = vec![displacement_peak(&step_id, &model.geometry_id)];
+    limit.output_id = "peak_displacement".into();
+    compiled.assessments = vec![limit.clone()];
+    attach_authored_outputs(&compiled.outputs, &mut model.sequence).unwrap();
+    compiled.solver_mesh_digest = mesh.canonical_digest;
+    compiled.properties =
+        runmat_analysis_fea::properties::compile_property_map(&model, Some(&mesh)).unwrap();
+    compiled.model = model;
+    let run = analysis_run_linear_static_with_options(
+        &compiled.model,
+        ComputeBackend::Cpu,
+        AnalysisRunOptions {
+            deterministic_mode: true,
+            precision_mode: PrecisionMode::Fp64,
+            preconditioner_mode: PreconditionerMode::Auto,
+            quality_policy: QualityPolicy::Balanced,
+            solver_mesh_artifact_path: Some(mesh_path.display().to_string()),
+        },
+        OperationContext::new(None, None),
+    )
+    .unwrap()
+    .data;
+    (compiled, limit, run)
+}
+
 fn region_target(geometry_id: &str) -> AuthoredRegionSource {
     AuthoredRegionSource::Geometry(runmat_geometry_core::GeometryRegionRef {
         module_path: "study.fea".into(),

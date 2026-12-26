@@ -12,7 +12,8 @@ use crate::analysis::storage::{
 use runmat_analysis_core::{AssessmentQuantity, AssessmentRule, AuthoredAssessment};
 use runmat_analysis_fea::diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity};
 
-const MEASURED_METERS: f64 = 0.000_512_345_678_901_234_5;
+/// Far above the displacement of the solved study.
+const LIMIT_METERS: f64 = 1.0e6;
 /// Larger than 64 MiB, in texts within the storage format's length for one text.
 const LARGE_TEXTS: usize = 1_200;
 const TEXT_BYTES: usize = 60_000;
@@ -35,28 +36,10 @@ fn save(root: &std::path::Path, study_texts: usize, run_texts: usize, run_notes:
     let store = Arc::new(FilesystemAnalysisArtifactStore::new(root.to_path_buf()));
     set_artifact_store_for_tests(store.clone());
     let (mut publication, _) = fixture();
-    let (compiled, _, criterion) = crate::analysis::assessment::tests::fixture();
+    let (compiled, criterion, mut run) =
+        crate::analysis::tests::static_assessments::solved_displacement_limit();
     let definition = compiled.definition_digest().unwrap();
-    let mut run = crate::analysis::analysis_run_linear_static_with_options(
-        &crate::analysis::tests::sample_model(),
-        runmat_analysis_fea::ComputeBackend::Cpu,
-        Default::default(),
-        crate::operations::OperationContext::new(None, None),
-    )
-    .unwrap()
-    .data;
     run.run_id = "immutable-run".into();
-    run.observation_scalars = vec![
-        runmat_analysis_fea::results::assessment::ScalarObservationEvidence {
-            observation_id: runmat_analysis_core::ObservationId(criterion.output_id.clone()),
-            value: MEASURED_METERS,
-            source_identity: Digest::sha256(b"measured"),
-            sample: None,
-            entity: None,
-            source_field_id: None,
-            recovery_difference: None,
-        },
-    ];
     run.run.diagnostics.extend(
         texts(run_texts)
             .chain((0..run_notes).map(|_| String::new()))
@@ -66,16 +49,18 @@ fn save(root: &std::path::Path, study_texts: usize, run_texts: usize, run_notes:
                 message,
             }),
     );
-    // The saved step is the one the checked output reads, with an accepted solution.
-    run.numerically_acceptable = true;
-    let step = &mut publication.completion.published.data.steps[0];
+    let published = &mut publication.completion.published.data;
+    published.study_fingerprint = definition.to_string();
+    published.model_id = compiled.model.model_id.0.clone();
+    published.assessments.clear();
+    let step = &mut published.steps[0];
     step.procedure_step = compiled.model.sequence.steps[0].clone();
     step.execution.step_id = step.procedure_step.step_id.clone();
-    step.numerically_acceptable = true;
+    step.numerically_acceptable = run.numerically_acceptable;
     step.identity = run.run.identity.clone();
-    publication.completion.published.data.assessments.clear();
     let (record, _) = preparation::manifest(&mut publication, &compiled);
     let mut record = serde_json::to_value(record).unwrap();
+    record["solver_mesh_digest"] = serde_json::to_value(compiled.solver_mesh_digest).unwrap();
     record["workloads"] = texts(study_texts).collect::<Vec<_>>().into();
     let staging = AnalysisPublicationBuilder::new(definition, 4 << 30).unwrap();
     staging.stage_run(&run).unwrap();
@@ -141,6 +126,14 @@ fn reassess(
     )
 }
 
+/// The displacement the saved study solved, in meters.
+fn peak_displacement(root: &std::path::Path, saved: &Saved) -> f64 {
+    let report = reassess(root, saved, 1 << 30, LIMIT_METERS).unwrap();
+    let measured = report.assessments[0].evidence.as_ref().unwrap().value;
+    assert!(measured > 0.0);
+    measured
+}
+
 #[test]
 fn large_saved_studies_are_reassessed_within_the_memory_this_process_may_use() {
     const FORMER_FIXED_LIMIT: u64 = 64 * 1024 * 1024;
@@ -148,16 +141,16 @@ fn large_saved_studies_are_reassessed_within_the_memory_this_process_may_use() {
     let directory = tempfile::tempdir().unwrap();
     let small_root = directory.path().join("small");
     let small = save(&small_root, 0, 0, 0);
-    let passed = reassess(&small_root, &small, 1 << 30, 0.001).unwrap();
-    let failed = reassess(&small_root, &small, 1 << 30, 0.0005).unwrap();
+    let measured = peak_displacement(&small_root, &small);
+    let (above, below) = (measured * 2.0, measured / 2.0);
+    let passed = reassess(&small_root, &small, 1 << 30, above).unwrap();
+    let failed = reassess(&small_root, &small, 1 << 30, below).unwrap();
     let result = &passed.assessments[0].result;
     assert_eq!(result.status, AssessmentStatus::Passed, "{result:?}");
     assert_eq!(
         failed.assessments[0].result.status,
         AssessmentStatus::Failed
     );
-    let measured = passed.assessments[0].evidence.as_ref().unwrap().value;
-    assert_eq!(measured.to_bits(), MEASURED_METERS.to_bits());
 
     for (name, study_texts, run_texts, content) in [
         ("study", LARGE_TEXTS, 0, SavedContent::StudyRecord),
@@ -176,7 +169,7 @@ fn large_saved_studies_are_reassessed_within_the_memory_this_process_may_use() {
         let published = read_back(1 << 30, &saved).unwrap();
         assert_eq!(published.steps.len(), 1);
         assert_eq!(published.steps[0].run_id, "immutable-run");
-        for (maximum, small) in [(0.001, &passed), (0.0005, &failed)] {
+        for (maximum, small) in [(above, &passed), (below, &failed)] {
             let report = reassess(&root, &saved, 1 << 30, maximum).unwrap();
             assert_eq!(report.assessments[0].result, small.assessments[0].result);
             assert_eq!(
@@ -190,7 +183,7 @@ fn large_saved_studies_are_reassessed_within_the_memory_this_process_may_use() {
                 let refused = read_back(memory, &saved).unwrap_err();
                 assert!(refused.contains("too large to open here"), "{refused}");
             }
-            let error = reassess(&root, &saved, memory, 0.001).err().unwrap();
+            let error = reassess(&root, &saved, memory, above).err().unwrap();
             let AssessmentEvaluationError::SavedFileTooLarge(refused) = &error else {
                 panic!("{name}: {error}");
             };
@@ -231,7 +224,7 @@ fn run_records_up_to_the_established_size_open_where_larger_ones_are_refused() {
         let bytes = size(&saved);
         assert_eq!(bytes <= ESTABLISHED, opens, "{name}: {bytes}");
         assert!(bytes.abs_diff(ESTABLISHED) < 1024 * 1024, "{name}: {bytes}");
-        let checked = reassess(&root, &saved, MEMORY, 0.001);
+        let checked = reassess(&root, &saved, MEMORY, LIMIT_METERS);
         if opens {
             let status = checked.unwrap().assessments[0].result.status;
             assert_eq!(status, AssessmentStatus::Passed);
@@ -247,7 +240,7 @@ fn run_records_up_to_the_established_size_open_where_larger_ones_are_refused() {
             error.to_string().contains("too large to open here"),
             "{error}"
         );
-        let report = reassess(&root, &saved, refused.needed_bytes * 2, 0.001).unwrap();
+        let report = reassess(&root, &saved, refused.needed_bytes * 2, LIMIT_METERS).unwrap();
         assert_eq!(
             report.assessments[0].result.status,
             AssessmentStatus::Passed
