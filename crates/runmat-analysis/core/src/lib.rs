@@ -86,8 +86,8 @@ pub use validate_outputs::{
     evaluates_observations, is_cavity_mode_shape, published_as_step_run_field,
 };
 pub use validate_outputs::{
-    observation_sampling_matches_domain, validate_authored_observation_request,
-    validate_observation_sampling,
+    is_same_authored_time, observation_sampling_matches_domain,
+    validate_authored_observation_request, validate_observation_sampling,
 };
 pub use validate_outputs::{structural_procedure_publishes, STATISTICAL_STEP_FIELDS};
 pub use validate_signals::validate_physical_signals;

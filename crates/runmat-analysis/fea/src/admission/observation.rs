@@ -6,15 +6,18 @@
 
 use runmat_analysis_core::{
     AnalysisProcedure, CoupledPhysicsFamily, ElectromagneticDomain, IndependentDomain,
-    PhysicsFamily, ProcedureStep, RealizedStudy,
+    ObservationRequest, PhysicsFamily, ProcedureStep, RealizedStudy,
 };
 
 use super::study::{AdmissionIssue, AdmittedFamily, OBSERVATION_CODE};
 use crate::execution::FluidCoupling;
 use crate::results::field::RecoveredFieldDefinition;
 
+/// Whether a family gives the output a request names.
+type OutputRule = fn(&ObservationRequest) -> bool;
+
 /// The native fields a family declares for `step`, independent of the mesh. `None` leaves the
-/// binding to the family's run-time plan (structural, thermal and acoustic catalogs depend
+/// binding to the family's run-time plan (structural, thermal and harmonic acoustic catalogs depend
 /// on the mesh, connectors or recovery request).
 fn declared_fields(
     realized: &RealizedStudy,
@@ -36,6 +39,13 @@ fn declared_fields(
         }
         AdmittedFamily::Structural if crate::pipeline::transient::is_structural_transient(step) => {
             crate::pipeline::transient::transient_field_definition_inventory().ok()
+        }
+        AdmittedFamily::AcousticResponse
+            if step.procedure == AnalysisProcedure::TransientResponse =>
+        {
+            crate::execution::acoustic_response_pressure_definition()
+                .ok()
+                .map(|pressure| vec![pressure])
         }
         AdmittedFamily::Impact => crate::pipeline::impact::field_definition_inventory().ok(),
         AdmittedFamily::Fluid => {
@@ -63,12 +73,23 @@ pub(super) fn admit_observation_bindings(
         if step.observations.is_empty() {
             continue;
         }
-        if family == AdmittedFamily::AcousticResponse
-            && step.procedure == AnalysisProcedure::ModalExtraction
-        {
-            // The mode shapes are run fields; an acoustic modal step has nothing else to observe.
+        let acoustic_response_outputs: Option<(OutputRule, &str)> = match (family, step.procedure) {
+            // The mode shapes are run fields; an acoustic modal step has nothing else to
+            // observe.
+            (AdmittedFamily::AcousticResponse, AnalysisProcedure::ModalExtraction) => Some((
+                runmat_analysis_core::is_cavity_mode_shape,
+                crate::execution::CAVITY_MODE_OUTPUTS,
+            )),
+            (AdmittedFamily::AcousticResponse, AnalysisProcedure::TransientResponse) => Some((
+                crate::execution::is_pressure_transient_output,
+                crate::execution::PRESSURE_TRANSIENT_OUTPUTS,
+            )),
+            _ => None,
+        };
+        if let Some((admitted, outputs)) = acoustic_response_outputs {
+            let before = issues.len();
             for request in &step.observations {
-                if !runmat_analysis_core::is_cavity_mode_shape(request) {
+                if !admitted(request) {
                     issues.push(AdmissionIssue {
                         code: OBSERVATION_CODE,
                         pending: None,
@@ -76,12 +97,14 @@ pub(super) fn admit_observation_bindings(
                             "analysis `{}`: output `{}`: {}",
                             step.step_id.as_str(),
                             request.observation_id().0,
-                            crate::execution::CAVITY_MODE_OUTPUTS
+                            outputs
                         ),
                     });
                 }
             }
-            continue;
+            if step.procedure == AnalysisProcedure::ModalExtraction || issues.len() > before {
+                continue;
+            }
         }
         let Some(fields) = declared_fields(realized, family, step) else {
             continue;

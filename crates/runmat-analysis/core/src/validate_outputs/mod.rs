@@ -12,7 +12,7 @@ pub use family::{
     quantity_supported, unavailable_quantity_message, von_mises_at_one_instant,
 };
 
-pub use sampling::observation_sampling_matches_domain;
+pub use sampling::{is_same_authored_time, observation_sampling_matches_domain};
 
 use std::collections::{HashMap, HashSet};
 

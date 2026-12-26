@@ -16,12 +16,14 @@ pub use acoustic::{
 };
 mod accuracy_source;
 mod acoustic_response;
-pub(crate) use acoustic_response::acoustic_response_pressure_definition;
+pub(crate) use acoustic_response::{
+    acoustic_response_pressure_definition, is_pressure_transient_output,
+};
 pub use acoustic_response::{
     AcousticResponseDiagnostics, AcousticResponseNumericalReceipt,
     AcousticResponseNumericalReceiptArtifact, AcousticResponseSolver, AcousticResponseSolverResult,
     AcousticResponseWorkload, ACOUSTIC_PRESSURE_FIELD_ID,
-    ACOUSTIC_RESPONSE_RECEIPT_MAX_ENCODED_BYTES, CAVITY_MODE_OUTPUTS,
+    ACOUSTIC_RESPONSE_RECEIPT_MAX_ENCODED_BYTES, CAVITY_MODE_OUTPUTS, PRESSURE_TRANSIENT_OUTPUTS,
 };
 mod buckling_result;
 mod buckling_workload;

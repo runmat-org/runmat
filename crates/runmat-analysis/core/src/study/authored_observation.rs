@@ -24,6 +24,31 @@ pub struct LoweredAuthoredObservation {
     pub request: ObservationRequest,
 }
 
+impl LoweredAuthoredObservation {
+    /// Whether `request` in `step_id` is this output. A realized study has bound the regions of its
+    /// requests to geometry entities, which an authored output does not name.
+    pub fn is_realized_as(&self, step_id: &ProcedureStepId, request: &ObservationRequest) -> bool {
+        let unbind = |target: &mut RegionTarget| {
+            *target = RegionTarget::new(
+                target.region_id.clone(),
+                target.entity_dimension,
+                target.expected_topology,
+                target.cardinality,
+            );
+        };
+        let mut authored = request.clone();
+        match authored.spec_mut().map(|spec| &mut spec.target) {
+            Some(ObservationTarget::Spatial(ExcitationTarget::Region(target))) => unbind(target),
+            Some(ObservationTarget::RegionPair { first, second }) => {
+                unbind(first);
+                unbind(second);
+            }
+            _ => {}
+        }
+        self.step_id == *step_id && self.request == authored
+    }
+}
+
 /// Lower the checked authored output graph into the canonical executable observation contract.
 ///
 /// This pass remains topology independent. Exact selected entities, storage sizes, transfer work,
@@ -520,6 +545,36 @@ mod tests {
             },
             policy: crate::AuthoredOutputPolicy::default(),
         }
+    }
+
+    /// The same output whether or not its region is bound to geometry; another region is another.
+    #[test]
+    fn an_output_is_found_again_after_its_region_is_bound() {
+        use runmat_geometry_core::{PersistentEntityId, PersistentEntityKind};
+        let steps = [ProcedureStep::structural_static("static")];
+        let mut output = lower_authored_observations(&[displacement_output()], &steps)
+            .unwrap()
+            .remove(0);
+        let over = |mut target: RegionTarget, bound: bool| {
+            if bound {
+                target
+                    .bind_resolved_entities(vec![PersistentEntityId::new(
+                        PersistentEntityKind::Solid,
+                        "solid_1".into(),
+                        vec![],
+                    )])
+                    .unwrap();
+            }
+            ObservationTarget::Spatial(ExcitationTarget::Region(target))
+        };
+        output.request.spec_mut().unwrap().target = over(RegionTarget::volume("body"), false);
+        let mut realized = output.request.clone();
+        realized.spec_mut().unwrap().target = over(RegionTarget::volume("body"), true);
+        assert_ne!(output.request, realized);
+        assert!(output.is_realized_as(&steps[0].step_id, &realized));
+        assert!(!output.is_realized_as(&ProcedureStepId("other".into()), &realized));
+        realized.spec_mut().unwrap().target = over(RegionTarget::volume("lid"), true);
+        assert!(!output.is_realized_as(&steps[0].step_id, &realized));
     }
 
     #[test]

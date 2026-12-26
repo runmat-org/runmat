@@ -120,7 +120,47 @@ fn transient_retains_the_final_field_and_energy_at_every_step() {
         .validate()
         .unwrap_err()
         .to_string()
-        .contains("authored history outputs only"));
+        .contains(PRESSURE_TRANSIENT_OUTPUTS));
+}
+
+#[test]
+fn a_transient_takes_reductions_and_last_values_of_its_pressure() {
+    use runmat_analysis_core::*;
+    let mut workload = authored_transient(vec![0.0, 0.001]);
+    let ObservationRequest::History(history) =
+        workload.model.sequence.steps[0].observations[0].clone()
+    else {
+        unreachable!()
+    };
+    let maximum = ReductionPolicy {
+        spatial: SpatialReduction::Maximum,
+        series: SeriesReduction::None,
+        extrema_ties: ExtremaTiePolicy::FirstCanonical,
+    };
+    let mut sampled = history.clone();
+    sampled.observation_id = ObservationId("largest_history".into());
+    sampled.reduction = Some(maximum.clone());
+    let mut last = sampled.clone();
+    last.observation_id = ObservationId("largest".into());
+    last.sampling = SamplingPolicy::Final;
+    let mut velocity = last.clone();
+    velocity.quantity = ObservationQuantity::AcousticParticleVelocity;
+    workload.model.sequence.steps[0].observations = vec![
+        ObservationRequest::History(sampled),
+        ObservationRequest::Reduction(last),
+    ];
+    workload.validate().unwrap();
+    // The end time stays available to the last value beside the sampled times.
+    let result = workload.execute(&quadratic_slab_mesh(2)).unwrap();
+    assert_eq!(
+        result.samples().last(),
+        Some(&crate::results::field::RecoveredFieldSample::TimeSeconds(
+            0.002
+        ))
+    );
+    assert!(!is_pressure_transient_output(
+        &ObservationRequest::Reduction(velocity)
+    ));
 }
 
 fn authored_transient(times: Vec<f64>) -> AcousticResponseWorkload {

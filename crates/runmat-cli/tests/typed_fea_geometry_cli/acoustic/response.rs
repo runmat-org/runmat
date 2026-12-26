@@ -204,6 +204,75 @@ fn pressure_transient_publishes_its_complete_time_history() {
     );
 }
 
+#[test]
+fn pressure_transient_reduces_the_pressure_it_publishes() {
+    let project = project(&study(
+        "acoustic transient { start_time = 0 s; end_time = 0.9 ms; time_step = 0.1 ms }",
+        r#"
+    output largest = max(analysis.sound.field.node.acoustic_pressure, over = geometry.part.region.body)
+    output lowest = min(analysis.sound.field.node.acoustic_pressure, over = geometry.part.region.body)
+    output pressure = analysis.sound.field.node.acoustic_pressure
+    output largest_history = sample(output.largest, over = time, at = [200 us, 500 us, 900 us])
+    output pressure_history = sample(output.pressure, over = time,
+        at = [0 us, 100 us, 200 us, 300 us, 400 us, 500 us, 600 us, 700 us, 800 us, 900 us])
+    output peak = max(output.largest_history, over = time)
+"#,
+    ));
+    // In binary, 900 us is not 0.9 ms: the last sample is still the end of the transient.
+    assert_ne!(900.0 * 1.0e-6, 0.9 * 1.0e-3);
+    let (_, run) = run(&project, "response");
+    let snapshot = |time: usize| {
+        run.unique_field(&format!("acoustic.pressure.time.{}", time + 1))
+            .as_host_f64()
+            .unwrap()
+    };
+    let largest = |time: usize| {
+        snapshot(time)
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    let last = |id: &str| {
+        run.0
+            .run
+            .observations
+            .iter()
+            .find(|output| output.observation_id.0 == id)
+            .unwrap_or_else(|| panic!("no output `{id}`"))
+            .field
+            .as_host_f64()
+            .unwrap()
+    };
+    assert_eq!(last("largest"), [largest(9)]);
+    let lowest = snapshot(9).iter().copied().fold(f64::INFINITY, f64::min);
+    assert_eq!(last("lowest"), [lowest]);
+    assert_eq!(last("pressure"), snapshot(9));
+    let history = run
+        .0
+        .run
+        .observation_histories
+        .iter()
+        .find(|history| history.manifest().observation_id.0 == "largest_history")
+        .expect("the sampled largest pressure");
+    let sampled: Vec<_> = history
+        .samples()
+        .iter()
+        .map(|sample| sample.result.field.as_host_f64().unwrap()[0])
+        .collect();
+    assert_eq!(sampled, [2, 5, 9].map(largest));
+    assert!(sampled[1] >= 1.0, "{sampled:?}");
+    let [peak] = run.0.run.series_reductions.as_slice() else {
+        panic!("one reduction over time");
+    };
+    let runmat_analysis_fea::results::observation::SeriesReductionPayload::Values { field, .. } =
+        &peak.payload
+    else {
+        panic!("one value over time");
+    };
+    let highest = sampled.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    assert_eq!(field.as_host_f64().unwrap(), [highest]);
+}
+
 fn study(analysis: &str, outputs: &str) -> String {
     format!(
         "{MODEL}\nstudy response {{\n    geometry = geometry.part\n    mesh = mesh.volume\n    model = model.cavity\n    analysis sound {{ {analysis} }}\n{outputs}\n}}\n"

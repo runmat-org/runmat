@@ -59,9 +59,7 @@ pub(super) fn validate(
             || lowered
                 .iter()
                 .zip(&step.observations)
-                .any(|(output, request)| {
-                    output.step_id != step.step_id || output.request != *request
-                })
+                .any(|(output, request)| !output.is_realized_as(&step.step_id, request))
         {
             return Err(
                 "acoustic response authored outputs differ from exact step observations".into(),

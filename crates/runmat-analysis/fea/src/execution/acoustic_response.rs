@@ -17,10 +17,10 @@ use crate::{
 };
 use runmat_analysis_core::{
     is_cavity_mode_shape, validate_model, AnalysisModel, AnalysisProcedure,
-    BoundaryTransferImplementation, ComplexRepresentation, FieldLocation, ObservationComponent,
-    ObservationQuantity, ObservationRequest, ObservationValueShape, PhysicsFamily, ProcedureStep,
-    ProcedureStepId, RecoveryPolicy, RestartPolicy, SamplingPolicy, SolutionSpace,
-    SourceImplementation, StateCompleteness, StateKind, StatePersistence,
+    BoundaryTransferImplementation, ComplexRepresentation, FieldLocation, ObservationQuantity,
+    ObservationRequest, ObservationValueShape, PhysicsFamily, ProcedureStep, ProcedureStepId,
+    RestartPolicy, SamplingPolicy, SolutionSpace, SourceImplementation, StateCompleteness,
+    StateKind, StatePersistence,
 };
 use runmat_canonical_codec::{decode_contract, encode_contract, CanonicalLimits};
 use runmat_execution::Digest;
@@ -227,6 +227,9 @@ impl AcousticResponseWorkload {
 /// What an acoustic `modal` step gives as an output, for a request that asks for anything else.
 pub const CAVITY_MODE_OUTPUTS: &str = "an acoustic modal analysis gives its mode shapes, `field.node.acoustic_pressure` over the whole model, and its natural frequencies; it has no reduced, probed or sampled outputs";
 
+/// What an acoustic `transient` step gives as an output, for a request that asks for anything else.
+pub const PRESSURE_TRANSIENT_OUTPUTS: &str = "an acoustic transient gives its real nodal pressure, `field.node.acoustic_pressure`, and reductions and points of it, at its end time or sampled over time";
+
 fn validate_observations(
     solver: AcousticResponseSolver,
     observations: &[ObservationRequest],
@@ -238,32 +241,35 @@ fn validate_observations(
             Err(invalid(CAVITY_MODE_OUTPUTS))
         };
     }
-    for observation in observations {
-        let ObservationRequest::History(spec) = observation else {
-            return Err(invalid(
-                "acoustic pressure transients admit authored history outputs only",
-            ));
-        };
-        if spec.quantity != ObservationQuantity::AcousticPressure
-            || spec.value_shape != ObservationValueShape::Scalar
-            || spec.source_location != FieldLocation::Node
-            || spec.output_location != FieldLocation::Node
-            || spec.recovery != RecoveryPolicy::Native
-            || spec.component != ObservationComponent::All
-            || spec.complex_representation != ComplexRepresentation::Real
-            || !matches!(
-                &spec.sampling,
-                SamplingPolicy::EveryAcceptedIncrement
-                    | SamplingPolicy::TimeSeconds(_)
-                    | SamplingPolicy::TimeIntervalSeconds { .. }
-            )
-        {
-            return Err(invalid(
-                "acoustic transient history requires native nodal scalar pressure sampled over time",
-            ));
-        }
+    if observations.iter().all(is_pressure_transient_output) {
+        Ok(())
+    } else {
+        Err(invalid(PRESSURE_TRANSIENT_OUTPUTS))
     }
-    Ok(())
+}
+
+/// Whether `request` reads the real nodal pressure of a transient, at its end or over time.
+/// Binding the request to that field decides the rest: its reduction, component and recovery.
+pub(crate) fn is_pressure_transient_output(request: &ObservationRequest) -> bool {
+    let sampled = match request {
+        ObservationRequest::History(spec) => matches!(
+            &spec.sampling,
+            SamplingPolicy::EveryAcceptedIncrement
+                | SamplingPolicy::TimeSeconds(_)
+                | SamplingPolicy::TimeIntervalSeconds { .. }
+        ),
+        ObservationRequest::Field(spec)
+        | ObservationRequest::Reduction(spec)
+        | ObservationRequest::Probe(spec) => spec.sampling == SamplingPolicy::Final,
+        ObservationRequest::Diagnostic(_) | ObservationRequest::Monitor(_) => false,
+    };
+    sampled
+        && request.spec().is_some_and(|spec| {
+            spec.quantity == ObservationQuantity::AcousticPressure
+                && spec.value_shape == ObservationValueShape::Scalar
+                && spec.source_location == FieldLocation::Node
+                && spec.complex_representation == ComplexRepresentation::Real
+        })
 }
 
 impl AcousticResponseWorkload {

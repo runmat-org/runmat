@@ -88,6 +88,18 @@ fn final_observation_selects_only_the_authored_terminal_time_without_relabeling(
             time == 8.0
         );
     }
+    // A history may write the end time in another unit; the next time point stays apart.
+    for (time, terminal) in [(8.0f64.next_down(), true), (8.0 - 1.0e-6, false)] {
+        let sample = RecoveredFieldSample::TimeSeconds(time);
+        assert_eq!(
+            resolved_observation_accepts_sample(&plan, observation, sample, None).unwrap(),
+            terminal
+        );
+        assert_eq!(
+            super::authored_observations_sample(&step, sample).unwrap(),
+            terminal
+        );
+    }
     assert!(!resolved_observation_accepts_sample(
         &plan,
         observation,

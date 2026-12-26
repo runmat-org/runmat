@@ -59,6 +59,17 @@ pub(super) fn validate_sampling(
     }
 }
 
+/// Whether two authored times are one time written in different units. Converting `100 us` and
+/// `0.1 ms` to seconds rounds each on its own, so they can differ in the last digits.
+pub fn is_same_authored_time(first: f64, second: f64) -> bool {
+    const UNITS_IN_THE_LAST_PLACE: u64 = 4;
+    first == second
+        || (first.is_finite()
+            && second.is_finite()
+            && first.is_sign_negative() == second.is_sign_negative()
+            && first.to_bits().abs_diff(second.to_bits()) <= UNITS_IN_THE_LAST_PLACE)
+}
+
 pub fn observation_sampling_matches_domain(
     domain: &IndependentDomain,
     sampling: &SamplingPolicy,
@@ -348,7 +359,20 @@ mod tests {
         SolverObservationEvent,
     };
 
-    use super::{observation_sampling_matches_domain, valid_interval};
+    use super::{is_same_authored_time, observation_sampling_matches_domain, valid_interval};
+
+    #[test]
+    fn a_time_is_the_same_in_two_units_and_a_near_time_stays_apart() {
+        let (milli, micro) = (1.0e-3, 1.0e-6);
+        assert_ne!(0.1 * milli, 100.0 * micro);
+        assert!(is_same_authored_time(0.1 * milli, 100.0 * micro));
+        assert_ne!(0.944, 944.0 * milli);
+        assert!(is_same_authored_time(0.944, 944.0 * milli));
+        assert!(!is_same_authored_time(100.0 * micro, 100.0001 * micro));
+        assert!(!is_same_authored_time(1.0, 1.0 + 5.0 * f64::EPSILON));
+        assert!(is_same_authored_time(0.0, -0.0));
+        assert!(!is_same_authored_time(f64::NAN, f64::NAN));
+    }
 
     #[test]
     fn intervals_require_finite_ordered_positive_bounds() {
