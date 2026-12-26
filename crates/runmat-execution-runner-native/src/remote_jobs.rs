@@ -17,6 +17,7 @@ use runmat_runtime::execution::{
     ExecutionServiceError, GraphResultReceipt, RemoteJobCluster, RootedValueSequence,
 };
 use runmat_value::{SharedJobHandle, Value};
+mod input_size;
 #[cfg(test)]
 mod tests;
 
@@ -151,7 +152,8 @@ impl RemoteJobs {
             outputs.clone(),
             runmat_execution_artifact::ProgramTarget::portable("portable-executable-unit-v3"),
             Default::default(),
-        )?;
+        )
+        .map_err(|error| input_size::explain(&call, error))?;
         authority.check_issuing_context(runtime)?;
         drop(roots);
         admit_execution_supervisor_with(runtime, move || async move {
