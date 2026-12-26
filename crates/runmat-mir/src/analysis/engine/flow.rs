@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_hir::{FunctionId, Span};
 use runmat_types::{
@@ -34,7 +34,67 @@ mod spmd;
 pub(crate) use numerical_suspension::NumericalSuspensionEvidence;
 
 const WIDEN_AFTER_UPDATE: usize = 4;
-const MAX_BLOCK_UPDATES: usize = 64;
+/// Bounds the updates along one edge, so a slow predecessor cannot use up the budget of another.
+const MAX_EDGE_UPDATES: usize = 64;
+
+/// Reverse-postorder rank of every block reachable from the entry block.
+fn reverse_postorder_ranks(
+    body: &MirBody,
+    block_index: &BTreeMap<BasicBlockId, usize>,
+) -> Vec<usize> {
+    let count = body.blocks.len();
+    let mut visited = vec![false; count];
+    let mut postorder = Vec::with_capacity(count);
+    let mut stack: Vec<(usize, Vec<usize>)> = Vec::new();
+    if count > 0 {
+        visited[0] = true;
+        stack.push((0, successor_indices(body, block_index, 0)));
+    }
+    while let Some((node, pending)) = stack.last_mut() {
+        if let Some(next) = pending.pop() {
+            if !visited[next] {
+                visited[next] = true;
+                let successors = successor_indices(body, block_index, next);
+                stack.push((next, successors));
+            }
+        } else {
+            postorder.push(*node);
+            stack.pop();
+        }
+    }
+    let mut ranks = vec![usize::MAX; count];
+    for (rank, node) in postorder.iter().rev().enumerate() {
+        ranks[*node] = rank;
+    }
+    let mut next_rank = postorder.len();
+    for rank in ranks.iter_mut().filter(|rank| **rank == usize::MAX) {
+        *rank = next_rank;
+        next_rank += 1;
+    }
+    ranks
+}
+
+/// Successors in depth-first order from the back: a loop exit first, so that the body ranks before it.
+fn successor_indices(
+    body: &MirBody,
+    block_index: &BTreeMap<BasicBlockId, usize>,
+    node: usize,
+) -> Vec<usize> {
+    let kind = &body.blocks[node].terminator.kind;
+    let mut successors = crate::analysis::regions::successors(kind);
+    let last = match kind {
+        MirTerminatorKind::Branch { else_block, .. } => Some(*else_block),
+        MirTerminatorKind::For { exit_block, .. }
+        | MirTerminatorKind::ParFor { exit_block, .. }
+        | MirTerminatorKind::Spmd { exit_block, .. } => Some(*exit_block),
+        _ => None,
+    };
+    successors.sort_by_key(|id| Some(*id) == last);
+    successors
+        .into_iter()
+        .filter_map(|id| block_index.get(&id).copied())
+        .collect()
+}
 
 pub(crate) struct BodyFlow {
     pub points: Vec<ProgramPointFacts>,
@@ -117,18 +177,21 @@ fn analyze_body_impl(
         .collect();
     let mut entries = vec![None; body.blocks.len()];
     let mut updates = vec![0usize; body.blocks.len()];
+    let mut edge_updates = BTreeMap::new();
     entries[0] = Some(FlowState::entry(
         body,
         parameters,
         captures,
         constructor_instance,
     ));
-    let mut worklist = VecDeque::from([0usize]);
+    let ranks = reverse_postorder_ranks(body, &block_index);
+    let mut worklist: BTreeSet<(usize, usize)> =
+        BTreeSet::from([(ranks.first().copied().unwrap_or(0), 0usize)]);
     let mut widened = false;
     let mut converged = true;
     let spmd_exits = crate::analysis::parallel::spmd_exit_projections(body);
 
-    while let Some(block_index_value) = worklist.pop_front() {
+    while let Some((_, block_index_value)) = worklist.pop_first() {
         runmat_gc_api::safepoint_poll();
         let Some(input) = entries[block_index_value].clone() else {
             continue;
@@ -141,22 +204,25 @@ fn analyze_body_impl(
             let Some(&successor_index) = block_index.get(&successor) else {
                 continue;
             };
+            let edge = edge_updates
+                .entry((block_index_value, successor_index))
+                .or_insert(0usize);
+            *edge += 1;
+            let exhausted = *edge > MAX_EDGE_UPDATES;
+            converged &= !exhausted;
             updates[successor_index] += 1;
-            if updates[successor_index] > MAX_BLOCK_UPDATES {
-                converged = false;
-                continue;
-            }
             let should_widen = updates[successor_index] > WIDEN_AFTER_UPDATE;
             widened |= should_widen;
             let changed = match &mut entries[successor_index] {
+                Some(existing) if exhausted => existing.saturate_from(&outgoing),
                 Some(existing) => existing.join_from(&outgoing, should_widen),
                 slot @ None => {
                     *slot = Some(outgoing);
                     true
                 }
             };
-            if changed && !worklist.contains(&successor_index) {
-                worklist.push_back(successor_index);
+            if changed {
+                worklist.insert((ranks[successor_index], successor_index));
             }
         }
     }
@@ -862,5 +928,52 @@ end
                 .count(),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    #[test]
+    fn loop_bodies_rank_between_the_header_and_the_exit() {
+        for source in [
+            "for k = 1:3\n x = k;\nend\ny = 1;",
+            "n = 3;\nwhile n > 0\n n = n - 1;\nend\ny = 1;",
+        ] {
+            let ast = runmat_parser::parse(source).expect("fixture parses");
+            let hir =
+                runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).expect("HIR lowers");
+            let mir = crate::lowering::lower_assembly(&hir.assembly).expect("MIR lowers");
+            let mut loops = 0;
+            for body in mir.bodies.values() {
+                let index: BTreeMap<_, _> = body
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| (b.id, i))
+                    .collect();
+                let ranks = reverse_postorder_ranks(body, &index);
+                for (header, block) in body.blocks.iter().enumerate() {
+                    let (inside, exit) = match &block.terminator.kind {
+                        MirTerminatorKind::For {
+                            body_block,
+                            exit_block,
+                            ..
+                        } => (body_block, exit_block),
+                        MirTerminatorKind::Branch {
+                            then_block,
+                            else_block,
+                            ..
+                        } => (then_block, else_block),
+                        _ => continue,
+                    };
+                    assert!(ranks[header] < ranks[index[inside]], "{source}");
+                    assert!(ranks[index[inside]] < ranks[index[exit]], "{source}");
+                    loops += 1;
+                }
+            }
+            assert!(loops > 0, "{source}");
+        }
     }
 }
