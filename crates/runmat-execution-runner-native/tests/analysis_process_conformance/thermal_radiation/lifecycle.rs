@@ -14,7 +14,7 @@ use runmat_execution_runner_native::{
 };
 
 pub(super) async fn run(
-    input: ThermalWorkload,
+    mut input: ThermalWorkload,
     mesh: &SolverMeshArtifact,
 ) -> CompletedThermalStudy {
     let mut observations =
@@ -28,7 +28,33 @@ pub(super) async fn run(
             }
         }
     }
-    run_with_observations(input, mesh, observations).await
+    // Nothing here proves the spatial criterion. A plan refuses such a result unless it asks for
+    // it to be published as indeterminate, which is what this study checks.
+    let accuracy = &mut input.model.sequence.steps[0].accuracy;
+    accuracy.unavailable_evidence = UnavailableEvidencePolicy::MarkIndeterminate;
+    accuracy.criteria.push(AccuracyCriterion {
+        criterion_id: "mandatory-spatial".into(),
+        target: AccuracyTarget::NumericalResult,
+        contribution: ErrorContributionKind::SpatialDiscretization,
+        evidence: RequiredAccuracyEvidence::ConvergenceStudy,
+        tolerance: AccuracyTolerance::Relative(0.1),
+        mandatory: true,
+    });
+    let cold = run_with_observations(input, mesh, observations).await;
+    assert_eq!(
+        cold.accuracy.artifact.evaluation().report().status,
+        runmat_analysis_fea::results::accuracy::AccuracyStatus::Indeterminate
+    );
+    let gate = runmat_analysis_fea::results::accuracy::publication_gate(
+        &cold.workload.model.sequence.steps[0].accuracy,
+        cold.accuracy.artifact.evaluation(),
+    )
+    .unwrap();
+    assert_eq!(
+        gate.decision,
+        runmat_analysis_fea::results::accuracy::PublicationDecision::Allow
+    );
+    cold
 }
 
 pub(in super::super) async fn run_with_observations(
@@ -47,17 +73,6 @@ pub(in super::super) async fn run_with_observations(
     balance.criterion_id = "physical-heat-balance".into();
     balance.evidence = RequiredAccuracyEvidence::ConservationBalance;
     step.accuracy.criteria.push(balance);
-    // Nothing here proves the spatial criterion. A plan refuses such a result unless it asks for
-    // it to be published as indeterminate, which is what this study checks.
-    step.accuracy.unavailable_evidence = UnavailableEvidencePolicy::MarkIndeterminate;
-    step.accuracy.criteria.push(AccuracyCriterion {
-        criterion_id: "mandatory-spatial".into(),
-        target: AccuracyTarget::NumericalResult,
-        contribution: ErrorContributionKind::SpatialDiscretization,
-        evidence: RequiredAccuracyEvidence::ConvergenceStudy,
-        tolerance: AccuracyTolerance::Relative(0.1),
-        mandatory: true,
-    });
     step.observations = observations;
     let ceiling = step.accuracy.resources.resident_byte_budget();
     let wall = step.accuracy.resources.maximum_wall_time_milliseconds;
@@ -142,18 +157,5 @@ pub(in super::super) async fn run_with_observations(
     );
     drop(executed.source);
     drop(directory);
-    assert_eq!(
-        cold.accuracy.artifact.evaluation().report().status,
-        runmat_analysis_fea::results::accuracy::AccuracyStatus::Indeterminate
-    );
-    let gate = runmat_analysis_fea::results::accuracy::publication_gate(
-        &cold.workload.model.sequence.steps[0].accuracy,
-        cold.accuracy.artifact.evaluation(),
-    )
-    .unwrap();
-    assert_eq!(
-        gate.decision,
-        runmat_analysis_fea::results::accuracy::PublicationDecision::Allow
-    );
     cold
 }
