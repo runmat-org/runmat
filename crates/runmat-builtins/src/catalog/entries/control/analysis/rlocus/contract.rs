@@ -32,7 +32,7 @@ const RLOCUS_OUTPUTS_R: [BuiltinParamDescriptor; 1] = [RLOCUS_OUTPUT_R];
 const RLOCUS_OUTPUTS_R_K: [BuiltinParamDescriptor; 2] = [RLOCUS_OUTPUT_R, RLOCUS_OUTPUT_K];
 const RLOCUS_INPUTS_SYS: [BuiltinParamDescriptor; 1] = [RLOCUS_INPUT_SYS];
 const RLOCUS_INPUTS_SYS_K: [BuiltinParamDescriptor; 2] = [RLOCUS_INPUT_SYS, RLOCUS_INPUT_K];
-const RLOCUS_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+const RLOCUS_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "r = rlocus(sys)",
         inputs: &RLOCUS_INPUTS_SYS,
@@ -52,6 +52,20 @@ const RLOCUS_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
         label: "[r,k] = rlocus(sys, k)",
         inputs: &RLOCUS_INPUTS_SYS_K,
         outputs: &RLOCUS_OUTPUTS_R_K,
+    },
+    BuiltinSignatureDescriptor {
+        label: "rlocus(sys, ...)",
+        inputs: &[
+            RLOCUS_INPUT_SYS,
+            BuiltinParamDescriptor {
+                name: "args",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Variadic,
+                default: None,
+                description: "Additional systems, optional styles and a shared gain vector.",
+            },
+        ],
+        outputs: &[],
     },
 ];
 pub const RLOCUS_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

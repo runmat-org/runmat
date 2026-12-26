@@ -4,7 +4,7 @@ use super::parameters_output_counts::{
 };
 use crate::*;
 
-pub(super) const HIST_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
+pub(super) const HIST_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
     BuiltinSignatureDescriptor {
         label: "N = hist(X)",
         inputs: &HIST_INPUTS_X,
@@ -38,6 +38,21 @@ pub(super) const HIST_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
     BuiltinSignatureDescriptor {
         label: "[counts, centers] = hist(X, bins)",
         inputs: &HIST_INPUTS_X_BINS,
+        outputs: &HIST_OUTPUT_COUNTS_CENTERS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[counts, centers] = hist(X, normalization)",
+        inputs: &HIST_INPUTS_X_NORMALIZATION,
+        outputs: &HIST_OUTPUT_COUNTS_CENTERS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[counts, centers] = hist(X, Name, Value, ...)",
+        inputs: &HIST_INPUTS_X_NAMEVALUE,
+        outputs: &HIST_OUTPUT_COUNTS_CENTERS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[counts, centers] = hist(X, bins, Name, Value, ...)",
+        inputs: &HIST_INPUTS_X_BINS_NAMEVALUE,
         outputs: &HIST_OUTPUT_COUNTS_CENTERS,
     },
 ];

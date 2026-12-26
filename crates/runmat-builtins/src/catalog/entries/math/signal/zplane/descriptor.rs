@@ -1,12 +1,27 @@
 use crate::*;
-const ZPLANE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "h",
-    ty: BuiltinParamType::NumericArray,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Graphics handles for zeros, poles, unit circle, and axes guides.",
-}];
-
+const ZPLANE_OUTPUT: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "hz",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Zero markers, empty if absent.",
+    },
+    BuiltinParamDescriptor {
+        name: "hp",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Pole markers, empty if absent.",
+    },
+    BuiltinParamDescriptor {
+        name: "ht",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Unit circle and axes guides.",
+    },
+];
 const ZPLANE_INPUTS_BA: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
         name: "b",
@@ -143,17 +158,17 @@ const ZPLANE_SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
         outputs: &[],
     },
     BuiltinSignatureDescriptor {
-        label: "h = zplane(b, a)",
+        label: "[hz,hp,ht] = zplane(b, a)",
         inputs: &ZPLANE_INPUTS_BA,
         outputs: &ZPLANE_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "h = zplane(z, p, k)",
+        label: "[hz,hp,ht] = zplane(z, p, k)",
         inputs: &ZPLANE_INPUTS_ZPK,
         outputs: &ZPLANE_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "h = zplane(sos)",
+        label: "[hz,hp,ht] = zplane(sos)",
         inputs: &ZPLANE_INPUTS_SOS,
         outputs: &ZPLANE_OUTPUT,
     },
@@ -173,17 +188,17 @@ const ZPLANE_SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
         outputs: &[],
     },
     BuiltinSignatureDescriptor {
-        label: "h = zplane(ax, sos)",
+        label: "[hz,hp,ht] = zplane(ax, sos)",
         inputs: &ZPLANE_INPUTS_AX_SOS,
         outputs: &ZPLANE_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "h = zplane(ax, b, a)",
+        label: "[hz,hp,ht] = zplane(ax, b, a)",
         inputs: &ZPLANE_INPUTS_AX_BA,
         outputs: &ZPLANE_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "h = zplane(ax, z, p, k)",
+        label: "[hz,hp,ht] = zplane(ax, z, p, k)",
         inputs: &ZPLANE_INPUTS_AX_ZPK,
         outputs: &ZPLANE_OUTPUT,
     },

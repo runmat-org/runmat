@@ -66,6 +66,12 @@ async fn zplane_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
 }
 
 pub async fn evaluate(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    if crate::output_count::current_output_count().is_some_and(|count| count > 3) {
+        return Err(zplane_error(
+            &ZPLANE_ERROR_INVALID_ARGUMENT,
+            "expected at most three outputs",
+        ));
+    }
     preflight_obvious_forms(args.view())?;
     // This includes an ambiguous leading axes candidate: complex integer
     // storage cannot encode an axes handle or enter the floating root kernel.

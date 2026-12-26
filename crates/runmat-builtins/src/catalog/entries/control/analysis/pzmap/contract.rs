@@ -24,7 +24,7 @@ const PZMAP_INPUT_SYS: BuiltinParamDescriptor = BuiltinParamDescriptor {
 const PZMAP_OUTPUTS_P: [BuiltinParamDescriptor; 1] = [PZMAP_OUTPUT_P];
 const PZMAP_OUTPUTS_P_Z: [BuiltinParamDescriptor; 2] = [PZMAP_OUTPUT_P, PZMAP_OUTPUT_Z];
 const PZMAP_INPUTS_SYS: [BuiltinParamDescriptor; 1] = [PZMAP_INPUT_SYS];
-const PZMAP_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+const PZMAP_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "pzmap(sys)",
         inputs: &PZMAP_INPUTS_SYS,
@@ -39,6 +39,20 @@ const PZMAP_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
         label: "[p,z] = pzmap(sys)",
         inputs: &PZMAP_INPUTS_SYS,
         outputs: &PZMAP_OUTPUTS_P_Z,
+    },
+    BuiltinSignatureDescriptor {
+        label: "pzmap(sys, ...)",
+        inputs: &[
+            PZMAP_INPUT_SYS,
+            BuiltinParamDescriptor {
+                name: "args",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Variadic,
+                default: None,
+                description: "Additional systems and optional styles.",
+            },
+        ],
+        outputs: &[],
     },
 ];
 pub const PZMAP_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

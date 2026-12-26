@@ -67,16 +67,9 @@ fn explicit_gain_count_shapes_outputs_without_inventing_branch_count() {
 }
 
 #[test]
-fn extra_outputs_match_runtime_zero_padding() {
+fn extra_outputs_are_rejected() {
     let result = call(vec![model(), gains(1)], 3);
-    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-    assert_eq!(
-        result.outputs[2].kind,
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real
-        })
-    );
+    assert!(!result.diagnostics.is_empty());
 }
 
 #[test]

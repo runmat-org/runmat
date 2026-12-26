@@ -19,14 +19,14 @@ const PARAM_N: BuiltinParamDescriptor = BuiltinParamDescriptor {
 const PARAM_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "value",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Optional,
+    arity: BuiltinParamArity::Required,
     default: None,
     description: "Fold count, holdout fraction/count, or leave-M-out count.",
 };
 
 const PARAM_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name-value options including Classes and Min.",
@@ -62,7 +62,7 @@ const INPUTS_METHOD_N_VALUE_OPTIONS: [BuiltinParamDescriptor; 4] =
     [PARAM_METHOD, PARAM_N, PARAM_VALUE, PARAM_OPTIONS];
 const INPUTS_METHOD_N: [BuiltinParamDescriptor; 2] = [PARAM_METHOD, PARAM_N];
 
-const SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
     BuiltinSignatureDescriptor {
         label: "indices = crossvalind('KFold', n, k)",
         inputs: &INPUTS_METHOD_N_VALUE,
@@ -91,6 +91,21 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
         label: "[train, test] = crossvalind('Resubstitution', n)",
         inputs: &INPUTS_METHOD_N,
+        outputs: &OUTPUT_TRAIN_TEST,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[train, test] = crossvalind('HoldOut', n, value, Name, Value, ...)",
+        inputs: &INPUTS_METHOD_N_VALUE_OPTIONS,
+        outputs: &OUTPUT_TRAIN_TEST,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[train, test] = crossvalind('LeaveMOut', n, value, Name, Value, ...)",
+        inputs: &INPUTS_METHOD_N_VALUE_OPTIONS,
+        outputs: &OUTPUT_TRAIN_TEST,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[train, test] = crossvalind('Resubstitution', n, Name, Value, ...)",
+        inputs: &[PARAM_METHOD, PARAM_N, PARAM_OPTIONS],
         outputs: &OUTPUT_TRAIN_TEST,
     },
 ];

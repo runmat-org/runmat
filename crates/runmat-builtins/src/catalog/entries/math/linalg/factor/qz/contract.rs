@@ -86,7 +86,7 @@ const OUTPUT_4: [BuiltinParamDescriptor; 4] = [
         "Right unitary or orthogonal transform satisfying Q*B*Z=BB.",
     ),
 ];
-const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "AA = qz(A,B)",
         inputs: &A_B,
@@ -106,6 +106,11 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
         label: "[AA,BB,Q,Z] = qz(A,B,mode)",
         inputs: &A_B_MODE,
         outputs: &OUTPUT_4,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[AA,BB,Q,Z,V,W] = qz(A,B,mode)",
+        inputs: &A_B_MODE,
+        outputs: &OUTPUTS,
     },
 ];
 const ERRORS: [BuiltinErrorDescriptor; 2] = [

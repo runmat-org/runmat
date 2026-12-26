@@ -195,11 +195,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         vec![output, gain_output]
     });
-    if !plot {
-        // The runtime pads extra requested slots with numeric zero.
-        contract.maximum_outputs = None;
-        contract.variadic_output = Some(Box::new(real_double(ShapeFact::Scalar)));
-    }
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     if request

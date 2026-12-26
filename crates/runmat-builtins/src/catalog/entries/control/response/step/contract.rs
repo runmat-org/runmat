@@ -83,7 +83,7 @@ const STEP_INPUTS_MULTI_PLOT: [BuiltinParamDescriptor; 5] = [
         description: "Shared final time for the plotted models.",
     },
 ];
-const STEP_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
+const STEP_SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
     BuiltinSignatureDescriptor {
         label: "step(sys)",
         inputs: &STEP_INPUTS_SYS,
@@ -133,6 +133,20 @@ const STEP_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
         label: "[y,t] = step(sys, t)",
         inputs: &STEP_INPUTS_SYS_TIME,
         outputs: &STEP_OUTPUT_Y_T,
+    },
+    BuiltinSignatureDescriptor {
+        label: "step(sys, ...)",
+        inputs: &[
+            STEP_INPUTS_SYS[0],
+            BuiltinParamDescriptor {
+                name: "args",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Variadic,
+                default: None,
+                description: "Additional systems, optional styles and a shared time argument.",
+            },
+        ],
+        outputs: &[],
     },
 ];
 pub const STEP_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

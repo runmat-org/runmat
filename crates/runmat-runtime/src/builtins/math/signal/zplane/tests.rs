@@ -93,8 +93,7 @@ fn zplane_sos_dense_rank_zero_rejects_and_rank_one_is_a_row() {
     .expect("rank-one SOS is a six-column row") else {
         panic!("expected graphics handle tensor");
     };
-    // Three guide lines plus both nonempty zero and pole scatter plots.
-    assert_eq!(handles.shape(), [1, 5]);
+    assert_eq!(handles.shape(), [1, 1]);
 }
 
 #[test]
@@ -268,7 +267,7 @@ fn evaluate_returns_graphics_handles_without_interactive_backend() {
     let _plot_guard = crate::builtins::plotting::lock_plot_test_context();
     let value = block_on(evaluate(
         crate::builtins::common::test_support::builtin_arguments(vec![
-            row(&[1.0]),
+            row(&[1.0, -0.2]),
             row(&[1.0, -0.8]),
         ]),
     ))
@@ -276,7 +275,7 @@ fn evaluate_returns_graphics_handles_without_interactive_backend() {
     let Value::Tensor(handles) = value else {
         panic!("expected handle tensor");
     };
-    assert_eq!(handles.shape(), [1, 4]);
+    assert_eq!(handles.shape(), [1, 1]);
     assert!(handles
         .materialize_f64()
         .iter()
@@ -288,7 +287,7 @@ fn evaluate_accepts_leading_axes_for_coefficient_and_sos_forms() {
     let _plot_guard = crate::builtins::plotting::lock_plot_test_context();
     let axes = crate::builtins::plotting::axes::axes_builtin(vec![]).expect("axes");
     for data in [
-        vec![row(&[1.0]), row(&[1.0, -0.8])],
+        vec![row(&[1.0, -0.2]), row(&[1.0, -0.8])],
         vec![row(&[1.0, 0.0, 0.0, 1.0, -0.8, 0.0])],
         vec![col(&[0.2]), col(&[0.8]), Value::Num(1.0)],
     ] {
@@ -302,7 +301,7 @@ fn evaluate_accepts_leading_axes_for_coefficient_and_sos_forms() {
             panic!("assigned targeted plot returns handles");
         };
         assert_eq!(handles.shape()[0], 1);
-        assert!(handles.shape()[1] >= 4);
+        assert_eq!(handles.shape()[1], 1);
     }
 }
 
@@ -324,25 +323,31 @@ fn evaluate_honors_zero_requested_outputs() {
 }
 
 #[test]
-fn evaluate_preserves_first_handle_output_and_pads_later_requested_slots() {
+fn evaluate_separates_zero_pole_and_guide_handles() {
     let _plot_guard = crate::builtins::plotting::lock_plot_test_context();
-    let _out_guard = crate::output_count::push_output_count(Some(2)).expect("output-count scope");
-    let value = block_on(evaluate(
-        crate::builtins::common::test_support::builtin_arguments(vec![
-            row(&[1.0]),
-            row(&[1.0, -0.8]),
-        ]),
-    ))
-    .expect("zplane render");
-    let Value::OutputList(values) = value else {
-        panic!("expected two requested outputs");
-    };
-    assert_eq!(values.len(), 2);
-    let Value::Tensor(handles) = &values[0] else {
-        panic!("first output must contain graphics handles");
-    };
-    assert_eq!(handles.shape(), [1, 4]);
-    assert!(matches!(&values[1], Value::Num(n) if *n == 0.0));
+    for count in 1..=4 {
+        let _guard = crate::output_count::push_output_count(Some(count)).unwrap();
+        let result = block_on(evaluate(
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                row(&[1.0]),
+                row(&[1.0, -0.8]),
+            ]),
+        ));
+        if count > 3 {
+            assert!(result.is_err());
+            continue;
+        }
+        let Value::OutputList(values) = result.unwrap() else {
+            panic!("expected handle groups")
+        };
+        assert_eq!(values.len(), count);
+        for (value, shape) in values.iter().zip([[0, 0], [1, 1], [1, 3]]) {
+            let Value::Tensor(handles) = value else {
+                panic!("expected handle tensor")
+            };
+            assert_eq!(handles.shape(), shape);
+        }
+    }
 }
 
 #[test]

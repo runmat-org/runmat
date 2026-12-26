@@ -1,7 +1,6 @@
 //! Root-locus analysis for SISO transfer-function models.
 
 use num_complex::Complex64;
-#[cfg(test)]
 use runmat_builtins::RLOCUS_DESCRIPTOR;
 #[cfg(feature = "plot-core")]
 use runmat_builtins::RLOCUS_ERROR_PLOT_FAILED;
@@ -78,6 +77,12 @@ fn rlocus_error(
     builtin_path = "crate::builtins::control::rlocus"
 )]
 async fn rlocus_builtin(sys: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    if crate::output_count::current_output_count().is_some_and(|n| n > 2) {
+        return Err(rlocus_error(
+            "rlocus: too many output arguments",
+            &RLOCUS_ERROR_INVALID_ARGUMENT,
+        ));
+    }
     if crate::builtins::common::validation::value_has_native_integer_class(&sys)
         || matches!(sys, Value::GpuTensor(_))
     {
@@ -102,7 +107,7 @@ async fn rlocus_builtin(sys: Value, rest: crate::call::BuiltinArguments) -> Buil
         return Ok(Value::output_list(Vec::new()));
     }
 
-    if rest.len() > 1 {
+    if !RLOCUS_DESCRIPTOR.accepts_counts(rest.len() + 1, 1) {
         return Err(rlocus_error(
             "rlocus: expected rlocus(sys) or rlocus(sys, k)",
             &RLOCUS_ERROR_INVALID_ARGUMENT,
@@ -131,10 +136,7 @@ async fn rlocus_builtin(sys: Value, rest: crate::call::BuiltinArguments) -> Buil
         if out_count == 1 {
             return Ok(Value::output_list(vec![eval.roots_value()?]));
         }
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            eval.outputs()?,
-        ));
+        return Ok(Value::output_list(eval.outputs()?));
     }
 
     eval.roots_value()

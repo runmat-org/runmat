@@ -72,10 +72,7 @@ fn plotting_and_assigned_forms_share_host_handle_contract() {
         "{:?}",
         assigned.diagnostics
     );
-    assert_eq!(
-        assigned.outputs[0].shape,
-        ShapeFact::from(vec![Some(1), None])
-    );
+    assert_eq!(assigned.outputs[0].shape, ShapeFact::Unknown);
     assert_eq!(assigned.outputs[0].residency, ResidencyFact::Host);
     assert_eq!(
         assigned.outputs[0].numeric().unwrap().class,
@@ -101,18 +98,20 @@ fn invalid_sos_and_gain_are_diagnosed_before_host_handle_fact() {
 }
 
 #[test]
-fn unknown_filter_data_and_requested_padding_do_not_invent_roots() {
+fn unknown_filter_data_preserves_handle_groups() {
     let unknown = call(vec![ValueFact::unknown(DynamicReason::RuntimeValue)], 1);
     assert!(unknown.diagnostics.is_empty());
-    assert_eq!(
-        unknown.outputs[0].shape,
-        ShapeFact::from(vec![Some(1), None])
+    assert_eq!(unknown.outputs[0].shape, ShapeFact::Unknown);
+    assert!(
+        !call(vec![numeric(ShapeFact::from(vec![Some(1), Some(6)]))], 4)
+            .diagnostics
+            .is_empty()
     );
-    let padded = call(vec![numeric(ShapeFact::from(vec![Some(1), Some(6)]))], 2);
-    assert!(padded.diagnostics.is_empty());
-    assert_eq!(padded.outputs.len(), 2);
+    let groups = call(vec![numeric(ShapeFact::from(vec![Some(1), Some(6)]))], 2);
+    assert!(groups.diagnostics.is_empty());
+    assert_eq!(groups.outputs.len(), 2);
     assert_eq!(
-        padded.outputs[1].numeric().unwrap().class,
+        groups.outputs[1].numeric().unwrap().class,
         NumericClass::Double
     );
 }

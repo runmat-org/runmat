@@ -133,7 +133,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 class: NumericClass::Double,
                 domain: NumericDomain::Real,
             }),
-            ShapeFact::from(vec![Some(1), None]),
+            ShapeFact::Unknown,
             StorageFact::Dense,
         );
         value.residency = ResidencyFact::Host;
@@ -141,14 +141,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         ValueFact::unknown(DynamicReason::UnsupportedRepresentation)
     };
-    let mut contract = CallContract::fixed(vec![output]);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::scalar(ValueKindFact::Numeric(
-        NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        },
-    ))));
+    let mut contract = CallContract::fixed(vec![output.clone(), output.clone(), output]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

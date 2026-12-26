@@ -3,7 +3,8 @@ use super::*;
 pub(super) fn render_zero_pole_plot(data: ZeroPoleData) -> BuiltinResult<Value> {
     let mut plots = build_zplane_plots(&data)?;
     let figure_handle = crate::builtins::plotting::current_figure_handle();
-    let handles_out = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(bool, usize, usize)>::new()));
+    let handles_out =
+        std::rc::Rc::new(std::cell::RefCell::new(Vec::<(Group, usize, usize)>::new()));
     let handles_slot = std::rc::Rc::clone(&handles_out);
     let opts = PlotRenderOptions {
         // MATLAB labels zplane axes but adds no title (DEF-31).
@@ -18,45 +19,53 @@ pub(super) fn render_zero_pole_plot(data: ZeroPoleData) -> BuiltinResult<Value> 
         figure.set_axes_limits(axes, Some(limits), Some(limits));
         for plot in plots.lines.drain(..) {
             let plot_index = figure.add_line_plot_on_axes(plot, axes);
-            handles_slot.borrow_mut().push((true, axes, plot_index));
+            handles_slot
+                .borrow_mut()
+                .push((Group::Guides, axes, plot_index));
         }
-        for plot in plots.scatters.drain(..) {
+        for (group, plot) in plots.scatters.drain(..) {
             let plot_index = figure.add_scatter_plot_on_axes(plot, axes);
-            handles_slot.borrow_mut().push((false, axes, plot_index));
+            handles_slot.borrow_mut().push((group, axes, plot_index));
         }
         Ok(())
     });
 
-    let handles = handles_out
-        .borrow()
-        .iter()
-        .map(|(is_line, axes, plot_index)| {
-            if *is_line {
-                crate::builtins::plotting::state::register_line_handle(
-                    figure_handle,
-                    *axes,
-                    *plot_index,
-                )
-            } else {
-                crate::builtins::plotting::state::register_scatter_handle(
-                    figure_handle,
-                    *axes,
-                    *plot_index,
-                )
-            }
-        })
-        .collect::<Vec<_>>();
     if let Err(err) = render_result {
         if !crate::builtins::plotting::state::presentation_unavailable(&err) {
             return Err(map_internal(err));
         }
     }
-    handles_value(handles)
+    let mut zeros = Vec::new();
+    let mut poles = Vec::new();
+    let mut guides = Vec::new();
+    use crate::builtins::plotting::state::{register_line_handle, register_scatter_handle};
+    for &(group, axes, index) in handles_out.borrow().iter() {
+        match group {
+            Group::Zeros => zeros.push(register_scatter_handle(figure_handle, axes, index)),
+            Group::Poles => poles.push(register_scatter_handle(figure_handle, axes, index)),
+            Group::Guides => guides.push(register_line_handle(figure_handle, axes, index)),
+        }
+    }
+    match crate::output_count::current_output_count() {
+        None => handles_tensor(zeros),
+        Some(count) => [zeros, poles, guides]
+            .into_iter()
+            .take(count)
+            .map(handles_tensor)
+            .collect::<BuiltinResult<Vec<_>>>()
+            .map(Value::output_list),
+    }
 }
 
+#[derive(Clone, Copy)]
+enum Group {
+    Zeros,
+    Poles,
+    Guides,
+}
 struct ZPlanePlots {
     lines: Vec<LinePlot>,
-    scatters: Vec<ScatterPlot>,
+    scatters: Vec<(Group, ScatterPlot)>,
 }
 
 fn build_zplane_plots(data: &ZeroPoleData) -> BuiltinResult<ZPlanePlots> {
@@ -89,22 +98,16 @@ fn build_zplane_plots(data: &ZeroPoleData) -> BuiltinResult<ZPlanePlots> {
     }
     let mut scatters = Vec::new();
     if !data.zeros.is_empty() {
-        scatters.push(scatter_plot(
-            &data.zeros,
-            ZERO_COLOR,
-            MarkerStyle::Circle,
-            "Zeros",
-            false,
-        )?);
+        scatters.push((
+            Group::Zeros,
+            scatter_plot(&data.zeros, ZERO_COLOR, MarkerStyle::Circle, "Zeros", false)?,
+        ));
     }
     if !data.poles.is_empty() {
-        scatters.push(scatter_plot(
-            &data.poles,
-            POLE_COLOR,
-            MarkerStyle::Cross,
-            "Poles",
-            false,
-        )?);
+        scatters.push((
+            Group::Poles,
+            scatter_plot(&data.poles, POLE_COLOR, MarkerStyle::Cross, "Poles", false)?,
+        ));
     }
     Ok(ZPlanePlots { lines, scatters })
 }
@@ -169,24 +172,9 @@ pub(super) fn zplane_limits(data: &ZeroPoleData) -> (f64, f64) {
     (-limit, limit)
 }
 
-fn handles_value(handles: Vec<f64>) -> BuiltinResult<Value> {
-    if let Some(out_count) = crate::output_count::current_output_count() {
-        if out_count == 0 {
-            return Ok(Value::output_list(Vec::new()));
-        }
-        if out_count == 1 {
-            return Ok(Value::output_list(vec![handles_tensor(handles)?]));
-        }
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![handles_tensor(handles)?],
-        ));
-    }
-    handles_tensor(handles)
-}
-
 fn handles_tensor(handles: Vec<f64>) -> BuiltinResult<Value> {
-    Tensor::new(handles.clone(), vec![1, handles.len()])
+    let n = handles.len();
+    Tensor::new(handles, vec![usize::from(n > 0), n])
         .map(Value::Tensor)
         .map_err(|e| zplane_error(&ZPLANE_ERROR_INTERNAL, e))
 }

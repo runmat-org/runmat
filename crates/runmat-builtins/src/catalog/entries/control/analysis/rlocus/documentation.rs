@@ -13,7 +13,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Model and gain forms", paragraphs: &[
             "An explicit k must be a nonempty finite nonnegative numeric vector. With k omitted, RunMat chooses a deterministic logarithmic gain grid and samples around real positive breakaway candidates. A typed-integer gain vector is a RunMat-only extension: every value must be exactly representable as double, and strict MATLAB mode rejects it before model or provider access. Separately, typed-integer tf coefficients or Ts, logical tf coefficients, and typed-integer consumed ss matrices or Ts assigned after construction use their model-property gates; integer model fields also require exact conversion.",
             "tf models may have real or complex coefficients, and may be continuous or discrete. SISO ss models are converted to equivalent numerator and denominator polynomials. MIMO, model arrays, and nonzero input or output delays remain unsupported. Root columns are real double when all branches are real within the root tolerance, complex double otherwise; k is a 1-by-N double row.",
-            "One or two requested outputs return roots and optionally gains. The current runtime pads requests beyond two outputs with numeric zero. No-output statement form accepts multiple models, optional styles, and one shared gain vector following all models.",
+            "One or two requested outputs return roots and optionally gains. Requests for more than two outputs raise an error. No-output statement form accepts multiple models, optional styles, and one shared gain vector following all models.",
         ] },
         BuiltinDocumentationSection { heading: "Execution and placement", paragraphs: &[
             "Model fields and an explicit resident gain vector gather through their owning provider after admission; unrelated object properties are not read. Polynomial conversion, gain-grid construction, branch tracking and root solves run on CPU, with no GPU kernel or fusion. Outputs are new host-owned tensors.",
@@ -43,7 +43,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: &[
         BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "gain admission, tf/ss roots, branches, plotting, and resident preflight", location: "crates/runmat-runtime/src/builtins/control/rlocus.rs" },
         BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "VM control workflow", location: "crates/runmat-vm/tests/control.rs" },
-    ], notes: &["SISO/model-array coverage and current plotting/output-padding behavior leave this partial. Integrated browser, provider and native-artifact gates remain required."] },
+    ], notes: &["Model arrays and MIMO systems remain unsupported. Integrated browser, provider and native-artifact gates remain required."] },
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
