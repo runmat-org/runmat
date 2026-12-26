@@ -570,13 +570,6 @@ where
             options.solver_mesh.as_ref(),
         )
         .map_err(FeaRunError::from)?;
-    let structural_load_balance = load_balance::structural_load_balance(
-        &excitations,
-        &summary.spatial_projection_evidence,
-        executed_constraint_plan,
-        &structural_constraint_result,
-        options.solver_mesh.as_ref(),
-    )?;
     let structural_connector_result =
         crate::connectors::CanonicalStructuralConnectorResult::recover_static(
             match summary.structural_connector_plan.clone() {
@@ -603,6 +596,15 @@ where
         .plan
         .validate_against_authored(&model.connectors)
         .map_err(|error| FeaRunError::Assembly(error.to_string()))?;
+    let structural_load_balance = load_balance::structural_load_balance(
+        &excitations,
+        &summary.spatial_projection_evidence,
+        executed_constraint_plan,
+        &structural_constraint_result,
+        &model.connectors,
+        &structural_connector_result,
+        options.solver_mesh.as_ref(),
+    )?;
     emit_phase(
         "fea.run_linear_static",
         FeaProgressPhase::Solve,

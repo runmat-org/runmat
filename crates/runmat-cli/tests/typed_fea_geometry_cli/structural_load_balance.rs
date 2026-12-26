@@ -3,6 +3,7 @@
 //! integrated force `p A`, which pushes into the loaded face, the loaded area and the face and
 //! node counts of every load and support, and the support reactions balance the load. A static
 //! step that applies no load fails instead of reporting the unloaded state as a passing result.
+//! Every constraint kind and every connector to ground counts in the balance.
 use super::*;
 
 const PART: &str = r##"part P2 {
@@ -16,6 +17,8 @@ const PART: &str = r##"part P2 {
   feature solid = extrude(profile = sketch.outline, distance = input.thickness)
   region clamp : face = { select = [feature.solid.face.side(outline.e3)], expect = exactly_one }
   region surface : face = { select = [feature.solid.face.end], expect = exactly_one }
+  region side_y : face = { select = [feature.solid.face.side(outline.e0)], expect = exactly_one }
+  region bottom : face = { select = [feature.solid.face.start], expect = exactly_one }
   output P2 = { body = feature.solid.body, part_number = "P2", color = "#186B64" }
 }
 "##;
@@ -34,6 +37,8 @@ geometry plate {
     region body : solid { select name "P2"; expect exactly_one }
     region clamp : face { select name "clamp"; expect exactly_one }
     region surface : face { select name "surface"; expect exactly_one }
+    region side_y : face { select name "side_y"; expect exactly_one }
+    region bottom : face { select name "bottom"; expect exactly_one }
 }
 mesh plate on geometry.plate {
     tetrahedra {
@@ -43,9 +48,7 @@ mesh plate on geometry.plate {
 }
 model supported {
     assign material.laminate to geometry.plate.region.body
-    constraint mounting {
-        structural.fixed { target = geometry.plate.region.clamp }
-    }
+    HOLD
     LOAD
 }
 study screen {
@@ -69,7 +72,29 @@ const PRESSURE_BLOCK: &str = "load fixture {
         }
     }";
 
+const CLAMP: &str = "constraint mounting {
+        structural.fixed { target = geometry.plate.region.clamp }
+    }";
+
+/// Holds the plate in its plane and leaves it free along z.
+const GUIDES: &str = "constraint guide_x {
+        structural.normal_displacement { target = geometry.plate.region.clamp; value = 0 mm }
+    }
+    constraint guide_y {
+        structural.symmetry { target = geometry.plate.region.side_y }
+    }";
+
+const BED: &str = "connector bed {
+        surface_normal_foundation { target = geometry.plate.region.bottom; modulus = 1e9 N/m^3 }
+    }";
+
+const PLATE_AREA_M2: f64 = 14.0e-3 * 12.0e-3;
+
 fn plate_project(load: &str) -> TempDir {
+    held_plate_project(CLAMP, load)
+}
+
+fn held_plate_project(hold: &str, load: &str) -> TempDir {
     let project = TempDir::new().unwrap();
     let source_root = project.path().join("src");
     fs::create_dir_all(source_root.join("parts")).unwrap();
@@ -81,7 +106,11 @@ fn plate_project(load: &str) -> TempDir {
     .unwrap();
     fs::write(source_root.join("parts/P2.part"), PART).unwrap();
     fs::write(source_root.join("analysis/materials.module"), MATERIALS).unwrap();
-    fs::write(source_root.join("main.fea"), STUDY.replace("LOAD", load)).unwrap();
+    fs::write(
+        source_root.join("main.fea"),
+        STUDY.replace("HOLD", hold).replace("LOAD", load),
+    )
+    .unwrap();
     project
 }
 
@@ -98,6 +127,41 @@ fn run(project: &TempDir) -> (std::process::Output, String) {
     (output, text)
 }
 
+fn json_summary(output: &std::process::Output) -> Value {
+    // The CAD kernel prints its own transfer banner on stdout before the JSON summary.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let summary_start = stdout
+        .find("\n{")
+        .map(|index| index + 1)
+        .unwrap_or_default();
+    serde_json::from_str(&stdout[summary_start..]).unwrap()
+}
+
+fn balance_of(project: &TempDir) -> Value {
+    let (output, text) = run(project);
+    assert!(output.status.success(), "{text}");
+    json_summary(&output)["load_balance"][0].clone()
+}
+
+/// Force along `axis` that the constraint or connector `name` exerts on the structure.
+fn held_by(balance: &Value, name: &str, axis: usize) -> f64 {
+    balance["supports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|support| support["constraint_id"] == name)
+        .unwrap_or_else(|| panic!("`{name}` is not listed: {balance:#}"))["reaction_force_n"][axis]
+        .as_f64()
+        .unwrap()
+}
+
+fn assert_balanced(balance: &Value) {
+    assert!(
+        balance["relative_residual"].as_f64().unwrap() <= 1.0e-6,
+        "{balance:#}"
+    );
+}
+
 fn close(actual: f64, expected: f64, relative: f64) -> bool {
     (actual - expected).abs() <= relative * expected.abs()
 }
@@ -107,13 +171,7 @@ fn structural_pressure_block_applies_p_times_area_and_the_reactions_balance_it()
     let project = plate_project(PRESSURE_BLOCK);
     let (output, text) = run(&project);
     assert!(output.status.success(), "{text}");
-    // The CAD kernel prints its own transfer banner on stdout before the JSON summary.
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let summary_start = stdout
-        .find("\n{")
-        .map(|index| index + 1)
-        .unwrap_or_default();
-    let summary: Value = serde_json::from_str(&stdout[summary_start..]).unwrap();
+    let summary = json_summary(&output);
 
     let pressure_pa = 1.0e3;
     let area_m2 = 14.0e-3 * 12.0e-3;
@@ -181,4 +239,140 @@ fn static_study_that_applies_no_load_fails_instead_of_passing_at_zero() {
         text.contains("static step `bend` applies no load"),
         "{text}"
     );
+}
+
+#[test]
+fn prescribed_and_normal_displacement_supports_count_in_the_balance() {
+    let force = 1.0e3 * PLATE_AREA_M2;
+    for floor in [
+        "structural.normal_displacement { target = geometry.plate.region.bottom; value = 0 mm }",
+        "structural.prescribed { target = geometry.plate.region.bottom; frame = global; uz = 0 mm }",
+    ] {
+        let hold = format!("{GUIDES}\n    constraint floor {{ {floor} }}");
+        let balance = balance_of(&held_plate_project(&hold, PRESSURE_BLOCK));
+        assert!(
+            close(held_by(&balance, "floor", 2), force, 1.0e-6),
+            "{balance:#}"
+        );
+        assert_balanced(&balance);
+    }
+}
+
+#[test]
+fn a_foundation_that_carries_the_whole_load_leaves_no_residual() {
+    let project = held_plate_project(&format!("{GUIDES}\n    {BED}"), PRESSURE_BLOCK);
+    let balance = balance_of(&project);
+    // The guides hold nothing along z, so the foundation carries all of p A.
+    let force = 1.0e3 * PLATE_AREA_M2;
+    assert!(
+        close(held_by(&balance, "bed", 2), force, 1.0e-6),
+        "{balance:#}"
+    );
+    assert_balanced(&balance);
+    let bed = balance["supports"].as_array().unwrap().last().unwrap();
+    assert_eq!(bed["constraint_id"], "bed");
+    assert_eq!(bed["face_count"], 1, "{bed:#}");
+    assert!(bed["node_count"].as_u64().unwrap() > 100, "{bed:#}");
+
+    let output = runmat(&project, &["run", "src/main.fea", "--study", "screen"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("support bed (bend): reaction ["), "{text}");
+}
+
+#[test]
+fn a_clamp_and_a_foundation_share_the_load() {
+    let hold = format!("{CLAMP}\n    {BED}");
+    let balance = balance_of(&held_plate_project(&hold, PRESSURE_BLOCK));
+    let force = 1.0e3 * PLATE_AREA_M2;
+    let clamp = held_by(&balance, "mounting", 2);
+    let bed = held_by(&balance, "bed", 2);
+    assert!(bed > 0.01 * force, "{balance:#}");
+    assert!(close(clamp + bed, force, 1.0e-6), "{balance:#}");
+    assert_balanced(&balance);
+}
+
+#[test]
+fn a_plate_pushed_onto_a_foundation_balances_without_a_load() {
+    let push = "constraint push {
+        structural.prescribed { target = geometry.plate.region.surface; frame = global; uz = -0.0001 mm }
+    }";
+    let hold = format!("{GUIDES}\n    {push}\n    {BED}");
+    let balance = balance_of(&held_plate_project(&hold, ""));
+    // k A u; the plate itself is more than 10000 times stiffer than the foundation.
+    let force = 1.0e9 * PLATE_AREA_M2 * 1.0e-7;
+    assert!(
+        close(held_by(&balance, "bed", 2), force, 1.0e-3),
+        "{balance:#}"
+    );
+    assert!(
+        close(held_by(&balance, "push", 2), -force, 1.0e-3),
+        "{balance:#}"
+    );
+    assert_balanced(&balance);
+}
+
+/// The published portal frame with `connector` added to its two fixed footings.
+fn frame_balance(connector: &str) -> Value {
+    let examples =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/simulation/examples");
+    let project = TempDir::new().unwrap();
+    let source_root = project.path().join("src");
+    fs::create_dir_all(source_root.join("geometry")).unwrap();
+    fs::write(
+        project.path().join("runmat.toml"),
+        "[package]\nname = \"frame-load-balance\"\n\n[sources]\nroots = [\"src\"]\n",
+    )
+    .unwrap();
+    for file in [
+        "portal-frame.materials.module",
+        "geometry/portal-frame.step",
+    ] {
+        fs::copy(examples.join(file), source_root.join(file)).unwrap();
+    }
+    let study = fs::read_to_string(examples.join("portal-frame.fea")).unwrap();
+    let held = study.replace(
+        "    load wind {",
+        &format!("    {connector}\n    load wind {{"),
+    );
+    assert_ne!(held, study);
+    fs::write(source_root.join("main.fea"), held).unwrap();
+    let output = runmat(&project, &["run", "src/main.fea", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    json_summary(&output)["load_balance"][0].clone()
+}
+
+#[test]
+fn a_ground_spring_counts_and_a_spring_between_two_points_adds_nothing() {
+    let wind = 10.0e3;
+    let stayed = frame_balance(
+        "connector stay { isotropic_ground_spring { target = geometry.frame.region.left_top; stiffness = 1000000 N/m } }",
+    );
+    let stay = held_by(&stayed, "stay", 0);
+    assert!(stay < -0.01 * wind, "{stayed:#}");
+    assert_eq!(
+        stayed["supports"].as_array().unwrap().last().unwrap()["face_count"],
+        1,
+        "{stayed:#}"
+    );
+    let footings = held_by(&stayed, "left_footing", 0) + held_by(&stayed, "right_footing", 0);
+    assert!(close(stay + footings, -wind, 1.0e-6), "{stayed:#}");
+    assert_balanced(&stayed);
+
+    let braced = frame_balance(
+        "connector brace { axial_spring { primary = geometry.frame.region.left_top; secondary = geometry.frame.region.right_base; stiffness = 1000000 N/m } }",
+    );
+    // The brace pulls on the frame's own corner and footing, so the footings carry all the wind.
+    assert_eq!(
+        braced["supports"].as_array().unwrap().len(),
+        2,
+        "{braced:#}"
+    );
+    let footings = held_by(&braced, "left_footing", 0) + held_by(&braced, "right_footing", 0);
+    assert!(close(footings, -wind, 1.0e-6), "{braced:#}");
+    assert_balanced(&braced);
 }

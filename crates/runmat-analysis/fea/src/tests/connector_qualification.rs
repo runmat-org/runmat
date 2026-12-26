@@ -74,6 +74,50 @@ fn explicit_axial_connector_matches_the_parallel_spring_reference() {
     assert_relative(*stored_energy_joules, expected_connector_energy, 1.0e-9);
 }
 
+/// A bar fixed at one end with a spring to ground at the pulled end: the spring carries
+/// `k F / (E A / L + k)`, the fixed end the rest.
+#[test]
+fn a_ground_spring_shares_the_load_balance_with_the_fixed_end() {
+    const APPLIED_FORCE_N: f64 = 1_000.0;
+    const AXIAL_STIFFNESS_N_PER_M: f64 = 200.0e9 * 2.0e-4;
+    const SPRING_STIFFNESS_N_PER_M: f64 = 1.0e7;
+
+    let mut model = fixture_model(FixtureId::StructuralBeamCantileverEndMomentReference);
+    replace_fixture_excitations(
+        &mut model,
+        vec![FixtureExcitation {
+            id: "tip_force_x".into(),
+            region_id: "node:2".into(),
+            kind: FixtureExcitationKind::Force([APPLIED_FORCE_N, 0.0, 0.0]),
+        }],
+    );
+    model.connectors = vec![runmat_analysis_core::AnalysisConnector {
+        connector_id: "stay".into(),
+        kind: runmat_analysis_core::ConnectorKind::IsotropicGroundSpring {
+            target: runmat_analysis_core::RegionTarget::point("node:2"),
+            stiffness: runmat_analysis_core::Stiffness::new(SPRING_STIFFNESS_N_PER_M),
+        },
+    }];
+    let result = crate::run_linear_static_with_options(
+        &model,
+        ComputeBackend::Cpu,
+        baseline_linear_static_options(),
+    )
+    .expect("bar with a ground spring must solve");
+    let balance = result.structural_load_balance.as_ref().unwrap();
+    let stay = balance.supports.last().unwrap();
+    assert_eq!(stay.constraint_id, "stay");
+    assert_eq!((stay.face_count, stay.node_count), (0, 1));
+    assert_relative(
+        stay.reaction_force_n[0],
+        -APPLIED_FORCE_N * SPRING_STIFFNESS_N_PER_M
+            / (AXIAL_STIFFNESS_N_PER_M + SPRING_STIFFNESS_N_PER_M),
+        1.0e-9,
+    );
+    assert_relative(balance.reaction_force_n[0], -APPLIED_FORCE_N, 1.0e-9);
+    assert!(balance.relative_residual <= 1.0e-9, "{balance:?}");
+}
+
 #[test]
 fn mixed_solid_beam_ground_spring_recovers_from_the_shared_tip_dof() {
     const SPRING_STIFFNESS_N_PER_M: f64 = 2_000.0;

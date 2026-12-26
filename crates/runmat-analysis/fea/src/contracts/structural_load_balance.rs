@@ -1,6 +1,6 @@
-//! What a static structural solve applied and what its supports carried: the integrated force of
-//! every load, the reaction of every support, the selection each one resolved to, and the
-//! balance between applied load and reactions.
+//! What a static structural solve applied and what held the structure: the integrated force of
+//! every load, the reaction of every constraint and every connector to ground, the selection each
+//! one resolved to, and the balance between applied load and reactions.
 use serde::{Deserialize, Serialize};
 
 /// Applied loads, support reactions and their force balance for one static structural step.
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct StructuralLoadBalance {
     pub loads: Vec<StructuralAppliedLoad>,
+    /// Every constraint, then every connector that holds the structure to ground.
     pub supports: Vec<StructuralSupportReaction>,
     /// Sum of the loads' net forces, in newtons.
     pub applied_force_n: [f64; 3],
@@ -15,7 +16,8 @@ pub struct StructuralLoadBalance {
     pub reaction_force_n: [f64; 3],
     /// `applied_force_n + reaction_force_n`; zero for a balanced solve.
     pub residual_force_n: [f64; 3],
-    /// `|residual_force_n|` over the larger of the applied and reaction force magnitudes.
+    /// `|residual_force_n|` over the largest of the applied force, the reaction force and the
+    /// force of any one connector to ground.
     pub relative_residual: f64,
 }
 
@@ -42,10 +44,11 @@ pub struct StructuralAppliedLoad {
     pub node_count: usize,
 }
 
-/// One support and the force it carries.
+/// One constraint or connector to ground and the force it carries.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StructuralSupportReaction {
+    /// Name of the constraint or of the connector.
     pub constraint_id: String,
     /// Reaction force on the structure, in newtons.
     pub reaction_force_n: [f64; 3],
@@ -56,15 +59,26 @@ pub struct StructuralSupportReaction {
 impl StructuralLoadBalance {
     pub(crate) fn new(
         loads: Vec<StructuralAppliedLoad>,
-        supports: Vec<StructuralSupportReaction>,
-        reaction_force_n: [f64; 3],
+        mut supports: Vec<StructuralSupportReaction>,
+        constraint_reaction_n: [f64; 3],
+        ground_connectors: Vec<StructuralSupportReaction>,
     ) -> Self {
+        let reaction_force_n =
+            ground_connectors
+                .iter()
+                .fold(constraint_reaction_n, |sum, connector| {
+                    std::array::from_fn(|axis| sum[axis] + connector.reaction_force_n[axis])
+                });
         let applied_force_n = loads.iter().fold([0.0; 3], |sum, load| {
             std::array::from_fn(|axis| sum[axis] + load.net_force_n[axis])
         });
         let residual_force_n: [f64; 3] =
             std::array::from_fn(|axis| applied_force_n[axis] + reaction_force_n[axis]);
-        let scale = norm(applied_force_n).max(norm(reaction_force_n));
+        let scale = ground_connectors
+            .iter()
+            .map(|connector| norm(connector.reaction_force_n))
+            .fold(norm(applied_force_n).max(norm(reaction_force_n)), f64::max);
+        supports.extend(ground_connectors);
         let relative_residual = if scale > 0.0 {
             norm(residual_force_n) / scale
         } else {
@@ -104,8 +118,12 @@ mod tests {
 
     #[test]
     fn balanced_reactions_close_the_applied_force() {
-        let balance =
-            StructuralLoadBalance::new(vec![load([0.0, 0.0, -0.5])], Vec::new(), [0.0, 0.0, 0.5]);
+        let balance = StructuralLoadBalance::new(
+            vec![load([0.0, 0.0, -0.5])],
+            Vec::new(),
+            [0.0, 0.0, 0.5],
+            Vec::new(),
+        );
         assert_eq!(balance.applied_force_n, [0.0, 0.0, -0.5]);
         assert_eq!(balance.residual_force_n, [0.0; 3]);
         assert_eq!(balance.relative_residual, 0.0);
@@ -113,8 +131,51 @@ mod tests {
 
     #[test]
     fn missing_reaction_is_a_full_residual() {
-        let balance =
-            StructuralLoadBalance::new(vec![load([0.0, 0.0, -0.5])], Vec::new(), [0.0; 3]);
+        let balance = StructuralLoadBalance::new(
+            vec![load([0.0, 0.0, -0.5])],
+            Vec::new(),
+            [0.0; 3],
+            Vec::new(),
+        );
         assert_eq!(balance.relative_residual, 1.0);
+    }
+
+    fn connector(reaction_force_n: [f64; 3]) -> StructuralSupportReaction {
+        StructuralSupportReaction {
+            constraint_id: "bed".into(),
+            reaction_force_n,
+            face_count: 2,
+            node_count: 9,
+        }
+    }
+
+    #[test]
+    fn a_connector_to_ground_holds_its_share_and_a_missing_share_stays_a_residual() {
+        let balance = |carried: f64| {
+            StructuralLoadBalance::new(
+                vec![load([0.0, 0.0, -0.5])],
+                Vec::new(),
+                [0.0, 0.0, 0.125],
+                vec![connector([0.0, 0.0, carried])],
+            )
+        };
+        let held = balance(0.375);
+        assert_eq!(held.reaction_force_n, [0.0, 0.0, 0.5]);
+        assert_eq!(held.residual_force_n, [0.0; 3]);
+        assert_eq!(held.supports.len(), 1);
+        let short = balance(0.25);
+        assert_eq!(short.residual_force_n, [0.0, 0.0, -0.125]);
+        assert_eq!(short.relative_residual, 0.25);
+    }
+
+    #[test]
+    fn a_connector_pushed_by_a_support_sets_the_scale_when_no_load_is_applied() {
+        let balance = StructuralLoadBalance::new(
+            Vec::new(),
+            Vec::new(),
+            [0.0, 0.0, -100.0],
+            vec![connector([0.0, 0.0, 100.0 + 1.0e-9])],
+        );
+        assert!(balance.relative_residual < 1.0e-10);
     }
 }

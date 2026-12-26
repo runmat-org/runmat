@@ -2,10 +2,11 @@
 //! a static step actually loads the structure.
 use std::collections::BTreeSet;
 
-use runmat_analysis_core::{ExcitationCaseSelection, ProcedureStep};
+use runmat_analysis_core::{AnalysisConnector, ExcitationCaseSelection, ProcedureStep};
 use runmat_meshing_core::SolverMeshArtifact;
 
 use crate::{
+    connectors::{CanonicalConnectorEntry, CanonicalStructuralConnectorResult},
     constraints::{CanonicalStructuralConstraintPlan, CanonicalStructuralConstraintResult},
     contracts::{
         FeaRunError, StructuralAppliedLoad, StructuralLoadBalance, StructuralSupportReaction,
@@ -22,6 +23,8 @@ pub(super) fn structural_load_balance(
     evidence: &[SpatialProjectionEvidence],
     constraint_plan: &CanonicalStructuralConstraintPlan,
     constraint_result: &CanonicalStructuralConstraintResult,
+    connectors: &[AnalysisConnector],
+    connector_result: &CanonicalStructuralConnectorResult,
     mesh: Option<&SolverMeshArtifact>,
 ) -> Result<StructuralLoadBalance, FeaRunError> {
     let needs_area = excitations.iter().any(|load| {
@@ -124,7 +127,69 @@ pub(super) fn structural_load_balance(
         loads,
         supports,
         constraint_result.resultant_force_newtons,
+        ground_connector_reactions(connectors, connector_result, mesh),
     ))
+}
+
+/// The connectors that hold the structure to ground. An axial spring or dashpot pulls on two
+/// points of the structure with equal and opposite forces, so it carries no load out of it.
+fn ground_connector_reactions(
+    connectors: &[AnalysisConnector],
+    result: &CanonicalStructuralConnectorResult,
+    mesh: Option<&SolverMeshArtifact>,
+) -> Vec<StructuralSupportReaction> {
+    result
+        .plan
+        .entries
+        .iter()
+        .zip(&result.responses)
+        .filter_map(|(entry, response)| {
+            let node_count = match entry {
+                CanonicalConnectorEntry::AxialSpring { .. }
+                | CanonicalConnectorEntry::AxialDashpot { .. } => return None,
+                CanonicalConnectorEntry::IsotropicGroundSpring { .. } => 1,
+                CanonicalConnectorEntry::SurfaceNormalFoundation { quadrature, .. } => quadrature
+                    .iter()
+                    .flat_map(|point| point.nodes.iter().map(|node| node.node_index))
+                    .collect::<BTreeSet<_>>()
+                    .len(),
+            };
+            Some(StructuralSupportReaction {
+                constraint_id: response.connector_id().to_owned(),
+                reaction_force_n: response.resultant_force_newtons(),
+                face_count: selected_entity_count(connectors, entry.connector_id(), mesh),
+                node_count,
+            })
+        })
+        .collect()
+}
+
+/// Geometry entities the connector's target selects, counted as for a constraint.
+fn selected_entity_count(
+    connectors: &[AnalysisConnector],
+    connector_id: &str,
+    mesh: Option<&SolverMeshArtifact>,
+) -> usize {
+    let (Some(connector), Some(mesh)) = (
+        connectors
+            .iter()
+            .find(|connector| connector.connector_id == connector_id),
+        mesh,
+    ) else {
+        return 0;
+    };
+    let mut entities = BTreeSet::new();
+    connector.kind.visit_targets(|target| {
+        entities.extend(
+            mesh.topology
+                .boundary_faces
+                .iter()
+                .flat_map(|face| &face.provenance)
+                .chain(mesh.topology.nodes.iter().flat_map(|node| &node.provenance))
+                .filter(|entity| target.matches_persistent_entity(entity)),
+        );
+    });
+    entities.len()
 }
 
 /// A static step whose assembled load vector and solution are both identically zero applied
