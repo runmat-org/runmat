@@ -524,7 +524,7 @@ pub(crate) fn print_fea_sweep_result(
                 "cases": cases,
             }))?
         );
-        return sweep_outcome(sweep_id, unsuccessful, case_ids.len());
+        return sweep_outcome(sweep_id, case_ids, result);
     }
     let styles = presentation::stdout();
     let heading = if unsuccessful == 0 {
@@ -561,17 +561,75 @@ pub(crate) fn print_fea_sweep_result(
             },
         }
     }
-    sweep_outcome(sweep_id, unsuccessful, case_ids.len())
+    sweep_outcome(sweep_id, case_ids, result)
+}
+
+/// The most unsuccessful cases whose reasons are printed; `--json` holds them all.
+const PRINTED_CASE_REASONS: usize = 10;
+
+/// The study a sweep runs, which its identifier names as `<study>.cases`.
+fn swept_study(sweep_id: &str) -> &str {
+    sweep_id.strip_suffix(".cases").unwrap_or(sweep_id)
+}
+
+/// Whether the sweep is a study without cases of its own, which some procedures run as one case
+/// with the study's name.
+fn is_unasked_case(sweep_id: &str, case_ids: &[String]) -> bool {
+    matches!(case_ids, [case] if case == swept_study(sweep_id))
 }
 
 /// A sweep succeeds only when every case succeeds. The full per-case report is printed first;
 /// any failed, cancelled or indeterminate case then fails the command (exit status 1), the same
 /// convention `runmat test` uses for a run with failing tests.
-fn sweep_outcome(sweep_id: &str, unsuccessful: usize, total: usize) -> Result<()> {
-    if unsuccessful > 0 {
-        bail!("FEA sweep {sweep_id}: {unsuccessful} of {total} cases did not succeed");
+fn sweep_outcome(
+    sweep_id: &str,
+    case_ids: &[String],
+    result: &super::remote::MaterializedFeaSweep,
+) -> Result<()> {
+    use super::remote::MaterializedFeaSweepTerminal as Terminal;
+    let mut only_failed = true;
+    let mut reasons = Vec::new();
+    for (entry, case_id) in result.entries.iter().zip(case_ids) {
+        let reason = match &entry.terminal {
+            Terminal::Succeeded(_) => continue,
+            Terminal::Failed(message) => message.as_str(),
+            Terminal::Cancelled => {
+                only_failed = false;
+                "cancelled"
+            }
+            Terminal::Indeterminate(message) => {
+                only_failed = false;
+                message.as_str()
+            }
+        };
+        reasons.push((case_id, reason));
     }
-    Ok(())
+    let study = swept_study(sweep_id);
+    match reasons.as_slice() {
+        [] => return Ok(()),
+        [(_, reason)] if is_unasked_case(sweep_id, case_ids) => bail!("{reason}"),
+        _ => {}
+    }
+    let outcome = if only_failed {
+        "failed"
+    } else {
+        "did not succeed"
+    };
+    let mut text = format!(
+        "{} of {} cases of `{study}` {outcome}.",
+        reasons.len(),
+        case_ids.len()
+    );
+    for (case_id, reason) in reasons.iter().take(PRINTED_CASE_REASONS) {
+        text.push_str(&format!("\n  {case_id}: {reason}"));
+    }
+    if reasons.len() > PRINTED_CASE_REASONS {
+        text.push_str(&format!(
+            "\n  … and {} more; `--json` lists every case.",
+            reasons.len() - PRINTED_CASE_REASONS
+        ));
+    }
+    bail!("{text}")
 }
 
 fn stable_digest_hex(digest: &runmat_meshing_core::StableDigest) -> String {
@@ -633,15 +691,65 @@ mod tests {
             ]);
             let error = super::print_fea_sweep_result("s", &case_ids, &all_failed, json)
                 .expect_err("a sweep whose cases all failed must fail the command");
-            assert!(error.to_string().contains("2 of 2 cases did not succeed"));
+            assert_eq!(
+                error.to_string(),
+                "2 of 2 cases of `s` failed.\n  a: solver diverged\n  b: solver diverged"
+            );
             let partial = sweep(vec![
                 MaterializedFeaSweepTerminal::Cancelled,
                 MaterializedFeaSweepTerminal::Indeterminate("lost worker".into()),
             ]);
-            assert!(super::print_fea_sweep_result("s", &case_ids, &partial, json).is_err());
+            let error = super::print_fea_sweep_result("s.cases", &case_ids, &partial, json)
+                .expect_err("cancelled and lost cases fail the command");
+            assert_eq!(
+                error.to_string(),
+                "2 of 2 cases of `s` did not succeed.\n  a: cancelled\n  b: lost worker"
+            );
         }
-        assert!(super::sweep_outcome("s", 0, 2).is_ok());
-        assert!(super::sweep_outcome("s", 1, 2).is_err());
+        assert!(super::sweep_outcome("s.cases", &[], &sweep(Vec::new())).is_ok());
+    }
+
+    #[test]
+    fn a_study_run_as_one_case_fails_with_its_reason_alone() {
+        let failed = sweep(vec![MaterializedFeaSweepTerminal::Failed(
+            "the reason".into(),
+        )]);
+        for json in [false, true] {
+            let error = super::print_fea_sweep_result("q.cases", &["q".to_string()], &failed, json)
+                .unwrap_err();
+            assert_eq!(error.to_string(), "the reason");
+            let error =
+                super::print_fea_sweep_result("q.cases", &["pulse".to_string()], &failed, json)
+                    .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "1 of 1 cases of `q` failed.\n  pulse: the reason"
+            );
+        }
+    }
+
+    #[test]
+    fn at_most_ten_case_reasons_are_printed() {
+        let failed = |count: usize| {
+            let case_ids = (1..=count).map(|n| format!("c{n}")).collect::<Vec<_>>();
+            let result = sweep(
+                (0..count)
+                    .map(|_| MaterializedFeaSweepTerminal::Failed("the reason".into()))
+                    .collect(),
+            );
+            super::sweep_outcome("q.cases", &case_ids, &result)
+                .unwrap_err()
+                .to_string()
+        };
+        let ten = failed(10);
+        assert_eq!(ten.lines().count(), 11);
+        assert!(ten.ends_with("\n  c10: the reason"), "{ten}");
+        let fifteen = failed(15);
+        assert_eq!(fifteen.lines().count(), 12);
+        assert!(
+            fifteen.ends_with("\n  c10: the reason\n  … and 5 more; `--json` lists every case."),
+            "{fifteen}"
+        );
     }
 
     #[test]

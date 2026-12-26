@@ -455,6 +455,12 @@ pub enum ObservationError {
     JointSide(Box<super::resolve::JointRefusal>),
     #[error("observation resource limit exceeded: {0}")]
     Limit(&'static str),
+    /// An error of one output whose own text does not name it.
+    #[error("Output `{observation_id}`: {error}")]
+    Output {
+        observation_id: String,
+        error: Box<ObservationError>,
+    },
     #[error("observation identity mismatch: {0}")]
     Identity(&'static str),
     #[error("observation canonical encoding failed: {0}")]
@@ -463,6 +469,20 @@ pub enum ObservationError {
     Publication(#[from] AnalysisExecutionError),
     #[error("analysis topology traversal failed: {0}")]
     Topology(#[from] crate::topology::AnalysisProjectionError),
+}
+
+impl ObservationError {
+    /// Names the output in the errors that do not carry it. Every other error stays as it is:
+    /// targets and fields name their output already, and joints and accounting are matched on.
+    pub(super) fn of_output(self, observation_id: &ObservationId) -> Self {
+        match self {
+            Self::Unsupported(_) | Self::Limit(_) => Self::Output {
+                observation_id: observation_id.0.clone(),
+                error: Box::new(self),
+            },
+            error => error,
+        }
+    }
 }
 
 pub(super) fn checked_bytes(values: usize) -> Result<u64, ObservationError> {

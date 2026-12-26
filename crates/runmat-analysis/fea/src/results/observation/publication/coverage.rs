@@ -65,8 +65,12 @@ impl<'a> PublicationCoverage<'a> {
         *seen = true;
         Ok(())
     }
-    pub(super) fn complete(&self) -> bool {
-        self.0.entries().all(|entry| entry.1 .1)
+    /// The first declared observation, by name, that nothing published yet.
+    pub(super) fn missing(&self) -> Option<&'a str> {
+        self.0
+            .entries()
+            .find(|entry| !entry.1 .1)
+            .map(|entry| entry.0)
     }
 }
 #[cfg(test)]

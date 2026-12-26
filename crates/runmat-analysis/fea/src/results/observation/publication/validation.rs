@@ -138,13 +138,22 @@ impl ObservationPublicationCatalog {
             }
             previous = Some(entry.first_id());
         }
-        if !expected.complete() {
-            return Err(invalid(
-                "publication does not cover every authored observation",
-            ));
+        if let Some(output) = expected.missing() {
+            return Err(self.no_value(output));
         }
         self.visit_execution(|_, _, _, _| Ok(()))?;
         Ok(())
+    }
+
+    fn no_value(&self, output: &str) -> AnalysisExecutionError {
+        invalid(match self.plan.independent_domain {
+            runmat_analysis_core::IndependentDomain::TimeSeconds { .. } => format!(
+                "Output `{output}` has no value at the times of this study. Check the time or range it asks for."
+            ),
+            _ => format!(
+                "Output `{output}`: publication does not cover every authored observation"
+            ),
+        })
     }
 
     /// Mark the declarations another catalog of the same study discharges, so that this one

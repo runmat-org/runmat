@@ -17,8 +17,8 @@ use crate::{
             evaluate_observations, evaluate_solid_observation_partition,
             prepare_solid_observation_field_partition, reduce_observation_partitions,
             resolve_observation_plan, solid_observation_partition_source_indices,
-            verify_observation_plan, ObservationError, ObservationExecutionPolicy,
-            ObservationLimits, ObservationPartition, ObservationPartitionPlan, ObservationResult,
+            verify_observation_plan, ObservationExecutionPolicy, ObservationLimits,
+            ObservationPartition, ObservationPartitionPlan, ObservationResult,
         },
     },
 };
@@ -658,9 +658,11 @@ fn the_whole_fluid_field_is_limited_by_its_own_cell_count() {
             resolve_observation_plan(&step, &fluid.projection, &fluid.definitions, limits)
         };
         assert!(resolve(fluid.cells.len()).is_ok());
-        assert!(matches!(
-            resolve(fluid.cells.len() - 1),
-            Err(ObservationError::Limit("selected topology entities"))
-        ));
+        let error = resolve(fluid.cells.len() - 1).unwrap_err().to_string();
+        let output = &step.observations[0].observation_id().0;
+        assert_eq!(
+            error,
+            format!("Output `{output}`: observation resource limit exceeded: selected topology entities")
+        );
     }
 }

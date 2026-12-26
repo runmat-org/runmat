@@ -353,6 +353,7 @@ fn evaluate_sample(
         ));
     }
     evaluate_one(plan, observation, source, topology, event_attribution)
+        .map_err(|error| error.of_output(&observation.spec.observation_id))
 }
 
 fn validate_plan_targets(

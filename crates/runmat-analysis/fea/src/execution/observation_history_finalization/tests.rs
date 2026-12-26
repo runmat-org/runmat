@@ -275,15 +275,23 @@ fn publication_catalog_preserves_history_authority_and_exact_coverage() {
         accuracy_artifact.gate().decision,
         crate::results::accuracy::PublicationDecision::Block
     );
-    assert!(ObservationPublicationCatalog::new(
+    let unpublished = ObservationPublicationCatalog::new(
         producer,
         plan.clone(),
         source.clone(),
         step,
         vec![],
-        context
+        context,
     )
-    .is_err());
+    .unwrap_err()
+    .to_string();
+    let output = &plan.observations[0].spec.observation_id.0;
+    assert!(
+        unpublished.ends_with(&format!(
+            ": Output `{output}` has no value at the times of this study. Check the time or range it asks for."
+        )),
+        "{unpublished}"
+    );
     assert!(ObservationPublicationCatalog::new(
         producer,
         plan.clone(),

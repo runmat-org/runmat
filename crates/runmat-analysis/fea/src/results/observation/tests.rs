@@ -2541,9 +2541,35 @@ fn invalid_and_unbounded_requests_fail_before_field_evaluation() {
         maximum_values: 1,
         ..ObservationLimits::default()
     };
+    assert_eq!(
+        resolve_observation_plan(&step, &projection, &[definition], limits)
+            .unwrap_err()
+            .to_string(),
+        "Output `too_large`: observation resource limit exceeded: observation value count"
+    );
+}
+
+#[test]
+fn an_error_without_the_output_gets_its_name_once_and_the_others_stay_as_they_are() {
+    let id = ObservationId("s".into());
+    assert_eq!(
+        ObservationError::Unsupported("the reason")
+            .of_output(&id)
+            .of_output(&id)
+            .to_string(),
+        "Output `s`: unsupported observation contract: the reason"
+    );
     assert!(matches!(
-        resolve_observation_plan(&step, &projection, &[definition], limits),
-        Err(ObservationError::Limit("observation value count"))
+        ObservationError::Target {
+            observation_id: "s".into(),
+            reason: "the reason".into()
+        }
+        .of_output(&id),
+        ObservationError::Target { .. }
+    ));
+    assert!(matches!(
+        ObservationError::Invalid("the reason".into()).of_output(&id),
+        ObservationError::Invalid(_)
     ));
 }
 

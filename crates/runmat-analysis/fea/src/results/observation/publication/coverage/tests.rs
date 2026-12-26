@@ -40,16 +40,16 @@ fn sample_coverage_never_discharges_a_history_and_rejects_duplicate_or_unknown_c
     assert_eq!(retained, peak);
     assert!(!coverage.sample("a-history").unwrap());
     assert!(!coverage.sample("a-history").unwrap());
-    assert!(!coverage.complete());
+    assert_eq!(coverage.missing(), Some("a-history"));
     assert!(coverage.sample("z-field").unwrap());
-    assert!(!coverage.complete());
+    assert_eq!(coverage.missing(), Some("a-history"));
     assert!(coverage.sample("z-field").is_err());
     assert!(coverage.sample("foreign").is_err());
     assert!(!coverage.history("foreign").unwrap());
     assert!(!coverage.history("z-field").unwrap());
     assert!(coverage.history("a-history").unwrap());
     assert!(!coverage.history("a-history").unwrap());
-    assert!(coverage.complete());
+    assert_eq!(coverage.missing(), None);
 }
 
 #[test]

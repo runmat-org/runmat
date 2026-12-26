@@ -174,6 +174,7 @@ pub(super) fn resolve_observation_plan_for_topology(
                 fields.iter(),
                 limits,
             )
+            .map_err(|error| error.of_output(request.observation_id()))
         })
         .collect::<Result<Vec<_>, _>>()?;
     ResolvedObservationPlan::seal_derived(ResolvedObservationPlanContents {
