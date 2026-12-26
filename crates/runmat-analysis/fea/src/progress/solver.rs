@@ -10,8 +10,13 @@
 //! while it is open, every solver event carries a [`FeaSolverProgress`] with those names, the
 //! residual against its target, the convergence rate, the study step (from [`StepScope`]) and
 //! the time since the solve started.
-use std::cell::Cell;
+//!
+//! A nonlinear solve that reports its own steps opens a [`LineScope`] with its current line. Events
+//! of the linear solves inside it repeat that line, so it stays readable until the next step; what
+//! the linear solve does is then in [`DETAIL_METADATA`] and in the structured solver state.
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use runmat_sparse_solvers::control::{Progress, ProgressPhase};
 use runmat_time::Instant;
@@ -19,6 +24,7 @@ use runmat_time::Instant;
 use super::rate::{MINIMUM_EVENT_INTERVAL, UNIT_METADATA};
 use super::{
     emit_progress, FeaProgressEvent, FeaProgressPhase, FeaProgressStatus, FeaSolverProgress,
+    DETAIL_METADATA,
 };
 
 const OPERATION: &str = "fea.solve";
@@ -45,6 +51,7 @@ thread_local! {
     }) };
     static SOLVE: Cell<Option<SolveIdentity>> = const { Cell::new(None) };
     static STEP: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+    static LINE: RefCell<Option<Arc<str>>> = const { RefCell::new(None) };
 }
 
 /// Names the linear solve that runs while it is open; see the module documentation. Opens on
@@ -114,6 +121,55 @@ impl Drop for StepScope {
     fn drop(&mut self) {
         STEP.with(|slot| slot.set(self.previous));
     }
+}
+
+/// The progress line of a nonlinear solve while its linear solves run; see the module
+/// documentation. Restores the previous line when dropped.
+pub(crate) struct LineScope {
+    previous: Option<Arc<str>>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl LineScope {
+    pub(crate) fn open(line: &str) -> Self {
+        Self::install(Some(line.into()))
+    }
+
+    /// Replaces the open line, once the solve has a new one.
+    pub(crate) fn set(&self, line: &str) {
+        LINE.with(|slot| slot.replace(Some(line.into())));
+    }
+
+    /// The open line, to carry onto a worker thread with [`LineScope::install`].
+    pub(crate) fn current() -> Option<Arc<str>> {
+        LINE.with(|slot| slot.borrow().clone())
+    }
+
+    /// Opens a captured line (or none) on this thread.
+    pub(crate) fn install(line: Option<Arc<str>>) -> Self {
+        Self {
+            previous: LINE.with(|slot| slot.replace(line)),
+            _thread: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for LineScope {
+    fn drop(&mut self) {
+        LINE.with(|slot| slot.replace(self.previous.take()));
+    }
+}
+
+/// Emits a solver event, under the open [`LineScope`] line if there is one. The event then has
+/// no total: a factorization's count is not a share of the nonlinear solve the line describes.
+fn emit_solver_event(mut event: FeaProgressEvent) {
+    if let Some(line) = LineScope::current() {
+        let detail = std::mem::replace(&mut event.message, line.to_string());
+        event.metadata.insert(DETAIL_METADATA.into(), detail);
+        event.total = None;
+        event.fraction = None;
+    }
+    emit_progress(event);
 }
 
 /// The structured state of the open solve after `iteration` iterations.
@@ -189,7 +245,7 @@ pub fn report_solver_progress(progress: Progress) {
                 BTreeMap::new(),
             );
             event.solver = solver_progress(0, f64::NAN, f64::NAN, f64::NAN);
-            emit_progress(event);
+            emit_solver_event(event);
             None
         }
         ProgressPhase::NumericFactorization if due => {
@@ -270,7 +326,7 @@ pub fn report_solver_progress(progress: Progress) {
     if let Some(event) = event {
         state.emitted_at = Some(now);
         STATE.with(|slot| slot.set(state));
-        emit_progress(event);
+        emit_solver_event(event);
     } else {
         STATE.with(|slot| slot.set(state));
     }

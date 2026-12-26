@@ -69,6 +69,7 @@ pub(crate) fn with_plan<R: Send>(plan: LocalExecutionPlan, work: impl FnOnce() -
     // Cancellation and progress are thread-bound; carry them onto the pool worker.
     let context = crate::progress::capture_fea_progress_context();
     let step = crate::progress::solver::StepScope::current();
+    let line = crate::progress::solver::LineScope::current();
     let usage = runmat_simulation_usage::UsageContext::capture();
     #[cfg(test)]
     let forced_stagnation = stall::ForcedStagnation::current();
@@ -77,6 +78,7 @@ pub(crate) fn with_plan<R: Send>(plan: LocalExecutionPlan, work: impl FnOnce() -
         let _forced = stall::ForcedStagnation::set(forced_stagnation);
         let _guard = crate::progress::replace_fea_progress_context(context);
         let _step = crate::progress::solver::StepScope::install(step);
+        let _line = crate::progress::solver::LineScope::install(line);
         let _usage = usage
             .as_ref()
             .map(runmat_simulation_usage::UsageContext::enter);

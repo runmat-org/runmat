@@ -22,6 +22,7 @@ mod preconditioner_envelope;
 mod pressure_reference;
 mod rheology;
 mod reconstruction;
+mod step_line;
 mod symmetry;
 use super::qualification::reference;
 mod time_signals;

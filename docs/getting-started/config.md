@@ -469,6 +469,8 @@ Set `RUNMAT_FEA_PROGRESS=json` to follow a local `runmat run` of a `.fea` study.
 | `solve` | `iterations` | iterative solver iterations; `metadata.residual` holds the relative residual |
 | `solve` | `factorization` | `0` of `1` when a direct factorization starts, `1` of `1` when it finishes |
 
+A flow solve reports one line per flow step in `message`, such as `Flow step 3: remaining error 9.5e-4, target 1e-8`. The error is the largest of those that decide whether the solve is finished, and the solve finishes at the step whose error meets the target. The line stays until the next step is done, also on the events of the linear solves inside the step; `metadata.detail` then holds their own text. These events have no `total`, because the number of steps is not known in advance.
+
 After the solve, events name what the run does until its last file is written. These steps have no counts:
 
 | Phase | Message |

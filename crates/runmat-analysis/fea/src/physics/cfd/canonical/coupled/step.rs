@@ -306,6 +306,31 @@ pub(super) fn remaining_error(
     ])
 }
 
+/// The progress line of a flow step.
+fn step_line(step: usize, remaining: f64, tolerance: f64) -> String {
+    if !remaining.is_finite() {
+        return format!("Flow step {step}: remaining error not finite, target {tolerance:e}");
+    }
+    format!(
+        "Flow step {step}: remaining error {}, target {tolerance:e}",
+        shown_error(remaining, tolerance)
+    )
+}
+
+/// `error` with two significant digits, or as many as keep it on its side of the tolerance: an
+/// error above the tolerance never reads as one that meets it, nor the reverse.
+fn shown_error(error: f64, tolerance: f64) -> String {
+    let meets = |value: f64| value <= tolerance;
+    (1..17)
+        .map(|digits| format!("{error:.digits$e}"))
+        .find(|shown| {
+            shown
+                .parse()
+                .is_ok_and(|value| meets(value) == meets(error))
+        })
+        .unwrap_or_else(|| format!("{error:e}"))
+}
+
 /// Number of outlet faces carrying inflow and their share of the outlet's volume flux.
 fn outlet_backflow(p: &CanonicalFluidProblem<'_>, q: &[f64]) -> (usize, f64) {
     let (mut faces, mut inflow, mut total) = (0usize, 0.0f64, 0.0f64);
@@ -341,6 +366,7 @@ pub(in super::super) fn solve_with_time(
         }
     };
     let tolerance = p.policy.physical_relative_tolerance;
+    let progress_line = crate::progress::solver::LineScope::open("Flow step 1");
     let mut linear_iterations = 0u64;
     let mut last = [f64::INFINITY; 5];
     let mut worst = String::from("not evaluated");
@@ -431,24 +457,19 @@ pub(in super::super) fn solve_with_time(
             total_seconds = solve_clock.elapsed().as_secs_f64(),
             "fluid coupled step"
         );
-        crate::progress::report_logged_step(
-            "fluid_flow",
-            iteration,
-            p.policy.maximum_outer_iterations,
-            format!(
-                "flow step {iteration}: {} Krylov iterations to {:.1e} (target {eta:.0e}), CFL \
-                 {}, momentum {:.2e}, continuity {:.2e}, flux {:.2e}, global momentum {:.2e}, \
-                 cell momentum {:.2e} (tolerance {tolerance:.0e}), {backflow_faces} outlet faces \
-                 in backflow, {seconds:.1} s",
-                step.report.iterations,
-                step.report.relative_residual,
-                cfl.map_or("off".into(), |c| format!("{c:.3e}")),
-                last[0],
-                last[1],
-                last[2],
-                last[3],
-                last[4],
-            ),
+        let detail = format!(
+            "flow step {iteration}: {} Krylov iterations to {:.1e} (target {eta:.0e}), CFL {}, \
+             momentum {:.2e}, continuity {:.2e}, flux {:.2e}, global momentum {:.2e}, cell \
+             momentum {:.2e} (tolerance {tolerance:.0e}), {backflow_faces} outlet faces in \
+             backflow, {seconds:.1} s",
+            step.report.iterations,
+            step.report.relative_residual,
+            cfl.map_or("off".into(), |c| format!("{c:.3e}")),
+            last[0],
+            last[1],
+            last[2],
+            last[3],
+            last[4],
         );
         let (worst_relative, description) = recovery::describe_worst_cell(p, &residual);
         let first = *first_worst.get_or_insert(worst_relative);
@@ -471,10 +492,11 @@ pub(in super::super) fn solve_with_time(
             );
         }
         let accepted = flow_accepted && turbulence.is_none_or(|t| t.converged);
-        debug_assert_eq!(
-            remaining_error(&residual, turbulence.as_ref()) <= tolerance,
-            accepted
-        );
+        let remaining = remaining_error(&residual, turbulence.as_ref());
+        debug_assert_eq!(remaining <= tolerance, accepted);
+        let line = step_line(iteration, remaining, tolerance);
+        progress_line.set(&line);
+        crate::progress::report_logged_step("fluid_flow", iteration, line, detail);
         if accepted {
             let pressure_pa = pressure_values
                 .iter()
@@ -531,4 +553,32 @@ pub(in super::super) fn solve_with_time(
         maximum_cell_momentum_relative: last[4],
         worst_cell: worst,
     })
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+
+    #[test]
+    fn a_flow_step_line_shows_the_error_on_its_side_of_the_target() {
+        assert_eq!(
+            step_line(3, 9.54e-4, 1e-8),
+            "Flow step 3: remaining error 9.5e-4, target 1e-8"
+        );
+        assert_eq!(shown_error(1.04e-8, 1e-8), "1.04e-8");
+        assert_eq!(shown_error(9.96e-9, 1e-8), "1.0e-8");
+        assert_eq!(shown_error(1.249e-8, 1.25e-8), "1.2e-8");
+        assert_eq!(shown_error(1.26e-8, 1.26e-8), "1.26e-8");
+        assert_eq!(
+            step_line(1, f64::INFINITY, 1e-8),
+            "Flow step 1: remaining error not finite, target 1e-8"
+        );
+    }
+
+    #[test]
+    fn the_largest_error_does_not_lose_a_value_that_is_not_finite() {
+        assert_eq!(recovery::largest([1e-3, 2e-2, 0.0]), 2e-2);
+        assert_eq!(recovery::largest([1e-3, f64::NAN, 0.5]), f64::INFINITY);
+        assert_eq!(recovery::largest([]), 0.0);
+    }
 }

@@ -126,3 +126,51 @@ fn a_direct_solve_says_what_it_is_doing_before_its_factorization_ends() {
     // An ordering has no count to show.
     assert_eq!((events[0].current, events[0].total), (None, None));
 }
+
+#[test]
+fn linear_solves_inside_a_step_repeat_its_line() {
+    let events = Arc::new(Mutex::new(Vec::<FeaProgressEvent>::new()));
+    let sink = Arc::clone(&events);
+    let _context = super::super::replace_fea_progress_context(super::super::FeaProgressContext {
+        handler: Some(Arc::new(move |event| sink.lock().unwrap().push(event))),
+        ..Default::default()
+    });
+    let next = |phase, iteration| {
+        std::thread::sleep(MINIMUM_EVENT_INTERVAL);
+        report(phase, iteration, 2.5e-6);
+    };
+    {
+        let line = LineScope::open("Flow step 1");
+        next(ProgressPhase::NumericFactorization, 0);
+        next(ProgressPhase::Krylov, 16);
+        line.set("Flow step 1: remaining error 2.0e-2, target 1e-8");
+        next(ProgressPhase::Krylov, 32);
+    }
+    next(ProgressPhase::Krylov, 48);
+
+    let events = events.lock().unwrap();
+    let shown = events
+        .iter()
+        .map(|event| {
+            (
+                event.message.as_str(),
+                event.metadata.get(DETAIL_METADATA).map(String::as_str),
+            )
+        })
+        .collect::<Vec<_>>();
+    let finished = "Flow step 1: remaining error 2.0e-2, target 1e-8";
+    assert_eq!(
+        shown,
+        [
+            ("Flow step 1", Some("Factorizing the system matrix")),
+            (
+                "Flow step 1",
+                Some("Iteration 16, relative residual 2.50e-6")
+            ),
+            (finished, Some("Iteration 32, relative residual 2.50e-6")),
+            ("Iteration 48, relative residual 2.50e-6", None),
+        ]
+    );
+    assert!(events.iter().all(|event| event.total.is_none()));
+    assert_eq!(events[2].metadata["iteration"], "32");
+}

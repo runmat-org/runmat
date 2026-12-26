@@ -196,20 +196,26 @@ pub fn emit_progress(event: FeaProgressEvent) {
 /// line per solver step), not only to a progress observer.
 pub const HOST_LOG_METADATA: &str = "hostLog";
 
+/// Metadata key of the technical text behind a progress message written for a person.
+pub const DETAIL_METADATA: &str = "detail";
+
 /// Emits a solver step summary that hosts print in their run log: an `Advanced` solve event
-/// carrying [`HOST_LOG_METADATA`], `step` of at most `total`.
-pub(crate) fn report_logged_step(operation: &str, step: usize, total: usize, message: String) {
+/// carrying [`HOST_LOG_METADATA`], with the solver's own technical text as
+/// [`DETAIL_METADATA`]. It has no total: a solve ends when it converges, so its largest
+/// allowed step count says nothing about how much is left.
+pub(crate) fn report_logged_step(operation: &str, step: usize, message: String, detail: String) {
     emit_progress(FeaProgressEvent {
         operation: operation.into(),
         phase: FeaProgressPhase::Solve,
         status: FeaProgressStatus::Advanced,
         message,
         current: Some(step as u64),
-        total: Some(total as u64),
+        total: None,
         fraction: None,
         // Its own count stream, so rate limiting never folds it into another solve count.
         metadata: BTreeMap::from([
             (HOST_LOG_METADATA.to_string(), "true".to_string()),
+            (DETAIL_METADATA.to_string(), detail),
             (rate::UNIT_METADATA.to_string(), format!("{operation} step")),
         ]),
         solver: None,
