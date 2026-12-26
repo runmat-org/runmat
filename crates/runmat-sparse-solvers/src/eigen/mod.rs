@@ -28,7 +28,7 @@ pub use lobpcg::{lobpcg, lobpcg_block_size, lobpcg_working_value_count, LobpcgOp
 
 use crate::control::SolveControl;
 use crate::csr::{CsrMatrix, CsrRef};
-use crate::dense::{cholesky_in_place, symmetric_eigen};
+use crate::dense::{cholesky_in_place, graded_generalized_eigen, symmetric_eigen};
 use crate::direct::{DirectOptions, DirectSolver, FactorEstimate, FactorKind};
 use crate::error::{SolverError, SolverResult};
 use crate::ordering::Ordering;
@@ -171,20 +171,23 @@ pub fn modal_working_value_count(options: &EigenOptions, n: usize) -> Option<usi
         .checked_add(basis.checked_mul(basis)?.checked_mul(4)?)
 }
 
+/// The matrix, dense and column-major.
+fn dense(m: CsrRef<'_, f64>) -> Vec<f64> {
+    let n = m.nrows();
+    let mut d = vec![0.0; n * n];
+    for row in 0..n {
+        let (cols, vals) = m.row(row);
+        for (&c, &v) in cols.iter().zip(vals) {
+            d[c * n + row] = v;
+        }
+    }
+    d
+}
+
 /// Dense fallback for small problems: `A x = λ B x` with `B` SPD after an optional shift
 /// transformation. Returns eigenvalues ascending (all of them) and B-normalized vectors.
 fn dense_generalized(a: CsrRef<'_, f64>, b: CsrRef<'_, f64>) -> SolverResult<(Vec<f64>, Vec<f64>)> {
     let n = a.nrows();
-    let dense = |m: CsrRef<'_, f64>| {
-        let mut d = vec![0.0; n * n];
-        for row in 0..n {
-            let (cols, vals) = m.row(row);
-            for (&c, &v) in cols.iter().zip(vals) {
-                d[c * n + row] = v;
-            }
-        }
-        d
-    };
     let (ad, mut l) = (dense(a), dense(b));
     cholesky_in_place(&mut l, n)?;
     // C = L⁻¹ A L⁻ᵀ.
@@ -426,23 +429,17 @@ pub fn modal_with_factor_beyond(
     })
 }
 
-/// Dense generalized solve for small pencils (all eigenvalues, then the `count` nearest above
-/// `shift`).
-fn dense_modal(
-    k: CsrRef<'_, f64>,
+/// The `count` pairs of `M x = μ (K − σM) x` next to the shift, as `λ` ascending with
+/// `M`-normalized vectors.
+fn lowest_dense_pairs(
+    mu: &[f64],
+    x: &[f64],
     m: CsrRef<'_, f64>,
     options: &EigenOptions,
     shift: f64,
-) -> SolverResult<EigenResult> {
-    let n = k.nrows();
-    let count = options.count.min(n);
-    let shifted = CsrMatrix::linear_combination(&[(1.0, k), (-shift, m)])?;
-    // (K - σM) x = (λ - σ) M x  ⇔  M x = μ (K - σM) x with μ = 1/(λ-σ).
-    let (mu, x) = dense_generalized(m, shifted.as_ref()).or_else(|_| {
-        // M singular: use the SPD shifted stiffness as the B-matrix instead.
-        dense_generalized(shifted.as_ref(), m)
-            .map(|(lam, x)| (lam.iter().map(|l| 1.0 / l).collect(), x))
-    })?;
+    count: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    let n = m.nrows();
     let mut pairs: Vec<(f64, usize)> = mu
         .iter()
         .enumerate()
@@ -469,7 +466,43 @@ fn dense_modal(
             vectors[c * n + j] = x[j] / norm;
         }
     }
-    let (residuals, backward_errors) = true_residuals(k, m, &values, &vectors);
+    (values, vectors)
+}
+
+/// Dense generalized solve for small pencils (all eigenvalues, then the `count` nearest above
+/// `shift`).
+fn dense_modal(
+    k: CsrRef<'_, f64>,
+    m: CsrRef<'_, f64>,
+    options: &EigenOptions,
+    shift: f64,
+) -> SolverResult<EigenResult> {
+    let n = k.nrows();
+    let count = options.count.min(n);
+    let shifted = CsrMatrix::linear_combination(&[(1.0, k), (-shift, m)])?;
+    // (K - σM) x = (λ - σ) M x  ⇔  M x = μ (K - σM) x with μ = 1/(λ-σ).
+    let (mu, x) = dense_generalized(m, shifted.as_ref()).or_else(|_| {
+        // M singular: use the SPD shifted stiffness as the B-matrix instead.
+        dense_generalized(shifted.as_ref(), m)
+            .map(|(lam, x)| (lam.iter().map(|l| 1.0 / l).collect(), x))
+    })?;
+    let mut lowest = lowest_dense_pairs(&mu, &x, m, options, shift, count);
+    drop((mu, x));
+    let mut errors = true_residuals(k, m, &lowest.0, &lowest.1);
+    // `symmetric_eigen` rounds relative to the largest μ, so the error of a pair grows with λ. The
+    // graded solve doesn't. Callers ask for a tenth of the backward error they accept. A pencil the
+    // graded solve can't take keeps its pairs and their errors, which the caller judges.
+    if errors
+        .1
+        .iter()
+        .any(|&error| error > 10.0 * options.tolerance)
+    {
+        if let Ok((mu, x)) = graded_generalized_eigen(dense(shifted.as_ref()), dense(m), n) {
+            lowest = lowest_dense_pairs(&mu, &x, m, options, shift, count);
+            errors = true_residuals(k, m, &lowest.0, &lowest.1);
+        }
+    }
+    let ((values, vectors), (residuals, backward_errors)) = (lowest, errors);
     Ok(EigenResult {
         converged: values.len() == count,
         values,

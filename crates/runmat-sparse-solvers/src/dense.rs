@@ -126,6 +126,90 @@ pub fn cholesky_in_place(a: &mut [f64], n: usize) -> SolverResult<()> {
     Ok(())
 }
 
+/// Largest number of Jacobi sweeps of [`graded_generalized_eigen`]; it converges quadratically.
+const JACOBI_SWEEPS: usize = 40;
+
+/// The eigenpairs of `M x = μ K x` with `μ > 0`, both matrices symmetric and column-major `n × n`,
+/// `μ` descending, `x` `K`-normalized. `K` is positive definite. `M` is too, apart from rows that
+/// are zero. Each `μ` is accurate relative to itself, where [`symmetric_eigen`] is accurate
+/// relative to the largest one.
+///
+/// One-sided Jacobi rotations make the columns of `L_K⁻¹ L_M` orthogonal. Their squared lengths
+/// are the `μ`, their directions `L_Kᵀ x`. It holds three `n²` arrays at most.
+pub fn graded_generalized_eigen(
+    mut k: Vec<f64>,
+    mut m: Vec<f64>,
+    n: usize,
+) -> SolverResult<(Vec<f64>, Vec<f64>)> {
+    cholesky_in_place(&mut k, n)?;
+    // A zero row of M is a zero row and column of its factor.
+    let massless = (0..n)
+        .map(|row| (0..n).all(|column| m[column * n + row] == 0.0))
+        .collect::<Vec<_>>();
+    for row in (0..n).filter(|&row| massless[row]) {
+        m[row * n + row] = 1.0;
+    }
+    cholesky_in_place(&mut m, n)?;
+    // The columns of L_K⁻¹ L_M that carry mass, by forward substitution.
+    let mut columns = Vec::with_capacity(n);
+    for column in (0..n).filter(|&column| !massless[column]) {
+        let mut y = vec![0.0; n];
+        for row in column..n {
+            let known = (column..row).map(|j| k[j * n + row] * y[j]).sum::<f64>();
+            y[row] = (m[column * n + row] - known) / k[row * n + row];
+        }
+        columns.push(y);
+    }
+    drop(m);
+    let square = |a: &[f64]| a.iter().map(|v| v * v).sum::<f64>();
+    columns.sort_by(|a, b| square(b).total_cmp(&square(a)));
+    let mut sweeps = 0;
+    loop {
+        let mut largest = 0.0_f64;
+        for p in 0..columns.len() {
+            let (head, tail) = columns.split_at_mut(p + 1);
+            let left = &mut head[p];
+            for right in tail {
+                let c = left.iter().zip(&*right).map(|(a, b)| a * b).sum::<f64>();
+                let (a, b) = (square(left), square(right));
+                let cosine_between = c.abs() / (a * b).sqrt();
+                largest = largest.max(cosine_between);
+                if cosine_between <= f64::EPSILON {
+                    continue;
+                }
+                let zeta = (b - a) / (2.0 * c);
+                let tangent = zeta.signum() / (zeta.abs() + (1.0 + zeta * zeta).sqrt());
+                let cosine = 1.0 / (1.0 + tangent * tangent).sqrt();
+                let sine = cosine * tangent;
+                for (a, b) in left.iter_mut().zip(right) {
+                    (*a, *b) = (cosine * *a - sine * *b, sine * *a + cosine * *b);
+                }
+            }
+        }
+        if largest <= n as f64 * f64::EPSILON {
+            break;
+        }
+        sweeps += 1;
+        if sweeps == JACOBI_SWEEPS || !largest.is_finite() {
+            return Err(SolverError::Breakdown(
+                "the dense Jacobi eigensolver did not converge".into(),
+            ));
+        }
+    }
+    columns.sort_by(|a, b| square(b).total_cmp(&square(a)));
+    let values = columns.iter().map(|column| square(column)).collect::<Vec<_>>();
+    let mut vectors = Vec::with_capacity(n * columns.len());
+    for (mut vector, value) in columns.into_iter().zip(&values) {
+        // x = L_K⁻ᵀ u with u the column at unit length.
+        for row in (0..n).rev() {
+            let known = (row + 1..n).map(|j| k[row * n + j] * vector[j]).sum::<f64>();
+            vector[row] = (vector[row] / value.sqrt() - known) / k[row * n + row];
+        }
+        vectors.extend_from_slice(&vector);
+    }
+    Ok((values, vectors))
+}
+
 /// Solves `L Lᵀ X = B` with a factor from [`cholesky_in_place`] (`k` column-major right-hand sides).
 pub fn cholesky_solve(l: &[f64], n: usize, rhs: &mut [f64], k: usize) {
     faer::linalg::cholesky::llt::solve::solve_in_place_with_conj(

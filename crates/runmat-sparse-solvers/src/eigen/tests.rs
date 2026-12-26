@@ -564,3 +564,121 @@ fn buckling_beyond_found_shapes_completes_a_group_wider_than_the_block() {
         assert!((value - expected).abs() < 1e-9 * expected);
     }
 }
+
+const BEAM_STIFFNESS: f64 = 200.0e9 * 1.0e-4 / 12.0;
+const BEAM_MASS: f64 = 7850.0 * 0.01;
+const BEAM_ELEMENT: f64 = 0.05;
+
+/// Stiffness and mass of a bending beam of `elements` pieces without its first `clamped` unknowns.
+/// Deflections and rotations differ in size. The highest mode of 60 pieces is a hundred million
+/// times the lowest in `λ`.
+fn beam(elements: usize, clamped: usize, rotary_mass: bool) -> (CsrMatrix<f64>, CsrMatrix<f64>) {
+    let l = BEAM_ELEMENT;
+    let k = [
+        [12.0, 6.0 * l, -12.0, 6.0 * l],
+        [6.0 * l, 4.0 * l * l, -6.0 * l, 2.0 * l * l],
+        [-12.0, -6.0 * l, 12.0, -6.0 * l],
+        [6.0 * l, 2.0 * l * l, -6.0 * l, 4.0 * l * l],
+    ];
+    let mut m = [
+        [156.0, 22.0 * l, 54.0, -13.0 * l],
+        [22.0 * l, 4.0 * l * l, 13.0 * l, -3.0 * l * l],
+        [54.0, 13.0 * l, 156.0, -22.0 * l],
+        [-13.0 * l, -3.0 * l * l, -22.0 * l, 4.0 * l * l],
+    ];
+    if !rotary_mass {
+        m = [[0.0; 4]; 4];
+        (m[0][0], m[2][2]) = (210.0, 210.0);
+    }
+    let n = 2 * (elements + 1) - clamped;
+    let assemble = |element: &[[f64; 4]; 4], scale: f64| {
+        let mut triplets = Vec::new();
+        for e in 0..elements {
+            for (row, entries) in element.iter().enumerate() {
+                for (column, entry) in entries.iter().enumerate() {
+                    let (row, column) = (2 * e + row, 2 * e + column);
+                    if row >= clamped && column >= clamped {
+                        triplets.push((row - clamped, column - clamped, scale * entry));
+                    }
+                }
+            }
+        }
+        from_triplets(n, triplets)
+    };
+    (
+        assemble(&k, BEAM_STIFFNESS / l.powi(3)),
+        assemble(&m, BEAM_MASS * l / 420.0),
+    )
+}
+
+fn beam_modes((k, m): &(CsrMatrix<f64>, CsrMatrix<f64>), count: usize, shift: f64) -> EigenResult {
+    let options = EigenOptions {
+        count,
+        shift: Some(shift),
+        tolerance: 1.0e-13,
+        sturm_check: false,
+        ..Default::default()
+    };
+    let result = modal(k.as_ref(), m.as_ref(), &options, SolveControl::NONE).unwrap();
+    let worst = result.backward_errors.iter().copied().fold(0.0, f64::max);
+    assert!(worst <= 1.0e-12, "{count} modes: backward error {worst:e}");
+    result
+}
+
+/// `(β / L)⁴ EI / ρA`: a bending mode of a beam of length `L` by hand.
+fn beam_eigenvalue(beta: f64, length: f64) -> f64 {
+    (beta / length).powi(4) * BEAM_STIFFNESS / BEAM_MASS
+}
+
+#[test]
+fn every_mode_of_a_small_beam_reaches_the_accuracy_of_its_lowest() {
+    let beam = beam(60, 2, true);
+    let length = 60.0 * BEAM_ELEMENT;
+    for count in [4, 40, 120] {
+        let result = beam_modes(&beam, count, 0.0);
+        // Clamped at one end: β₁ = 1.8751, βₙ → (n − ½) π.
+        assert!((result.values[0] / beam_eigenvalue(1.875_104_07, length) - 1.0).abs() < 1.0e-6);
+        if count > 20 {
+            let hand = beam_eigenvalue(19.5 * std::f64::consts::PI, length);
+            assert!((result.values[19] / hand - 1.0).abs() < 3.0e-3);
+        }
+    }
+}
+
+/// A free beam has two motions without strain. A shift below zero makes its pencil definite.
+#[test]
+fn a_small_free_beam_keeps_clean_zero_modes() {
+    let beam = beam(60, 0, true);
+    let first = beam_eigenvalue(4.730_040_74, 60.0 * BEAM_ELEMENT);
+    let result = beam_modes(&beam, 122, -0.1 * first);
+    for zero in &result.values[..2] {
+        assert!(zero.abs() < 1.0e-9 * first, "{zero:e}");
+    }
+    assert!((result.values[2] / first - 1.0).abs() < 1.0e-6);
+}
+
+/// Rotations without mass add no mode: 60 free nodes give 60.
+#[test]
+fn a_small_beam_whose_rotations_have_no_mass_returns_its_deflection_modes() {
+    let beam = beam(60, 2, false);
+    let result = beam_modes(&beam, 60, 0.0);
+    let first = beam_eigenvalue(1.875_104_07, 60.0 * BEAM_ELEMENT);
+    assert!((result.values[0] / first - 1.0).abs() < 1.0e-3);
+    assert!(result.values.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+/// The square matrix of these entries, repeated ones added.
+fn from_triplets(n: usize, triplets: Vec<(usize, usize, f64)>) -> CsrMatrix<f64> {
+    let mut rows = vec![std::collections::BTreeMap::new(); n];
+    for (row, column, value) in triplets {
+        *rows[row].entry(column).or_insert(0.0) += value;
+    }
+    let mut row_ptr = vec![0];
+    let (mut columns, mut values) = (Vec::new(), Vec::new());
+    for row in &rows {
+        columns.extend(row.keys());
+        values.extend(row.values());
+        row_ptr.push(columns.len());
+    }
+    CsrMatrix::try_new(n, n, row_ptr, columns, values).unwrap()
+}
