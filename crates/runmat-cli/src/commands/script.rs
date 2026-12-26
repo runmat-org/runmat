@@ -159,6 +159,7 @@ pub(crate) async fn execute_script_with_graphics(
                     function,
                     idempotency_key: target.idempotency_key,
                     workers: target.workers,
+                    cluster_time: time_limit,
                     detach: target.detach,
                     json,
                     args,

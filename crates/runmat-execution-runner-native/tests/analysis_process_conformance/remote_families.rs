@@ -310,7 +310,7 @@ pub(super) async fn run() {
             continue;
         }
         eprintln!("remote family {family}: starting on {nodes} loopback nodes");
-        evidence.push(run_family(family, &source, nodes).await);
+        evidence.extend(run_family(family, &source, nodes, false).await);
     }
     println!("| family | nodes | local digest | remote digest | local s | remote s |");
     println!("|---|---|---|---|---|---|");
@@ -332,7 +332,20 @@ pub(super) async fn run() {
     }
 }
 
-async fn run_family(family: &'static str, source: &str, nodes: u32) -> RemoteFamilyEvidence {
+/// The end of the cluster time ends a run, and the run says so.
+pub(super) async fn cluster_time() {
+    let evidence = run_family("fluid", &box_selectors(FLUID), 2, true).await;
+    assert!(evidence.is_none());
+}
+
+/// Compares one family on both placements. With `end_early` its cluster time ends first, which
+/// leaves nothing to compare.
+async fn run_family(
+    family: &'static str,
+    source: &str,
+    nodes: u32,
+    end_early: bool,
+) -> Option<RemoteFamilyEvidence> {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     std::env::set_var("RUNMAT_EXECUTION_STATE_DIR", root.join("native-state"));
@@ -343,11 +356,8 @@ async fn run_family(family: &'static str, source: &str, nodes: u32) -> RemoteFam
     );
     runmat_runtime::analysis::storage::configure_artifact_store_from_env().unwrap();
     std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(
-        root.join("runmat.toml"),
-        "[package]\nname = \"remote-family\"\n[sources]\nroots = [\"src\"]\n",
-    )
-    .unwrap();
+    let project_document = "[package]\nname = \"remote-family\"\n[sources]\nroots = [\"src\"]\n[runtime.language]\ncompat = \"matlab\"\n";
+    std::fs::write(root.join("runmat.toml"), project_document).unwrap();
     std::fs::write(root.join("src/box.brep"), BOX_BREP).unwrap();
     for (name, text) in MODULES {
         std::fs::write(root.join("src").join(name), text).unwrap();
@@ -403,6 +413,17 @@ async fn run_family(family: &'static str, source: &str, nodes: u32) -> RemoteFam
     let expectation = study_root.result_expectation();
     let mut builder = ExecutionBundleBuilder::native(&project, prepared.revision.clone())
         .unwrap()
+        .with_project_runtime_policy_object(
+            runmat_core::cluster_settings::capture_project_policy(
+                &runmat_config::runtime::ClusterRuntimePolicy::from_project_document(
+                    project_document,
+                    runmat_config::document::RunmatConfigFormat::Toml,
+                )
+                .unwrap(),
+            )
+            .unwrap(),
+        )
+        .unwrap()
         .with_compiled_package_closure();
     for program in study_root.required_programs() {
         builder = builder.with_materialized_program(
@@ -422,6 +443,10 @@ async fn run_family(family: &'static str, source: &str, nodes: u32) -> RemoteFam
         .local_execution
         .checked_cpu_millicores()
         .unwrap();
+    if end_early {
+        cluster_time_ends_the_run(&study_root, &authority, bundle, cpu_millicores, nodes).await;
+        return None;
+    }
     let allocation = AllocationResources {
         cpu_millicores: cpu_millicores.into(),
         memory_bytes: 4 << 30,
@@ -474,14 +499,63 @@ async fn run_family(family: &'static str, source: &str, nodes: u32) -> RemoteFam
     runmat_execution_runner_native::complete_frozen_fea_assessments(publication, &[])
         .await
         .unwrap_or_else(|error| panic!("{family}: remote publication commit failed: {error}"));
-    RemoteFamilyEvidence {
+    Some(RemoteFamilyEvidence {
         family,
         nodes,
         local_digest,
         remote_digest: remote_digest.to_string(),
         local_seconds,
         remote_seconds: started.elapsed().as_secs_f64(),
-    }
+    })
+}
+
+/// Every task of an ordinary study plans the standing hour, which limits nothing. The time the
+/// person chose for the cluster still ends the run.
+async fn cluster_time_ends_the_run(
+    study_root: &runmat_execution_runner_native::PreparedStructuralStudyRoot,
+    authority: &str,
+    bundle: Vec<u8>,
+    cpu_millicores: u32,
+    nodes: u32,
+) {
+    let allocation = AllocationResources {
+        cpu_millicores: cpu_millicores.into(),
+        memory_bytes: 4 << 30,
+        scratch_bytes: 4 << 30,
+        accelerators: Vec::new(),
+        maximum_wall_millis: 50,
+    };
+    let started = Instant::now();
+    let outcome = loopback_cluster(
+        nodes,
+        authority,
+        bundle,
+        cpu_millicores,
+        allocation.memory_bytes,
+        |pool| {
+            let allocation = &allocation;
+            async move {
+                for object in study_root.transport_objects().unwrap() {
+                    pool.register_execution_object(object.reference, object.bytes)
+                        .unwrap();
+                }
+                execute_study_root_on_pool(pool, study_root.request(), "family-study", allocation)
+                    .await
+            }
+        },
+    )
+    .await;
+    let elapsed = started.elapsed();
+    println!("cluster time of 50 ms: {outcome:?} after {elapsed:?}");
+    let text = match outcome {
+        Err(error) => error.to_string(),
+        Ok(RemoteStudyRootOutcome::Failed(message)) => message,
+        Ok(outcome) => panic!("the run outlived its cluster time: {outcome:?}"),
+    };
+    assert!(
+        text.contains("the run reached the end of its cluster time"),
+        "{text}"
+    );
 }
 
 #[derive(Clone)]

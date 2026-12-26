@@ -212,6 +212,7 @@ impl RemoteJobTransport for CliRemoteJobs {
             idempotency_key: None,
             workers: 0,
             worker_cpu_millicores: super::submit::DEFAULT_WORKER_CPU_MILLICORES,
+            cluster_time: None,
             accelerator: None,
             on_run_created: None,
             output_intent: super::secret::SavedOutputIntent::Generic,

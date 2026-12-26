@@ -122,6 +122,7 @@ async fn execute_study(
                     .project_runtime_policy
                     .context("cluster FEA policy was not captured before compilation")?,
                 config,
+                execution.time_limit.and_then(|limit| limit.limit()),
                 json,
             )
             .await
@@ -166,6 +167,7 @@ async fn execute_sweep(
                     .project_runtime_policy
                     .context("cluster FEA policy was not captured before compilation")?,
                 config,
+                execution.time_limit.and_then(|limit| limit.limit()),
                 json,
             )
             .await
@@ -220,6 +222,7 @@ async fn execute_sweep_remotely(
     compute: FeaComputeAllocation,
     project_policy: runmat_config::runtime::ClusterRuntimePolicy,
     config: &RunMatRuntimeConfig,
+    cluster_time: Option<std::time::Duration>,
     json: bool,
 ) -> Result<()> {
     let frozen = source
@@ -302,6 +305,7 @@ async fn execute_sweep_remotely(
             idempotency_key: target.idempotency_key,
             workers: target.workers.max(1),
             worker_cpu_millicores,
+            cluster_time,
             accelerator: compute.accelerators.first().cloned(),
             on_run_created: None,
             output_intent: SavedOutputIntent::FeaSweep {

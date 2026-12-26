@@ -33,6 +33,9 @@ use crate::commands::session::create_session;
 const RETENTION_SECONDS: u64 = 7 * 24 * 60 * 60;
 const MEDIA_TYPE: &str = "application/vnd.runmat.execution+ciphertext";
 const DRIVER_MEMORY_BYTES: i64 = 1024 * 1024 * 1024;
+const WORKER_MEMORY_BYTES: i64 = 1024 * 1024 * 1024;
+/// The cluster time a run asks for unless `--time-limit` chooses another.
+const DEFAULT_CLUSTER_TIME: Duration = Duration::from_secs(60 * 60);
 
 pub(super) struct SelectedRemoteSubmission {
     pub client: runmat_server_client::execution::ExecutionClient,
@@ -101,6 +104,8 @@ pub(crate) struct RemoteSubmissionOptions {
     pub workers: u32,
     /// CPU each worker is given, in thousandths of a core.
     pub worker_cpu_millicores: u32,
+    /// How long the run may use its cluster allocation; `None` asks for the default.
+    pub cluster_time: Option<Duration>,
     pub accelerator: Option<runmat_execution::resource::AcceleratorRequest>,
     pub on_run_created: Option<Arc<dyn Fn(String) + Send + Sync>>,
     pub output_intent: super::secret::SavedOutputIntent,
@@ -115,6 +120,7 @@ pub(crate) struct JobSubmission {
     pub function: Option<String>,
     pub idempotency_key: Option<String>,
     pub workers: u32,
+    pub cluster_time: Option<Duration>,
     pub detach: bool,
     pub json: bool,
     pub args: Vec<String>,
@@ -134,6 +140,7 @@ pub async fn submit(
         function,
         idempotency_key,
         workers,
+        cluster_time,
         detach,
         json,
         args,
@@ -284,6 +291,7 @@ pub async fn submit(
             idempotency_key,
             workers,
             worker_cpu_millicores: DEFAULT_WORKER_CPU_MILLICORES,
+            cluster_time,
             accelerator: None,
             on_run_created: None,
             output_intent: secret::SavedOutputIntent::Generic,
@@ -504,18 +512,21 @@ where
                         revision.environment().catalog_fingerprint.to_string(),
                     ),
                 ]),
-                resources: types::ResourceRequestBody {
-                    cpu_millicores: 1_000,
-                    memory_bytes: driver_memory_bytes,
-                    scratch_bytes: 1024 * 1024 * 1024,
-                    accelerators: driver_accelerators,
-                    maximum_wall_millis: 60 * 60 * 1_000,
-                },
+                resources: allocation(
+                    driver_memory_bytes,
+                    driver_accelerators,
+                    options.cluster_time,
+                ),
                 worker_count: Some(
                     i32::try_from(options.workers).context("worker count exceeds API range")?,
                 ),
-                worker_resources: (options.workers > 0)
-                    .then(|| worker_resources(options.worker_cpu_millicores, worker_accelerators)),
+                worker_resources: (options.workers > 0).then(|| {
+                    worker_resources(
+                        options.worker_cpu_millicores,
+                        worker_accelerators,
+                        options.cluster_time,
+                    )
+                }),
             },
         )
         .await
@@ -720,13 +731,11 @@ where
 pub(crate) fn worker_resources(
     cpu_millicores: u32,
     accelerators: Vec<types::AcceleratorRequestBody>,
+    cluster_time: Option<Duration>,
 ) -> types::ResourceRequestBody {
     types::ResourceRequestBody {
         cpu_millicores: i64::from(cpu_millicores),
-        memory_bytes: 1024 * 1024 * 1024,
-        scratch_bytes: 1024 * 1024 * 1024,
-        accelerators,
-        maximum_wall_millis: 60 * 60 * 1_000,
+        ..allocation(WORKER_MEMORY_BYTES, accelerators, cluster_time)
     }
 }
 
@@ -844,6 +853,25 @@ async fn upload(
         .id)
 }
 
+/// One machine of a run with one core.
+fn allocation(
+    memory_bytes: i64,
+    accelerators: Vec<types::AcceleratorRequestBody>,
+    cluster_time: Option<Duration>,
+) -> types::ResourceRequestBody {
+    types::ResourceRequestBody {
+        cpu_millicores: 1_000,
+        memory_bytes,
+        scratch_bytes: 1024 * 1024 * 1024,
+        accelerators,
+        maximum_wall_millis: cluster_time_millis(cluster_time),
+    }
+}
+
+fn cluster_time_millis(chosen: Option<Duration>) -> i64 {
+    i64::try_from(chosen.unwrap_or(DEFAULT_CLUSTER_TIME).as_millis()).unwrap_or(i64::MAX)
+}
+
 fn request_digest(
     idempotency_key: &str,
     revision: &ProgramRevision,
@@ -870,6 +898,10 @@ fn request_digest(
         }
     }
     digest.update(driver_memory_bytes.to_be_bytes());
+    if let Some(cluster_time) = options.cluster_time {
+        digest.update(b"\0cluster-time\0");
+        digest.update(cluster_time_millis(Some(cluster_time)).to_be_bytes());
+    }
     for accelerator in accelerators {
         digest.update(b"\0accelerator\0");
         digest.update(
@@ -943,5 +975,29 @@ fn size_class(bytes: usize) -> types::ArtifactSizeClassRequest {
         1_048_577..=67_108_864 => types::ArtifactSizeClassRequest::Medium,
         67_108_865..=1_073_741_824 => types::ArtifactSizeClassRequest::Large,
         _ => types::ArtifactSizeClassRequest::ExtraLarge,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chosen_cluster_time_arrives_in_the_request() {
+        let chosen = Some(Duration::from_secs(4 * 60 * 60));
+        let body = allocation(DRIVER_MEMORY_BYTES, Vec::new(), chosen);
+        let request = serde_json::to_value(body).unwrap();
+        assert_eq!(request["maximumWallMillis"], 14_400_000);
+        let worker = worker_resources(4_000, Vec::new(), chosen);
+        let request = serde_json::to_value(worker).unwrap();
+        assert_eq!(request["maximumWallMillis"], 14_400_000);
+        assert_eq!(request["cpuMillicores"], 4_000);
+    }
+
+    #[test]
+    fn a_cluster_run_asks_for_an_hour_by_default() {
+        let body = allocation(DRIVER_MEMORY_BYTES, Vec::new(), None);
+        let request = serde_json::to_value(body).unwrap();
+        assert_eq!(request["maximumWallMillis"], 3_600_000);
     }
 }

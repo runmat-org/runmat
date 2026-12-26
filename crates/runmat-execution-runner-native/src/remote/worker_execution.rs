@@ -518,10 +518,19 @@ pub(super) fn report(
         }
         ProgramExecutionResponse::SpmdSuccess { outputs } => Ok(AttemptSuccess::Spmd { outputs }),
         ProgramExecutionResponse::Failure { message } => {
+            // At its deadline a task also loses the right to compute and reports that first.
+            let time_over = request
+                .task
+                .deadline_unix_millis
+                .is_some_and(|deadline| deadline <= super::fea_admission::now());
             return AttemptReport::Failed {
                 kind: AttemptFailureKind::Execution,
-                message,
-            }
+                message: if time_over {
+                    crate::limit_text::cluster_time()
+                } else {
+                    message
+                },
+            };
         }
         ProgramExecutionResponse::RuntimeFailure { failure } => {
             return AttemptReport::RuntimeFailed { failure }

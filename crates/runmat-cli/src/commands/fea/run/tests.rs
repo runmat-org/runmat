@@ -188,7 +188,7 @@ async fn requested_cores(resources: &str) -> [i64; 2] {
             for study in studies {
                 assert_eq!(study.local_execution.checked_cpu_millicores().unwrap(), cpu);
             }
-            crate::commands::job::submit::worker_resources(cpu, Vec::new()).cpu_millicores
+            crate::commands::job::submit::worker_resources(cpu, Vec::new(), None).cpu_millicores
         };
 
     let selector = runmat_runtime::analysis::FeaRootSelector::Study {

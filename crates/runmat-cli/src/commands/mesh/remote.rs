@@ -125,6 +125,7 @@ pub(super) async fn execute(
             idempotency_key: target.idempotency_key,
             workers: worker_count,
             worker_cpu_millicores: crate::commands::job::submit::DEFAULT_WORKER_CPU_MILLICORES,
+            cluster_time: None,
             accelerator: None,
             on_run_created: None,
             output_intent: SavedOutputIntent::Mesh {

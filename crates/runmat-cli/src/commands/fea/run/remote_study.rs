@@ -13,6 +13,7 @@ pub(super) async fn execute_study_remotely(
     compute: FeaComputeAllocation,
     project_policy: runmat_config::runtime::ClusterRuntimePolicy,
     config: &RunMatRuntimeConfig,
+    cluster_time: Option<std::time::Duration>,
     json: bool,
 ) -> Result<()> {
     let frozen = source
@@ -83,6 +84,7 @@ pub(super) async fn execute_study_remotely(
             idempotency_key: target.idempotency_key,
             workers: target.workers.max(1),
             worker_cpu_millicores,
+            cluster_time,
             accelerator: compute.accelerators.first().cloned(),
             on_run_created: None,
             output_intent: SavedOutputIntent::FeaStudy {

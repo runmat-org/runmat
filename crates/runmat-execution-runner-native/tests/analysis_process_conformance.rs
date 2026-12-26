@@ -179,6 +179,7 @@ fn run() {
         argument == "--fluid-authored-only"
             || argument == "--nonlinear-authored-only"
             || argument == "--remote-families-only"
+            || argument == "--cluster-time-only"
     }) {
         tokio::runtime::Builder::new_multi_thread()
     } else {
@@ -203,6 +204,11 @@ async fn parent() {
         #[cfg(not(feature = "occt-native"))]
         panic!("remote family conformance requires occt-native");
         #[cfg(feature = "occt-native")]
+        return;
+    }
+    #[cfg(feature = "occt-native")]
+    if std::env::args_os().any(|argument| argument == "--cluster-time-only") {
+        remote_families::cluster_time().await;
         return;
     }
     if std::env::args_os().any(|argument| argument == "--fluid-massflow-only") {

@@ -273,9 +273,10 @@ pub enum Commands {
         /// Select a declared function for remote execution
         #[arg(long, requires = "cluster")]
         function: Option<String>,
-        /// Longest time for a local .fea run, e.g. 45min, 2h or 1h30min; without it there is no
-        /// limit
-        #[arg(long, value_name = "DURATION", conflicts_with = "cluster", value_parser = super::fea::parse_time_limit)]
+        /// Longest time for the run, e.g. 45min, 2h or 1h30min. A local .fea run has no limit by
+        /// default. With --cluster this is the cluster time, 60min by default: waiting for a free
+        /// machine does not count, starting up on it does
+        #[arg(long, value_name = "DURATION", value_parser = super::fea::parse_time_limit)]
         time_limit: Option<std::time::Duration>,
         /// Emit structured JSON for studies, sweeps and remote runs
         #[arg(long)]

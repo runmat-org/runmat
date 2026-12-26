@@ -405,6 +405,9 @@ async fn error_of(
         return end_text(run);
     };
     match diagnostic(client, saved, &run.id, artifact_id).await {
+        Ok(text) if runmat_execution_runner_native::reached_cluster_time(&text) => {
+            cluster_time_reached(run.resources.maximum_wall_millis)
+        }
         Ok(text) => text,
         Err(error) => {
             eprintln!("The error text of the run could not be read: {error:#}");
@@ -584,5 +587,22 @@ mod reason_tests {
             "The run was ended because its machine ran short of memory. It used 9.80 GB and had requested 1.07 GB. Make the job smaller, for example with a coarser mesh, or use a machine with more memory."
         );
         assert_eq!(ended_for_memory("cancelled"), None);
+    }
+}
+
+#[cfg(test)]
+mod cluster_time_tests {
+    use super::*;
+
+    #[test]
+    fn the_end_of_the_cluster_time_names_its_length_and_the_option() {
+        assert!(runmat_execution_runner_native::reached_cluster_time(
+            "study `a`: the run reached the end of its cluster time"
+        ));
+        assert_eq!(
+            cluster_time_reached(3_600_000),
+            "The run reached the end of its cluster time of 60 min. Run it again with a longer `--time-limit`."
+        );
+        assert!(cluster_time_reached(90_000).contains("cluster time of 90 s."));
     }
 }
