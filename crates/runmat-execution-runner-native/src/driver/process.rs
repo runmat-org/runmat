@@ -484,8 +484,7 @@ fn launch_attempt(
                 *reserved,
                 driver.collectives.clone(),
                 completion.thread_stop.clone(),
-                console_budget,
-                driver.console_identity(request),
+                console_budget.map(|budget| (budget, driver.console_identity(request))),
             ),
             _ => Err(TransferFailure::Infrastructure(
                 "unsupported thread launch".into(),

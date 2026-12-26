@@ -180,8 +180,7 @@ impl Workers {
         request: ReservedProgramExecutionRequest,
         broker: Arc<ProcessCollectiveBroker>,
         stop: Arc<AtomicBool>,
-        budget: Option<ConsoleBudget>,
-        identity: RuntimeConsoleScopeIdentity,
+        console: Option<(ConsoleBudget, RuntimeConsoleScopeIdentity)>,
     ) -> ResultOf<ResultOf<Output>> {
         use runmat_execution_artifact::ExecutableForm;
         request.validate().map_err(failure)?;
@@ -198,7 +197,7 @@ impl Workers {
                 "thread workers require an interpreter program without foreign dependencies",
             ));
         }
-        if program.console.is_some() != budget.is_some() {
+        if program.console.is_some() != console.is_some() {
             return Err(failure("thread console reservation mismatch"));
         }
         let result = self.schedule(id, move || {
@@ -221,8 +220,9 @@ impl Workers {
                     as Rc<dyn runmat_runtime::context::RuntimeCollectiveService>),
                 _ => None,
             };
-            let console_owner = budget
-                .map(|budget| {
+            let budget = console.as_ref().map(|(budget, _)| *budget);
+            let console_owner = console
+                .map(|(budget, identity)| {
                     crate::console_bridge::console_admission_from_subgrant(budget).map(|owner| {
                         HostConsoleOwner {
                             owner,
