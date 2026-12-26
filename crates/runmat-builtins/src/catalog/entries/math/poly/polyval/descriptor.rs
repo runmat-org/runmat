@@ -57,9 +57,9 @@ const INPUTS_S: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "S",
         ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
-        description: "Optional polyfit statistics structure; required for delta.",
+        description: "Polyfit statistics structure. A delta output requires a nonempty structure.",
     },
 ];
 const INPUTS_S_MU: [BuiltinParamDescriptor; 4] = [
@@ -80,14 +80,14 @@ const INPUTS_S_MU: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
         name: "S",
         ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Polyfit statistics structure or [].",
     },
     BuiltinParamDescriptor {
         name: "mu",
         ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Centering/scaling values; first two elements are mean and nonzero scale.",
     },

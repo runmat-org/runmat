@@ -143,7 +143,7 @@ fn constructor_and_predicate_keep_shape_and_class_facts() {
         .filter(|signature| signature.label.contains("Y,M,D"))
         .map(|signature| signature.inputs.len())
         .collect();
-    assert_eq!(component_arities, vec![3, 6]);
+    assert_eq!(component_arities, vec![3, 4, 5, 6]);
     let matrix = ShapeFact::Shaped {
         dims: vec![DimensionFact::Known(4), DimensionFact::Known(3)],
     };
