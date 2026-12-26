@@ -140,7 +140,7 @@ pub(super) struct RemotePoolExecution<'a> {
 
 /// The admitted root program: Direct V7 runs against the installed bundle;
 /// a Graph V10 Program is staged to each worker from its signed transfer.
-enum RootProgram {
+pub(super) enum RootProgram {
     // Retain only request control state, not the decoded admission bundle.
     Direct(Box<ProgramExecutionRequest>),
     // The stage has transferred to the pool; remaining graph fields are needed.
@@ -423,28 +423,28 @@ pub(super) async fn execute(
     .await
 }
 
-struct AllocatedExecution<'a> {
-    control: &'a dyn DriverControlPlane,
-    authorization: &'a WorkerAuthorizationContext<'a>,
-    pool: Arc<RemotePoolDriver>,
-    pool_id: PoolId,
-    root: RootProgram,
-    recovered: Option<super::recovery::RestoredObjectClosure>,
-    pool_catalog: Option<ProgramExecutionObjectLocation>,
-    pool_locations: BTreeMap<ValueId, ProgramExecutionObjectLocation>,
-    project_revision: String,
-    checkpoint_sequence: u64,
-    desired_workers: u32,
-    resources: AllocationResources,
-    cancellation: tokio::sync::watch::Receiver<bool>,
-    worker_pool: runmat_execution_transport_native::control::DriverWorkerPool,
-    generation: Arc<std::sync::atomic::AtomicU64>,
-    deadline: tokio::time::Instant,
-    driver_ticks: tokio::time::Interval,
-    clock_parent: Option<super::config::DriverClockParent>,
+pub(super) struct AllocatedExecution<'a> {
+    pub(super) control: &'a dyn DriverControlPlane,
+    pub(super) authorization: &'a WorkerAuthorizationContext<'a>,
+    pub(super) pool: Arc<RemotePoolDriver>,
+    pub(super) pool_id: PoolId,
+    pub(super) root: RootProgram,
+    pub(super) recovered: Option<super::recovery::RestoredObjectClosure>,
+    pub(super) pool_catalog: Option<ProgramExecutionObjectLocation>,
+    pub(super) pool_locations: BTreeMap<ValueId, ProgramExecutionObjectLocation>,
+    pub(super) project_revision: String,
+    pub(super) checkpoint_sequence: u64,
+    pub(super) desired_workers: u32,
+    pub(super) resources: AllocationResources,
+    pub(super) cancellation: tokio::sync::watch::Receiver<bool>,
+    pub(super) worker_pool: runmat_execution_transport_native::control::DriverWorkerPool,
+    pub(super) generation: Arc<std::sync::atomic::AtomicU64>,
+    pub(super) deadline: tokio::time::Instant,
+    pub(super) driver_ticks: tokio::time::Interval,
+    pub(super) clock_parent: Option<super::config::DriverClockParent>,
 }
 
-async fn execute_with_allocated_workers(
+pub(super) async fn execute_with_allocated_workers(
     execution: AllocatedExecution<'_>,
 ) -> NativeExecutionResult<RemotePoolExecutionOutcome> {
     let AllocatedExecution {
@@ -568,6 +568,37 @@ async fn execute_with_allocated_workers(
                 return Err(workers_not_ready(&pool));
             }
         }
+    }
+
+    let required = match &root {
+        RootProgram::Direct(request) => request
+            .artifact
+            .execution_host_requirement(&request.recipe, super::pool_tasks::admitted_trust()),
+        RootProgram::Graph(graph) => graph
+            .request
+            .execution_host_requirement(super::pool_tasks::admitted_trust()),
+    }
+    .map_err(protocol)?;
+    // The service of a machine reports the build of a worker, but the worker is started from the
+    // same program file as this driver. An update that replaced only one of them must end a
+    // simulation here too, because the driver plans its tasks. A script with workers only passes
+    // through the driver: the worker loads it and checks its build, so it may still succeed.
+    let planned_here = match &root {
+        RootProgram::Direct(request) => matches!(
+            super::checkpoint::execution_start_phase(request),
+            super::checkpoint::RemoteDriverCheckpointPhase::ReplayableExecutionStarted
+        ),
+        RootProgram::Graph(_) => false,
+    };
+    let refusal = super::release_match::refusal(&required, pool.worker_builds()?).or_else(|| {
+        planned_here
+            .then(super::release_match::driver_build)
+            .and_then(|build| super::release_match::refusal(&required, [build]))
+    });
+    if let Some(message) = refusal {
+        return Ok(Ok(RemotePoolExecutionResult::without_objects(
+            ProgramExecutionResponse::Failure { message },
+        )));
     }
 
     let run_id = authority.run_id.clone();

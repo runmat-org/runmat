@@ -1,15 +1,6 @@
 use super::*;
 
-/// The runtime fingerprint a program with this package version would have if
-/// nothing else about it differed.
-fn runtime_fingerprint_of_version(version: &str) -> Digest {
-    Digest::sha256(format!(
-        "runmat-runtime-compatibility-v2\0{}\0{}\0{}",
-        version,
-        runmat_runtime::native::PROGRAM_RUNTIME_ABI_SCHEMA,
-        runmat_runtime::native::native_abi_contract_fingerprint()
-    ))
-}
+use runmat_runtime::native::runtime_fingerprint_of_version;
 
 #[tokio::test]
 async fn a_node_that_differs_only_in_its_package_version_gets_no_task() {
@@ -62,7 +53,12 @@ async fn a_node_that_differs_only_in_its_package_version_gets_no_task() {
     let [other_id, own_id] = ids;
     let (program, artifact_id) = program().await;
 
+    let host = crate::test_support::host_requirement();
+    let known_before_the_first_task =
+        || crate::remote::release_match::refusal(&host, pool.worker_builds().unwrap()).is_some();
+
     pool.add_worker(worker(other_id, other_host)).await.unwrap();
+    assert!(known_before_the_first_task());
     let refused_id = TaskId::derive(&[b"release-placement-refused"]);
     let refusal = pool
         .submit(
@@ -78,6 +74,7 @@ async fn a_node_that_differs_only_in_its_package_version_gets_no_task() {
     );
 
     pool.add_worker(worker(own_id, own_host)).await.unwrap();
+    assert!(!known_before_the_first_task());
     let placed_id = TaskId::derive(&[b"release-placement-placed"]);
     let completion = pool
         .submit(

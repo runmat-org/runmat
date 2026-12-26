@@ -268,6 +268,39 @@ async fn remote_driver_executes_exact_encrypted_program_and_commits_once() {
     );
 }
 
+/// The reason and the text that the server stores for a script without workers, if this program
+/// has `build`.
+async fn end_on_another_build(
+    build: runmat_execution::host::RunMatBuild,
+) -> (Option<String>, String) {
+    let _gc = runmat_gc::gc_test_guard();
+    let _build = super::release_match::tests::drive_with(build);
+    let run_id = "run-another-build";
+    let (program, _, bytes) = super::pool_tests::executable_bundle().await;
+    let bundle =
+        runmat_execution_artifact::archive::read_bundle(bytes.as_slice(), ArchiveLimits::default())
+            .unwrap();
+    let callable = Some(program.callable);
+    let (control, run_key) =
+        drive_encrypted_request(run_id, bundle, None, callable, RunEnd::default()).await;
+    let state = control.state.lock().unwrap();
+    assert_eq!(
+        state.transitions.last(),
+        Some(&(DriverRunTarget::Failed, None))
+    );
+    let (reason, text) = state.diagnostics.last().unwrap();
+    let text = &state.downloads[text.as_ref().unwrap()];
+    let text = open_object(&run_key, text, run_id, EncryptionPurpose::DetailedEvent).unwrap();
+    (reason.clone(), String::from_utf8(text).unwrap())
+}
+
+#[tokio::test]
+async fn a_script_without_workers_from_another_build_says_what_to_update() {
+    let (build, text) = super::release_match::tests::an_older_cluster();
+    let end = end_on_another_build(build).await;
+    assert_eq!(end, (Some("execution-failed".into()), text));
+}
+
 /// How a run ends whose script keeps the thread of the driver busy for `seconds`.
 async fn busy_run(seconds: u32, end: RunEnd) -> (DriverRunTarget, bool) {
     let _gc = runmat_gc::gc_test_guard();

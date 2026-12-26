@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::NativeTargetIdentity;
 use crate::security::ExecutionTrustTier;
-use crate::{ContractError, LanguageCompatibilityMode, ProgramEnvironment};
+use crate::{ContractError, Digest, LanguageCompatibilityMode, ProgramEnvironment};
 
 pub const EXECUTION_HOST_SCHEMA_VERSION: u16 = 1;
 
@@ -41,6 +41,53 @@ impl ForeignAdapterInventory {
 pub enum ExecutionHostTarget {
     Native(NativeTargetIdentity),
     BrowserWasm,
+}
+
+/// The RunMat that packed a program or that a host runs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RunMatBuild {
+    pub semantic_schema: u32,
+    pub compiler_schema: u32,
+    pub runtime_fingerprint: Digest,
+    pub catalog_fingerprint: Digest,
+}
+
+impl RunMatBuild {
+    /// Whether a host with this build may execute a program that `sender` packed.
+    pub fn may_execute(&self, sender: &Self) -> bool {
+        self.semantic_schema == sender.semantic_schema
+            && self.compiler_schema == sender.compiler_schema
+            && self.runtime_fingerprint == sender.runtime_fingerprint
+            && self.has_functions_of(sender)
+    }
+
+    /// Whether this build has the builtin functions that a program of `sender` relies on.
+    /// Placement asks only here.
+    pub fn has_functions_of(&self, sender: &Self) -> bool {
+        self.catalog_fingerprint == sender.catalog_fingerprint
+    }
+}
+
+impl From<&ProgramEnvironment> for RunMatBuild {
+    fn from(environment: &ProgramEnvironment) -> Self {
+        Self {
+            semantic_schema: environment.semantic_schema,
+            compiler_schema: environment.compiler_schema,
+            runtime_fingerprint: environment.runtime_fingerprint,
+            catalog_fingerprint: environment.catalog_fingerprint,
+        }
+    }
+}
+
+impl From<&ExecutionHostInventory> for RunMatBuild {
+    fn from(host: &ExecutionHostInventory) -> Self {
+        Self {
+            semantic_schema: host.semantic_schema,
+            compiler_schema: host.compiler_schema,
+            runtime_fingerprint: host.runtime_fingerprint,
+            catalog_fingerprint: host.catalog_fingerprint,
+        }
+    }
 }
 
 /// Placement facts from one additional, independently admitted executable
@@ -116,7 +163,8 @@ impl ExecutionHostRequirement {
         std::iter::once(&self.interop).chain(self.additional_units.iter().map(|unit| &unit.interop))
     }
 
-    fn environments(&self) -> impl Iterator<Item = &ProgramEnvironment> {
+    /// The environments of the program and of every other unit selected with it.
+    pub fn environments(&self) -> impl Iterator<Item = &ProgramEnvironment> {
         std::iter::once(&self.environment)
             .chain(self.additional_units.iter().map(|unit| &unit.environment))
     }
@@ -186,11 +234,9 @@ impl ExecutionHostRequirement {
     pub fn is_satisfied_by(&self, host: &ExecutionHostInventory) -> Result<(), ContractError> {
         self.validate()?;
         host.validate()?;
+        let host_build = RunMatBuild::from(host);
         if let Some(environment) = self.environments().find(|environment| {
-            !(environment.semantic_schema == host.semantic_schema
-                && environment.compiler_schema == host.compiler_schema
-                && environment.runtime_fingerprint == host.runtime_fingerprint
-                && environment.catalog_fingerprint == host.catalog_fingerprint
+            !(host_build.may_execute(&RunMatBuild::from(*environment))
                 && host
                     .compatibility_modes
                     .contains(&environment.compatibility_mode))
@@ -200,7 +246,7 @@ impl ExecutionHostRequirement {
                 (environment.compiler_schema != host.compiler_schema).then_some("compiler schema"),
                 (environment.runtime_fingerprint != host.runtime_fingerprint)
                     .then_some("runtime fingerprint"),
-                (environment.catalog_fingerprint != host.catalog_fingerprint)
+                (!host_build.has_functions_of(&RunMatBuild::from(environment)))
                     .then_some("catalog fingerprint"),
                 (!host
                     .compatibility_modes

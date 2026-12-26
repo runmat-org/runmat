@@ -373,6 +373,9 @@ async fn run_with_lease(
     let mut usage_sequence = 0_u64;
     let execution = async {
         if bootstrap.desired_worker_count == 0 {
+            if let Some(response) = refused_by_this_build(&admitted)? {
+                return Ok(Ok(response));
+            }
             match admitted {
                 AdmittedRemoteProgram::Direct(admitted) => {
                     let response = execute_local_direct(
@@ -568,6 +571,40 @@ async fn end_with_cluster_time(
         text,
     )
     .await
+}
+
+/// The end of a run without workers whose script this program would refuse to load, because its
+/// sender has another RunMat.
+fn refused_by_this_build(
+    admitted: &AdmittedRemoteProgram,
+) -> NativeExecutionResult<Option<super::pool_execution::RemotePoolExecutionResult>> {
+    use runmat_execution_artifact::ExecutableForm;
+    let trust = super::pool_tasks::admitted_trust();
+    let required = match admitted {
+        // These carry no compiled script, and loading them compares no builds.
+        AdmittedRemoteProgram::Direct(admitted)
+            if matches!(
+                admitted.request.artifact.form,
+                ExecutableForm::AnalysisWorkload | ExecutableForm::GeometryWorkload
+            ) =>
+        {
+            return Ok(None)
+        }
+        AdmittedRemoteProgram::Direct(admitted) => admitted
+            .request
+            .artifact
+            .execution_host_requirement(&admitted.request.recipe, trust),
+        AdmittedRemoteProgram::Graph(admitted) => {
+            admitted.request.execution_host_requirement(trust)
+        }
+    }
+    .map_err(protocol)?;
+    let message = super::release_match::refusal(&required, [super::release_match::driver_build()]);
+    Ok(message.map(|message| {
+        super::pool_execution::RemotePoolExecutionResult::without_objects(
+            ProgramExecutionResponse::Failure { message },
+        )
+    }))
 }
 
 /// Execute an admitted Direct program on the driver host with its independent

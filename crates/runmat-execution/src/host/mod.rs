@@ -33,7 +33,7 @@ pub use selected_target::{
 
 pub use compatibility::{
     ExecutionHostInventory, ExecutionHostRequirement, ExecutionHostTarget, ForeignAdapterInventory,
-    SelectedUnitHostRequirement, EXECUTION_HOST_SCHEMA_VERSION,
+    RunMatBuild, SelectedUnitHostRequirement, EXECUTION_HOST_SCHEMA_VERSION,
 };
 pub use target::{
     NativeAbi, NativeArchitecture, NativeObjectFormat, NativeOperatingSystem, NativeTargetIdentity,

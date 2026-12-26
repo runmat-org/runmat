@@ -44,7 +44,7 @@ use runmat_meshing_core::{MeshingRequest, MetricTensor3};
 use super::checkpoint::RemoteDriverCheckpoint;
 use super::config::RemoteDriverConfig;
 use super::crypto::{ciphertext_digest, open_object, project_revision_identity, seal_object};
-use super::test_allocation::worker_allocation;
+use super::test_ids::worker_allocation;
 use super::worker_attempt_journal::WorkerAttemptJournalOwner;
 use super::worker_entry::RemoteWorkerRelayRequest;
 use super::worker_env::session_id;

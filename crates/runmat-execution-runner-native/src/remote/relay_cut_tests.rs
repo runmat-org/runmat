@@ -26,7 +26,7 @@ use super::pool_tests::{executable_bundle_of, inventory, object_reference, submi
 use super::resumable_route::{
     connect_failure, connect_relay, ConnectFailure, FrameLink, RouteConnector,
 };
-use super::test_allocation::worker_allocation;
+use super::test_ids::worker_allocation;
 use super::worker_entry::{run_remote_worker_relay_cached_with_meshing, RemoteWorkerRelayRequest};
 use super::{
     RelayRemoteWorkerChannel, RemotePoolDriver, RemoteWorkerChannel as _, RemoteWorkerChannelConfig,

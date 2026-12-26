@@ -33,6 +33,21 @@ fn retained_console(
 }
 
 impl RemotePoolDriver {
+    /// The builds of the workers that have registered.
+    pub(in crate::remote) fn worker_builds(
+        &self,
+    ) -> NativeExecutionResult<Vec<runmat_execution::host::RunMatBuild>> {
+        let driver = self.driver.lock().expect("remote driver poisoned");
+        let pool = driver
+            .pool_record(self.pool_id)
+            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+        Ok(pool
+            .workers
+            .values()
+            .map(|worker| (&worker.spec.host).into())
+            .collect())
+    }
+
     pub(crate) fn task_console_requested(&self, id: TaskId) -> bool {
         self.driver
             .lock()

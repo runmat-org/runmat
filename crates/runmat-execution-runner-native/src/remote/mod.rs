@@ -38,6 +38,7 @@ mod protocol_schema;
 mod quic_channel;
 mod recovery;
 mod relay_channel;
+mod release_match;
 mod result_objects;
 mod resumable_route;
 mod route;
@@ -83,8 +84,6 @@ mod driver_replacement_tests;
 mod pool_tests;
 #[cfg(test)]
 mod relay_cut_tests;
-#[cfg(test)]
-mod test_allocation;
 #[cfg(test)]
 pub(crate) mod test_ids;
 #[cfg(test)]
