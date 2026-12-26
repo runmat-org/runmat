@@ -28,6 +28,17 @@ fn for_loop_sum() {
 }
 
 #[test]
+fn for_loop_continue_runs_no_statement_before_the_loop() {
+    let vars = execute_program("s=0; for i=1:3; if i-2; s=s+i; else; continue; end; end");
+    let s: f64 = (&vars[0]).try_into().unwrap();
+    assert_eq!(s, 4.0);
+
+    let vars = execute_program("s=1; s=s+1; for i=1:2; if i-1; continue; end; s=s+i; end");
+    let s: f64 = (&vars[0]).try_into().unwrap();
+    assert_eq!(s, 3.0);
+}
+
+#[test]
 fn for_loop_with_step_and_descending() {
     // Ascending with step
     let vars = execute_program("s=0; for i=1:2:5; s=s+i; end");
