@@ -345,6 +345,7 @@ async fn a_run_that_the_server_gave_up_ends() {
         refused: true,
         ..RunEnd::default()
     };
+    let _gc = runmat_gc::gc_test_guard();
     let begin = Instant::now();
     assert_eq!(busy_run(120, end).await, (DriverRunTarget::Running, false));
     assert!(begin.elapsed() < Duration::from_secs(60));
@@ -356,6 +357,7 @@ async fn a_cancellation_stops_a_script_that_computes() {
         cancels_after: Some(Duration::from_secs(3)),
         ..FakeServer::default()
     };
+    let _gc = runmat_gc::gc_test_guard();
     let begin = Instant::now();
     let end = busy_run(60, served_by(server)).await;
     assert_eq!(end, (DriverRunTarget::Cancelled, false));
@@ -397,6 +399,7 @@ async fn a_driver_that_fails_itself_tells_the_person_why() {
 
 #[tokio::test]
 async fn data_that_the_server_does_not_take_ends_the_run_with_a_sentence() {
+    let _gc = runmat_gc::gc_test_guard();
     // Before the program starts, and when its result is ready.
     for refused in [1, 3] {
         let server = FakeServer {
