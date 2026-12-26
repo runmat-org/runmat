@@ -235,16 +235,6 @@ impl ObservationPartitionPlan {
         );
         let slices = canonical_slices(observation, requested);
         let partition_count = slices.len();
-        let policy = if observation.second_source.is_some() {
-            // The sides, not the policy, set the least number of partitions.
-            u32::try_from(partition_count)
-                .ok()
-                .and_then(NonZeroU32::new)
-                .map(ObservationExecutionPolicy::canonical)
-                .ok_or(ObservationError::Limit("observation partition count"))?
-        } else {
-            policy
-        };
         let mut partitions = Vec::with_capacity(partition_count);
         for (ordinal, slice) in slices.into_iter().enumerate() {
             let target = partition_target(&observation.target, slice.start, slice.end);
