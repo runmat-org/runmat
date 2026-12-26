@@ -393,3 +393,68 @@ fn colon_over_an_empty_dimension_takes_its_length_from_the_rhs() {
     let bounded = plan(0b10, &[Value::Num(3.0)], &[2, 2], &[1, 2]);
     assert_eq!(bounded.base_shape[..], [3, 2]);
 }
+
+#[test]
+fn scalar_bases_charge_their_storage_to_the_host_ledger() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeContext,
+        RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+    struct Parallel(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Parallel {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let state = self.0.snapshot();
+            RuntimeParallelResources {
+                cpu_millicores_available: 1000,
+                memory_available_bytes: Some(state.free_bytes()),
+                epoch: state.epoch,
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Parallel(ledger.clone()))),
+        );
+    let plan = build_index_plan(&[SliceSelector::Scalar(1)], 1, &[1, 1]).unwrap();
+    let write = |base| {
+        block_on(assign_with_plan_in_context(
+            Some(&runtime),
+            base,
+            &plan,
+            Value::Num(3.),
+        ))
+        .unwrap()
+    };
+    let kept = write(Value::Complex(1., 2.));
+    assert!(ledger.snapshot().live_claimed_bytes > 0);
+    drop(kept);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    let boxed = logical_scalar_array_in_context(Some(&runtime), false).unwrap();
+    let kept = write(Value::LogicalArray(boxed));
+    assert!(ledger.snapshot().live_claimed_bytes > 0);
+    drop(kept);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    for base in [Value::Num(1.), Value::Complex(1., 2.)] {
+        let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
+        let mutation = runmat_types::PlaceMutationKind::Delete;
+        let kept = block_on(mutate_with_plan(
+            Some(&runtime),
+            base,
+            &plan,
+            empty,
+            mutation,
+        ))
+        .unwrap();
+        assert!(ledger.snapshot().live_claimed_bytes > 0, "{kept:?}");
+        drop(kept);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    }
+}

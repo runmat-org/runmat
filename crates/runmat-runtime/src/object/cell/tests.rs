@@ -193,12 +193,13 @@ fn bounded_typed_brace_positions_and_mutation_retain_original_payloads() {
         )
         .unwrap();
         assert_eq!(all.as_slice(), &[1, 2, 3, 4]);
-        assert!(super::resolve_cell_assignment_components_in_context(
+        let subscripts = super::resolve_cell_assignment_components_in_context(
             Some(&runtime),
             &original,
-            &[ObjectIndexComponent::Colon, ObjectIndexComponent::Colon]
+            &[ObjectIndexComponent::Colon, ObjectIndexComponent::Colon],
         )
-        .is_err());
+        .unwrap();
+        assert_eq!(subscripts.as_slice(), &[1, 2, 3, 4]);
         let denied = ManagedHostEffectLedger::new(1);
         assert!(super::expand_cell_indices_in_context(
             &context(&denied),
@@ -481,4 +482,31 @@ fn expand_cell_indices_supports_end_selectors_for_2d_cells() {
     let col_end = expand_cell_indices(&cell, &[Value::Num(1.0), Value::Num(-0.0)])
         .expect("col end selector should resolve");
     assert_eq!(col_end, vec![Value::Num(12.0)]);
+}
+
+#[test]
+fn colon_brace_subscripts_over_a_huge_empty_cell_select_nothing() {
+    use crate::object::indexing::ObjectIndexComponent;
+    let cell = CellArray::new_with_shape(Vec::new(), vec![0, 1 << 60]).unwrap();
+    for components in [
+        [ObjectIndexComponent::Colon, ObjectIndexComponent::Colon],
+        [
+            ObjectIndexComponent::Colon,
+            ObjectIndexComponent::Value(Value::Num(2.)),
+        ],
+    ] {
+        let positions =
+            super::resolve_cell_assignment_components_in_context(None, &cell, &components).unwrap();
+        assert!(positions.as_slice().is_empty());
+    }
+    let error = super::resolve_cell_assignment_components_in_context(
+        None,
+        &cell,
+        &[
+            ObjectIndexComponent::Value(Value::Num(1.)),
+            ObjectIndexComponent::Colon,
+        ],
+    )
+    .unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:CellIndexOutOfBounds"));
 }
