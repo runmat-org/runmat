@@ -230,6 +230,17 @@ fn limit_notice(
     })
 }
 
+fn interval_notice(before: Option<&AgentFileConfig>, after: &AgentFileConfig) -> Option<String> {
+    let before = before?.heartbeat_interval_seconds;
+    let after = after.heartbeat_interval_seconds;
+    (before != after).then(|| {
+        format!(
+            "The service now reports to the server every {after} seconds instead of every \
+             {before}."
+        )
+    })
+}
+
 fn trust_tier(args: &NodeOptions) -> runmat_execution::security::ExecutionTrustTier {
     match args.trust_tier {
         Some(NodeTrustTier::HostedOrdinary) => {
@@ -320,6 +331,9 @@ fn install_service(args: &NodeOptions, dry_run: bool, end_active_runs: bool) -> 
         if let Some(notice) = limit_notice(installed.as_ref(), &file_config, &path) {
             println!("{notice}");
         }
+        if let Some(notice) = interval_notice(installed.as_ref(), &file_config) {
+            println!("{notice}");
+        }
     }
     Ok(())
 }
@@ -328,12 +342,12 @@ fn install_service(args: &NodeOptions, dry_run: bool, end_active_runs: bool) -> 
 mod tests {
     use clap::Parser as _;
 
-    use super::{active_runs_notice, limit_notice, EarlierRun};
+    use super::{active_runs_notice, interval_notice, limit_notice, EarlierRun};
     use crate::cli::{Cli, ClusterCommand, Commands, NodeCommand};
     use runmat_node_agent::{AgentConfig, AgentFileConfig};
 
     #[test]
-    fn installing_again_says_that_it_removed_the_limit() {
+    fn installing_again_says_what_it_changed() {
         let settings = |maximum_allocations| {
             AgentFileConfig::from_runtime(&AgentConfig {
                 server_url: "https://api.runmat.com".into(),
@@ -356,6 +370,17 @@ mod tests {
         assert_eq!(notice(Some(&settings(Some(3))), None), None);
         assert_eq!(notice(Some(&settings(None)), None), None);
         assert_eq!(notice(None, None), None);
+
+        let every = |heartbeat_interval_seconds| AgentFileConfig {
+            heartbeat_interval_seconds,
+            ..settings(None)
+        };
+        assert_eq!(
+            interval_notice(Some(&every(15)), &every(15).for_reinstall()).unwrap(),
+            "The service now reports to the server every 5 seconds instead of every 15."
+        );
+        assert_eq!(interval_notice(Some(&every(30)), &every(30)), None);
+        assert_eq!(interval_notice(None, &every(5)), None);
     }
 
     #[test]

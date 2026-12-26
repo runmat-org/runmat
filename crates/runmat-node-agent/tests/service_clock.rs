@@ -48,6 +48,7 @@ struct Control {
     release_requests: Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>,
     accepted: std::sync::Mutex<Vec<String>>,
     refuses_evidence: std::sync::atomic::AtomicBool,
+    unanswered: std::sync::Mutex<Vec<Instant>>,
     reports: std::sync::Mutex<Vec<(String, String, bool)>>,
     /// The answers to the next reports of an end, last one first.
     report_errors: std::sync::Mutex<Vec<TransportError>>,
@@ -61,6 +62,7 @@ impl NodeControlPlane for Control {
 
     async fn heartbeat(&self, _: NodeHeartbeat) -> TransportResult<NodeStatus> {
         if self.state.load(Ordering::SeqCst) == UNREACHABLE {
+            self.unanswered.lock().unwrap().push(Instant::now());
             return Err(TransportError::Unavailable("no answer".into()));
         }
         Ok(NodeStatus {
@@ -426,6 +428,7 @@ fn node_running(
         more: Default::default(),
         accepted: Default::default(),
         refuses_evidence: Default::default(),
+        unanswered: Default::default(),
         reports: Default::default(),
         report_errors: Default::default(),
     });
@@ -477,6 +480,37 @@ async fn the_clock_ends_a_run_while_the_server_is_unreachable() {
     assert!(is_process_alive(processes[0]), "the run ended too early");
     // A driver may use a quarter of so short a time to report, then the next tick ends it.
     gone_within(&processes, Duration::from_millis(3_600)).await;
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_goes_on_while_a_silent_server_is_asked_ever_less_often() {
+    let Node {
+        service,
+        control,
+        directory,
+        ..
+    } = node(
+        UNREACHABLE,
+        Duration::from_secs(600),
+        Duration::from_secs(1),
+    );
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let processes = launched(directory.path()).await;
+    let started = Instant::now();
+    while control.unanswered.lock().unwrap().len() < 4 {
+        assert!(started.elapsed() < Duration::from_secs(60), "no attempt");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let asked = control.unanswered.lock().unwrap().clone();
+    for (attempts, wait) in asked.windows(2).zip([1, 2, 4]) {
+        assert!(attempts[1] - attempts[0] >= Duration::from_secs(wait));
+    }
+    for process in &processes {
+        assert!(is_process_alive(*process), "the outage ended a run");
+    }
     shutdown.trigger();
     running.await.unwrap().unwrap();
 }
@@ -801,6 +835,7 @@ async fn an_answer_about_one_allocation_differs_from_a_silent_server() {
         more: Default::default(),
         accepted: Default::default(),
         refuses_evidence: Default::default(),
+        unanswered: Default::default(),
         reports: Default::default(),
         report_errors: Default::default(),
         cancelled: false,

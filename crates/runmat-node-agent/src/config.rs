@@ -22,7 +22,7 @@ pub struct AgentConfig {
 }
 
 impl AgentConfig {
-    pub const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
+    pub const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
     pub const DEFAULT_HEARTBEAT_TTL: Duration = Duration::from_secs(60);
     pub const DEFAULT_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
     /// The most allocations of which a node keeps records, whatever its size.
@@ -103,9 +103,13 @@ impl AgentFileConfig {
     }
 
     /// The settings of an installed service, for installing it again. Everything stays except a
-    /// limit of one allocation, because earlier versions wrote it into every file by themselves.
+    /// limit of one allocation and a report every 15 seconds, because earlier versions wrote both
+    /// into every file by themselves.
     pub fn for_reinstall(mut self) -> Self {
         self.maximum_allocations = self.maximum_allocations.filter(|limit| *limit != 1);
+        if self.heartbeat_interval_seconds == 15 {
+            self.heartbeat_interval_seconds = AgentConfig::DEFAULT_HEARTBEAT_INTERVAL.as_secs();
+        }
         self
     }
 
@@ -128,7 +132,7 @@ mod tests {
         let text = |limit: &str| {
             format!(
                 r#"{{"serverUrl":"https://api.runmat.com","runmatExecutable":"/runmat",
-                "stateDirectory":"/state","heartbeatIntervalSeconds":15,
+                "stateDirectory":"/state","heartbeatIntervalSeconds":30,
                 "heartbeatTtlSeconds":60,"drainTimeoutSeconds":30,{limit}
                 "trustTier":"customer-trusted"}}"#
             )
@@ -154,5 +158,28 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn installing_again_shortens_only_the_interval_of_earlier_versions() {
+        let load = |interval: &str| {
+            serde_json::from_str::<AgentFileConfig>(&format!(
+                r#"{{"serverUrl":"https://api.runmat.com","runmatExecutable":"/runmat",
+                "stateDirectory":"/state",{interval}"heartbeatTtlSeconds":60,
+                "drainTimeoutSeconds":30,"trustTier":"customer-trusted"}}"#
+            ))
+        };
+        for (before, after) in [(15, 5), (5, 5), (10, 10), (30, 30)] {
+            let before = load(&format!(r#""heartbeatIntervalSeconds":{before},"#)).unwrap();
+            assert_eq!(
+                before.clone().for_reinstall(),
+                AgentFileConfig {
+                    heartbeat_interval_seconds: after,
+                    ..before
+                }
+            );
+        }
+        let missing = load("").unwrap_err().to_string();
+        assert!(missing.contains("heartbeatIntervalSeconds"), "{missing}");
     }
 }

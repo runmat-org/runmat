@@ -155,12 +155,7 @@ impl NodeAgentService {
         heartbeat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut resource_tick = tokio::time::interval(std::time::Duration::from_millis(500));
         resource_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut reconnect = ReconnectBackoff::new(
-            self.config.heartbeat_interval,
-            self.config
-                .heartbeat_ttl
-                .saturating_sub(self.config.heartbeat_interval),
-        )?;
+        let mut reconnect = reconnect_backoff(&self.config)?;
         loop {
             tokio::select! {
                 changed = shutdown.changed() => {
@@ -1027,6 +1022,14 @@ impl NodeAgentService {
     }
 }
 
+/// The waits between the attempts while the server does not answer.
+fn reconnect_backoff(config: &AgentConfig) -> AgentResult<ReconnectBackoff> {
+    let longest = config
+        .heartbeat_ttl
+        .saturating_sub(config.heartbeat_interval);
+    Ok(ReconnectBackoff::new(config.heartbeat_interval, longest)?)
+}
+
 /// Whether an error met at one allocation affects all: the server did not answer or no longer
 /// accepts this node, or the node agent cannot use its own state.
 fn concerns_the_node(error: &AgentError) -> bool {
@@ -1145,4 +1148,27 @@ fn validate_driver_bootstrap(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_silent_server_is_asked_ever_less_often() {
+        let mut backoff = reconnect_backoff(&AgentConfig {
+            state_directory: "/state".into(),
+            server_url: "https://api.runmat.com".into(),
+            runmat_executable: "/runmat".into(),
+            heartbeat_interval: AgentConfig::DEFAULT_HEARTBEAT_INTERVAL,
+            heartbeat_ttl: AgentConfig::DEFAULT_HEARTBEAT_TTL,
+            drain_timeout: AgentConfig::DEFAULT_DRAIN_TIMEOUT,
+            maximum_allocations: None,
+            trust_tier: runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
+        })
+        .unwrap();
+        let waits = std::array::from_fn(|_| backoff.next_delay().as_secs());
+        // Four more questions in two minutes, not one every 5 seconds.
+        assert_eq!(waits, [5, 10, 20, 40, 55, 55]);
+    }
 }
