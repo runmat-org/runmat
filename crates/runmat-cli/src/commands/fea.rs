@@ -149,11 +149,9 @@ fn read_printed_study(
     struct PrintedStudy {
         study_definition_digest: String,
         result_manifest_artifact_path: String,
-        steps: Vec<PrintedStep>,
-    }
-    #[derive(serde::Deserialize)]
-    struct PrintedStep {
-        run_id: String,
+        /// Only names the run in an error, so its absence does not lose a solved study.
+        #[serde(default)]
+        step_run_ids: Vec<String>,
     }
     let printed: PrintedStudy = serde_json::from_slice(printed).map_err(|error| {
         format!(
@@ -173,12 +171,12 @@ fn read_printed_study(
     };
     // One place for every cause: a program always learns where its finished study is.
     read_back().map_err(|error| {
-        let open = printed.steps.last().map_or_else(String::new, |step| {
-            format!(
-                " To read the saved result, use fea.results(\"{}\").",
-                step.run_id
-            )
-        });
+        let open = printed
+            .step_run_ids
+            .last()
+            .map_or_else(String::new, |run_id| {
+                format!(" To read the saved result, use fea.results(\"{run_id}\").")
+            });
         format!(
             "`runmat run {}` solved the study and saved its result, but this program could not \
              read the study back.{open} Cause: {error}",
@@ -354,7 +352,7 @@ mod tests {
             let printed = serde_json::json!({
                 "study_definition_digest": definition,
                 "result_manifest_artifact_path": "absent/manifest.json",
-                "steps": [{ "run_id": "run_first" }, { "run_id": "run_last" }],
+                "step_run_ids": ["run_first", "run_last"],
             });
             let error = read_printed_study(
                 std::path::Path::new("bracket.fea"),
