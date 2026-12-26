@@ -85,7 +85,7 @@ pub(crate) fn solve_modal_system_reusing(
             boundary_probe_frequency_hz: None,
             boundary_unresolved_at_capacity: None,
             missing_modes: None,
- inaccurate_modes: None,
+            inaccurate_modes: None,
         };
     }
 

@@ -75,8 +75,8 @@ fn advice(can_give: &usize) -> String {
 
 impl InaccurateModes {
     /// Judges a search by its ascending `values` and whether each is `accurate`. A request searches
-    /// `probes` modes further, and a group of values equal to `tolerance` counts whole. `None` when
-    /// every mode is accurate.
+    /// `probes` modes further, and a group of values equal to `tolerance` counts whole. Without
+    /// probes the search ends at the request itself. `None` when every mode is accurate.
     pub(crate) fn among(
         subject: CountedModes,
         values: &[f64],
@@ -93,7 +93,7 @@ impl InaccurateModes {
         };
         let can_give = (probes + 1..=leading)
             .rev()
-            .find(|&end| apart(end - 1, end) && apart(end - probes - 1, end - 1))
+            .find(|&end| apart(end - 1, end) && (probes == 0 || apart(end - probes - 1, end - 1)))
             .map_or(0, |end| end - probes);
         Some(Self {
             subject,
@@ -393,6 +393,11 @@ mod tests {
         // The search for 4 would end inside the equal pair.
         assert_eq!(judge(8, 4).unwrap().can_give, 3);
         assert_eq!(judge(4, 4).unwrap().can_give, 0);
+        // Without probes every leading accurate mode counts, up to a gap in the values.
+        assert_eq!(judge(9, 0).unwrap().can_give, 9);
+        assert_eq!(judge(8, 0).unwrap().can_give, 7);
+        assert_eq!(judge(1, 0).unwrap().can_give, 1);
+        assert_eq!(judge(0, 0).unwrap().can_give, 0);
         assert_eq!(
             judge(9, 4).unwrap().to_string(),
             "9 of the 12 natural frequencies the search took reached the study's accuracy. This \
