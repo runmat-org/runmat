@@ -3885,6 +3885,27 @@ impl Compiler {
             }
             return Ok(());
         }
+        // Expanded arguments with a run-time output count go through feval of a handle to the callee.
+        if has_expansion {
+            if let (
+                ResolvedCallOutputCount::FromSlot(out_count_slot),
+                MirCallee::Static(
+                    identity @ (CallableIdentity::ExternalFunction { .. }
+                    | CallableIdentity::BoundFunction(_)),
+                ),
+            ) = (requested_outputs, &call.callee)
+            {
+                self.compile_mir_function_handle(identity)?;
+                for arg in &call.args {
+                    self.compile_mir_call_arg(arg)?;
+                }
+                self.emit_call(
+                    Instr::CallFevalExpandMultiOutputUsingOutputSlot(specs, out_count_slot),
+                    call,
+                );
+                return Ok(());
+            }
+        }
         match &call.callee {
             MirCallee::Static(CallableIdentity::ExternalFunction {
                 function,
