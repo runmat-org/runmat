@@ -86,12 +86,23 @@ pub struct CanonicalTurbulenceFields {
 pub(super) struct TurbulenceStep {
     /// Relative residuals of the k and ω equations at the incoming state.
     pub residual_relative: [f64; 2],
+    /// Largest relative difference between the eddy viscosity the flow used and the one the
+    /// incoming k and ω imply.
+    pub eddy_lag_relative: f64,
     /// The incoming state meets the tolerance and was kept unchanged.
     pub converged: bool,
     pub linear_iterations: usize,
     pub y_plus_range: [f64; 2],
     /// Largest cell eddy-to-molecular viscosity ratio.
     pub maximum_viscosity_ratio: f64,
+}
+
+impl TurbulenceStep {
+    /// The largest of the errors that decide whether the incoming state is converged.
+    pub(super) fn largest_relative(&self) -> f64 {
+        let [k, omega] = self.residual_relative;
+        super::recovery::largest([k, omega, self.eddy_lag_relative])
+    }
 }
 
 /// Is a velocity face a wall (no flow through it)?

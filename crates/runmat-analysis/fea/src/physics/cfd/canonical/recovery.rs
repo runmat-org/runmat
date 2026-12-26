@@ -52,6 +52,32 @@ impl CanonicalFluidResidual {
                 .iter()
                 .all(|r| r.is_finite() && *r <= tolerance)
     }
+
+    /// The largest of the errors [`Self::accepted`] compares with the tolerance; infinite when
+    /// one of them is not finite.
+    pub(super) fn largest_relative(&self) -> f64 {
+        largest(
+            [
+                self.momentum_relative,
+                self.continuity_relative,
+                self.flux_constitutive_relative,
+                self.global_momentum_relative,
+            ]
+            .into_iter()
+            .chain(self.cell_momentum_relative.iter().copied()),
+        )
+    }
+}
+
+/// The largest of nonnegative errors; infinite when one of them is not finite.
+pub(super) fn largest(errors: impl IntoIterator<Item = f64>) -> f64 {
+    errors.into_iter().fold(0.0, |largest, error| {
+        if error.is_finite() {
+            error.max(largest)
+        } else {
+            f64::INFINITY
+        }
+    })
 }
 
 pub(super) fn recover(

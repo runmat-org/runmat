@@ -4,7 +4,9 @@ use super::super::{
     boundary::FaceBoundary,
     geometry_ops::*,
     linear::{self, momentum_amg_options, within_admission, PreconditionerEnvelope},
-    recovery, CanonicalFluidError as Error, CanonicalFluidProblem, CanonicalFluidResidual,
+    recovery,
+    turbulence::TurbulenceStep,
+    CanonicalFluidError as Error, CanonicalFluidProblem, CanonicalFluidResidual,
     CanonicalFluidResult,
 };
 use super::continuation::{self, Forcing, Measure, PseudoTime, Stagnation, Verdict};
@@ -291,6 +293,19 @@ fn measures(residual: &CanonicalFluidResidual, tolerance: f64) -> [Measure; 5] {
     })
 }
 
+/// The largest of the relative errors that decide whether a flow step is accepted: those of the
+/// flow and, for a turbulent flow, those of the k and ω equations and the eddy viscosity. All
+/// have the same tolerance, so the step is accepted exactly when this error meets it.
+pub(super) fn remaining_error(
+    residual: &CanonicalFluidResidual,
+    turbulence: Option<&TurbulenceStep>,
+) -> f64 {
+    recovery::largest([
+        residual.largest_relative(),
+        turbulence.map_or(0.0, TurbulenceStep::largest_relative),
+    ])
+}
+
 /// Number of outlet faces carrying inflow and their share of the outlet's volume flux.
 fn outlet_backflow(p: &CanonicalFluidProblem<'_>, q: &[f64]) -> (usize, f64) {
     let (mut faces, mut inflow, mut total) = (0usize, 0.0f64, 0.0f64);
@@ -455,7 +470,12 @@ pub(in super::super) fn solve_with_time(
                 "fluid turbulence step"
             );
         }
-        if flow_accepted && turbulence.is_none_or(|t| t.converged) {
+        let accepted = flow_accepted && turbulence.is_none_or(|t| t.converged);
+        debug_assert_eq!(
+            remaining_error(&residual, turbulence.as_ref()) <= tolerance,
+            accepted
+        );
+        if accepted {
             let pressure_pa = pressure_values
                 .iter()
                 .zip(p.pressure_reference_pa.canonical_values())

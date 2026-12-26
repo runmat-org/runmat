@@ -271,6 +271,7 @@ pub(super) fn advance(
     let ratio = |eddy: &[f64]| eddy.iter().fold(0.0f64, |m, v| m.max(*v)) / p.viscosity;
     let unchanged = TurbulenceStep {
         residual_relative,
+        eddy_lag_relative: eddy_lag,
         converged: false,
         linear_iterations: 0,
         y_plus_range,
