@@ -67,7 +67,7 @@ impl SelectedUnitInteropReceipt {
         limits: ArchiveLimits,
     ) -> Result<Option<std::rc::Rc<Self>>, String> {
         let admitted =
-            super::admit_executable_unit(canonical_v3).map_err(|error| error.to_string())?;
+            super::inspect_executable_unit(canonical_v3).map_err(|error| error.to_string())?;
         if !source_owner.is_live() || admitted.admitted_source_map() != source_owner.portable_map()
         {
             return Err("selected foreign closure differs from its issuing source owner".into());

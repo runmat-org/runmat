@@ -55,9 +55,10 @@ pub use graph_request::{
 };
 pub use region_sources::encode_portable_region_sources_v1;
 pub use unit_admission::{
-    admit_executable_unit, locate_projected_debugger_statement, prepare_active_script_stop,
-    selected_graph_callable_facts, selected_graph_callable_facts_for_owner, AdmittedExecutableUnit,
-    ExecutableUnitAdmissionError, GraphCodecAdmission, PausedScriptStatement,
+    admit_executable_unit, inspect_executable_unit, locate_projected_debugger_statement,
+    prepare_active_script_stop, selected_graph_callable_facts,
+    selected_graph_callable_facts_for_owner, AdmittedExecutableUnit, ExecutableUnitAdmissionError,
+    GraphCodecAdmission, InspectedExecutableUnit, PausedScriptStatement,
     PreparedFunctionStatementStop, PreparedRegisteredStatementStop, PreparedScriptStatementStop,
     ProjectedDebuggerLocation, RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit,
     ScriptStatementReached, ScriptStatementReleaseError, SelectedGraphCallableFacts,

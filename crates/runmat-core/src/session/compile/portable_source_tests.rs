@@ -1,5 +1,7 @@
 #[path = "portable_source_tests/graph_codec.rs"]
 mod graph_codec;
+#[path = "portable_source_tests/inspection.rs"]
+mod inspection;
 
 #[test]
 fn portable_compilation_retains_proven_runtime_contract_diagnostics() {
