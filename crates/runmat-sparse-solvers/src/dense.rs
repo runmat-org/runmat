@@ -197,12 +197,17 @@ pub fn graded_generalized_eigen(
         }
     }
     columns.sort_by(|a, b| square(b).total_cmp(&square(a)));
-    let values = columns.iter().map(|column| square(column)).collect::<Vec<_>>();
+    let values = columns
+        .iter()
+        .map(|column| square(column))
+        .collect::<Vec<_>>();
     let mut vectors = Vec::with_capacity(n * columns.len());
     for (mut vector, value) in columns.into_iter().zip(&values) {
         // x = L_K⁻ᵀ u with u the column at unit length.
         for row in (0..n).rev() {
-            let known = (row + 1..n).map(|j| k[row * n + j] * vector[j]).sum::<f64>();
+            let known = (row + 1..n)
+                .map(|j| k[row * n + j] * vector[j])
+                .sum::<f64>();
             vector[row] = (vector[row] / value.sqrt() - known) / k[row * n + row];
         }
         vectors.extend_from_slice(&vector);
