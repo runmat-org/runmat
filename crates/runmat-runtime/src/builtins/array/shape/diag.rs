@@ -101,6 +101,15 @@ impl ParsedDiagArgs {
             if let Some(keyword) =
                 crate::builtins::common::arg_tokens::scalar_keyword_of(arg, "diag")?
             {
+                if class_override.is_some()
+                    && (matches!(keyword.as_str(), "logical" | "double")
+                        || integer_target_from_keyword(&keyword).is_some())
+                {
+                    return Err(diag_error(
+                        MESSAGE_ID_INVALID_INPUT,
+                        "diag: duplicate output class",
+                    ));
+                }
                 match keyword.as_str() {
                     "vector" => {
                         if vector_mode {
@@ -314,16 +323,23 @@ fn ensure_diag_geometry_compatibility(
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<()> {
     let mut keywords = Vec::new();
-    for argument in rest.iter() {
+    let mut prototype = None;
+    for (index, argument) in rest.iter().enumerate() {
+        if prototype == Some(index) {
+            continue;
+        }
         if let Some(keyword) =
             crate::builtins::common::arg_tokens::scalar_keyword_of(argument, BUILTIN_NAME)?
         {
+            if keyword == "like" {
+                prototype = Some(index + 1);
+            }
             keywords.push(keyword);
         }
     }
-    let like_only = rest.len() == 2 && keywords.iter().any(|keyword| keyword == "like");
+    let like_only = rest.len() == 2 && prototype == Some(1);
     if rest.iter().enumerate().any(|(index, arg)| {
-        matches!(arg, Value::Bool(_) | Value::LogicalArray(_)) && !(like_only && index == 1)
+        matches!(arg, Value::Bool(_) | Value::LogicalArray(_)) && prototype != Some(index)
     }) {
         return Err(diag_error(
             MESSAGE_ID_INVALID_OFFSET,
@@ -342,7 +358,7 @@ fn ensure_diag_geometry_compatibility(
     if rest
         .iter()
         .enumerate()
-        .any(|(index, arg)| matches!(arg, Value::GpuTensor(_)) && !(like_only && index == 1))
+        .any(|(index, arg)| matches!(arg, Value::GpuTensor(_)) && prototype != Some(index))
     {
         return Err(diag_error(
             MESSAGE_ID_INVALID_INPUT,
@@ -2002,6 +2018,17 @@ mod tests {
     fn diag_like_logical_output() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
         let value = Value::Tensor(Tensor::new(vec![2.0, 0.0], vec![1, 2]).unwrap());
+        assert!(run_diag(
+            value.clone(),
+            vec![Value::from("logical"), Value::from("double")]
+        )
+        .is_err());
+        let shifted = run_diag(
+            value.clone(),
+            vec![Value::Num(1.), Value::from("like"), Value::Bool(true)],
+        )
+        .expect("offset with prototype");
+        assert!(matches!(shifted,Value::LogicalArray(a) if a.shape == [3,3] && a.data[3] == 1));
         let out = run_diag(value, vec![Value::from("like"), Value::Bool(true)]).expect("diag");
         let Value::LogicalArray(array) = out else {
             panic!("expected logical output");
@@ -2626,7 +2653,13 @@ mod tests {
 
     #[test]
     fn diag_descriptor_declares_only_public_forms_and_integer_contract() {
-        assert_eq!(DIAG_DESCRIPTOR.signatures.len(), 9);
+        for inputs in 0..=6 {
+            assert_eq!(
+                DIAG_DESCRIPTOR.accepts_counts(inputs, 1),
+                (1..=5).contains(&inputs)
+            );
+            assert!(!DIAG_DESCRIPTOR.accepts_counts(inputs, 2));
+        }
         assert_eq!(DIAG_EXTENSIONS.len(), 5);
         assert_eq!(DIAG_INTEGER_CAPABILITIES.len(), 2);
     }

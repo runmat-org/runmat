@@ -4,8 +4,12 @@ use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() {
-        diagnostics.push(argument_error("RM-DIAG-ARITY", "diag requires an input", 0));
+    if !entry.descriptor.accepts_counts(request.arguments.len(), 1) {
+        diagnostics.push(argument_error(
+            "RM-DIAG-ARITY",
+            "diag expects an input with optional offset, size and output controls",
+            0,
+        ));
         return finish_fixed(
             entry,
             request,
@@ -61,8 +65,16 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
         match request.literals.literal_args.get(index) {
             Some(literal) if keyword(literal).is_some() => {
-                template |= keyword(literal).as_deref() != Some("vector");
-                match keyword(literal).as_deref().unwrap() {
+                let option = keyword(literal).expect("keyword checked");
+                if (option == "vector" && vector_option) || (option != "vector" && template) {
+                    diagnostics.push(argument_error(
+                        "RM-DIAG-OPTION",
+                        "duplicate vector option or conflicting output templates",
+                        index,
+                    ));
+                }
+                template |= option != "vector";
+                match option.as_str() {
                     "vector" => vector_option = true,
                     "like" => {
                         like = true;
@@ -206,6 +218,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     });
     if vector_option {
+        if size.is_some() || offset.is_some_and(|k| k != 0) {
+            diagnostics.push(argument_error(
+                "RM-DIAG-VECTOR",
+                "vector mode cannot take a size or nonzero offset",
+                1,
+            ));
+        }
         if let Some(length) = vector_length {
             output.shape = ShapeFact::from(vec![Some(length), Some(1)]);
         } else if input.shape.element_count().is_some() {

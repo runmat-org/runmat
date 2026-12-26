@@ -124,7 +124,7 @@ const INPUT_LIKE: [BuiltinParamDescriptor; 3] = [
         description: "Prototype controlling output class and residency.",
     },
 ];
-const SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 17] = [
     BuiltinSignatureDescriptor {
         label: "D = diag(v)",
         inputs: &INPUT,
@@ -156,7 +156,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "x = diag(A, 'vector')",
+        label: "x = diag(v, 'vector')",
         inputs: &INPUT_VECTOR,
         outputs: &OUTPUT,
     },
@@ -168,6 +168,46 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
     BuiltinSignatureDescriptor {
         label: "D = diag(v, 'like', prototype)",
         inputs: &INPUT_LIKE,
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "D = diag(v, k, class)",
+        inputs: &[input(), offset(), INPUT_CLASS[1]],
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "D = diag(v, k, 'like', prototype)",
+        inputs: &[input(), offset(), INPUT_LIKE[1], INPUT_LIKE[2]],
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "D = diag(v, sz, class)",
+        inputs: &[input(), size(), INPUT_CLASS[1]],
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "D = diag(v, sz, 'like', prototype)",
+        inputs: &[input(), size(), INPUT_LIKE[1], INPUT_LIKE[2]],
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "D = diag(v, k, sz, class)",
+        inputs: &[input(), offset(), size(), INPUT_CLASS[1]],
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "D = diag(v, k, sz, 'like', prototype)",
+        inputs: &[input(), offset(), size(), INPUT_LIKE[1], INPUT_LIKE[2]],
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "D = diag(v, 'vector', class)",
+        inputs: &[input(), INPUT_VECTOR[1], INPUT_CLASS[1]],
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "D = diag(v, 'vector', 'like', prototype)",
+        inputs: &[input(), INPUT_VECTOR[1], INPUT_LIKE[1], INPUT_LIKE[2]],
         outputs: &OUTPUT,
     },
 ];
