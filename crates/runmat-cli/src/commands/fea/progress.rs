@@ -5,13 +5,19 @@
 //! started (`{"t_ms":1234,"event":{...}}`). Standard output keeps only the run result.
 //!
 //! Without that variable, a study with one analysis names each step on standard error when it
-//! begins, if standard error is a terminal that does not already show the run log.
+//! begins, if standard error is a terminal that does not already show the run log. While a flow
+//! solve or a study over time runs, [`solve_lines`] adds where it stands.
 use runmat_analysis_fea::progress::rate::HEARTBEAT_METADATA;
 use runmat_analysis_fea::{FeaProgressEvent, FeaProgressPhase, FeaProgressStatus};
 use runmat_execution::cancellation::CancellationToken;
 use std::collections::BTreeSet;
 use std::io::{IsTerminal as _, Write as _};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use solve_lines::SolveLines;
+
+mod solve_lines;
 
 pub(super) const PROGRESS_ENV: &str = "RUNMAT_FEA_PROGRESS";
 
@@ -30,8 +36,9 @@ pub(super) fn observer_from_env() -> Option<runmat_execution_runner_native::Loca
     }))
 }
 
-/// Prints one line per step of a local study, or nothing where the output is read by a program,
-/// goes to a file, or already names the steps. Nothing follows once `stop` is cancelled.
+/// Prints one line per step of a local study and the state of a long solve, or nothing where the
+/// output is read by a program, goes to a file, or already names the steps. Nothing follows once
+/// `stop` is cancelled.
 pub(super) fn terminal_steps(
     study: &runmat_analysis_language::ResolvedAnalysisStudy,
     json: bool,
@@ -44,13 +51,53 @@ pub(super) fn terminal_steps(
     {
         return None;
     }
-    let steps = Mutex::new(StepLines::default());
+    let over_time =
+        study.study.sequence.steps.iter().any(|step| {
+            step.procedure == runmat_analysis_core::AnalysisProcedure::TransientResponse
+        });
+    let terminal = Mutex::new(Terminal {
+        steps: StepLines::default(),
+        solve: SolveLines::new(over_time),
+        stop,
+    });
     Some(Arc::new(move |event| {
-        let mut steps = steps.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(line) = steps.begin(&event) {
-            show(&mut std::io::stderr().lock(), &stop, &line);
+        let mut terminal = terminal.lock().unwrap_or_else(|error| error.into_inner());
+        for line in terminal.lines(&event, Instant::now()) {
+            show(&mut std::io::stderr().lock(), &terminal.stop, &line);
         }
     }))
+}
+
+struct Terminal {
+    steps: StepLines,
+    solve: SolveLines,
+    stop: CancellationToken,
+}
+
+impl Terminal {
+    /// The lines `event` brings, in the order in which they happened.
+    fn lines(&mut self, event: &FeaProgressEvent, now: Instant) -> Vec<String> {
+        let step = self.steps.begin(event);
+        // "Solving" comes before the solve's lines, and its last line before the next step.
+        let mut lines = self.solve.observe(event, now);
+        if let Some(step) = step {
+            let position = match event.phase {
+                FeaProgressPhase::Solve => 0,
+                _ => lines.len(),
+            };
+            lines.insert(position, step);
+        }
+        lines
+    }
+}
+
+/// A solve that fails sends no last event; its held line is shown before the error.
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        if let Some(line) = self.solve.take_held() {
+            show(&mut std::io::stderr().lock(), &self.stop, &line);
+        }
+    }
 }
 
 /// Writes one whole line. `terminal` must be locked: Ctrl-C cancels before it writes its own
@@ -123,6 +170,53 @@ mod tests {
         run.cancel(runmat_execution::CancellationReason::User);
         show(&mut terminal, &run.token(), "Solving");
         assert_eq!(terminal, b"Meshing\n");
+    }
+
+    #[test]
+    fn the_lines_of_a_solve_stand_between_its_steps() {
+        use FeaProgressPhase::{Postprocess, Solve};
+        let flow = |step: u64| {
+            let mut flow = event(
+                Solve,
+                FeaProgressStatus::Advanced,
+                &format!("Flow step {step}"),
+                Some(step),
+            );
+            flow.operation = "fluid_flow".into();
+            flow.metadata.insert(
+                runmat_analysis_fea::progress::HOST_LOG_METADATA.into(),
+                "true".into(),
+            );
+            flow
+        };
+        let mut terminal = Terminal {
+            steps: StepLines::default(),
+            solve: SolveLines::new(false),
+            stop: runmat_execution::cancellation::CancellationSource::new().token(),
+        };
+        let now = Instant::now();
+        let shown = [
+            flow(1),
+            flow(2),
+            event(
+                Postprocess,
+                FeaProgressStatus::Started,
+                "Checking the results",
+                None,
+            ),
+        ]
+        .iter()
+        .flat_map(|event| terminal.lines(event, now))
+        .collect::<Vec<_>>();
+        assert_eq!(
+            shown,
+            [
+                "Solving",
+                "Flow step 1",
+                "Flow step 2",
+                "Checking the results"
+            ]
+        );
     }
 
     #[test]
