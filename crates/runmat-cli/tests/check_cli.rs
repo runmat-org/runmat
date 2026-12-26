@@ -2224,6 +2224,50 @@ fn transient_conjugate_heat_check_requires_and_admits_its_initial_temperature() 
     );
 }
 
+/// A transient conjugate heat transfer study keeps its temperatures at the end time only.
+/// `runmat check` names the output that samples over time, and admits the same study when the
+/// output reads the end value.
+#[test]
+fn transient_conjugate_heat_check_refuses_outputs_over_time() {
+    let temp = TempDir::new().unwrap();
+    let examples = repository_fixture(&temp).join("docs/simulation/examples");
+    let source = fs::read_to_string(examples.join("cht-plate-channel.fea"))
+        .unwrap()
+        .replace(
+            "conjugate_heat_transfer steady {}",
+            "conjugate_heat_transfer transient {\n        start_time = 0 s\n        end_time = 10 s\n        time_step = 1 s\n    }",
+        )
+        .replace(
+            "    interface wetted {",
+            "    initial start {\n        thermal.temperature {\n            target = whole_model\n            uniform = 293.15 K\n        }\n    }\n    interface wetted {",
+        );
+    let peak = "    output peak_temperature = max(output.temperature, over = geometry.cell.region.plate)\n";
+    assert!(source.contains(peak));
+    let end = check_variant(&temp, "cht-transient-end.fea", &source);
+    assert_eq!(end["status"], "valid", "{end}");
+    let history = format!(
+        "{peak}    output peak_history {{\n        value = sample(output.peak_temperature, over = time, at = [5 s, 10 s])\n        retention = explicit_samples\n        maximum_samples = 2\n    }}\n"
+    );
+    let over_time = check_variant(
+        &temp,
+        "cht-transient-history.fea",
+        &source.replace(peak, &history),
+    );
+    assert_eq!(over_time["status"], "invalid", "{over_time}");
+    let diagnostics = over_time["diagnostics"].to_string();
+    assert!(
+        diagnostics.contains("fea.admission.observation")
+            && diagnostics.contains(
+                "peak_history` samples values over time, which a transient study of coolant flow and heat can't do yet. Remove `over = time` to get the value at the end."
+            ),
+        "{diagnostics}"
+    );
+    assert!(
+        !diagnostics.contains("peak_temperature` samples"),
+        "{diagnostics}"
+    );
+}
+
 /// Radiation in a conjugate heat transfer study leaves outside faces of the solids. `runmat check`
 /// admits it on the plate's outer face and refuses the faces the model names as fluid.
 #[test]

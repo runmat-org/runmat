@@ -6,7 +6,7 @@
 
 use runmat_analysis_core::{
     AnalysisProcedure, CoupledPhysicsFamily, ElectromagneticDomain, IndependentDomain,
-    ObservationRequest, PhysicsFamily, ProcedureStep, RealizedStudy,
+    ObservationRequest, PhysicsFamily, ProcedureStep, RealizedStudy, SamplingPolicy,
 };
 
 use super::study::{AdmissionIssue, AdmittedFamily, OBSERVATION_CODE};
@@ -64,6 +64,34 @@ fn declared_fields(
     }
 }
 
+/// A transient study of coolant flow and heat keeps its temperatures at the end time only, so
+/// an output that samples values over time has nothing to read there.
+fn admit_conjugate_sampling(step: &ProcedureStep, issues: &mut Vec<AdmissionIssue>) {
+    if step.family != PhysicsFamily::Coupled(CoupledPhysicsFamily::ConjugateHeatTransfer)
+        || !matches!(
+            step.independent_domain,
+            IndependentDomain::TimeSeconds { .. }
+        )
+    {
+        return;
+    }
+    for request in &step.observations {
+        if request
+            .spec()
+            .is_some_and(|spec| spec.sampling != SamplingPolicy::Final)
+        {
+            issues.push(AdmissionIssue {
+                code: OBSERVATION_CODE,
+                pending: None,
+                message: format!(
+                    "Output `{}` samples values over time, which a transient study of coolant flow and heat can't do yet. Remove `over = time` to get the value at the end.",
+                    request.observation_id().0
+                ),
+            });
+        }
+    }
+}
+
 pub(super) fn admit_observation_bindings(
     realized: &RealizedStudy,
     family: AdmittedFamily,
@@ -73,6 +101,7 @@ pub(super) fn admit_observation_bindings(
         if step.observations.is_empty() {
             continue;
         }
+        admit_conjugate_sampling(step, issues);
         let acoustic_response_outputs: Option<(OutputRule, &str)> = match (family, step.procedure) {
             // The mode shapes are run fields; an acoustic modal step has nothing else to
             // observe.
