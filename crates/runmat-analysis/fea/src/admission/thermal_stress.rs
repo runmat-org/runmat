@@ -38,7 +38,7 @@ fn is_thermomechanical(step: &ProcedureStep) -> bool {
     step.family == PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical)
 }
 
-fn reads_thermal_state(step: &ProcedureStep) -> bool {
+pub(super) fn reads_thermal_state(step: &ProcedureStep) -> bool {
     step.state_inputs
         .iter()
         .any(|input| input.required_kind == StateKind::Thermal)

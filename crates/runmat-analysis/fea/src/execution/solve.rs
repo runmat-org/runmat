@@ -133,10 +133,12 @@ impl StructuralLinearWorkload {
         // from silently losing authored outputs at a placement boundary.
         step.restart = RestartPolicy::Fresh;
         let mut model = self.model.clone();
+        retain_loads_of(&mut model, step.step_id.as_str());
         model.sequence = AnalysisSequence::from_steps(
             format!("{}.solver-projection", self.model.sequence.sequence_id),
             vec![step],
         );
+        super::electrothermal::prune_cases(&mut model);
         Ok(model)
     }
 
@@ -160,6 +162,16 @@ impl StructuralLinearWorkload {
         workload.validate()?;
         Ok(workload)
     }
+}
+
+/// Removes the loads limited to other steps: a model of one step can't refer to them.
+fn retain_loads_of(model: &mut AnalysisModel, step_id: &str) {
+    model.excitations.retain_mut(|action| {
+        let active = &mut action.excitation_mut().active_step_ids;
+        let limited = !active.is_empty();
+        active.retain(|active| active == step_id);
+        !limited || !active.is_empty()
+    });
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -179,8 +179,8 @@ fn retarget(model: &mut AnalysisModel, from: &str, to: &str) {
     }
 }
 
-/// Drop excitation cases left empty by the split, and their selection by the step.
-fn prune_cases(model: &mut AnalysisModel) {
+/// Drop excitation cases left without a load, and their selection by the steps.
+pub(in crate::execution) fn prune_cases(model: &mut AnalysisModel) {
     let present: std::collections::BTreeSet<_> = model
         .excitations
         .iter()

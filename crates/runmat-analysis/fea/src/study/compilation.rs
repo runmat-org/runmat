@@ -203,6 +203,7 @@ pub fn compile_analysis_study(
     })?;
     let mut model = realize_formulation_properties(realized, mesh)?;
     assessed_point::refuse_between_parts(&study.assessments, &study.outputs, &model, mesh)?;
+    crate::admission::leave_rejected_loads_out(study, &mut model);
     heat_rate::distribute_heat_rate_sources(&mut model, mesh)?;
     let properties = compile_study_properties(&model, mesh)?;
     let compiled = CompiledAnalysisStudy {

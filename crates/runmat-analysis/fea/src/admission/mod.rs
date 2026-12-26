@@ -12,6 +12,7 @@ mod observation;
 mod realizations;
 mod registry;
 mod static_structure;
+mod step_loads;
 mod structural;
 mod study;
 mod thermal_advice;
@@ -50,6 +51,11 @@ pub use nonstructural::admit_nonstructural;
 pub(crate) use nonstructural::admit_nonstructural_with_temporal;
 pub use realizations::{registered_formulations, RegisteredFormulation};
 pub use static_structure::{MATERIAL_RATE_LAW_CODE, STRUCTURAL_INTERFACE_CODE};
+pub(crate) use step_loads::leave_rejected_loads_out;
+pub use step_loads::{
+    load_warnings, unread_load_diagnostics, LOAD_NOT_READ_CODE, SECOND_TEMPERATURE_CODE,
+    UNREAD_LOAD_CODE, UNUSABLE_LOAD_CODE, UNUSED_LOAD_CASE_CODE,
+};
 pub use structural::{
     structural_exact_realization, thermomechanical_exact_realization, StructuralRealizationInput,
     ThermomechanicalRealizationInput,

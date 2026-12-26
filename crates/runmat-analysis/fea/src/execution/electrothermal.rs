@@ -16,6 +16,7 @@ use runmat_execution::Digest;
 use runmat_meshing_core::SolverMeshArtifact;
 
 mod coupled;
+pub(in crate::execution) use coupled::prune_cases;
 pub use coupled::{
     bind_element_heat_source, conductivity_at, electrical_part, element_temperatures,
     execute_coupled_electrothermal, thermal_part, CoupledElectrothermalCompletion,

@@ -13,8 +13,12 @@
 
 use super::beam_and_shell_regions::{outputs_without_elements, Regions};
 use runmat_analysis_core::AuthoredStudyInputBinding;
-use runmat_analysis_fea::admission::{admit_accelerator_policy, admit_study, AdmissionIssue};
-use runmat_analysis_fea::diagnostics::FeaDiagnostic as RunDiagnostic;
+use runmat_analysis_fea::admission::{
+    admit_accelerator_policy, admit_study, load_warnings, AdmissionIssue,
+};
+use runmat_analysis_fea::diagnostics::{
+    FeaDiagnostic as RunDiagnostic, FeaDiagnosticSeverity as RunSeverity,
+};
 use runmat_analysis_fea::properties::undetermined_beam_stresses_of_study;
 use runmat_analysis_language::{
     CheckedFeaProgram, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase,
@@ -121,8 +125,8 @@ fn inspection_of<'a>(
         .map(|(_, inspection)| &inspection.facts)
 }
 
-/// Admission issues and warnings over each input set the root realizes, deduplicated. A study whose inputs
-/// cannot be realized without a sweep case is left to run time.
+/// Admission issues and warnings over each input set the root realizes, deduplicated. A study
+/// whose inputs cannot be realized without a sweep case is left to run time.
 fn admit_resolved(
     resolved: &ResolvedAnalysisStudy,
     inspection: Option<&GeometryInspection>,
@@ -159,6 +163,16 @@ fn admit_resolved(
             .collect(),
             Err(found) => found,
         };
+        for warning in load_warnings(&realized) {
+            let warning = RunDiagnostic {
+                code: warning.code.into(),
+                severity: RunSeverity::Warning,
+                message: warning.display_message(),
+            };
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
         let faces =
             super::fluid_solid_faces::fluid_solid_face_issues(resolved, &realized, inspection);
         let without_elements = outputs_without_elements(&realized, &regions);
