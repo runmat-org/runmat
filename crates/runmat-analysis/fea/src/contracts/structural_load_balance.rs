@@ -17,7 +17,7 @@ pub struct StructuralLoadBalance {
     /// `applied_force_n + reaction_force_n`; zero for a balanced solve.
     pub residual_force_n: [f64; 3],
     /// `|residual_force_n|` over the largest of the applied force, the reaction force and the
-    /// force of any one connector to ground.
+    /// force of any one support.
     pub relative_residual: f64,
 }
 
@@ -74,11 +74,11 @@ impl StructuralLoadBalance {
         });
         let residual_force_n: [f64; 3] =
             std::array::from_fn(|axis| applied_force_n[axis] + reaction_force_n[axis]);
-        let scale = ground_connectors
-            .iter()
-            .map(|connector| norm(connector.reaction_force_n))
-            .fold(norm(applied_force_n).max(norm(reaction_force_n)), f64::max);
         supports.extend(ground_connectors);
+        let scale = supports
+            .iter()
+            .map(|support| norm(support.reaction_force_n))
+            .fold(norm(applied_force_n).max(norm(reaction_force_n)), f64::max);
         let relative_residual = if scale > 0.0 {
             norm(residual_force_n) / scale
         } else {
@@ -177,5 +177,23 @@ mod tests {
             vec![connector([0.0, 0.0, 100.0 + 1.0e-9])],
         );
         assert!(balance.relative_residual < 1.0e-10);
+    }
+
+    #[test]
+    fn supports_that_hold_a_pure_moment_set_the_scale() {
+        let footing = |id: &str, force: f64| StructuralSupportReaction {
+            constraint_id: id.into(),
+            ..connector([0.0, 0.0, force])
+        };
+        let balance = |right: f64| {
+            StructuralLoadBalance::new(
+                vec![load([0.0; 3])],
+                vec![footing("left", -250.0), footing("right", right)],
+                [0.0, 0.0, right - 250.0],
+                Vec::new(),
+            )
+        };
+        assert!(balance(250.0 + 1.0e-11).relative_residual < 1.0e-12);
+        assert_eq!(balance(200.0).relative_residual, 0.2);
     }
 }
