@@ -131,10 +131,11 @@ fn run_document_through_cli(
             .find(|line| line.trim_start().starts_with("Error"))
             .or_else(|| stderr.lines().rev().find(|line| !line.trim().is_empty()))
             .unwrap_or("no diagnostic was printed");
-        let saved = serde_json::from_slice::<PrintedSweep>(&output.stdout)
-            .map_or_else(|_| String::new(), |sweep| sweep.saved_cases());
+        if let Ok(sweep) = serde_json::from_slice::<PrintedSweep>(&output.stdout) {
+            return Err(failure(sweep.explain(path)));
+        }
         return Err(failure(format!(
-            "`runmat run {}` failed: {reason}{saved}",
+            "`runmat run {}` failed: {reason}",
             path.display()
         )));
     }
@@ -160,23 +161,56 @@ struct PrintedSweep {
 #[derive(serde::Deserialize)]
 struct PrintedCase {
     case_id: String,
+    status: String,
+    message: Option<String>,
     result: Option<PrintedStudy>,
 }
 impl PrintedSweep {
-    /// The calls that open the saved cases, or nothing when no case was saved.
-    fn saved_cases(&self) -> String {
-        let calls = self
-            .cases
-            .iter()
-            .filter_map(|case| {
-                let run_id = case.result.as_ref()?.step_run_ids.last()?;
-                Some(format!("{}: fea.results(\"{run_id}\")", case.case_id))
-            })
-            .collect::<Vec<_>>();
-        if calls.is_empty() {
-            return String::new();
+    /// Why a program gets no result from a file with several cases, and how it reads each case.
+    fn explain(&self, path: &std::path::Path) -> String {
+        const LISTED_CASES: usize = 10;
+        const LISTED_FAILURES: usize = 3;
+        let (saved, failed): (Vec<_>, Vec<_>) =
+            self.cases.iter().partition(|case| case.result.is_some());
+        let mut text = format!("`{}` has {} cases", path.display(), self.cases.len());
+        if failed.is_empty() {
+            text += ". All of them are solved and saved, but `fea.run` can only return one result \
+                     from a file. Read each case with `fea.results`:";
+        } else {
+            let mut reasons = failed
+                .iter()
+                .take(LISTED_FAILURES)
+                .map(|case| {
+                    let reason = case.message.as_deref().unwrap_or(&case.status);
+                    format!("{}: {}", case.case_id, reason.trim_end_matches('.'))
+                })
+                .collect::<Vec<_>>();
+            if failed.len() > LISTED_FAILURES {
+                reasons.push(format!("and {} more", failed.len() - LISTED_FAILURES));
+            }
+            let count = if saved.is_empty() {
+                "all".to_string()
+            } else {
+                failed.len().to_string()
+            };
+            text += &format!(", and {count} of them failed: {}.", reasons.join("; "));
+            if saved.is_empty() {
+                return text;
+            }
+            text += " The others are solved and saved. Read them with `fea.results`:";
         }
-        format!(". To read the saved cases, use {}", calls.join(", "))
+        for case in saved.iter().take(LISTED_CASES) {
+            let run_id = case
+                .result
+                .as_ref()
+                .and_then(|study| study.step_run_ids.last())
+                .map_or("", String::as_str);
+            text += &format!("\n  {}: fea.results(\"{run_id}\")", case.case_id);
+        }
+        if saved.len() > LISTED_CASES {
+            text += &format!("\n  … and {} more", saved.len() - LISTED_CASES);
+        }
+        text
     }
 }
 
@@ -187,13 +221,7 @@ fn read_printed_study(
     printed: &[u8],
 ) -> Result<AnalysisStudyRunData, String> {
     if let Ok(sweep) = serde_json::from_slice::<PrintedSweep>(printed) {
-        return Err(format!(
-            "`runmat run {}` solved and saved {} cases, but fea.run returns the result of one \
-             study when it runs a file{}",
-            path.display(),
-            sweep.cases.len(),
-            sweep.saved_cases()
-        ));
+        return Err(sweep.explain(path));
     }
     let printed: PrintedStudy = serde_json::from_slice(printed).map_err(|error| {
         format!(
@@ -415,24 +443,59 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_runs_a_sweep_learns_the_run_of_every_saved_case() {
-        let sweep: serde_json::Value = serde_json::from_str(PRINTED_SWEEP).unwrap();
-        let cases = sweep["cases"].as_array().unwrap();
-        assert!(cases.len() > 1);
-        let error = read_printed_study(
-            std::path::Path::new("bar-cooling-sweep.fea"),
-            PRINTED_SWEEP.as_bytes(),
-        )
-        .unwrap_err();
-        assert!(error.contains("fea.run returns the result of one study when it runs a file"));
-        for case in cases {
+    fn a_program_that_runs_several_cases_learns_how_to_read_each_saved_one() {
+        let explain = |printed: &serde_json::Value| {
+            read_printed_study(
+                std::path::Path::new("bar-cooling-sweep.fea"),
+                printed.to_string().as_bytes(),
+            )
+            .unwrap_err()
+        };
+        let mut sweep: serde_json::Value = serde_json::from_str(PRINTED_SWEEP).unwrap();
+        let read = |case: &serde_json::Value| {
             let run_ids = case["result"]["step_run_ids"].as_array().unwrap();
-            let call = format!(
-                "{}: fea.results(\"{}\")",
+            format!(
+                "\n  {}: fea.results(\"{}\")",
                 case["case_id"].as_str().unwrap(),
                 run_ids.last().unwrap().as_str().unwrap()
-            );
-            assert!(error.contains(&call), "{error}");
-        }
+            )
+        };
+        let cases = sweep["cases"].as_array().unwrap().clone();
+        let [fan, light_airflow, still_air] = [0, 1, 2].map(|case| read(&cases[case]));
+        assert_eq!(
+            explain(&sweep),
+            format!(
+                "`bar-cooling-sweep.fea` has 3 cases. All of them are solved and saved, but \
+                 `fea.run` can only return one result from a file. Read each case with \
+                 `fea.results`:{fan}{light_airflow}{still_air}"
+            )
+        );
+
+        // A failed case as the run command prints it.
+        let failed = serde_json::json!({
+            "case_id": "film=light_airflow", "status": "failed", "message": "no convergence.",
+        });
+        sweep["cases"][1] = failed.clone();
+        assert_eq!(
+            explain(&sweep),
+            format!(
+                "`bar-cooling-sweep.fea` has 3 cases, and 1 of them failed: film=light_airflow: \
+                 no convergence. The others are solved and saved. Read them with \
+                 `fea.results`:{fan}{still_air}"
+            )
+        );
+
+        sweep["cases"] = vec![cases[0].clone(); 15].into();
+        let many = explain(&sweep);
+        assert_eq!(many.matches("fea.results(\"").count(), 10);
+        assert!(many.ends_with("\n  … and 5 more"), "{many}");
+
+        sweep["cases"] = vec![failed; 5].into();
+        let none = explain(&sweep);
+        assert!(
+            none.contains("has 5 cases, and all of them failed: "),
+            "{none}"
+        );
+        assert!(none.ends_with("; and 2 more."), "{none}");
     }
 }
