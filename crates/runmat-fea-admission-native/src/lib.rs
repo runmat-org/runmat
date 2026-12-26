@@ -6,12 +6,15 @@ use std::sync::mpsc::{self, SyncSender};
 use std::sync::Mutex;
 
 use runmat_runtime::analysis::fea_run_admission::{
-    FeaRunAdmission, FeaRunBudget, FeaRunDenied, FeaRunKind, FeaRunOutcome, FeaRunPermit,
-    FeaRunRequest, FeaRunSite, FeaRunUsage,
+    local_fea_run_budget, FeaRunAdmission, FeaRunBudget, FeaRunDenied, FeaRunKind, FeaRunOutcome,
+    FeaRunPermit, FeaRunRequest, FeaRunSite, FeaRunUsage,
 };
 use runmat_server_client::ids::{ExecutionDriverLeaseId, OrgId};
 use runmat_server_client::simulation::*;
 use runmat_simulation_usage::{MeasurementVersion, OperationCount};
+
+/// How often the driver has renewed its own lease. It grows with every renewal.
+pub type DriverRenewals = tokio::sync::watch::Receiver<u64>;
 
 pub struct NativeFeaAdmission {
     driver: DriverLeaseAuthority,
@@ -24,6 +27,7 @@ struct DriverLeaseAuthority {
     lease: ExecutionDriverLeaseId,
     fencing_token: u64,
     credential: String,
+    renewals: Option<DriverRenewals>,
 }
 
 impl NativeFeaAdmission {
@@ -45,8 +49,17 @@ impl NativeFeaAdmission {
                 lease,
                 fencing_token,
                 credential: credential.to_owned(),
+                renewals: None,
             },
         })
+    }
+
+    /// Let simulations see the renewals of the driver's lease. The server renews a simulation
+    /// only for a driver whose own lease is valid. After an outage a simulation therefore waits
+    /// for the driver, and the first answer after that counts, a refusal as well.
+    pub fn with_driver_renewals(mut self, renewals: DriverRenewals) -> Self {
+        self.driver.renewals = Some(renewals);
+        self
     }
 }
 
@@ -160,13 +173,17 @@ fn budget(
         .checked_mul(1000)
         .filter(|value| *value > 0 && *value <= 120_000)
         .ok_or(FeaRunDenied::LicenseInvalid)?;
-    let budget = FeaRunBudget {
+    let mut budget = FeaRunBudget {
         budget_ops: cap,
         granted_ops: granted,
         expires_at_unix_millis,
         heartbeat_millis,
     };
     budget.validate()?;
+    // The server's expiry only says how long it waits for the next report, so it must not end a
+    // solve while the server is away. Refusals, cancellation and the end of the cluster
+    // allocation end it; the cluster host adds that last limit.
+    budget.expires_at_unix_millis = local_fea_run_budget().expires_at_unix_millis;
     Ok(budget)
 }
 impl FeaRunAdmission for NativeFeaAdmission {
@@ -200,17 +217,17 @@ impl FeaRunAdmission for NativeFeaAdmission {
                 };
                 runtime.block_on(async move {
                     let opened = open(driver, request).await;
-                    let (session, lease, initial_budget) = match opened {
+                    let (session, lease, initial) = match opened {
                         Ok(value) => value,
                         Err(error) => {
                             let _ = ready.send(Err(error));
                             return;
                         }
                     };
-                    if ready.send(Ok(initial_budget)).is_err() {
+                    if ready.send(Ok(initial)).is_err() {
                         return;
                     }
-                    serve(session, lease, receiver).await;
+                    serve(session, lease, initial, receiver).await;
                 });
             })
             .map_err(|_| FeaRunDenied::ServerUnreachable)?;
@@ -231,12 +248,21 @@ impl FeaRunAdmission for NativeFeaAdmission {
 async fn serve(
     mut session: LeaseSession,
     mut lease: SimulationLease,
+    mut held: FeaRunBudget,
     mut receiver: tokio::sync::mpsc::Receiver<Command>,
 ) {
     while let Some(command) = receiver.recv().await {
         match command {
             Command::Heartbeat(usage, reply) => {
-                let result = session.usage(&mut lease, &usage).await;
+                // More operations need an answer. A plain report doesn't: the solve goes on.
+                let result = if usage.grant_target_ops.is_some() {
+                    session.usage(&mut lease, &usage).await
+                } else {
+                    session.report(&mut lease, held, &usage).await
+                };
+                if let Ok(budget) = &result {
+                    held = *budget;
+                }
                 let _ = reply.send(result);
             }
             Command::Settle(request, reply) => {
@@ -281,6 +307,9 @@ impl From<SimulationLeaseError> for Failure {
 /// credential never changes during the run.
 struct LeaseSession {
     client: SimulationLeaseClient,
+    renewals: Option<DriverRenewals>,
+    /// The server didn't answer the last report. Holds the driver's renewals at that time.
+    away: Option<u64>,
 }
 
 /// One lease request through the session's client. Evaluates to `Result<_, Failure>`.
@@ -350,7 +379,40 @@ impl LeaseSession {
                 &driver.credential,
             )
             .map_err(denial)?,
+            renewals: driver.renewals.clone(),
+            away: None,
         })
+    }
+
+    fn driver_renewals(&self) -> u64 {
+        self.renewals.as_ref().map_or(0, |count| *count.borrow())
+    }
+
+    /// Report the use of a running solve. While the server can't be reached the run keeps the
+    /// budget it holds, and the next report tries again with the total. A refusal ends the run.
+    async fn report(
+        &mut self,
+        lease: &mut SimulationLease,
+        held: FeaRunBudget,
+        usage: &ReportSimulationUsage,
+    ) -> Result<FeaRunBudget, FeaRunDenied> {
+        if let (Some(seen), Some(_)) = (self.away, &self.renewals) {
+            if self.driver_renewals() == seen {
+                return Ok(held);
+            }
+        }
+        let answer = with_current_token!(self, |client| client.usage(&lease.lease_id, usage));
+        match answer {
+            Ok(hold) => {
+                self.away = None;
+                hold_budget(lease, &hold)
+            }
+            Err(failure) if failure.transient => {
+                self.away = Some(self.driver_renewals());
+                Ok(held)
+            }
+            Err(failure) => Err(failure.denied),
+        }
     }
 
     async fn usage(
@@ -360,13 +422,7 @@ impl LeaseSession {
     ) -> Result<FeaRunBudget, FeaRunDenied> {
         let hold = through_outage!("simulation usage", lease, self, |client| client
             .usage(&lease.lease_id, usage))?;
-        lease.expires_at = hold.expires_at;
-        budget(
-            hold.budget_ops,
-            hold.granted_ops,
-            hold.expires_at,
-            lease.heartbeat_seconds,
-        )
+        hold_budget(lease, &hold)
     }
 
     async fn settle(
@@ -374,10 +430,30 @@ impl LeaseSession {
         lease: &SimulationLease,
         request: &SettleSimulationLease,
     ) -> Result<(), FeaRunDenied> {
+        // The result waits for this. While the server is known to be away, ask only once.
+        if self.away.is_some() {
+            return with_current_token!(self, |client| client.settle(&lease.lease_id, request))
+                .map(|_| ())
+                .map_err(FeaRunDenied::from);
+        }
         through_outage!("simulation settle", lease, self, |client| client
             .settle(&lease.lease_id, request))
         .map(|_| ())
     }
+}
+
+/// Take over what the server answered to a report.
+fn hold_budget(
+    lease: &mut SimulationLease,
+    hold: &SimulationGrant,
+) -> Result<FeaRunBudget, FeaRunDenied> {
+    lease.expires_at = hold.expires_at;
+    budget(
+        hold.budget_ops,
+        hold.granted_ops,
+        hold.expires_at,
+        lease.heartbeat_seconds,
+    )
 }
 
 fn unauthorized(error: &SimulationLeaseError) -> bool {

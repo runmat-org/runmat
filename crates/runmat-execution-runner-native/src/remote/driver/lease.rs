@@ -27,6 +27,7 @@ const REFUSALS: u32 = 3;
 pub(in crate::remote) struct LeaseKeeper {
     /// Why the server gave up this driver, once it has.
     lost: watch::Receiver<Option<String>>,
+    renewals: runmat_fea_admission_native::DriverRenewals,
     /// Its end tells the thread to stop.
     _running: tokio::sync::oneshot::Sender<()>,
 }
@@ -44,6 +45,7 @@ impl LeaseKeeper {
             .build()
             .map_err(unavailable)?;
         let (lost_sender, lost) = watch::channel(None);
+        let (renewed, renewals) = watch::channel(0);
         let (running, stopped) = tokio::sync::oneshot::channel::<()>();
         std::thread::Builder::new()
             .name("runmat-lease".into())
@@ -51,7 +53,7 @@ impl LeaseKeeper {
                 runtime.block_on(async {
                     tokio::select! {
                         _ = stopped => {}
-                        () = renew(control.as_ref(), &authority, &cancelled, &cancellation, &lost_sender) => {}
+                        () = renew(control.as_ref(), &authority, &cancelled, &cancellation, &lost_sender, &renewed) => {}
                     }
                 });
                 // The program must not see its channel close while it runs.
@@ -60,8 +62,14 @@ impl LeaseKeeper {
             .map_err(unavailable)?;
         Ok(Self {
             lost,
+            renewals,
             _running: running,
         })
+    }
+
+    /// Counts the renewals. A simulation waits for the next one after an outage.
+    pub(in crate::remote) fn renewals(&self) -> runmat_fea_admission_native::DriverRenewals {
+        self.renewals.clone()
     }
 
     pub(in crate::remote) fn lost(&self) -> Option<String> {
@@ -79,6 +87,7 @@ async fn renew(
     cancelled: &AtomicBool,
     cancellation: &watch::Sender<bool>,
     lost: &watch::Sender<Option<String>>,
+    renewed: &watch::Sender<u64>,
 ) {
     let mut refusals = 0;
     let mut failures = 0;
@@ -93,6 +102,7 @@ async fn renew(
                     eprintln!("the server renewed the lease of the run again");
                 }
                 (refusals, failures) = (0, 0);
+                renewed.send_modify(|count| *count += 1);
                 if heartbeat.cancellation_requested {
                     stop(cancelled, cancellation);
                 }

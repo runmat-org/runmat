@@ -325,6 +325,61 @@ async fn an_outage_of_90_s_does_not_lose_the_result() {
 }
 
 #[tokio::test]
+async fn a_simulation_sees_when_the_lease_is_renewed_after_an_outage() {
+    let control = FakeControl {
+        bootstrap: DriverBootstrap {
+            driver_accelerator_devices: Vec::new(),
+            project_revision: "unused".into(),
+            endpoint_fingerprint: "unused".into(),
+            run_key_envelope: Vec::new(),
+            artifacts: Vec::new(),
+            checkpoint: None,
+            cancellation_requested: false,
+            driver_resources: driver_resource_request(),
+            desired_worker_count: 0,
+            worker_resources: resource_request(),
+        },
+        state: Mutex::new(FakeState {
+            server: FakeServer {
+                away: Some(Duration::ZERO..Duration::from_secs(3)),
+                ..FakeServer::default()
+            },
+            ..FakeState::default()
+        }),
+    };
+    let authority = DriverAuthority {
+        server_url: "https://control.invalid".into(),
+        run_id: "run-lease".into(),
+        org_id: test_org_id(),
+        project_id: "project-1".into(),
+        allocation_lease_id: "allocation-1".into(),
+        driver_lease_id: test_driver_lease_id(1),
+        fencing_token: 1,
+        credential: "driver-secret".into(),
+    };
+    let (cancellation, _cancelled) = tokio::sync::watch::channel(false);
+    let keeper = super::driver::lease::LeaseKeeper::start(
+        Arc::new(control),
+        authority,
+        Arc::default(),
+        cancellation,
+    )
+    .unwrap();
+    let mut renewals = keeper.renewals();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        *renewals.borrow(),
+        0,
+        "nothing was renewed during the outage"
+    );
+    tokio::time::timeout(Duration::from_secs(20), renewals.changed())
+        .await
+        .expect("the lease is renewed after the outage")
+        .unwrap();
+    assert_eq!(keeper.lost(), None);
+}
+
+#[tokio::test]
 async fn use_that_cannot_be_reported_does_not_end_the_run() {
     let end = RunEnd {
         usage_fails: true,

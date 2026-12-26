@@ -382,6 +382,7 @@ async fn run_with_lease(
                         Some(Arc::clone(&direct_cancellation)),
                         &config.authority,
                         original_clock,
+                        lease.renewals(),
                     )
                     .await?;
                     Ok(Ok(response))
@@ -578,6 +579,7 @@ async fn execute_local_direct(
     cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
     authority: &DriverAuthority,
     original_clock: super::fea_admission::AllocationClock,
+    renewals: runmat_fea_admission_native::DriverRenewals,
 ) -> NativeExecutionResult<super::pool_execution::RemotePoolExecutionResult> {
     let program::AdmittedDirectProgram {
         mut request,
@@ -611,6 +613,7 @@ async fn execute_local_direct(
                 protocol("verified driver FEA authority lacks physical cancellation")
             })?,
         ),
+        renewals,
     )
     .map_err(protocol)?;
     let console_owner = request.console.map(|_| {

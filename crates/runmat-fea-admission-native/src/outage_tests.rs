@@ -8,6 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
 mod finished_result;
+mod solve_goes_on;
 
 enum Step {
     /// Answer one request as the lease server would.
@@ -166,6 +167,7 @@ fn session(server: &str) -> LeaseSession {
         lease: ExecutionDriverLeaseId::from_uuid(Uuid::from_u128(5)),
         fencing_token: 1,
         credential: "driver-credential".into(),
+        renewals: None,
     })
     .unwrap()
 }

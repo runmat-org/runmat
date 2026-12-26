@@ -3,7 +3,8 @@
 use super::*;
 use runmat_runtime::analysis::fea_run_admission::FeaRunScope;
 
-const NOTICE: &str = "The result is saved. Its use couldn't be recorded with the server.";
+pub(super) const NOTICE: &str =
+    "The result is saved. Its use couldn't be recorded with the server.";
 
 fn request() -> FeaRunRequest {
     let mut request = FeaRunRequest::local(
@@ -19,23 +20,34 @@ fn request() -> FeaRunRequest {
 /// Finish a run whose permit talks to `server` about `lease`. Returns the run's end and what a
 /// person reads on its console.
 async fn finish(server: String, lease: SimulationLease) -> (Result<(), FeaRunDenied>, String) {
+    solve(server, lease, None, |_| {}).await
+}
+
+/// The same after `work`, the solve. `renewals` counts what the driver renewed of its own lease.
+pub(super) async fn solve(
+    server: String,
+    lease: SimulationLease,
+    renewals: Option<DriverRenewals>,
+    work: impl FnOnce(&FeaRunScope) + Send + 'static,
+) -> (Result<(), FeaRunDenied>, String) {
     tokio::task::spawn_blocking(move || {
+        let mut session = session(&server);
+        session.renewals = renewals;
+        let initial = budget(
+            OperationCount::from_operations(1000),
+            OperationCount::from_operations(1000),
+            chrono::Utc::now() + chrono::Duration::hours(1),
+            lease.heartbeat_seconds,
+        )
+        .unwrap();
         let (commands, receiver) = tokio::sync::mpsc::channel(1);
         let owner = std::thread::spawn(move || {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .unwrap()
-                .block_on(serve(session(&server), lease, receiver));
+                .block_on(serve(session, lease, initial, receiver));
         });
-        // The run's own budget outlives the test, so only the settlement can fail.
-        let initial = budget(
-            OperationCount::from_operations(1000),
-            OperationCount::from_operations(1000),
-            chrono::Utc::now() + chrono::Duration::hours(1),
-            30,
-        )
-        .unwrap();
         let permit = Permit {
             commands: Mutex::new(commands),
             granted: AtomicU64::new(1000),
@@ -44,6 +56,7 @@ async fn finish(server: String, lease: SimulationLease) -> (Result<(), FeaRunDen
         };
         let scope = FeaRunScope::from_admitted_permit(request(), Box::new(permit)).unwrap();
         let console = runmat_runtime::console::begin_capture().unwrap();
+        work(&scope);
         let settled = scope.settle(FeaRunOutcome::Completed);
         let console = console.finish().unwrap();
         owner.join().unwrap();

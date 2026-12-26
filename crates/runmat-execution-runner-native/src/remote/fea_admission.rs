@@ -51,6 +51,7 @@ pub(super) fn for_verified_driver(
     allocation: &runmat_execution_transport_native::control::ResourceRequest,
     clock: AllocationClock,
     cancellation: CancellationToken,
+    renewals: runmat_fea_admission_native::DriverRenewals,
 ) -> Result<FeaRunAdmissionContext, FeaRunDenied> {
     authority
         .validate()
@@ -61,7 +62,8 @@ pub(super) fn for_verified_driver(
         authority.driver_lease_id.clone(),
         authority.fencing_token,
         &authority.credential,
-    )?;
+    )?
+    .with_driver_renewals(renewals);
     bounded(
         AllocationWindow {
             cpu_millicores: allocation.cpu_millicores,
