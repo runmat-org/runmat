@@ -15,6 +15,34 @@ pub fn json_materialization_resident_bytes_estimate(
     limits: CanonicalLimits,
     maximum_resident_bytes: u64,
 ) -> Result<u64, CanonicalCodecError> {
+    estimate(bytes, limits, maximum_resident_bytes, 0)
+}
+
+/// The memory held while `trees` whole value trees of one JSON text exist at the same time,
+/// beside the text and one typed copy. A map of a value tree allocates a node with room for
+/// eleven entries however few it holds, so a text of many small maps takes many times its size.
+pub fn json_value_trees_resident_bytes_estimate(
+    bytes: &[u8],
+    limits: CanonicalLimits,
+    maximum_resident_bytes: u64,
+    trees: u64,
+) -> Result<u64, CanonicalCodecError> {
+    estimate(bytes, limits, maximum_resident_bytes, trees)
+}
+
+/// One node of a value tree's map: eleven keys and values, and the node's own fields.
+const MAP_NODE_BYTES: u64 =
+    11 * (std::mem::size_of::<String>() + std::mem::size_of::<serde_json::Value>()) as u64 + 16;
+
+/// The heap block of one map key in a value tree.
+const MAP_KEY_BYTES: u64 = 32;
+
+fn estimate(
+    bytes: &[u8],
+    limits: CanonicalLimits,
+    maximum_resident_bytes: u64,
+    trees: u64,
+) -> Result<u64, CanonicalCodecError> {
     let invalid = |reason| CanonicalCodecError::invalid("JSON materialization profile", reason);
     if bytes.len() > limits.maximum_encoded_bytes {
         return Err(CanonicalCodecError::resource_limit(
@@ -27,6 +55,7 @@ pub fn json_materialization_resident_bytes_estimate(
         limits,
         encoded_bytes: bytes.len() as u64,
         maximum: maximum_resident_bytes,
+        trees,
         failure: None,
     };
     counter.check()?;
@@ -50,6 +79,8 @@ struct Counter {
     limits: CanonicalLimits,
     encoded_bytes: u64,
     maximum: u64,
+    /// Whole value trees held at once; zero estimates one bounded decode.
+    trees: u64,
     failure: Option<CanonicalCodecError>,
 }
 impl Counter {
@@ -58,6 +89,18 @@ impl Counter {
             .inspect_err(|error| {
                 self.failure = Some(error.clone());
             })?;
+        let map_bytes = self
+            .profile
+            .maps
+            .saturating_mul(MAP_NODE_BYTES)
+            .saturating_add(self.profile.map_entries.saturating_mul(MAP_KEY_BYTES));
+        // The shared estimate covers the values of two copies: one tree and the typed copy.
+        let element_bytes = self.profile.value_nodes.saturating_mul(
+            self.trees.saturating_sub(1) * std::mem::size_of::<serde_json::Value>() as u64,
+        );
+        let bytes = bytes
+            .saturating_add(map_bytes.saturating_mul(self.trees))
+            .saturating_add(element_bytes);
         if bytes > self.maximum {
             let error = CanonicalCodecError::resource_limit(
                 "JSON materialization profile",
@@ -159,6 +202,12 @@ impl<'de> Visitor<'de> for Count<'_> {
         Ok(())
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        self.counter.profile.maps = self
+            .counter
+            .profile
+            .maps
+            .checked_add(1)
+            .ok_or_else(|| self.counter.limit("map count overflow"))?;
         let mut items = 0usize;
         while map.next_key_seed(Key(&mut *self.counter))?.is_some() {
             items = items

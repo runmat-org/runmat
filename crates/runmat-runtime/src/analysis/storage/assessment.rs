@@ -151,7 +151,7 @@ pub struct SavedFileTooLarge {
     pub content: SavedContent,
     pub path: std::path::PathBuf,
     pub file_bytes: u64,
-    /// The least memory that reading the file takes: the file and the values decoded from it.
+    /// The memory that opening the file takes: the file and the values decoded from it.
     pub needed_bytes: u64,
     /// The memory the reading was allowed.
     pub available_bytes: u64,
@@ -172,6 +172,38 @@ impl SavedContent {
             Self::RunRecord => "run record",
         }
     }
+    /// The memory that opening a file with this content takes, or a refusal above `maximum`.
+    /// Opening a run record holds its value tree and a second one that authenticates it, beside
+    /// the text and the typed record.
+    pub(super) fn resident_bytes(
+        self,
+        bytes: &[u8],
+        maximum: u64,
+    ) -> Result<u64, runmat_canonical_codec::CanonicalCodecError> {
+        let limits = runmat_canonical_codec::CanonicalLimits::content_bounded(
+            usize::try_from(maximum).unwrap_or(usize::MAX),
+            65_536,
+            64,
+        );
+        match self {
+            Self::StudyRecord => {
+                runmat_canonical_codec::json_materialization_resident_bytes_estimate(
+                    bytes, limits, maximum,
+                )
+            }
+            Self::RunRecord => runmat_canonical_codec::json_value_trees_resident_bytes_estimate(
+                bytes, limits, maximum, 2,
+            ),
+        }
+    }
+    /// Memory per byte of file for a file that is not read: a study record holds mostly numbers
+    /// and digests, a run record many small objects.
+    fn usual_resident_ratio(self) -> u64 {
+        match self {
+            Self::StudyRecord => 8,
+            Self::RunRecord => 32,
+        }
+    }
     fn make_smaller(self) -> &'static str {
         match self {
             Self::StudyRecord => "a larger element size",
@@ -184,7 +216,7 @@ impl std::fmt::Display for SavedFileTooLarge {
         use crate::analysis::configuration::byte_text;
         write!(
             f,
-            "The saved {} is too large to open here: its file has {}, opening it needs at least \
+            "The saved {} is too large to open here: its file has {}, opening it needs about \
              {} of memory, and RunMat may use {} now. The saved result is intact. Open it on a \
              computer with more memory, or run the study again with {}. File: {}",
             self.content.name(),
@@ -270,6 +302,40 @@ pub(super) fn read_bounded_artifact(
     Ok(Some(bytes))
 }
 
+/// The refusal of a saved file that does not fit: its size, the memory opening it takes, and the
+/// memory allowed. A file that itself does not fit is not read, so its need is estimated from
+/// its size.
+pub(super) fn too_large_to_open(
+    store: &super::access::FilesystemAccess<'_>,
+    content: SavedContent,
+    path: &Path,
+    maximum_bytes: u64,
+) -> AssessmentStoreError {
+    let refusal = || -> Result<SavedFileTooLarge, super::AnalysisPublicationError> {
+        let available_bytes = maximum_bytes.min(store.remaining_bytes());
+        let file_bytes = store
+            .fs_symlink_metadata(path)
+            .map_err(super::AnalysisPublicationError::from_io)?
+            .len();
+        let needed_bytes = if file_bytes > available_bytes {
+            file_bytes.saturating_mul(content.usual_resident_ratio())
+        } else {
+            let bytes = store
+                .fs_read(path)
+                .map_err(super::AnalysisPublicationError::from_io)?;
+            content.resident_bytes(&bytes, u64::MAX)?
+        };
+        Ok(SavedFileTooLarge {
+            content,
+            path: path.to_path_buf(),
+            file_bytes,
+            needed_bytes,
+            available_bytes,
+        })
+    };
+    refusal().map_or_else(AssessmentStoreError::from, AssessmentStoreError::from)
+}
+
 /// Read one saved JSON file and decode it with `decode`. Both the file and the values decoded
 /// from it must fit `maximum_bytes` and the memory left to `store`; a file that does not fit is
 /// reported with its size and that allowance.
@@ -280,26 +346,11 @@ pub(super) fn read_saved_file<T>(
     maximum_bytes: u64,
     decode: impl FnOnce(&[u8]) -> Result<T, super::AnalysisPublicationError>,
 ) -> Result<Option<(T, u64)>, AssessmentStoreError> {
-    let too_large = |file_bytes, needed_bytes| {
-        AssessmentStoreError::SavedFileTooLarge(SavedFileTooLarge {
-            content,
-            path: path.to_path_buf(),
-            file_bytes,
-            needed_bytes,
-            available_bytes: maximum_bytes.min(store.remaining_bytes()),
-        })
-    };
     let bytes = match read_bounded_artifact(store, path, maximum_bytes) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return Ok(None),
         Err(AssessmentStoreError::ResourceLimit) => {
-            let metadata = store.fs_symlink_metadata(path).map_err(|error| {
-                AssessmentStoreError::from(super::AnalysisPublicationError::from_io(error))
-            })?;
-            // Not read, so its values are not counted: the decoder's estimate starts at twice
-            // the encoded bytes.
-            let file_bytes = metadata.len();
-            return Err(too_large(file_bytes, file_bytes.saturating_mul(2)));
+            return Err(too_large_to_open(store, content, path, maximum_bytes))
         }
         Err(error) => return Err(error),
     };
@@ -307,13 +358,8 @@ pub(super) fn read_saved_file<T>(
     match decode(&bytes).map_err(AssessmentStoreError::from) {
         Ok(value) => Ok(Some((value, length))),
         Err(AssessmentStoreError::ResourceLimit) => {
-            let needed = runmat_canonical_codec::json_materialization_resident_bytes_estimate(
-                &bytes,
-                runmat_canonical_codec::CanonicalLimits::platform_content(65_536, 64),
-                u64::MAX,
-            )
-            .map_err(|error| AssessmentStoreError::Invalid(error.to_string()))?;
-            Err(too_large(length, needed))
+            drop(bytes);
+            Err(too_large_to_open(store, content, path, maximum_bytes))
         }
         Err(error) => Err(error),
     }

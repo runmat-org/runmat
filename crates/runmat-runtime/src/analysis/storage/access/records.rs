@@ -8,8 +8,16 @@ impl FilesystemAccess<'_> {
         bytes: &[u8],
         run_id: &str,
     ) -> Result<PersistedAnalysisArtifact, AnalysisPublicationError> {
-        self.admit_json_metadata(bytes)?;
+        self.admit_run_record(bytes)?;
         decode_persisted_artifact(bytes, run_id).map_err(Into::into)
+    }
+
+    /// Refuse a run record whose decoding would pass the memory this process may use.
+    fn admit_run_record(&self, bytes: &[u8]) -> Result<(), AnalysisPublicationError> {
+        crate::analysis::storage::assessment::SavedContent::RunRecord
+            .resident_bytes(bytes, self.remaining_bytes())
+            .map(|_| ())
+            .map_err(AnalysisPublicationError::from)
     }
 
     pub(in crate::analysis::storage) fn admit_json_metadata(

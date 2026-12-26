@@ -334,12 +334,11 @@ impl AnalysisArtifactStore for InMemoryAnalysisArtifactStore {
             .collect()
     }
 
-    fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, String> {
-        validate_run_id_token(run_id)?;
-        let runs = self
-            .runs
-            .read()
-            .map_err(|_| "analysis artifact store lock poisoned")?;
+    fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, AssessmentStoreError> {
+        validate_run_id_token(run_id).map_err(AssessmentStoreError::Invalid)?;
+        let runs = self.runs.read().map_err(|_| {
+            AssessmentStoreError::Invalid("analysis artifact store lock poisoned".into())
+        })?;
         Ok(runs.get(run_id).and_then(PersistedAnalysisArtifact::origin))
     }
 

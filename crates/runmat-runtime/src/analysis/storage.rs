@@ -826,7 +826,7 @@ pub use source_access::{
     load_structural_frequency_result, resolve_run_attempt, result_origin, run_attempts,
 };
 pub(in crate::analysis) use source_access::{
-    record_digest, record_origin, unreadable_record_format,
+    record_digest, record_origin, saved_record_origin, unreadable_record_format,
 };
 #[cfg(test)]
 pub(crate) use store_config::{

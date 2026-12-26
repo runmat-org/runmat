@@ -49,7 +49,7 @@ pub(super) fn load_for_reassessment(
     let saved = <SavedStudyRuns as serde::Deserialize>::deserialize(&payload)
         .map_err(|error| error.to_string())?;
     for step in &saved.public_run.steps {
-        if let Some(origin) = super::storage::record_origin(&step.run_id)? {
+        if let Some(origin) = super::storage::saved_record_origin(&step.run_id)? {
             origin.admit(&step.run_id, super::storage::ResultUse::Assess)?;
         }
     }

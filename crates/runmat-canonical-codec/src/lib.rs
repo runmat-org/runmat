@@ -553,4 +553,6 @@ mod tests {
 }
 
 mod json_materialization;
-pub use json_materialization::json_materialization_resident_bytes_estimate;
+pub use json_materialization::{
+    json_materialization_resident_bytes_estimate, json_value_trees_resident_bytes_estimate,
+};

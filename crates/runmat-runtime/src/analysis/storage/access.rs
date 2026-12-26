@@ -409,11 +409,15 @@ impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {
         self.access(false)
             .and_then(|scope| scope.list_runs().map_err(|error| error.to_string()))
     }
-    fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, String> {
-        self.access(false).and_then(|scope| {
-            scope
-                .record_origin(run_id)
-                .map_err(|error| error.to_string())
+    fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, AssessmentStoreError> {
+        let scope = self.access(false).map_err(AssessmentStoreError::Invalid)?;
+        scope.record_origin(run_id).map_err(|error| {
+            match (&error, scope.publication_record_path(run_id)) {
+                (AnalysisPublicationError::ResourceLimit { .. }, Ok(Some((path, _)))) => {
+                    assessment::too_large_to_open(&scope, SavedContent::RunRecord, &path, u64::MAX)
+                }
+                _ => error.into(),
+            }
         })
     }
     fn record_digest(&self, run_id: &str) -> Result<Option<Digest>, String> {

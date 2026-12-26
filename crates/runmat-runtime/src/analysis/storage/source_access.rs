@@ -54,15 +54,29 @@ pub fn load_assessment_metadata(
 
 /// Which RunMat saved a stored result; `None` when no result has this run id.
 pub(in crate::analysis) fn record_origin(run_id: &str) -> Result<Option<ResultOrigin>, String> {
-    reads(|| {
-        let guard = capture_artifact_store()?;
-        guard.record_origin(&guard.resolve_run_attempt(run_id)?)
+    saved_record_origin(run_id).map_err(|error| match error {
+        AssessmentStoreError::Invalid(message) => message,
+        limited => limited.to_string(),
     })
 }
 
 /// The content digest of a stored result's record; `None` when no result has this run id.
 pub(in crate::analysis) fn record_digest(run_id: &str) -> Result<Option<Digest>, String> {
     reads(|| capture_artifact_store()?.record_digest(run_id))
+}
+
+/// As [`record_origin`], with a record too large to open kept apart from a damaged one.
+pub(in crate::analysis) fn saved_record_origin(
+    run_id: &str,
+) -> Result<Option<ResultOrigin>, AssessmentStoreError> {
+    with_result_reads(|| {
+        let guard = capture_artifact_store().map_err(AssessmentStoreError::Invalid)?;
+        let run_id = guard
+            .resolve_run_attempt(run_id)
+            .map_err(AssessmentStoreError::Invalid)?;
+        guard.record_origin(&run_id)
+    })
+    .map_err(|error| AssessmentStoreError::Invalid(error.to_string()))?
 }
 
 /// Which other RunMat version saved a stored result, for a label beside its picture.
