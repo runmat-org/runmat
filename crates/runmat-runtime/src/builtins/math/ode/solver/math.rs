@@ -47,6 +47,12 @@ pub(super) fn clamp_step(h: f64, direction: f64, remaining: f64, max_step: Optio
     if let Some(max_step) = max_step {
         mag = mag.min(max_step);
     }
+    // Step scaling after an explicit grid point can round just below the
+    // next interval. Integrate to the target itself instead of leaving a
+    // sub-ULP remainder for a separate step. Keep the error test on this h.
+    if remaining.is_finite() && remaining - mag <= 4.0 * f64::EPSILON * remaining {
+        mag = remaining;
+    }
     mag * direction
 }
 

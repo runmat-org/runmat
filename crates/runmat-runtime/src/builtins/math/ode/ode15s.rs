@@ -322,8 +322,8 @@ mod tests {
             vec![
                 "y = ode15s(odefun, tspan, y0)",
                 "y = ode15s(odefun, tspan, y0, options)",
-                "[t, y] = ode15s(odefun, tspan, y0)",
-                "[t, y] = ode15s(odefun, tspan, y0, options)",
+                "[t, y, te, ye, ie] = ode15s(odefun, tspan, y0)",
+                "[t, y, te, ye, ie] = ode15s(odefun, tspan, y0, options)",
             ]
         );
     }
