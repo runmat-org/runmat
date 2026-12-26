@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use runmat_analysis_execution::StructuralTransientRecoveryClosure;
 use runmat_execution::identity::ValueId;
 use runmat_execution::value::{ValueRef, ValueRefKind};
+use runmat_execution::TaskId;
 use runmat_execution_artifact::encryption::{EncryptionPurpose, RunKeyMaterial};
 use runmat_execution_artifact::{
     ArtifactAccess, LogicalObject, ObjectNamespace, ProgramExecutionObject,
@@ -12,12 +13,13 @@ use runmat_execution_artifact::{
     PROGRAM_EXECUTION_OBJECT_CLOSURE_MEDIA_TYPE, PROGRAM_EXECUTION_OBJECT_CLOSURE_VALUE_SCHEMA,
 };
 use runmat_execution_transport_native::control::{
-    ClockDriverHeartbeatRequestV1, ClockObservationReleaseManifestV1, DriverArtifactKind,
-    DriverAuthority, DriverControlPlane,
+    ClockDriverHeartbeatRequestV1, ClockObservationReleaseEntryV1,
+    ClockObservationReleaseManifestV1, DriverArtifactKind, DriverAuthority, DriverControlPlane,
 };
 use tokio::sync::Mutex;
 
 use super::checkpoint::{RemoteDriverCheckpoint, RemoteDriverCheckpointPhase};
+use super::clock_observer::ClosedWave;
 use super::crypto::open_object;
 use super::RemotePoolDriver;
 use crate::{NativeExecutionError, NativeExecutionResult, StructuralTransientRecoveryPublisher};
@@ -38,6 +40,13 @@ struct PublicationState {
     physical_locations: BTreeMap<ValueId, ProgramExecutionObjectLocation>,
     pool_locations: BTreeMap<ValueId, ProgramExecutionObjectLocation>,
     last_checkpoint: Option<(u64, String, String)>,
+}
+
+/// What an acknowledged checkpoint contains of the pool.
+#[derive(Default)]
+struct Committed {
+    event_watermark: u64,
+    closed_clocks: Vec<ClockObservationReleaseEntryV1>,
 }
 
 impl PublicationState {
@@ -198,17 +207,25 @@ impl<'a> RemoteRecoveryPublisher<'a> {
     /// The acknowledged post-end checkpoint is the sole release authority.
     /// A lost manifest ACK leaves the bounded signed records in place; the
     /// replacement driver may retry against the latest durable checkpoint.
-    pub(super) async fn publish_closed_wave(&self) -> NativeExecutionResult<()> {
+    ///
+    /// Waves can end together, and then one call releases the clocks of all of them. A call for
+    /// `tasks` whose clocks another call has released has nothing left to do.
+    pub(super) async fn publish_closed_wave(&self, tasks: &[TaskId]) -> NativeExecutionResult<()> {
         let pool = self
             .pool
             .as_ref()
             .ok_or_else(|| protocol("closed wave has no bound pool"))?;
-        let entries = pool.closed_clock_release_entries()?;
-        if entries.is_empty() {
-            return Err(protocol("closed wave has no signed node clock end"));
-        }
         let mut state = self.state.lock().await;
-        self.commit(&mut state, None, 0).await?;
+        match pool.closed_wave(tasks) {
+            ClosedWave::Released => return Ok(()),
+            ClosedWave::Signed => {}
+            ClosedWave::Open => {
+                return Err(protocol("closed wave has no signed node clock end"));
+            }
+        }
+        // The manifest names exactly the ends in the checkpoint it refers to. A replacement
+        // driver compares the two.
+        let entries = self.commit(&mut state, None, 0).await?.closed_clocks;
         let (sequence, artifact_id, digest) = state
             .last_checkpoint
             .clone()
@@ -250,6 +267,7 @@ impl<'a> RemoteRecoveryPublisher<'a> {
         let mut state = self.state.lock().await;
         self.commit(&mut state, None, required_event_watermark)
             .await
+            .map(|committed| committed.event_watermark)
     }
 
     async fn commit(
@@ -260,7 +278,7 @@ impl<'a> RemoteRecoveryPublisher<'a> {
             Vec<ProgramExecutionObjectLocation>,
         )>,
         required_event_watermark: u64,
-    ) -> NativeExecutionResult<u64> {
+    ) -> NativeExecutionResult<Committed> {
         state.ensure_writable()?;
         let sequence = state
             .sequence
@@ -328,13 +346,14 @@ impl<'a> RemoteRecoveryPublisher<'a> {
                 .map(|location| (location.reference.id, location))
                 .collect();
         }
-        let event_watermark = if let Some(pool) = pool {
-            state.pool_locations = pool.locations;
-            pool.event_watermark
-        } else {
-            0
+        let Some(pool) = pool else {
+            return Ok(Committed::default());
         };
-        Ok(event_watermark)
+        state.pool_locations = pool.locations;
+        Ok(Committed {
+            event_watermark: pool.event_watermark,
+            closed_clocks: pool.closed_clocks,
+        })
     }
 
     #[cfg(test)]

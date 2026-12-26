@@ -111,7 +111,7 @@ impl RemoteObservedWave {
     pub(crate) async fn close(self) -> NativeExecutionResult<Option<u64>> {
         if self.cached_needs_release {
             if !self.pool.completed_tasks_certified(&self.planned_tasks) {
-                let result = self.pool.checkpoint_closed_wave().await;
+                let result = self.pool.checkpoint_closed_wave(&self.planned_tasks).await;
                 if let Err(error) = result {
                     if !self.pool.completed_tasks_certified(&self.planned_tasks) {
                         return Err(error);
@@ -133,7 +133,9 @@ impl RemoteObservedWave {
                 .end_clock_wave(start, &self.observed_tasks)
                 .await?
                 .ok_or_else(|| protocol("remote wave lost its original node observer"))?;
-            self.pool.checkpoint_closed_wave().await?;
+            self.pool
+                .checkpoint_closed_wave(&self.observed_tasks)
+                .await?;
             Ok(Some(wall))
         } else {
             Ok(None)
@@ -141,10 +143,22 @@ impl RemoteObservedWave {
     }
 }
 
+/// The state of the clocks that own the tasks of a wave.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ClosedWave {
+    /// The end of at least one clock is not signed.
+    Open,
+    /// All ends are signed, and at least one clock is not released yet.
+    Signed,
+    /// The server has accepted the release of all clocks.
+    Released,
+}
+
 pub(super) enum ClockCommand {
     Begin(oneshot::Sender<NativeExecutionResult<NodeClockStartV1>>),
     Checkpoint(oneshot::Sender<NativeExecutionResult<()>>),
-    Close(oneshot::Sender<NativeExecutionResult<()>>),
+    /// Release the clocks of the waves that own these tasks.
+    Close(Box<[TaskId]>, oneshot::Sender<NativeExecutionResult<()>>),
     End {
         start: Box<NodeClockStartV1>,
         respond: oneshot::Sender<NativeExecutionResult<NodeClockEndV1>>,
@@ -152,7 +166,7 @@ pub(super) enum ClockCommand {
 }
 
 // A queued command holds its tag and ownership handles, not an inline receipt.
-const _: () = assert!(std::mem::size_of::<ClockCommand>() <= 3 * std::mem::size_of::<usize>());
+const _: () = assert!(std::mem::size_of::<ClockCommand>() <= 4 * std::mem::size_of::<usize>());
 
 pub(super) async fn observe_end(
     control: &dyn DriverControlPlane,

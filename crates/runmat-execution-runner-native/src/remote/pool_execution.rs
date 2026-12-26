@@ -820,9 +820,9 @@ pub(super) async fn execute_with_allocated_workers(
                             };
                             let _ = reply.send(result);
                         }
-                        super::clock_observer::ClockCommand::Close(reply) => {
+                        super::clock_observer::ClockCommand::Close(tasks, reply) => {
                             let result = match periodic_publisher.as_ref() {
-                                Some(publisher) => publisher.publish_closed_wave().await,
+                                Some(publisher) => publisher.publish_closed_wave(&tasks).await,
                                 None => Err(protocol("closed wave requires a recovery publisher")),
                             };
                             let _ = reply.send(result);

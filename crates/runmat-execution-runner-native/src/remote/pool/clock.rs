@@ -9,7 +9,7 @@ use runmat_execution::TaskId;
 use tokio::sync::{mpsc, oneshot};
 
 use super::RemotePoolDriver;
-use crate::remote::clock_observer::{CertifiedWave, ClockCommand, RemoteWaveIdentity};
+use crate::remote::clock_observer::{CertifiedWave, ClockCommand, ClosedWave, RemoteWaveIdentity};
 use crate::{NativeExecutionError, NativeExecutionResult};
 
 impl RemotePoolDriver {
@@ -431,41 +431,46 @@ impl RemotePoolDriver {
         Ok(Some(wall))
     }
 
-    pub(in crate::remote) async fn checkpoint_closed_wave(&self) -> NativeExecutionResult<()> {
+    pub(in crate::remote) async fn checkpoint_closed_wave(
+        &self,
+        tasks: &[TaskId],
+    ) -> NativeExecutionResult<()> {
         let sender = self
             .clock_sender()
             .ok_or_else(|| protocol("remote wave has no clock owner"))?;
         let (reply, received) = oneshot::channel();
         sender
-            .send(ClockCommand::Close(reply))
+            .send(ClockCommand::Close(tasks.into(), reply))
             .await
             .map_err(protocol)?;
         received.await.map_err(protocol)??;
         Ok(())
     }
 
-    pub(in crate::remote) fn closed_clock_release_entries(
-        &self,
-    ) -> NativeExecutionResult<
-        Vec<runmat_execution_transport_native::control::ClockObservationReleaseEntryV1>,
-    > {
-        let starts = self.clock_starts.lock().expect("clock starts poisoned");
-        let ends = self.clock_ends.lock().expect("clock ends poisoned");
-        ends.iter()
-            .map(|(id, end)| {
-                let start = starts
-                    .get(id)
-                    .ok_or_else(|| protocol("closed clock has no original start"))?;
-                end.measured_wall_millis(start).map_err(protocol)?;
-                Ok(
-                    runmat_execution_transport_native::control::ClockObservationReleaseEntryV1 {
-                        observation_id: *id,
-                        start_receipt_digest: start.receipt_digest().map_err(protocol)?,
-                        end_receipt_digest: end.receipt_digest().map_err(protocol)?,
-                    },
-                )
-            })
-            .collect()
+    /// Whether the clocks that own `tasks` have a signed end, and whether they are released.
+    pub(in crate::remote) fn closed_wave(&self, tasks: &[TaskId]) -> ClosedWave {
+        let _clock_state = self.clock_state.lock().expect("clock state poisoned");
+        if tasks.is_empty() {
+            return ClosedWave::Open;
+        }
+        if self.completed_tasks_certified(tasks) {
+            return ClosedWave::Released;
+        }
+        let unsigned: Vec<_> = {
+            let ends = self.clock_ends.lock().expect("clock ends poisoned");
+            let assigned = self
+                .task_clocks
+                .lock()
+                .expect("task clock bindings poisoned");
+            let signed = |task: &TaskId| assigned.get(task).is_some_and(|id| ends.contains_key(id));
+            tasks.iter().copied().filter(|task| !signed(task)).collect()
+        };
+        // A regrouped wave can have tasks of clocks that are released already.
+        if self.completed_tasks_certified(&unsigned) {
+            ClosedWave::Signed
+        } else {
+            ClosedWave::Open
+        }
     }
 
     pub(in crate::remote) fn prune_released_clock_entries(
@@ -567,3 +572,6 @@ impl RemotePoolDriver {
 fn protocol(error: impl std::fmt::Display) -> NativeExecutionError {
     NativeExecutionError::Protocol(error.to_string())
 }
+
+#[cfg(test)]
+mod tests;

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use runmat_execution::identity::ValueId;
+use runmat_execution::security::MAX_CLOCK_OBSERVATIONS_PER_NODE;
 use runmat_execution::value::{ValueRef, ValueRefKind};
 use runmat_execution::Digest;
 use runmat_execution_artifact::cache::{CacheExport, CacheImport, FilesystemObjectStore};
@@ -12,8 +13,8 @@ use runmat_execution_artifact::{
     MAX_PROGRAM_EXECUTION_OBJECT_BYTES,
 };
 use runmat_execution_transport_native::control::{
-    ClockDriverHeartbeatRequestV1, ClockObservationReleaseManifestV1, DriverAuthority,
-    DriverControlPlane, MAX_CLOCK_HEARTBEAT_ITEMS,
+    ClockDriverHeartbeatRequestV1, ClockObservationReleaseEntryV1,
+    ClockObservationReleaseManifestV1, DriverAuthority, DriverControlPlane,
 };
 
 use super::{RemotePoolCheckpoint, RemotePoolDriver, RemotePoolRestoreAuthority};
@@ -26,6 +27,8 @@ pub(super) struct PublishedPoolCheckpoint {
     pub(super) catalog: ProgramExecutionObjectLocation,
     pub(super) locations: BTreeMap<ValueId, ProgramExecutionObjectLocation>,
     pub(super) event_watermark: u64,
+    /// The clocks that this checkpoint contains with a signed end.
+    pub(super) closed_clocks: Vec<ClockObservationReleaseEntryV1>,
     pub(super) checkpointed_attempts: Vec<(
         runmat_execution::identity::WorkerId,
         super::CheckpointedAttempt,
@@ -49,6 +52,7 @@ pub(super) async fn publish(
     let checkpoint = pool.capture_checkpoint(generation)?;
     let event_watermark = checkpoint.scheduler_event_watermark();
     let checkpointed_attempts = checkpoint.checkpointed_attempts()?;
+    let closed_clocks = checkpoint.closed_clock_release_entries()?;
     if event_watermark < required_event_watermark {
         return Err(invalid(
             "remote checkpoint did not include its committed scheduler event",
@@ -111,6 +115,7 @@ pub(super) async fn publish(
         catalog,
         locations,
         event_watermark,
+        closed_clocks,
         checkpointed_attempts,
     })
 }
@@ -146,7 +151,7 @@ impl RestoredPoolCheckpoint {
         if entries.is_empty() {
             return Ok(());
         }
-        if entries.len() > MAX_CLOCK_HEARTBEAT_ITEMS {
+        if entries.len() > MAX_CLOCK_OBSERVATIONS_PER_NODE {
             return Err(invalid(
                 "restored closed clock inventory exceeds one bounded release manifest",
             ));

@@ -762,7 +762,7 @@ async fn restored_waiter_can_attach_before_or_after_authoritative_completion() {
                         original_start = Some(start.clone());
                         reply.send(Ok(start)).unwrap();
                     }
-                    ClockCommand::Checkpoint(reply) | ClockCommand::Close(reply) => {
+                    ClockCommand::Checkpoint(reply) | ClockCommand::Close(_, reply) => {
                         reply.send(Ok(())).unwrap();
                     }
                     ClockCommand::End { start, respond } => {
