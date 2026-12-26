@@ -3,7 +3,9 @@
 mod completeness;
 mod step;
 
-pub(crate) use completeness::{check_step_data, file_name, step_outline, StepEnd, StepOutline};
+pub(crate) use completeness::{
+    check_iges_end, check_step_data, file_name, step_outline, StepEnd, StepOutline,
+};
 pub(crate) use step::{parse_step_summary, StepImportSummary};
 
 /// Marker type for CAD interop pipeline activation.

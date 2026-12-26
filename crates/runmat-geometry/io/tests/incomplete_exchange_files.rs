@@ -1,5 +1,5 @@
 #![cfg(feature = "occt-native")]
-//! STEP files that were cut off. The kernel reads what is left of them, so without a
+//! STEP and IGES files that were cut off. The kernel reads what is left of them, so without a
 //! check a part of the model, or all of it, is missing from the import.
 
 use runmat_geometry_core::GeometryDigest;
@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 const NAMED_FACES: &str = include_str!("fixtures/named-faces.step");
 const ASSEMBLY: &str = include_str!("fixtures/two_box_assembly.step");
 const WIREFRAME: &str = include_str!("fixtures/free_wireframe_part.step");
+const IGES: &[u8] = include_bytes!("fixtures/box_metre_values_mm_label.igs");
 
 const NO_DATA_END: &str = "`part.step` is incomplete: its data section has no end, so parts of the shape may be missing. Export the file again.";
 
@@ -128,5 +129,27 @@ fn step_files_with_only_wires_points_or_products_load() {
         "#1=CARTESIAN_POINT('',(0.,0.,0.));\n#2=GEOMETRIC_SET('',(#1));\n",
     ] {
         import("part.step", step(entities).as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn an_iges_file_without_its_last_line_is_reported() {
+    import("part.igs", IGES).unwrap();
+    let lines: Vec<_> = IGES.split_inclusive(|byte| *byte == b'\n').collect();
+    let last = IGES.len()
+        - lines
+            .iter()
+            .rev()
+            .find(|line| line.len() > 72)
+            .unwrap()
+            .len();
+    // Cuts in the header are the kernel's to report; from the first record on, this check does.
+    for step in 0..50 {
+        let cut = 162 + (last - 162) * step / 49;
+        assert_eq!(
+            import("part.igs", &IGES[..cut]).unwrap_err(),
+            "`part.igs` is incomplete: its last line, the one with `T` in column 73, is missing, so parts of the shape may be missing. Export the file again.",
+            "cut after {cut} bytes"
+        );
     }
 }

@@ -12,8 +12,8 @@ use runmat_geometry_core::{
 
 use crate::{
     cad::{
-        check_step_data, file_name, parse_step_summary, step_outline, StepEnd, StepImportSummary,
-        StepOutline,
+        check_iges_end, check_step_data, file_name, parse_step_summary, step_outline, StepEnd,
+        StepImportSummary, StepOutline,
     },
     occt::{import_cad_topology, OcctCadFormat, OcctCadTopology},
     report::{ImportDiagnostic, ImportDiagnosticSeverity, ImportResult},
@@ -51,7 +51,11 @@ pub(super) fn import_cad(
                 .extend(closing_line_notice(path, outline));
             (Some(summary), Some(outline))
         }
-        OcctCadFormat::Iges | OcctCadFormat::Brep => (None, None),
+        OcctCadFormat::Iges => {
+            check_iges_end(path, bytes)?;
+            (None, None)
+        }
+        OcctCadFormat::Brep => (None, None),
     };
 
     let has_faces = outline.is_some_and(|outline| outline.has_faces);
@@ -108,6 +112,7 @@ pub(super) fn import_cad(
 pub fn check_exchange_file_end(path: &str, bytes: &[u8]) -> Result<(), GeometryImportError> {
     match detect_geometry_format(path, bytes) {
         GeometryFormat::Step => check_step_data(path, bytes),
+        GeometryFormat::Iges => check_iges_end(path, bytes),
         _ => Ok(()),
     }
 }

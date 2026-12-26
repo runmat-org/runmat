@@ -1,4 +1,4 @@
-//! Whether a STEP file reaches its end. A reader takes what is left of a file that was cut
+//! Whether a STEP or IGES file reaches its end. A reader takes what is left of a file that was cut
 //! off, and can return a model with parts missing.
 
 use crate::import::GeometryImportError;
@@ -9,6 +9,17 @@ pub(crate) fn check_step_data(path: &str, bytes: &[u8]) -> Result<(), GeometryIm
         return Ok(());
     }
     Err(incomplete(path, "its data section has no end"))
+}
+
+/// Refuses an IGES file without its terminate line.
+pub(crate) fn check_iges_end(path: &str, bytes: &[u8]) -> Result<(), GeometryImportError> {
+    if !iges_is_cut_off(bytes) {
+        return Ok(());
+    }
+    Err(incomplete(
+        path,
+        "its last line, the one with `T` in column 73, is missing",
+    ))
 }
 
 fn incomplete(path: &str, reason: &str) -> GeometryImportError {
@@ -132,6 +143,31 @@ fn has_both_last_lines(bytes: &[u8]) -> bool {
     })
 }
 
+/// Whether a fixed-format IGES file, whose lines carry their section letter in column 73, has data
+/// but no terminate line (`T`). Other IGES forms are not judged.
+fn iges_is_cut_off(bytes: &[u8]) -> bool {
+    let section = |line: &[u8]| {
+        let line = line.trim_ascii_end();
+        let (letter, number) = (line.get(72)?, line.get(73..)?);
+        if number.is_empty() || number.len() > 7 {
+            return None;
+        }
+        number
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || *byte == b' ')
+            .then(|| letter.to_ascii_uppercase())
+    };
+    let mut fixed_format = false;
+    for line in bytes.split(|byte| matches!(byte, b'\n' | b'\r')) {
+        match section(line) {
+            Some(b'T') => return false,
+            Some(b'S' | b'G' | b'D' | b'P') => fixed_format = true,
+            _ => {}
+        }
+    }
+    fixed_format
+}
+
 fn after(bytes: &[u8], from: usize, end: &[u8]) -> usize {
     find(&bytes[from.min(bytes.len())..], end).map_or(bytes.len(), |at| from + at + end.len())
 }
@@ -234,5 +270,17 @@ mod tests {
     fn a_stray_quote_does_not_make_a_whole_file_incomplete() {
         let stray = FILE.replace("it''s", "it's");
         assert_eq!(step_end(stray.as_bytes()), StepEnd::Complete);
+    }
+
+    #[test]
+    fn a_fixed_format_iges_file_needs_its_terminate_line() {
+        let file = include_bytes!("../../tests/fixtures/box_metre_values_mm_label.igs");
+        assert!(!iges_is_cut_off(file));
+        let terminate = file.len() - 60;
+        assert!(iges_is_cut_off(&file[..terminate - 100]));
+        assert!(!iges_is_cut_off(b"not in fixed format"));
+        // Records without line breaks between them are not judged.
+        let one_line: Vec<u8> = file.iter().copied().filter(|b| *b != b'\n').collect();
+        assert!(!iges_is_cut_off(&one_line));
     }
 }

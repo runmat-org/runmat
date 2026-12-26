@@ -4,7 +4,7 @@ use super::{
     OcctCadTopology, OcctRawAssemblyNode, OcctRawFaceEvaluationSample, OcctRawFaceSemantic,
     OcctRawTopology,
 };
-use crate::cad::{check_step_data, file_name, step_outline, StepEnd};
+use crate::cad::{check_iges_end, check_step_data, file_name, step_outline, StepEnd};
 use crate::exact::{ExactCadImportOptions, ImportedExactCad};
 use crate::import::{
     GeometryImportBudgetPolicy, GeometryImportContext, GeometryImportError, GeometryImportOptions,
@@ -325,7 +325,7 @@ fn check_cad_source(
             ))
         }),
         OcctCadFormat::Step => check_step_data(path, bytes),
-        OcctCadFormat::Iges => Ok(()),
+        OcctCadFormat::Iges => check_iges_end(path, bytes),
     }
 }
 
