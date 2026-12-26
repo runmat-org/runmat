@@ -119,7 +119,7 @@ impl Task {
 
     fn restore_expired(&self, reason: &str) -> String {
         let limit = self.shared.limits.restore_within;
-        let limit = if limit.as_secs() >= 60 && limit.as_secs() % 60 == 0 {
+        let limit = if limit.as_secs() >= 60 && limit.as_secs().is_multiple_of(60) {
             format!("{} minutes", limit.as_secs() / 60)
         } else {
             format!("{} seconds", limit.as_secs_f64())

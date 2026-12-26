@@ -15,12 +15,14 @@ const RUN: &str = "resumable-route";
 const SESSION: [u8; 16] = [41; 16];
 
 type Inbound = Result<WireFrame, String>;
+/// The connection that holds a place, and where its frames go.
+type Place = Option<(u64, mpsc::UnboundedSender<Inbound>)>;
 type Filter = Box<dyn FnMut(usize, &WireFrame) -> usize + Send>;
 
 /// A relay with one place per side. Frames for an absent side are lost.
 #[derive(Default)]
 struct Net {
-    places: Mutex<[Option<(u64, mpsc::UnboundedSender<Inbound>)>; 2]>,
+    places: Mutex<[Place; 2]>,
     ids: AtomicU64,
     refusals: Mutex<[VecDeque<ConnectFailure>; 2]>,
     refuse_all: Mutex<[Option<ConnectFailure>; 2]>,
