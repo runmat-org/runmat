@@ -127,13 +127,6 @@ impl<'a> Held<'a> {
                 GIB,
                 "GiB of memory",
             ),
-            (
-                resources.scratch_bytes,
-                self.scratch_bytes,
-                inventory.scratch_bytes,
-                GIB,
-                "GiB of disk",
-            ),
         ]
         .into_iter()
         .filter(|(asked, held, available, ..)| asked.saturating_add(*held) > *available)
@@ -146,6 +139,19 @@ impl<'a> Held<'a> {
             )
         })
         .collect::<Vec<_>>();
+        let disk = resources.scratch_bytes;
+        if disk.saturating_add(self.scratch_bytes) > inventory.scratch_bytes {
+            let gigabytes = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
+            let mut text = format!(
+                "it needs {} of disk, {} free",
+                gigabytes(disk),
+                gigabytes(inventory.scratch_bytes)
+            );
+            if self.scratch_bytes > 0 {
+                text += &format!(", of which others hold {}", gigabytes(self.scratch_bytes));
+            }
+            missing.push(text);
+        }
         let asked = allocation.accelerator_devices.len();
         let taken = allocation
             .accelerator_devices
@@ -157,12 +163,19 @@ impl<'a> Held<'a> {
                 "it asks for {asked} GPU(s), and others hold {taken} of them"
             ));
         }
-        if !missing.is_empty() {
-            return Err(AgentError::AllocationRejected(missing.join("; ")));
-        }
-        match allocation.state.as_str() {
-            "offered" => validate_offer(allocation, inventory, now_millis),
-            _ => validate_active(allocation, inventory, now_millis),
+        // Disk that is taken now can become free again, unlike cores or memory the node never had.
+        let empty = NodeInventory {
+            scratch_bytes: u64::MAX,
+            ..inventory.clone()
+        };
+        let valid = match allocation.state.as_str() {
+            "offered" => validate_offer(allocation, &empty, now_millis),
+            _ => validate_active(allocation, &empty, now_millis),
+        };
+        match (missing.is_empty(), valid) {
+            (true, valid) => valid,
+            (false, Ok(())) => Err(AgentError::NoRoom(missing.join("; "))),
+            (false, Err(_)) => Err(AgentError::AllocationRejected(missing.join("; "))),
         }
     }
 }

@@ -17,9 +17,17 @@ const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// The lease of an ended driver covers the report of its end.
 const DRIVER_REPORT_LEASE_SECONDS: u64 = 60;
 
+/// Says why an allocation is given back that never started. A server ends a run that machines have
+/// given back several times, except where they had no room. A header, because servers refuse a
+/// request body with a field they do not know.
+const RELEASE_REASON: reqwest::header::HeaderName =
+    reqwest::header::HeaderName::from_static("x-runmat-release-reason");
+
 #[derive(Clone)]
 pub struct HttpNodeControlPlane {
     client: public_api::Client,
+    /// As `client`, and each request says that this node is full.
+    full: public_api::Client,
     base_url: String,
     http: reqwest::Client,
 }
@@ -30,14 +38,23 @@ impl HttpNodeControlPlane {
             .map_err(|error| TransportError::Unavailable(error.to_string()))?
             .as_str()
             .to_owned();
-        Ok(Self {
-            client: public_api::Client::new(&base_url),
-            base_url,
-            // The same bounds as the generated client: the service ends overdue runs between
-            // its requests, so none may wait for an answer without end.
-            http: reqwest::Client::builder()
+        // The same bounds as the generated client: the service ends overdue runs between
+        // its requests, so none may wait for an answer without end.
+        let bounded = || {
+            reqwest::Client::builder()
                 .connect_timeout(REQUEST_TIMEOUT)
                 .timeout(REQUEST_TIMEOUT)
+        };
+        let reason = reqwest::header::HeaderValue::from_static("full");
+        let full = bounded()
+            .default_headers([(RELEASE_REASON, reason)].into_iter().collect())
+            .build()
+            .map_err(|error| TransportError::Unavailable(error.to_string()))?;
+        Ok(Self {
+            client: public_api::Client::new(&base_url),
+            full: public_api::Client::new_with_client(&base_url, full),
+            base_url,
+            http: bounded()
                 .build()
                 .map_err(|error| TransportError::Unavailable(error.to_string()))?,
         })
@@ -461,16 +478,15 @@ impl NodeControlPlane for HttpNodeControlPlane {
         heartbeat: &NodeHeartbeat,
         allocation: &NodeAllocation,
     ) -> TransportResult<()> {
-        self.client
-            .release_allocation(
-                &heartbeat.node_id,
-                &allocation.id,
-                &heartbeat.credential,
-                &transition_body(heartbeat, allocation)?,
-            )
-            .await
-            .map_err(map_allocation_error)?;
-        Ok(())
+        release_with(&self.client, heartbeat, allocation).await
+    }
+
+    async fn release_full(
+        &self,
+        heartbeat: &NodeHeartbeat,
+        allocation: &NodeAllocation,
+    ) -> TransportResult<()> {
+        release_with(&self.full, heartbeat, allocation).await
     }
 
     async fn release_retired_worker(
@@ -534,6 +550,23 @@ impl NodeControlPlane for HttpNodeControlPlane {
             .map_err(map_error)?;
         Ok(())
     }
+}
+
+async fn release_with(
+    client: &public_api::Client,
+    heartbeat: &NodeHeartbeat,
+    allocation: &NodeAllocation,
+) -> TransportResult<()> {
+    client
+        .release_allocation(
+            &heartbeat.node_id,
+            &allocation.id,
+            &heartbeat.credential,
+            &transition_body(heartbeat, allocation)?,
+        )
+        .await
+        .map_err(map_allocation_error)?;
+    Ok(())
 }
 
 fn authority_body(

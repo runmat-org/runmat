@@ -10,6 +10,7 @@ use runmat_execution_transport_native::control::{
     AllocationRole, NodeAllocation, NodeInventory, ResourceRequest,
 };
 use runmat_node_agent::allocation::{fitting, prepare, validate_offer};
+use runmat_node_agent::AgentError;
 
 #[test]
 fn stale_and_inventory_incompatible_offers_fail_before_sandbox_creation() {
@@ -137,6 +138,7 @@ fn concurrent_allocations_cannot_use_two_views_of_one_physical_device() {
         assert_eq!(new.len(), usize::from(running == "none"));
         assert_eq!(refused.len(), 1);
         assert_eq!(refused[0].0.id, allocations[1].id);
+        assert!(matches!(refused[0].1, AgentError::NoRoom(_)));
         let reason = refused[0].1.to_string();
         assert!(reason.contains("1 GPU(s), and others hold 1"), "{reason}");
     }
@@ -170,6 +172,9 @@ fn new_allocations_are_taken_in_order_beside_the_running_ones() {
     let (new, refused) = fitting(&allocations, runs, &inventory, 100);
     let new = new.iter().map(|new| new.id.as_str()).collect::<Vec<_>>();
     assert_eq!(new, ["fits", "fits as well"]);
+    assert!(refused
+        .iter()
+        .all(|(_, reason)| matches!(reason, AgentError::NoRoom(_))));
     let refused = refused
         .iter()
         .map(|(allocation, reason)| (allocation.id.as_str(), reason.to_string()))
@@ -191,6 +196,48 @@ fn new_allocations_are_taken_in_order_beside_the_running_ones() {
     assert!(refused
         .iter()
         .all(|(allocation, _)| allocation.id != "runs"));
+}
+
+/// The text goes to the log of the node agent.
+#[test]
+fn a_node_with_too_little_free_disk_is_full_and_names_the_disk() {
+    let inventory = NodeInventory {
+        memory_bytes: 8 << 30,
+        scratch_bytes: 12_000_000_000,
+        ..inventory()
+    };
+    let sized = |id: &str, disk: u64, memory: u64| {
+        let mut allocation = allocation();
+        allocation.id = id.into();
+        allocation.resources.scratch_bytes = disk;
+        allocation.resources.memory_bytes = memory;
+        allocation
+    };
+    let large = 40_000_000_000;
+    let refusal = |allocations: &[NodeAllocation]| {
+        let runs = |allocation: &NodeAllocation| allocation.id == "runs";
+        let (_, mut refused) = fitting(allocations, runs, &inventory, 100);
+        assert_eq!(refused.len(), 1);
+        refused.remove(0).1
+    };
+
+    let disk = refusal(&[sized("new", large, 1)]);
+    assert!(matches!(disk, AgentError::NoRoom(_)));
+    let text = disk.to_string();
+    assert!(
+        text.ends_with("it needs 40.0 GB of disk, 12.0 GB free"),
+        "{text}"
+    );
+
+    let shared = refusal(&[sized("runs", 5_000_000_000, 1), sized("new", large / 4, 1)]);
+    assert!(matches!(shared, AgentError::NoRoom(_)));
+    let text = shared.to_string();
+    let expected = "it needs 10.0 GB of disk, 12.0 GB free, of which others hold 5.0 GB";
+    assert!(text.contains(expected), "{text}");
+
+    // The memory of this node never suffices.
+    let memory = refusal(&[sized("new", large, 9 << 30)]);
+    assert!(matches!(memory, AgentError::AllocationRejected(_)));
 }
 
 fn inventory() -> NodeInventory {

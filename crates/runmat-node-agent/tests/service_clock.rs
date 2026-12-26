@@ -39,9 +39,13 @@ const CANCELLED: u8 = 200;
 struct Control {
     state: AtomicU8,
     after_launch: u8,
+    /// The memory and the disk of the driver that does not fit beside the running one.
+    more: std::sync::Mutex<(u64, u64)>,
     cancelled: bool,
     wall: Duration,
     released: std::sync::Mutex<Vec<String>>,
+    /// The releases as a server reads them: the allocation, and the reason in the header.
+    release_requests: Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>,
     accepted: std::sync::Mutex<Vec<String>>,
     refuses_evidence: std::sync::atomic::AtomicBool,
     reports: std::sync::Mutex<Vec<(String, String, bool)>>,
@@ -104,7 +108,9 @@ impl NodeControlPlane for Control {
         Ok(match state {
             TOO_MUCH => {
                 let mut more = other("lease-9", AllocationRole::Driver);
-                more.resources.memory_bytes = 1 << 60;
+                let (memory, disk) = *self.more.lock().unwrap();
+                more.resources.memory_bytes = memory;
+                more.resources.scratch_bytes = disk;
                 let mut listed = vec![more, allocation];
                 listed.retain(|allocation| !released.contains(&allocation.id));
                 listed
@@ -230,14 +236,29 @@ impl NodeControlPlane for Control {
         Ok(())
     }
 
-    async fn release(&self, _: &NodeHeartbeat, lease: &NodeAllocation) -> TransportResult<()> {
+    async fn release(
+        &self,
+        heartbeat: &NodeHeartbeat,
+        lease: &NodeAllocation,
+    ) -> TransportResult<()> {
         self.released.lock().unwrap().push(lease.id.clone());
+        let _ = self.server().await.release(heartbeat, lease).await;
+        Ok(())
+    }
+
+    async fn release_full(
+        &self,
+        heartbeat: &NodeHeartbeat,
+        lease: &NodeAllocation,
+    ) -> TransportResult<()> {
+        self.released.lock().unwrap().push(lease.id.clone());
+        let _ = self.server().await.release_full(heartbeat, lease).await;
         Ok(())
     }
 
     async fn release_retired_worker_evidence(
         &self,
-        _: &NodeHeartbeat,
+        heartbeat: &NodeHeartbeat,
         evidence: &runmat_execution::security::WorkerTreeRetirementEvidenceV1,
     ) -> TransportResult<()> {
         let lease = evidence.allocation_lease_id.clone();
@@ -245,12 +266,47 @@ impl NodeControlPlane for Control {
         if self.refuses_evidence.load(Ordering::SeqCst) {
             return Err(TransportError::Refused("409 Conflict".into()));
         }
+        let server = self.server().await;
+        let _ = server
+            .release_retired_worker_evidence(heartbeat, evidence)
+            .await;
         Ok(())
     }
 
     async fn complete_drain(&self, _: &NodeHeartbeat) -> TransportResult<()> {
         Ok(())
     }
+}
+
+impl Control {
+    /// The real requests to a server that notes every release. Its answer does not matter.
+    async fn server(&self) -> HttpNodeControlPlane {
+        use axum::extract::Path;
+        use axum::http::HeaderMap;
+
+        let requests = Arc::clone(&self.release_requests);
+        let note = move |Path((_, lease)): Path<(String, String)>, headers: HeaderMap| async move {
+            let reason = headers.get("x-runmat-release-reason");
+            let reason = reason.map(|reason| reason.to_str().unwrap().to_owned());
+            requests.lock().unwrap().push((lease, reason));
+        };
+        let route = "/v1/execution/nodes/:node/allocations/:lease/release";
+        let routes = axum::Router::new().route(route, axum::routing::post(note));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+        HttpNodeControlPlane::new(format!("http://{address}")).unwrap()
+    }
+
+    /// The releases that a server has read so far, each with the reason in its header.
+    fn release_requests(&self) -> Vec<(String, Option<String>)> {
+        self.release_requests.lock().unwrap().clone()
+    }
+}
+
+/// A release with this reason in the header, or without the header.
+fn request(lease: &str, reason: Option<&str>) -> (String, Option<String>) {
+    (lease.into(), reason.map(Into::into))
 }
 
 fn any_heartbeat() -> NodeHeartbeat {
@@ -366,6 +422,8 @@ fn node_running(
         cancelled: after_launch == CANCELLED,
         wall,
         released: Default::default(),
+        release_requests: Default::default(),
+        more: Default::default(),
         accepted: Default::default(),
         refuses_evidence: Default::default(),
         reports: Default::default(),
@@ -425,20 +483,63 @@ async fn the_clock_ends_a_run_while_the_server_is_unreachable() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_allocation_that_does_not_fit_is_returned_and_the_running_one_stays() {
-    let Node {
-        service,
-        control,
-        directory,
-        ..
-    } = node(TOO_MUCH, Duration::from_secs(600), Duration::from_secs(1));
-    let shutdown = Shutdown::default();
-    let running = tokio::spawn(service.run(shutdown.subscribe()));
-    let processes = launched(directory.path()).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(*control.released.lock().unwrap(), ["lease-9"]);
-    assert!(is_process_alive(processes[0]), "the running one was ended");
-    shutdown.trigger();
-    running.await.unwrap().unwrap();
+    // The whole memory of this machine fits only while nothing else runs, and more never fits.
+    // Disk can become free again.
+    let whole = any_heartbeat().inventory.memory_bytes;
+    let full = Some("full");
+    for (memory, disk, reason) in [
+        (whole, 1024, full),
+        (1 << 60, 1024, None),
+        (1024, 1 << 60, full),
+        (1 << 60, 1 << 60, None),
+    ] {
+        let Node {
+            service,
+            control,
+            directory,
+            ..
+        } = node(TOO_MUCH, Duration::from_secs(600), Duration::from_secs(1));
+        *control.more.lock().unwrap() = (memory, disk);
+        let shutdown = Shutdown::default();
+        let running = tokio::spawn(service.run(shutdown.subscribe()));
+        let processes = launched(directory.path()).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(*control.released.lock().unwrap(), ["lease-9"]);
+        assert_eq!(control.release_requests(), [request("lease-9", reason)]);
+        assert!(is_process_alive(processes[0]), "the running one was ended");
+        shutdown.trigger();
+        running.await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_was_started_is_returned_without_a_reason() {
+    for script in ["exit 0\n", "echo no memory >&2\nexit 2\n"] {
+        let Node {
+            service,
+            control,
+            directory: _directory,
+            ..
+        } = node_running(
+            script,
+            ACTIVE,
+            Duration::from_secs(600),
+            Duration::from_millis(200),
+            None,
+        );
+        let shutdown = Shutdown::default();
+        let running = tokio::spawn(service.run(shutdown.subscribe()));
+        let waiting = Instant::now();
+        while control.release_requests().is_empty() {
+            assert!(waiting.elapsed() < Duration::from_secs(30), "{script}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        shutdown.trigger();
+        running.await.unwrap().unwrap();
+        for sent in control.release_requests() {
+            assert_eq!(sent, request("lease-1", None), "{script}");
+        }
+    }
 }
 
 /// One driver cannot be started, one worker left an unreadable journal, and the running driver
@@ -481,6 +582,8 @@ async fn a_refused_allocation_does_not_keep_the_next_from_starting() {
     // What the node could not start is returned at once. What the server refused is not.
     let released = control.released.lock().unwrap().clone();
     assert_eq!(released, ["lease-0", "unsafe/name"]);
+    let sent = [request("lease-0", None), request("unsafe/name", None)];
+    assert_eq!(control.release_requests(), sent);
     assert!(is_process_alive(processes[0]));
     shutdown.trigger();
     running.await.unwrap().unwrap();
@@ -508,6 +611,8 @@ async fn a_node_takes_what_fits_unless_a_limit_was_set() {
         let released = control.released.lock().unwrap().clone();
         let returned: &[&str] = if limit.is_none() { &[] } else { &["lease-9"] };
         assert_eq!(released, returned, "{limit:?}");
+        let sent = returned.iter().map(|lease| request(lease, Some("full")));
+        assert_eq!(control.release_requests(), sent.collect::<Vec<_>>());
         assert!(is_process_alive(processes[0]));
         shutdown.trigger();
         running.await.unwrap().unwrap();
@@ -579,6 +684,8 @@ async fn a_late_end_of_a_worker_is_sent_until_it_is_accepted_or_refused_for_good
         assert!(!is_process_alive(worker), "the worker goes on");
         let sent = control.released.lock().unwrap().clone();
         assert_eq!(sent, vec!["lease-7"; expected], "refuses: {refuses}");
+        let read = vec![request("lease-7", None); usize::from(!refuses)];
+        assert_eq!(control.release_requests(), read);
         let pending = directory
             .path()
             .join("state/pending-worker-retirements.json");
@@ -688,6 +795,8 @@ async fn an_answer_about_one_allocation_differs_from_a_silent_server() {
         after_launch: ACTIVE,
         wall: Duration::from_secs(1),
         released: Default::default(),
+        release_requests: Default::default(),
+        more: Default::default(),
         accepted: Default::default(),
         refuses_evidence: Default::default(),
         reports: Default::default(),

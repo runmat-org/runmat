@@ -622,7 +622,7 @@ impl NodeAgentService {
             .partition(|allocation| allocation.state == "active");
         allocations.extend(offered);
         for allocation in allocations.split_off(room.min(allocations.len())) {
-            let error = AgentError::AllocationRejected(format!(
+            let error = AgentError::NoRoom(format!(
                 "the settings of this node allow at most {limit} at a time. To take as many as \
                  fit, run `runmat node service install` again, or remove the line \
                  maximumAllocations from the settings file"
@@ -691,7 +691,11 @@ impl NodeAgentService {
         if refused_by_server || active_worker {
             return Ok(());
         }
-        match self.control.release(heartbeat, allocation).await {
+        let released = match reason {
+            AgentError::NoRoom(_) => self.control.release_full(heartbeat, allocation).await,
+            _ => self.control.release(heartbeat, allocation).await,
+        };
+        match released {
             Ok(()) => Ok(()),
             Err(error) => {
                 let error = AgentError::from(error);

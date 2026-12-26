@@ -27,6 +27,9 @@ pub enum AgentError {
     UnsafeCredential(String),
     #[error("allocation was rejected: {0}")]
     AllocationRejected(String),
+    /// It would fit this node without the allocations and files that the node holds already.
+    #[error("allocation was rejected: {0}")]
+    NoRoom(String),
     #[error("the node agent cannot use its own state in {0}: {1}")]
     OwnState(std::path::PathBuf, #[source] Box<AgentError>),
     #[error("agent transport failed: {0}")]

@@ -223,6 +223,14 @@ pub trait NodeControlPlane: Send + Sync {
         heartbeat: &NodeHeartbeat,
         allocation: &NodeAllocation,
     ) -> TransportResult<()>;
+    /// Return an allocation of which nothing was started, only because the node has no room for it.
+    async fn release_full(
+        &self,
+        heartbeat: &NodeHeartbeat,
+        allocation: &NodeAllocation,
+    ) -> TransportResult<()> {
+        self.release(heartbeat, allocation).await
+    }
     /// An ordinary lease release is never proof of process-tree retirement.
     /// Unsupported control planes fail closed rather than degrading to release.
     async fn release_retired_worker(
