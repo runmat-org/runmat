@@ -170,7 +170,7 @@ impl DriverClockParent {
                             "node clock start differs from original driver parent",
                         ));
                     }
-                    let accepted = control
+                    let sent = control
                         .clock_heartbeat(
                             authority,
                             super::driver::lease::LEASE_SECONDS,
@@ -179,8 +179,25 @@ impl DriverClockParent {
                                 ..Default::default()
                             },
                         )
-                        .await
-                        .map_err(protocol)?;
+                        .await;
+                    let accepted = match sent {
+                        Ok(accepted) => accepted,
+                        // The server refuses a start that arrives while it stores the same one
+                        // from the node agent. So ask once whether it has exactly this start.
+                        Err(error) => control
+                            .clock_heartbeat(
+                                authority,
+                                30,
+                                ClockDriverHeartbeatRequestV1 {
+                                    lookup_ids: vec![observation_id],
+                                    ..Default::default()
+                                },
+                            )
+                            .await
+                            .ok()
+                            .filter(|known| known.starts.contains(&start))
+                            .ok_or_else(|| protocol(error))?,
+                    };
                     if !accepted.starts.iter().any(|stored| stored == &start)
                         || accepted.run.cancellation_requested
                         || accepted.run.run_state != "running"
@@ -314,6 +331,12 @@ fn invalid(message: &str) -> NativeExecutionError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use runmat_execution::security::{EndpointIdentitySigner, NodeClockOwnerV1};
+    use runmat_execution_transport_native::control::{
+        ClockDriverHeartbeatResponseV1, DriverArtifactDownload, DriverBootstrap, DriverHeartbeat,
+        DriverRunTransition, StoreDriverArtifact, StoredDriverArtifact,
+    };
+    use runmat_execution_transport_native::{TransportError, TransportResult};
     use std::collections::BTreeMap;
 
     fn variables(org_id: &str, driver_lease_id: &str) -> BTreeMap<&'static str, String> {
@@ -374,6 +397,173 @@ mod tests {
                 configuration_message(read(org_id, lease)),
                 "driver authority has a malformed driver lease id",
             );
+        }
+    }
+
+    /// A server that refuses each start, after it has stored what `stored` makes of it.
+    struct Refuses {
+        stored: Option<fn(&mut NodeClockStartV1)>,
+        signer: EndpointIdentitySigner,
+        starts: std::sync::Mutex<Vec<NodeClockStartV1>>,
+        lookups: std::sync::atomic::AtomicU32,
+    }
+
+    #[async_trait::async_trait]
+    impl DriverControlPlane for Refuses {
+        async fn clock_heartbeat(
+            &self,
+            _: &DriverAuthority,
+            _: u64,
+            request: ClockDriverHeartbeatRequestV1,
+        ) -> TransportResult<ClockDriverHeartbeatResponseV1> {
+            if let [start] = request.start_receipts.as_slice() {
+                if let Some(change) = self.stored {
+                    let mut start = start.clone();
+                    change(&mut start);
+                    self.signer.sign_node_clock_start(&mut start).unwrap();
+                    self.starts.lock().unwrap().push(start);
+                }
+                return Err(TransportError::Unavailable("409 Conflict".into()));
+            }
+            if !request.lookup_ids.is_empty() {
+                self.lookups
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(ClockDriverHeartbeatResponseV1 {
+                run: DriverHeartbeat {
+                    run_state: "running".into(),
+                    cancellation_requested: false,
+                    expires_at_millis: i64::MAX,
+                },
+                reserved_start_ids: request.start_reservations,
+                acked_start_ids: Vec::new(),
+                starts: self.starts.lock().unwrap().clone(),
+                ends: Vec::new(),
+                pending_end_demands: Vec::new(),
+                release_accepted: false,
+                latest_accepted_release_manifest: None,
+            })
+        }
+        async fn bootstrap(&self, _: &DriverAuthority) -> TransportResult<DriverBootstrap> {
+            unreachable!()
+        }
+        async fn heartbeat(&self, _: &DriverAuthority, _: u64) -> TransportResult<DriverHeartbeat> {
+            unreachable!()
+        }
+        async fn record_usage(&self, _: &DriverAuthority, _: u64) -> TransportResult<bool> {
+            unreachable!()
+        }
+        async fn download(&self, _: &DriverArtifactDownload) -> TransportResult<Vec<u8>> {
+            unreachable!()
+        }
+        async fn store_artifact(
+            &self,
+            _: &DriverAuthority,
+            _: StoreDriverArtifact<'_>,
+        ) -> TransportResult<StoredDriverArtifact> {
+            unreachable!()
+        }
+        async fn transition(
+            &self,
+            _: &DriverAuthority,
+            _: DriverRunTransition,
+        ) -> TransportResult<()> {
+            unreachable!()
+        }
+    }
+
+    /// Sign the one request in `requests`, like the node agent.
+    async fn answer(signer: &EndpointIdentitySigner, requests: PathBuf, receipts: PathBuf) {
+        let (name, request) = loop {
+            let mut files = std::fs::read_dir(&requests).unwrap().map(Result::unwrap);
+            match files.find(|file| file.file_name() != ".pending") {
+                Some(file) => {
+                    let bytes = std::fs::read(file.path()).unwrap();
+                    let request: NodeClockStartRequestV1 = serde_json::from_slice(&bytes).unwrap();
+                    break (file.file_name(), request);
+                }
+                None => tokio::time::sleep(Duration::from_millis(5)).await,
+            }
+        };
+        let mut start = NodeClockStartV1 {
+            schema_version: 1,
+            owner: NodeClockOwnerV1 {
+                org_id: crate::remote::test_ids::TEST_ORG_ID.into(),
+                cluster_id: "cluster".into(),
+                node_id: "node".into(),
+                run_id: request.run_id,
+                driver_allocation_lease_id: request.driver_allocation_lease_id,
+                driver_allocation_fence: request.driver_allocation_fence,
+                driver_process_launch_nonce: request.driver_process_launch_nonce,
+                observation_id: request.observation_id,
+                clock_domain_nonce: request.clock_domain_nonce,
+                ticks_per_second: 1_000,
+                identity_public_key: signer.public_key().to_vec(),
+                identity_fingerprint: signer.fingerprint(),
+            },
+            started_monotonic_ticks: 7,
+            signature: Vec::new(),
+        };
+        signer.sign_node_clock_start(&mut start).unwrap();
+        let staged = receipts.join(".pending");
+        std::fs::write(&staged, serde_json::to_vec(&start).unwrap()).unwrap();
+        std::fs::rename(staged, receipts.join(name)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_refused_start_counts_only_if_the_server_has_exactly_this_one() {
+        let secret = [47; 32];
+        let lease = crate::remote::test_ids::test_driver_lease_id(3);
+        let authority = read(crate::remote::test_ids::TEST_ORG_ID, lease.as_str()).unwrap();
+        let cases: [(Option<fn(&mut NodeClockStartV1)>, bool); 4] = [
+            (Some(|_| {}), true),
+            (Some(|start| start.started_monotonic_ticks += 1), false),
+            (Some(|start| start.owner.node_id = "other".into()), false),
+            (None, false),
+        ];
+        for (case, (stored, accepted)) in cases.into_iter().enumerate() {
+            let signer = EndpointIdentitySigner::from_secret(secret).unwrap();
+            let root = tempfile::tempdir().unwrap();
+            let directory = |name: &str| {
+                let path = root.path().join(name);
+                std::fs::create_dir(&path).unwrap();
+                path
+            };
+            let parent = DriverClockParent {
+                allocation_fence: 1,
+                process_launch_nonce: [1; 16],
+                clock_domain_nonce: [2; 16],
+                node_fingerprint: signer.fingerprint(),
+                request_directory: directory("requests"),
+                receipt_directory: directory("receipts"),
+                signal_directory: None,
+            };
+            let server = Refuses {
+                stored,
+                signer: EndpointIdentitySigner::from_secret(secret).unwrap(),
+                starts: Default::default(),
+                lookups: Default::default(),
+            };
+            let (began, ()) = tokio::join!(
+                parent.begin(&authority, &server),
+                answer(
+                    &signer,
+                    parent.request_directory.clone(),
+                    parent.receipt_directory.clone()
+                )
+            );
+            match began {
+                Ok(start) => {
+                    assert!(accepted, "case {case}");
+                    assert_eq!(server.starts.lock().unwrap().as_slice(), [start]);
+                }
+                Err(error) => {
+                    assert!(!accepted, "case {case}: {error}");
+                    assert!(error.to_string().contains("409"), "case {case}: {error}");
+                }
+            }
+            let lookups = server.lookups.load(std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(lookups, 1, "case {case}");
         }
     }
 }
