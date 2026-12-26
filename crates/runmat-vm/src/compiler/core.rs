@@ -678,6 +678,9 @@ impl Compiler {
         blocks.sort_by_key(|block| block.id.0);
 
         let mut block_starts = HashMap::new();
+        let back_edges = crate::compiler::exceptions::for_back_edges(body);
+        let mut resume_starts = HashMap::new();
+        let mut resume_jumps = std::collections::HashSet::new();
         let mut pending_jumps: Vec<(usize, BasicBlockId, bool)> = Vec::new();
         let mut pending_try_entries: Vec<(usize, usize, BasicBlockId, Option<usize>)> = Vec::new();
         let exception_scopes = crate::compiler::exceptions::ExceptionScopes::analyze(body);
@@ -689,7 +692,20 @@ impl Compiler {
                 .catch_scopes
                 .get(&block.id)
                 .and_then(|scopes| scopes.last().copied());
+            let first_jump = pending_jumps.len();
             block_starts.insert(block.id, self.instructions.len());
+            // Break and exception unwinding bypass the exhaustion path. Only
+            // fresh entries reset the cursor. Both paths must still leave any
+            // completed try scopes and run the header's resume bookkeeping.
+            let loop_init = if matches!(block.terminator.kind, MirTerminatorKind::For { .. }) {
+                let flag = self.alloc_temp();
+                self.emit(Instr::LoadConst(0.0));
+                self.emit(Instr::StoreVar(flag));
+                resume_starts.insert(block.id, self.instructions.len());
+                Some(flag)
+            } else {
+                None
+            };
             for scope in exception_scopes.leaving_at(block.id) {
                 self.emit(Instr::LeaveTry(*scope));
             }
@@ -776,17 +792,16 @@ impl Compiler {
                     exit_block,
                     ..
                 } => {
-                    if self.try_compile_mir_stochastic_evolution(
+                    self.try_compile_mir_stochastic_evolution(
                         block.id,
                         *binding,
                         iterable,
                         *body_block,
                         *exit_block,
                         &mut pending_jumps,
-                    )? {
-                        continue;
-                    }
+                    )?;
                     self.compile_mir_for_terminator(
+                        loop_init.expect("for header has an initialization flag"),
                         *binding,
                         iterable,
                         *body_block,
@@ -873,10 +888,20 @@ impl Compiler {
                     pending_jumps.push((resume_pc, *resume, false));
                 }
             }
+            for &(pc, target, _) in &pending_jumps[first_jump..] {
+                if back_edges.contains(&(block.id, target)) {
+                    resume_jumps.insert(pc);
+                }
+            }
         }
 
         for (pc, target, is_conditional) in pending_jumps {
-            let target_pc = *block_starts
+            let starts = if resume_jumps.contains(&pc) {
+                &resume_starts
+            } else {
+                &block_starts
+            };
+            let target_pc = *starts
                 .get(&target)
                 .ok_or_else(|| CompileError::new(format!("missing MIR target block {target:?}")))?;
             if is_conditional {
@@ -949,11 +974,11 @@ impl Compiler {
         body_block: BasicBlockId,
         exit_block: BasicBlockId,
         pending_jumps: &mut Vec<(usize, BasicBlockId, bool)>,
-    ) -> Result<bool, CompileError> {
+    ) -> Result<(), CompileError> {
         let Some(plan) = self.body.as_ref().and_then(|body| {
             stochastic_evolution::detect(body, header_block, binding, body_block, iterable)
         }) else {
-            return Ok(false);
+            return Ok(());
         };
         let iteration_slot = self.mir_local_slot(plan.iteration_binding)?;
         let noise_slot = self.mir_local_slot(plan.noise)?;
@@ -961,13 +986,13 @@ impl Compiler {
         // A selected attempt cannot execute LoadVar before the original For:
         // even a successful load may refresh an alias and clone shape metadata.
         let Some(steps) = self.stochastic_source_operand(&plan.steps)? else {
-            return Ok(false);
+            return Ok(());
         };
         let Some(drift) = self.stochastic_source_operand(&plan.drift)? else {
-            return Ok(false);
+            return Ok(());
         };
         let Some(scale) = self.stochastic_source_operand(&plan.scale)? else {
-            return Ok(false);
+            return Ok(());
         };
         let Some(randn_args) = plan
             .randn_args
@@ -975,7 +1000,7 @@ impl Compiler {
             .map(|arg| self.stochastic_source_operand(arg))
             .collect::<Result<Option<Vec<_>>, _>>()?
         else {
-            return Ok(false);
+            return Ok(());
         };
         let selected = self.emit(Instr::StochasticEvolution {
             iteration_slot,
@@ -1003,8 +1028,7 @@ impl Compiler {
                 fallback_pc,
             },
         );
-        self.compile_mir_for_terminator(binding, iterable, body_block, exit_block, pending_jumps)?;
-        Ok(true)
+        Ok(())
     }
 
     fn stochastic_source_operand(
@@ -1034,6 +1058,7 @@ impl Compiler {
 
     fn compile_mir_for_terminator(
         &mut self,
+        init_flag: usize,
         binding: runmat_mir::MirLocalId,
         iterable: &MirRvalue,
         body_block: BasicBlockId,
@@ -1042,6 +1067,7 @@ impl Compiler {
     ) -> Result<(), CompileError> {
         let MirRvalue::Range { start, step, end } = iterable else {
             return self.compile_mir_for_columns_terminator(
+                init_flag,
                 binding,
                 iterable,
                 body_block,
@@ -1050,7 +1076,6 @@ impl Compiler {
             );
         };
         let binding_slot = self.mir_local_slot(binding)?;
-        let init_flag = self.alloc_temp();
         let entered_flag = self.alloc_temp();
         // Keep the range cursor separate from the source binding: the latter
         // is published only for an iteration that will actually run, and a
@@ -1179,6 +1204,7 @@ impl Compiler {
 
     fn compile_mir_for_columns_terminator(
         &mut self,
+        init_flag: usize,
         binding: runmat_mir::MirLocalId,
         iterable: &MirRvalue,
         body_block: BasicBlockId,
@@ -1186,7 +1212,6 @@ impl Compiler {
         pending_jumps: &mut Vec<(usize, BasicBlockId, bool)>,
     ) -> Result<(), CompileError> {
         let binding_slot = self.mir_local_slot(binding)?;
-        let init_flag = self.alloc_temp();
         let iterable_slot = self.alloc_temp();
         let col_slot = self.alloc_temp();
         let col_count_slot = self.alloc_temp();
