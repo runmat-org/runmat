@@ -36,7 +36,7 @@ A field reference has four parts, `analysis.<step>.field.<location>.<quantity>`:
 | Family | Quantities |
 | --- | --- |
 | Structural | `displacement`, `rotation`, `velocity`, `acceleration`, `strain`, `stress`, `von_mises_stress`, `reaction_force`, `reaction_moment`, `strain_energy` |
-| Beams and shells | `beam_axial_force`, `beam_shear_force`, `beam_bending_moment`, `beam_torsion_moment`, `beam_bending_stress`, `beam_torsion_stress`, `shell_membrane_force`, `shell_bending_moment`, `shell_transverse_shear`, `shell_von_mises` |
+| Beams and shells | `beam_axial_force`, `beam_shear_force`, `beam_bending_moment`, `beam_torsion_moment`, `beam_bending_stress`, `beam_torsion_stress`, `beam_normal_stress`, `shell_membrane_force`, `shell_bending_moment`, `shell_transverse_shear`, `shell_von_mises` |
 | Contact | `contact_gap`, `contact_pressure` |
 | Thermal | `temperature`, `temperature_gradient`, `heat_flux`, `heat_rate`, `thermal_energy_storage_rate_density` |
 | Electric | `electric_potential`, `electric_field`, `electric_displacement`, `electric_energy_density`, `electric_current`, `electric_current_density`, `electric_charge`, `joule_power_density`, `electric_edge_circulation` |
@@ -70,6 +70,39 @@ Output operations are typed: each one accepts certain field locations, quantitie
 | `recover(field, to = <location>, using = <method>)` | Move a field to another location. |
 
 Signatures and examples for every operation are in [operations and output queries](./reference/operations-and-output-queries.md).
+
+## Read the results of a beam
+
+Each line element holds one value per quantity: the larger amount of its two ends, with its sign. Moments and stresses are given in the axes of the member:
+
+- **x** runs along the member toward increasing global x. If the member is normal to global x, it runs toward increasing global y, and if it is normal to both, toward increasing global z. On a curved member that turns back in this direction, the bending moment and stress about y and the shear force along y change sign at the turning point. The other quantities keep their sign.
+- **y** comes from the `orientation` you assign. `global_cartesian` turns y as close to global y as the member allows, and `cartesian` uses its `y_axis`. With a cylindrical or spherical orientation, y points away from the axis or center. A rectangular section has its `width` along y and its `height` along z.
+- **z** completes the right-handed frame.
+
+| Output | Value |
+| --- | --- |
+| `beam_axial_force` | Force along the member, in N. It is negative in tension. |
+| `beam_shear_force` | Shear forces along y and z, in N. Positive if the part further along the member pushes the part before it toward +y or +z. |
+| `beam_torsion_moment` | Moment about x, in N·m. Positive if the part further along the member turns the part before it about +x. |
+| `beam_bending_moment` | Moments about y and z, in N·m. The first is positive if it stretches the +z side, the second if it stretches the +y side. |
+| `beam_bending_stress` | Stress from each of these two moments at the outer distance of the section, in Pa, with the sign of the moment. |
+| `beam_torsion_stress` | Largest shear stress from the torsion moment, in Pa, with its sign. For a `general_beam`, it is torsion moment × `torsion_outer_radius` / torsion constant. That is the largest stress only for round sections, or if the radius was chosen for this section. |
+| `beam_normal_stress` | Largest stress from axial force and bending together, in Pa, whichever side is in tension or compression. It is never negative. |
+
+`beam_normal_stress` is the output for a strength limit. It takes both ends of the element and the outer points of the section: the corners of a rectangle, the outer circle of a round bar or tube. For a `general_beam` it uses the corner of the box given by `outer_fiber_y` and `outer_fiber_z`, so it reads too high if the section doesn't reach that corner. `max` works over a region, which can hold one member or several:
+
+```fea fragment
+output peak = max(analysis.static.field.element.beam_normal_stress, over = geometry.frame.region.left_column)
+```
+
+The value leaves out torsion and shear stress. At joints, holes and load points, the real stress can be higher than a beam calculation shows; use a solid model of the detail there.
+
+A `general_beam` needs both outer distances for its bending and normal stress. If one is 0, the run stores a warning that names the output and the section. The 0 stored for its bending stress isn't a result. An output is left out as follows:
+
+- `beam_normal_stress` as soon as one beam in its range has an outer distance of 0, because the largest value could be there.
+- `beam_bending_stress` only if no usable value is left, which means that both distances are 0 for every beam in it.
+
+A limit on a missing output is undecided. Give the distance, or use the axial force and the bending moment.
 
 ## Sample a field at a point
 
