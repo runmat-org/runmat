@@ -2,6 +2,7 @@
 //! to the judged values. The parts are the 10 mm copper and steel blocks of
 //! `docs/simulation/examples/two-material-conduction.fea`, heated evenly on top, so the solution
 //! depends on the height only and the test solves that line itself with the same time steps.
+//! A second study holds a side of each block, where the heat through the joint is known.
 
 use serde_json::Value;
 use std::fs;
@@ -9,6 +10,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
+const PAIR: &str = "primary = geometry.stack.region.under; secondary = geometry.stack.region.top";
 const BLOCK_M: f64 = 0.01;
 /// Conductivity in W/m/K and heat capacity in J/m^3/K of the example's materials.
 const STEEL: (f64, f64) = (45.0, 7850.0 * 500.0);
@@ -92,17 +94,26 @@ fn line(heating: Heating) -> [Heights; 2] {
     read.try_into().unwrap()
 }
 
-fn project(joint: &str, loads: &str) -> TempDir {
+/// The example's blocks with the given parts of the model and of the study.
+fn project(model: &str, study: &str) -> TempDir {
     let temp = TempDir::new().unwrap();
     let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/simulation/examples");
     let project = temp.path().join("project");
     fs::create_dir_all(project.join("geometry")).unwrap();
     let read = |file: &str| fs::read_to_string(examples.join(file)).unwrap();
-    // The two faces that meet have no name in the example's file.
+    // The two faces that meet and the sides at x = 0 have no name in the example's file.
     let mut step = read("geometry/stacked-blocks.step");
     for (from, to) in [
         ("#353 = ADVANCED_FACE(''", "#353 = ADVANCED_FACE('Under'"),
         ("#709 = ADVANCED_FACE(''", "#709 = ADVANCED_FACE('Top'"),
+        (
+            "#39 = ADVANCED_FACE(''",
+            "#39 = ADVANCED_FACE('Copper side'",
+        ),
+        (
+            "#388 = ADVANCED_FACE(''",
+            "#388 = ADVANCED_FACE('Steel side'",
+        ),
     ] {
         assert_eq!(step.matches(from).count(), 1, "{from}");
         step = step.replace(from, to);
@@ -110,31 +121,6 @@ fn project(joint: &str, loads: &str) -> TempDir {
     fs::write(project.join("geometry/stacked-blocks.step"), step).unwrap();
     let materials = "two-material-conduction.materials.module";
     fs::write(project.join(materials), read(materials)).unwrap();
-    let temperature = "analysis.heat.field.node.temperature";
-    let mut outputs = String::new();
-    for (name, value) in [
-        (
-            "heated",
-            format!("mean({temperature}, over = geometry.stack.region.hot_face)"),
-        ),
-        (
-            "under",
-            format!("min({temperature}, over = geometry.stack.region.copper)"),
-        ),
-        (
-            "top",
-            format!("max({temperature}, over = geometry.stack.region.steel)"),
-        ),
-    ] {
-        outputs += &format!(
-            "    output {name} = {value}
-    output {name}_sampled = sample(output.{name}, over = time, at = [{EARLY_S} s])
-    output {name}_early = max(output.{name}_sampled, over = time)
-    assessment {name}_end {{ value = output.{name}; maximum = 1000 K; evidence = authored_samples }}
-    assessment {name}_early {{ value = output.{name}_early; maximum = 1000 K; evidence = authored_samples }}
-"
-        );
-    }
     fs::write(
         project.join("study.fea"),
         format!(
@@ -149,6 +135,8 @@ geometry stack {{
     region cold_face : face {{ select name "Cold face"; expect exactly_one }}
     region under : face {{ select name "Under"; expect exactly_one }}
     region top : face {{ select name "Top"; expect exactly_one }}
+    region copper_side : face {{ select name "Copper side"; expect exactly_one }}
+    region steel_side : face {{ select name "Steel side"; expect exactly_one }}
 }}
 mesh stack on geometry.stack {{
     tetrahedra {{ order = quadratic; target_size = 5 mm; maximum_deviation = 0.1 mm }}
@@ -157,26 +145,53 @@ model stack {{
     thermal {{ reference_temperature = {COLD_K} K }}
     assign material.copper to geometry.stack.region.copper
     assign material.steel to geometry.stack.region.steel
-    interface joint {{
-        {joint}
-    }}
-    constraint cold {{
-        thermal.temperature {{ target = geometry.stack.region.cold_face; value = {COLD_K} K }}
-    }}
-{loads}
+{model}
 }}
-study warm_up {{
+study heat {{
     geometry = geometry.stack
     mesh = mesh.stack
     model = model.stack
-    analysis heat {{ thermal transient {{ start_time = 0 s; end_time = {END_S} s; time_step = {STEP_S} s }} }}
-    output temperature = {temperature}
-{outputs}}}
+{study}
+}}
 "#
         ),
     )
     .unwrap();
     temp
+}
+
+/// The heating over time, with the temperatures of the three heights judged at both times.
+fn warm_up() -> String {
+    let temperature = "analysis.heat.field.node.temperature";
+    let mut study = format!(
+        "    analysis heat {{ thermal transient {{ start_time = 0 s; end_time = {END_S} s; time_step = {STEP_S} s }} }}
+    output temperature = {temperature}
+"
+    );
+    for (name, value) in [
+        (
+            "heated",
+            format!("mean({temperature}, over = geometry.stack.region.hot_face)"),
+        ),
+        (
+            "under",
+            format!("min({temperature}, over = geometry.stack.region.copper)"),
+        ),
+        (
+            "top",
+            format!("max({temperature}, over = geometry.stack.region.steel)"),
+        ),
+    ] {
+        study += &format!(
+            "    output {name} = {value}
+    output {name}_sampled = sample(output.{name}, over = time, at = [{EARLY_S} s])
+    output {name}_early = max(output.{name}_sampled, over = time)
+    assessment {name}_end {{ value = output.{name}; maximum = 1000 K; evidence = authored_samples }}
+    assessment {name}_early {{ value = output.{name}_early; maximum = 1000 K; evidence = authored_samples }}
+"
+        );
+    }
+    study
 }
 
 fn runmat(temp: &TempDir, args: &[&str]) -> Output {
@@ -231,7 +246,6 @@ fn judged(payload: &Value, id: &str) -> (String, f64) {
 
 #[test]
 fn a_heated_stack_warms_up_through_a_joint_with_a_temperature_jump() {
-    let pair = "primary = geometry.stack.region.under; secondary = geometry.stack.region.top";
     let flux = format!(
         "    load heater {{ thermal.heat_flux {{ target = geometry.stack.region.hot_face; value = {FLUX} W/m^2 }} }}"
     );
@@ -240,17 +254,21 @@ fn a_heated_stack_warms_up_through_a_joint_with_a_temperature_jump() {
     );
     for (joint, loads, air_coefficient) in [
         (
-            format!("conjugate_heat_transfer.conductance {{ {pair}; coefficient = {CONDUCTANCE} W/m^2/K }}"),
+            format!("conjugate_heat_transfer.conductance {{ {PAIR}; coefficient = {CONDUCTANCE} W/m^2/K }}"),
             flux.clone(),
             0.0,
         ),
         (
-            format!("conjugate_heat_transfer.resistance {{ {pair}; resistance = {} m^2*K/W }}", 1.0 / CONDUCTANCE),
+            format!("conjugate_heat_transfer.resistance {{ {PAIR}; resistance = {} m^2*K/W }}", 1.0 / CONDUCTANCE),
             format!("{flux}\n{air}"),
             AIR_COEFFICIENT,
         ),
     ] {
-        let project = project(&joint, &loads);
+        let cold = format!(
+            "    constraint cold {{ thermal.temperature {{ target = geometry.stack.region.cold_face; value = {COLD_K} K }} }}"
+        );
+        let model = format!("    interface joint {{ {joint} }}\n{cold}\n{loads}");
+        let project = project(&model, &warm_up());
         let solved = succeeded(runmat(&project, &["run", "study.fea", "--json"]));
         let payload: Value = serde_json::from_str(solved.trim()).unwrap();
         let heating = Heating {
@@ -343,5 +361,40 @@ fn a_heated_stack_warms_up_through_a_joint_with_a_temperature_jump() {
                 "{joint}: {bound} {drawn} K, not {expected} K"
             );
         }
+    }
+}
+
+/// Both held sides end at the joint, so part of the heat goes from one held edge straight to the
+/// other. The sides give and take all the heat that crosses the joint.
+#[test]
+fn held_sides_that_end_at_a_joint_give_and_take_all_the_heat_through_it() {
+    const HOT_K: f64 = 353.15;
+    const COOL_K: f64 = 313.15;
+    const COEFFICIENT: f64 = 100.0;
+    const SIDE_M: f64 = 0.02;
+    let held = |part: &str, value: f64| {
+        format!("    constraint {part} {{ thermal.temperature {{ target = geometry.stack.region.{part}_side; value = {value} K }} }}\n")
+    };
+    let project = project(
+        &format!(
+            "    interface joint {{ conjugate_heat_transfer.conductance {{ {PAIR}; coefficient = {COEFFICIENT} W/m^2/K }} }}\n{}{}",
+            held("copper", HOT_K),
+            held("steel", COOL_K)
+        ),
+        "    analysis heat { thermal steady { } }\n    output temperature = analysis.heat.field.node.temperature",
+    );
+    let solved = succeeded(runmat(&project, &["run", "study.fea", "--json"]));
+    let payload: Value = serde_json::from_str(solved.trim()).unwrap();
+    // Two fins that exchange heat along their length. Heat enters or leaves a block over a third
+    // of its thickness on average.
+    let across = 1.0 / (1.0 / COEFFICIENT + BLOCK_M / 3.0 * (1.0 / STEEL.0 + 1.0 / COPPER.0));
+    let decay = (across / BLOCK_M * (1.0 / STEEL.0 + 1.0 / COPPER.0)).sqrt();
+    let expected = across * SIDE_M * (HOT_K - COOL_K) * (decay * SIDE_M).tanh() / decay;
+    for way in ["prescribed_heat_entering_w", "prescribed_heat_leaving_w"] {
+        let actual = payload["thermal_energy_balance"][way].as_f64().unwrap();
+        assert!(
+            (actual - expected).abs() <= 0.01 * expected,
+            "{way} is {actual} W, not {expected} W"
+        );
     }
 }
