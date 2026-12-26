@@ -23,8 +23,8 @@ counts for eight existing findings: seven rose and
 
 ## Clippy inventory
 
-`fea-lint-debt-0.7.json` records 179 diagnostic source sites, grouped into 166
-identities, with 265 emissions across the library and library-test targets.
+`fea-lint-debt-0.7.json` records 178 diagnostic source sites, grouped into 165
+identities, with 263 emissions across the library and library-test targets.
 An identity includes the lint, diagnostic message and all primary source-text
 anchors. CI compares both identities and emission counts; line-number shifts
 alone preserve an identity. A changed finding requires review.
@@ -40,8 +40,13 @@ On the 0.7.2 candidate, `solve_policy` in
 `planning/resource/preflight/solve_workspace.rs` gained a ninth parameter
 (`preparation_bytes`, 69f99121ff). Its existing `too_many_arguments` finding
 now reads 9/7 in place of 8/7. The ledger records that one identity with its
-unchanged count of two emissions. Sites, identities and emissions stay at 179,
-166 and 265.
+unchanged count of two emissions. Sites, identities and emissions stayed at
+179, 166 and 265.
+
+On the 0.7.9 candidate, e70bc78723 removed the `redundant_closure` finding in
+`pipeline/thermal/physical.rs`. The ledger drops that identity and its two
+emissions, which leaves 178 sites, 165 identities and 263 emissions. No
+identity was added.
 
 CI retains the separate FEA lint log and checks it against the ledger. The
 expected Clippy failure under `-D warnings` is accepted only when that exact

@@ -86,7 +86,7 @@ fn radiating_plate_under_a_still_coolant_matches_the_surface_balance() {
         };
         for coefficient in [0.0, 7.0] {
             let air = 310.0;
-            let mut c = unheated(transfer.clone());
+            let mut c = unheated(transfer);
             radiate(&mut c, "plate_y_min", EMISSIVITY);
             if coefficient > 0.0 {
                 convect(&mut c, "plate_y_min", coefficient, air);

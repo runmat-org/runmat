@@ -2,7 +2,7 @@
   "schema_version": 1,
   "issue": "RM-1287",
   "toolchain": "1.90.0",
-  "distinct_sites": 179,
+  "distinct_sites": 178,
   "baseline_sha256": "152dc4f633b477b298d30de7361b9961fd68fd1dc1bf3b00ff682f97019c82d3",
   "diagnostics": [
     [
@@ -415,10 +415,6 @@
     ],
     [
       "[\"clippy::ptr_arg\",\"writing `&Vec` instead of `&[_]` involves a new object where a slice will do\",[[\"crates/runmat-analysis/fea/src/execution/thermal_result/identity.rs\",\"identities: &Vec<crate::results::field::RecoveredFieldIdentity>,\"]]]",
-      2
-    ],
-    [
-      "[\"clippy::redundant_closure\",\"redundant closure\",[[\"crates/runmat-analysis/fea/src/pipeline/thermal/physical.rs\",\".map_err(|error| FeaRunError::Solve(error))?;\"]]]",
       2
     ],
     [
