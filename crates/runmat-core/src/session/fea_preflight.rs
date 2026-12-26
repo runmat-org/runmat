@@ -19,7 +19,7 @@ use runmat_meshing_core::{
     estimate_solid_mesh_size, MeshDimension, MeshSizeDriver, MeshSizeEstimate,
     MeshingRequestSettings, SolidMeshCounts,
 };
-use runmat_runtime::analysis::{AnalysisResourceLimit, ResolvedFeaRoot};
+use runmat_runtime::analysis::{AnalysisResourceLimit, FeaRootSelector, ResolvedFeaRoot};
 
 /// The code of a native refusal at check time.
 pub const RESOURCE_LIMIT_CODE: &str = "RM.FEA.RUN_STUDY.RESOURCE_LIMIT";
@@ -104,6 +104,39 @@ impl FeaCheckEstimate {
     }
 }
 
+/// What the check says when a study's solid mesh is estimated above the most elements its run
+/// accepts, or `None`. The estimate can be off, so this is a note and never refuses a study.
+fn element_limit_note(mesh: MeshSizeEstimate, maximum_elements: u64) -> Option<String> {
+    let estimated = mesh.counts.tetrahedra;
+    if estimated <= maximum_elements {
+        return None;
+    }
+    let mut note = format!(
+        "this mesh is estimated at about {} tetrahedra, and a run accepts at most {}. The \
+         estimate was made without meshing.",
+        rounded_count(estimated),
+        rounded_count(maximum_elements)
+    );
+    if mesh.driver == MeshSizeDriver::WallThickness {
+        note.push_str(
+            " For thin walls, a `triangles` mesh with a shell section needs far fewer elements.",
+        );
+    }
+    Some(note)
+}
+
+/// Whole millions from 20 million, tenths of a million from 1 million, and the count below.
+fn rounded_count(count: u64) -> String {
+    let millions = count as f64 / 1.0e6;
+    if millions >= 20.0 {
+        format!("{millions:.0} million")
+    } else if millions >= 1.0 {
+        format!("{} million", (millions * 10.0).round() / 10.0)
+    } else {
+        count.to_string()
+    }
+}
+
 /// Why a simulation group runs in the desktop app.
 pub(super) const GROUP_DESKTOP_REASON: &str = "Run simulation groups in the desktop app.";
 /// Why a study with assessment functions runs in the desktop app.
@@ -171,6 +204,20 @@ pub(super) fn browser_planning_policy() -> runmat_analysis_fea::study::Structura
 }
 
 impl CheckedFeaSessionSource {
+    /// The note of the study `selector` names, or of the only study of the document, when its
+    /// solid mesh is estimated above the most elements a run accepts.
+    pub fn element_limit_note(&self, selector: Option<&FeaRootSelector>) -> Option<String> {
+        let Ok(ResolvedFeaRoot::Study(resolved)) = self.resolve_root(selector) else {
+            return None;
+        };
+        let GeometryDefinitionSource::Imported(imported) = &resolved.geometry.source else {
+            return None;
+        };
+        let settings = &resolved.mesh.settings;
+        let mesh = solid_mesh_size(imported.preview_measure.as_ref()?, settings)?;
+        element_limit_note(mesh, settings.limits.maximum_elements)
+    }
+
     pub fn fea_execution_preflight(&self) -> Result<FeaExecutionPreflight, String> {
         self.fea_execution_preflight_coarsened(1.0)
     }
@@ -295,6 +342,32 @@ mod tests {
             authored_resident_bytes: authored,
             static_solid_operations: None,
         }
+    }
+
+    #[test]
+    fn a_mesh_estimated_above_the_element_limit_is_noted() {
+        let mesh = |tetrahedra, driver| MeshSizeEstimate {
+            counts: SolidMeshCounts {
+                vertices: tetrahedra / 5,
+                tetrahedra,
+                boundary_facets: tetrahedra / 10,
+                order: runmat_meshing_core::ElementOrder::Tet4,
+            },
+            driver,
+        };
+        let limit = 10_000_000;
+        assert_eq!(
+            element_limit_note(mesh(26_310_000, MeshSizeDriver::WallThickness), limit).unwrap(),
+            "this mesh is estimated at about 26 million tetrahedra, and a run accepts at most 10 \
+             million. The estimate was made without meshing. For thin walls, a `triangles` mesh \
+             with a shell section needs far fewer elements."
+        );
+        assert_eq!(
+            element_limit_note(mesh(12_340_000, MeshSizeDriver::TargetSize), limit).unwrap(),
+            "this mesh is estimated at about 12.3 million tetrahedra, and a run accepts at most \
+             10 million. The estimate was made without meshing."
+        );
+        assert!(element_limit_note(mesh(limit, MeshSizeDriver::WallThickness), limit).is_none());
     }
 
     #[test]

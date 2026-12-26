@@ -171,6 +171,10 @@ async fn check_fea_file(
         Ok(None)
     };
     let selection_error = selection.as_ref().err().map(ToString::to_string);
+    let element_limit_note = selection
+        .as_ref()
+        .ok()
+        .and_then(|selected| checked.session_source.element_limit_note(selected.as_ref()));
     let warnings = report.diagnostics.iter().any(|diagnostic| {
         diagnostic.severity == runmat_analysis_language::FeaDiagnosticSeverity::Warning
     });
@@ -196,6 +200,9 @@ async fn check_fea_file(
             json!(selection.as_ref().ok().cloned().flatten()),
         );
         object.insert("selection_error".into(), json!(selection_error));
+        if let Some(note) = &element_limit_note {
+            object.insert("notes".into(), json!([note]));
+        }
         println!("{}", serde_json::to_string(&payload)?);
         return if valid {
             Ok(())
@@ -226,6 +233,9 @@ async fn check_fea_file(
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+    }
+    if let Some(note) = &element_limit_note {
+        println!("{} {note}", styles.label("note:"));
     }
     println!("{}", counts.summary(&path, &styles));
     if !valid {
