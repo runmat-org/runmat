@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -32,7 +33,12 @@ pub struct ServiceCommand {
     pub program: String,
     pub arguments: Vec<String>,
     pub ignore_failure: bool,
+    /// The command succeeds as long as the old service is there, and is repeated until it fails.
+    pub wait_until_gone: bool,
 }
+
+/// Longer than a node agent takes to end its runs and itself.
+const OLD_SERVICE_END: Duration = Duration::from_secs(90);
 
 pub fn service_state_directory() -> AgentResult<PathBuf> {
     #[cfg(target_os = "linux")]
@@ -276,6 +282,10 @@ fn create_state_directory(path: &Path) -> AgentResult<()> {
 
 fn execute_commands(commands: &[ServiceCommand]) -> AgentResult<()> {
     for planned in commands {
+        if planned.wait_until_gone {
+            wait_until_gone(planned, OLD_SERVICE_END)?;
+            continue;
+        }
         let status = Command::new(&planned.program)
             .args(&planned.arguments)
             .status()?;
@@ -289,6 +299,36 @@ fn execute_commands(commands: &[ServiceCommand]) -> AgentResult<()> {
     Ok(())
 }
 
+/// The system answers a stop before the service has ended, and refuses a new service of the same
+/// name until then.
+fn wait_until_gone(planned: &ServiceCommand, limit: Duration) -> AgentResult<()> {
+    let started = Instant::now();
+    while Command::new(&planned.program)
+        .args(&planned.arguments)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?
+        .success()
+    {
+        if started.elapsed() >= limit {
+            return Err(AgentError::Configuration(format!(
+                "the old service has not ended after {} seconds; run the same command again",
+                limit.as_secs()
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn until_gone<const N: usize>(program: &str, arguments: [&str; N]) -> ServiceCommand {
+    ServiceCommand {
+        wait_until_gone: true,
+        ..command(program, arguments, false)
+    }
+}
+
 fn command<const N: usize>(
     program: &str,
     arguments: [&str; N],
@@ -298,6 +338,7 @@ fn command<const N: usize>(
         program: program.into(),
         arguments: arguments.into_iter().map(str::to_string).collect(),
         ignore_failure,
+        wait_until_gone: false,
     }
 }
 
@@ -373,6 +414,7 @@ fn macos_install_plan(config_content: String, agent_executable: &Path) -> AgentR
                 ["bootout", "system/com.runmat.node-agent"],
                 true,
             ),
+            until_gone("launchctl", ["print", "system/com.runmat.node-agent"]),
             command(
                 "launchctl",
                 [
@@ -427,6 +469,7 @@ fn windows_install_plan(
         commands: vec![
             command("sc.exe", ["stop", "RunMatNodeAgent"], true),
             command("sc.exe", ["delete", "RunMatNodeAgent"], true),
+            until_gone("sc.exe", ["query", "RunMatNodeAgent"]),
             ServiceCommand {
                 program: "sc.exe".into(),
                 arguments: vec![
@@ -440,6 +483,7 @@ fn windows_install_plan(
                     "RunMat Execution Node Agent".into(),
                 ],
                 ignore_failure: false,
+                wait_until_gone: false,
             },
             ServiceCommand {
                 program: "icacls.exe".into(),
@@ -451,6 +495,7 @@ fn windows_install_plan(
                     "Administrators:(OI)(CI)F".into(),
                 ],
                 ignore_failure: false,
+                wait_until_gone: false,
             },
             command("sc.exe", ["start", "RunMatNodeAgent"], false),
         ],
@@ -482,6 +527,28 @@ fn path_text(path: &Path) -> AgentResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_service_starts_only_when_the_old_one_has_gone() {
+        let directory = tempfile::tempdir().unwrap();
+        let old = directory.path().join("old");
+        std::fs::write(&old, "").unwrap();
+        let path = old.to_str().unwrap();
+        let start = command("sh", ["-c", "test ! -e \"$0\"", path], false);
+        let commands = [until_gone("test", ["-e", path]), start];
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(700));
+                std::fs::remove_file(&old).unwrap();
+            });
+            execute_commands(&commands).unwrap();
+        });
+
+        std::fs::write(&old, "").unwrap();
+        let error = wait_until_gone(&commands[0], Duration::from_secs(1)).unwrap_err();
+        assert!(error.to_string().contains("run the same command again"));
+    }
 
     #[test]
     fn service_plan_contains_only_validated_absolute_paths() {
@@ -528,6 +595,8 @@ mod tests {
                 ]
             );
         }
+        #[cfg(target_os = "macos")]
+        assert!(plan.commands[1].wait_until_gone);
         #[cfg(target_os = "linux")]
         {
             let last = &plan.commands.last().unwrap().arguments;
@@ -547,7 +616,8 @@ mod tests {
         }
         #[cfg(windows)]
         {
-            let create = &plan.commands[2];
+            assert!(plan.commands[2].wait_until_gone);
+            let create = &plan.commands[3];
             assert_eq!(create.program, "sc.exe");
             assert_eq!(
                 create.arguments,
