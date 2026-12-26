@@ -65,6 +65,15 @@ fn supported_solver_outputs_are_double_host_arrays_with_requested_geometry() {
             ShapeFact::from(vec![Some(4), Some(2)])
         );
         assert!(infer(entry, 0).outputs.is_empty());
+        let events = infer(entry, 5);
+        assert_eq!(events.outputs.len(), 5);
+        for (index, columns) in [(2, 1), (3, 2), (4, 1)] {
+            assert_eq!(
+                events.outputs[index].shape,
+                ShapeFact::from(vec![None, Some(columns)])
+            );
+        }
+        assert!(!infer(entry, 6).diagnostics.is_empty());
     }
 }
 
@@ -123,13 +132,16 @@ fn public_option_spellings_decode_to_closed_identities() {
         OdeOptionField::from_public_name("MaxSteps"),
         Some(OdeOptionField::MaxSteps)
     );
-    assert_eq!(OdeOptionField::from_public_name("Events"), None);
+    assert_eq!(
+        OdeOptionField::from_public_name("Events"),
+        Some(OdeOptionField::Events)
+    );
     assert_eq!(
         OdeOptionField::from_public_name("rEfInE"),
         Some(OdeOptionField::Refine)
     );
     assert!(!OdeOptionField::Refine.is_floating_control());
-    assert_eq!(OdeOptionField::ALL.len(), 6);
+    assert_eq!(OdeOptionField::ALL.len(), 7);
 }
 
 #[test]

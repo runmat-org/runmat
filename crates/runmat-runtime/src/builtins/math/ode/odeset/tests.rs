@@ -87,20 +87,12 @@ fn invalid_grammar_unsupported_options_and_outputs_are_not_silently_accepted() {
     ] {
         assert!(call(args).is_err());
     }
-    for name in [
-        "",
-        "MaxS",
-        "Events",
-        "OutputFcn",
-        "Jacobian",
-        "Mass",
-        "Unknown",
-    ] {
+    for name in ["", "MaxS", "OutputFcn", "Jacobian", "Mass", "Unknown"] {
         let error = call(vec![Value::from(name), Value::Num(1.0)]).unwrap_err();
         assert_eq!(error.identifier(), Some("RunMat:odeset:UnknownOption"));
     }
     let mut unsupported = UnboundedStructValueBuilder::new();
-    unsupported.insert("Events", empty());
+    unsupported.insert("Mass", empty());
     assert!(call(vec![Value::Struct(unsupported.finish())]).is_err());
     let _scope = crate::output_count::push_output_count(Some(2)).unwrap();
     assert!(call(vec![]).is_err());
@@ -155,7 +147,7 @@ fn zero_input_no_output_lists_supported_controls() {
     assert!(text.contains("RelTol:"));
     assert!(text.contains("Refine:"));
     assert!(text.contains("RunMat extension"));
-    assert!(!text.contains("Events:"));
+    assert!(text.contains("Events:"));
 }
 
 #[test]

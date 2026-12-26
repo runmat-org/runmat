@@ -8,16 +8,18 @@ pub enum OdeOptionField {
     MaxStep,
     MaxSteps,
     Refine,
+    Events,
 }
 
 impl OdeOptionField {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::RelTol,
         Self::AbsTol,
         Self::InitialStep,
         Self::MaxStep,
         Self::MaxSteps,
         Self::Refine,
+        Self::Events,
     ];
 
     pub fn from_public_name(name: &str) -> Option<Self> {
@@ -33,6 +35,8 @@ impl OdeOptionField {
             Some(Self::MaxSteps)
         } else if name.eq_ignore_ascii_case("Refine") {
             Some(Self::Refine)
+        } else if name.eq_ignore_ascii_case("Events") {
+            Some(Self::Events)
         } else {
             None
         }
@@ -46,10 +50,11 @@ impl OdeOptionField {
             Self::MaxStep => "MaxStep",
             Self::MaxSteps => "MaxSteps",
             Self::Refine => "Refine",
+            Self::Events => "Events",
         }
     }
 
     pub const fn is_floating_control(self) -> bool {
-        !matches!(self, Self::MaxSteps | Self::Refine)
+        !matches!(self, Self::MaxSteps | Self::Refine | Self::Events)
     }
 }

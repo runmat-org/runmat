@@ -26,18 +26,20 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let states = validate_initial_state(request.arguments.get(2), &mut diagnostics);
     validate_options(request.arguments.get(3), &mut diagnostics);
 
-    let returned_rows = times.filter(|count| *count > 2);
+    // A terminal event can truncate even an explicit time grid.
+    let returned_rows = times.filter(|count| *count > 2 && request.arguments.len() == 3);
     let t = matrix_fact(returned_rows, Some(1));
     let y = matrix_fact(returned_rows, states);
     let requested = request.outputs.requested.known_count();
     let outputs = match requested {
         Some(0) => Vec::new(),
         Some(1) => vec![y],
-        Some(count) => (0..count)
+        Some(count) => (0..count.min(5))
             .map(|index| match index {
                 0 => t.clone(),
                 1 => y.clone(),
-                _ => ValueFact::scalar(double_real()),
+                3 => matrix_fact(None, states),
+                _ => matrix_fact(None, Some(1)),
             })
             .collect(),
         None => vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
@@ -46,7 +48,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     if requested.is_none() {
-        contract.maximum_outputs = None;
+        contract.maximum_outputs = Some(5);
     }
     let mut callback = infer_callback(request);
     contract.effects.0.append(&mut callback.effects.0);
@@ -176,6 +178,22 @@ fn validate_options(value: Option<&ValueFact>, diagnostics: &mut Vec<InferenceDi
         ) && field.shape.element_count() == Some(0)
             && matches!(field.storage, StorageFact::Dense | StorageFact::Unknown)
         {
+            continue;
+        }
+        if option == OdeOptionField::Events {
+            if !matches!(
+                field.kind,
+                ValueKindFact::Callable(_)
+                    | ValueKindFact::String
+                    | ValueKindFact::Character
+                    | ValueKindFact::Unknown
+            ) {
+                diagnostics.push(argument_error(
+                    "RM-CATALOG-ODE-EVENTS",
+                    "Events must be a callable or function name",
+                    3,
+                ));
+            }
             continue;
         }
         let valid = if option.is_floating_control() {

@@ -10,14 +10,7 @@ pub(super) async fn eval_rhs(
     input: &OdeInput,
 ) -> BuiltinResult<Vec<f64>> {
     check_cancellation(name, input.runtime.as_ref())?;
-    let y_arg = if input.scalar_state {
-        Value::Num(y[0])
-    } else {
-        Value::Tensor(
-            Tensor::new(y.to_vec(), input.y_shape.clone())
-                .map_err(|e| ode_error(name, format!("{name}: {e}")))?,
-        )
-    };
+    let y_arg = state_argument(name, input, y)?;
     let value = super::super::callback::derivative(function, t, y_arg).await?;
     check_cancellation(name, input.runtime.as_ref())?;
     if crate::builtins::common::validation::value_contains_native_integer_class(&value) {
@@ -70,4 +63,16 @@ pub(super) async fn eval_rhs(
         ));
     }
     Ok(rhs)
+}
+
+pub(super) fn state_argument(name: &str, input: &OdeInput, y: &[f64]) -> BuiltinResult<Value> {
+    let y_arg = if input.scalar_state {
+        Value::Num(y[0])
+    } else {
+        Value::Tensor(
+            Tensor::new(y.to_vec(), input.y_shape.clone())
+                .map_err(|e| ode_error(name, format!("{name}: {e}")))?,
+        )
+    };
+    Ok(y_arg)
 }

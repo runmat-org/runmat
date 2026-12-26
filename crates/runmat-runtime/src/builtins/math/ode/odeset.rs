@@ -138,7 +138,7 @@ async fn odeset_builtin(
     if args.is_empty() && crate::output_count::current_output_count() == Some(0) {
         crate::console::record_console_line(
             crate::console::ConsoleStream::Stdout,
-            "RelTol: positive scalar {1e-3}\nAbsTol: positive scalar {1e-6}\nInitialStep: positive scalar {automatic}\nMaxStep: positive scalar {automatic}\nRefine: positive integer {ode45: 4; ode23/ode15s: 1}\nMaxSteps: positive integer {100000} (RunMat extension)"
+            "RelTol: positive scalar {1e-3}\nAbsTol: positive scalar {1e-6}\nInitialStep: positive scalar {automatic}\nMaxStep: positive scalar {automatic}\nRefine: positive integer {ode45: 4; ode23/ode15s: 1}\nEvents: event function handle {[]}\nMaxSteps: positive integer {100000} (RunMat extension)"
         )?;
     }
     // args retains the original roots until final, separately admitted

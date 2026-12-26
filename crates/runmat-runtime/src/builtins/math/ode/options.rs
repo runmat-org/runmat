@@ -20,6 +20,7 @@ pub(super) struct OdeOptionValues {
     max_step: Option<Value>,
     max_steps: Option<Value>,
     refine: Option<Value>,
+    events: Option<Value>,
 }
 
 impl OdeOptionValues {
@@ -31,10 +32,11 @@ impl OdeOptionValues {
             OdeOptionField::MaxStep => &mut self.max_step,
             OdeOptionField::MaxSteps => &mut self.max_steps,
             OdeOptionField::Refine => &mut self.refine,
+            OdeOptionField::Events => &mut self.events,
         }
     }
 
-    fn iter(&self) -> impl Iterator<Item = (OdeOptionField, &Value)> {
+    fn numeric_fields(&self) -> impl Iterator<Item = (OdeOptionField, &Value)> {
         [
             (OdeOptionField::RelTol, self.rel_tol.as_ref()),
             (OdeOptionField::AbsTol, self.abs_tol.as_ref()),
@@ -59,6 +61,7 @@ impl OdeOptionValues {
             max_step: gather(self.max_step).await?,
             max_steps: gather(self.max_steps).await?,
             refine: gather(self.refine).await?,
+            events: self.events.filter(|v| !is_default_option(v)),
         })
     }
 }
@@ -111,7 +114,7 @@ pub(super) async fn admit(
 ) -> BuiltinResult<OdeOptions> {
     // Check every host-visible field and compatibility gate before the first
     // resident read. Unknown and shadowed fields are not solver operands.
-    for (_, value) in selected.iter() {
+    for (_, value) in selected.numeric_fields() {
         if crate::builtins::common::validation::value_contains_explicit_gpu(value) {
             crate::compatibility::ensure_builtin_extension_enabled(
                 extensions.resident_input,
@@ -125,13 +128,13 @@ pub(super) async fn admit(
             )?;
         }
     }
-    for (field, value) in selected.iter() {
+    for (field, value) in selected.numeric_fields() {
         validate_host_class(name, field, value)?;
         if !matches!(value, Value::GpuTensor(_)) {
             validate_host_semantics(name, field, value)?;
         }
     }
-    for (field, value) in selected.iter() {
+    for (field, value) in selected.numeric_fields() {
         if field.is_floating_control()
             && crate::builtins::common::validation::value_contains_native_integer_class(value)
             && !crate::builtins::common::validation::native_integer_value_is_exact_f64_async(value)
@@ -234,6 +237,7 @@ fn decode(name: &str, fields: OdeOptionValues) -> BuiltinResult<OdeOptions> {
         max_step,
         max_steps,
         refine,
+        events: fields.events,
     })
 }
 

@@ -14,8 +14,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "With no inputs and one output, returns the supported fields with empty values. With no inputs and no outputs, lists the supported options and defaults.",
         ]},
         BuiltinDocumentationSection { heading: "Options and limits", paragraphs: &[
-            "Supports RelTol, AbsTol, InitialStep, MaxStep, and Refine. MaxSteps is a separately gated RunMat resource-control extension. Values are retained without numeric conversion; the selected solver validates their class, shape, bounds, and method-specific support.",
-            "The constructor does not add solver capabilities. Unsupported names, including Events, OutputFcn, Jacobian, and Mass, raise an error instead of being stored and ignored. This is not the complete MATLAB ODE/PDE options surface.",
+            "Supports RelTol, AbsTol, InitialStep, MaxStep, Refine, and Events. MaxSteps is a separately gated RunMat resource-control extension. Values are retained without numeric conversion; the selected solver validates their class, shape, bounds, and method-specific support.",
+            "The constructor does not add solver capabilities. Unsupported names, including OutputFcn, Jacobian, and Mass, raise an error instead of being stored and ignored. This is not the complete MATLAB ODE/PDE options surface.",
             "ODE solvers accept scalar AbsTol; vector AbsTol is unsupported. The one-output ode45, ode23, and ode15s forms return the y trajectory, not a solution structure.",
             "Native integer payloads and explicit gpuArray payloads are separately gated RunMat extensions. No option payload is gathered by this constructor; solver admission owns resident execution policy.",
         ]},

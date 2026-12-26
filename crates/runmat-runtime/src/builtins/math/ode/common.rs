@@ -38,7 +38,7 @@ impl OdeMethod {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct OdeOptions {
     pub rel_tol: f64,
     pub abs_tol: f64,
@@ -46,6 +46,7 @@ pub(crate) struct OdeOptions {
     pub max_step: Option<f64>,
     pub max_steps: usize,
     pub refine: Option<usize>,
+    pub events: Option<Value>,
 }
 
 #[derive(Clone)]
@@ -61,6 +62,13 @@ pub(crate) struct OdeInput {
 pub(crate) struct OdeResult {
     pub t: Vec<f64>,
     pub y_rows: Vec<Vec<f64>>,
+    pub events: EventHistory,
+}
+#[derive(Default)]
+pub(crate) struct EventHistory {
+    pub times: Vec<f64>,
+    pub rows: Vec<Vec<f64>>,
+    pub indices: Vec<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -351,10 +359,30 @@ pub(crate) fn build_ode_output(name: &str, result: OdeResult) -> BuiltinResult<V
         if out_count == 1 {
             return Ok(Value::output_list(vec![y]));
         }
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![t, y],
-        ));
+        let mut outputs = vec![t, y];
+        let column = |data: Vec<f64>| {
+            let n = data.len();
+            Tensor::new(data, vec![n, 1])
+                .map(Value::Tensor)
+                .map_err(|e| ode_error(name, format!("{name}: {e}")))
+        };
+        if out_count >= 3 {
+            outputs.push(column(result.events.times)?);
+        }
+        if out_count >= 4 {
+            let states = if result.events.rows.is_empty() {
+                Tensor::new(Vec::new(), vec![0, result.y_rows[0].len()])
+                    .map(Value::Tensor)
+                    .map_err(|e| ode_error(name, format!("{name}: {e}")))?
+            } else {
+                rows_to_matrix_value(name, &result.events.rows)?
+            };
+            outputs.push(states);
+        }
+        if out_count >= 5 {
+            outputs.push(column(result.events.indices)?);
+        }
+        return Ok(Value::output_list(outputs));
     }
     Ok(y)
 }

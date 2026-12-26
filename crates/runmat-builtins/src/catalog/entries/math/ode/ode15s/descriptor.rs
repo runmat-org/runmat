@@ -8,7 +8,7 @@ const ODE15S_OUTPUT_Y: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     description: "Solution states evaluated over tspan.",
 }];
 
-const ODE15S_OUTPUT_TY: [BuiltinParamDescriptor; 2] = [
+const ODE15S_OUTPUT_TY: [BuiltinParamDescriptor; 5] = [
     BuiltinParamDescriptor {
         name: "t",
         ty: BuiltinParamType::NumericArray,
@@ -22,6 +22,27 @@ const ODE15S_OUTPUT_TY: [BuiltinParamDescriptor; 2] = [
         arity: BuiltinParamArity::Required,
         default: None,
         description: "Solution states at each returned time point.",
+    },
+    BuiltinParamDescriptor {
+        name: "te",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Event times in integration order.",
+    },
+    BuiltinParamDescriptor {
+        name: "ye",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Solution state at each event.",
+    },
+    BuiltinParamDescriptor {
+        name: "ie",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "One-based event indices.",
     },
 ];
 
@@ -92,12 +113,12 @@ const ODE15S_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
         outputs: &ODE15S_OUTPUT_Y,
     },
     BuiltinSignatureDescriptor {
-        label: "[t, y] = ode15s(odefun, tspan, y0)",
+        label: "[t, y, te, ye, ie] = ode15s(odefun, tspan, y0)",
         inputs: &ODE15S_INPUTS_CORE,
         outputs: &ODE15S_OUTPUT_TY,
     },
     BuiltinSignatureDescriptor {
-        label: "[t, y] = ode15s(odefun, tspan, y0, options)",
+        label: "[t, y, te, ye, ie] = ode15s(odefun, tspan, y0, options)",
         inputs: &ODE15S_INPUTS_WITH_OPTIONS,
         outputs: &ODE15S_OUTPUT_TY,
     },

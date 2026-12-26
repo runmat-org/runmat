@@ -16,7 +16,7 @@ fn with_rhs(
     let runtime = crate::user_functions::test_support::exact_fixture_runtime();
     let _fixtures = crate::user_functions::test_support::install_exact_named_forwarders(
         &runtime,
-        &[("refine_rhs", 975)],
+        &[("refine_rhs", 975), ("refine_events", 976)],
     )
     .unwrap();
     let _entry = runtime.enter();
@@ -24,6 +24,25 @@ fn with_rhs(
     let observed = calls.clone();
     let _invoker = crate::user_functions::install_semantic_function_invoker(Some(Arc::new(
         move |function, args, requested| {
+            if function == 976 {
+                assert_eq!(requested, 3);
+                let Value::Num(t) = &args[0] else {
+                    panic!("scalar time expected")
+                };
+                let vector = |a, b| {
+                    Value::Tensor(runmat_value::Tensor::new(vec![a, b], vec![2, 1]).unwrap())
+                };
+                let result = runmat_value::ValueSequence::comma_separated(vec![
+                    vector(*t - 0.625, *t - 0.375),
+                    vector(1.0, 0.0),
+                    vector(0.0, 1.0),
+                ])
+                .unwrap();
+                return Box::pin(async move {
+                    crate::execution::RootedValueSequence::new(result)
+                        .map_err(|error| error.into_runtime_error())
+                });
+            }
             assert_eq!(function, 975);
             assert_eq!(requested, 1);
             observed.fetch_add(1, Ordering::SeqCst);
@@ -68,6 +87,7 @@ fn options(refine: Option<usize>) -> OdeOptions {
         max_step: Some(0.3),
         max_steps: 1000,
         refine,
+        events: None,
     }
 }
 
@@ -295,4 +315,34 @@ fn cancelled_dense_work_retains_the_original_context_and_typed_control_source() 
             .downcast_ref::<crate::execution::ExecutionServiceError>(),
         Some(crate::execution::ExecutionServiceError::Cancelled)
     ));
+}
+
+#[test]
+fn event_order_and_terminal_state_follow_integration_direction() {
+    with_rhs(Rhs::Quartic, |runtime, rhs, _| {
+        let mut opts = options(Some(4));
+        opts.events = Some(Value::FunctionHandle("refine_events".into()));
+        for times in [&[0.0, 1.0][..], &[0.0, 0.25, 0.5, 1.0], &[1.0, 0.75, 0.0]] {
+            let initial = times[0];
+            let result = block_on(solve_ode(
+                "ode45",
+                OdeMethod::Ode45,
+                rhs,
+                &input(runtime, times, initial),
+                &opts,
+            ))
+            .unwrap();
+            let expected = if initial == 0.0 {
+                vec![2.0, 1.0]
+            } else {
+                vec![1.0]
+            };
+            assert_eq!(result.events.indices, expected);
+            assert!((result.t.last().unwrap() - 0.625).abs() < 1e-12);
+            assert!((result.y_rows.last().unwrap()[0] - 0.625_f64.powi(4)).abs() < 1e-11);
+            for (&time, row) in result.events.times.iter().zip(&result.events.rows) {
+                assert!((row[0] - time.powi(4)).abs() < 1e-11);
+            }
+        }
+    });
 }

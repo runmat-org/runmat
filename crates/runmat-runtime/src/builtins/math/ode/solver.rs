@@ -1,5 +1,6 @@
 mod math;
 mod dense;
+mod events;
 mod rhs;
 mod runge_kutta;
 mod stiff;
@@ -51,6 +52,17 @@ pub(crate) async fn solve_ode(
 
     let mut t = start;
     let mut y = input.y0.clone();
+    if crate::output_count::current_output_count().is_some_and(|n| n > 5) {
+        return Err(ode_error(
+            name,
+            format!("{name}: too many output arguments"),
+        ));
+    }
+    let mut events = super::common::EventHistory::default();
+    let mut detector = match &options.events {
+        Some(callback) => Some(events::Detector::start(name, input, callback).await?),
+        None => None,
+    };
     let mut history_t = vec![t];
     let mut history_y = vec![y.clone()];
     let mut steps = 0usize;
@@ -92,6 +104,14 @@ pub(crate) async fn solve_ode(
 
             let step = attempt_step(name, method, function, t, &y, h, input, options).await?;
             if step.accepted {
+                let stop = match &mut detector {
+                    Some(detector) => {
+                        detector
+                            .advance(t, next_t, &y, &step, steps == 0, &mut events)
+                            .await?
+                    }
+                    None => None,
+                };
                 reserve_rows(name, input, &mut history_t, &mut history_y, refine)?;
                 if refine > 1 {
                     let interpolant = step
@@ -102,6 +122,12 @@ pub(crate) async fn solve_ode(
                         check_cancellation(name, input.runtime.as_ref())?;
                         let theta = sample as f64 / refine as f64;
                         let sample_t = t + h * theta;
+                        if stop
+                            .as_ref()
+                            .is_some_and(|(time, _)| (*time - sample_t) * direction <= 0.0)
+                        {
+                            break;
+                        }
                         let previous_t =
                             *history_t.last().expect("history contains the initial time");
                         if (sample_t - previous_t) * direction <= 0.0
@@ -123,6 +149,11 @@ pub(crate) async fn solve_ode(
                             })?;
                         }
                     }
+                }
+                if let Some((time, row)) = stop {
+                    history_t.push(time);
+                    history_y.push(row);
+                    break;
                 }
                 t = next_t;
                 y = step.y_next;
@@ -153,7 +184,7 @@ pub(crate) async fn solve_ode(
             }
         }
     } else {
-        for &target_t in input.tspan.iter().skip(1) {
+        'targets: for &target_t in input.tspan.iter().skip(1) {
             while remaining_distance(t, target_t, direction) > 0.0 {
                 check_cancellation(name, input.runtime.as_ref())?;
                 if steps >= options.max_steps {
@@ -175,7 +206,18 @@ pub(crate) async fn solve_ode(
 
                 let step = attempt_step(name, method, function, t, &y, h, input, options).await?;
                 if step.accepted {
-                    t = if h.abs() == max_h { target_t } else { t + h };
+                    let next_t = if h.abs() == max_h { target_t } else { t + h };
+                    if let Some(detector) = &mut detector {
+                        if let Some((time, row)) = detector
+                            .advance(t, next_t, &y, &step, steps == 0, &mut events)
+                            .await?
+                        {
+                            history_t.push(time);
+                            history_y.push(row);
+                            break 'targets;
+                        }
+                    }
+                    t = next_t;
                     y = step.y_next;
                     steps += 1;
                     h = scaled_next_step(
@@ -210,6 +252,7 @@ pub(crate) async fn solve_ode(
     Ok(OdeResult {
         t: history_t,
         y_rows: history_y,
+        events,
     })
 }
 
@@ -230,8 +273,8 @@ async fn attempt_step(
     input: &OdeInput,
     options: &OdeOptions,
 ) -> BuiltinResult<StepAttempt> {
-    let dense =
-        input.tspan.len() == 2 && options.refine.unwrap_or_else(|| method.default_refine()) > 1;
+    let dense = options.events.is_some()
+        || input.tspan.len() == 2 && options.refine.unwrap_or_else(|| method.default_refine()) > 1;
     let step = match method {
         OdeMethod::Ode45 => step_ode45(name, function, t, y, h, input, dense).await?,
         OdeMethod::Ode23 => step_ode23(name, function, t, y, h, input, dense).await?,
