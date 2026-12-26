@@ -159,6 +159,11 @@ fn dropout_has_all_constructor_forms_and_exact_port_shapes() {
         }
     }
     assert_eq!(DROPOUT_DESCRIPTOR.signatures.len(), 4);
+    let repeated = infer(&DROPOUT_CATALOG_ENTRY, vec![character(); 4], vec![]);
+    assert!(repeated
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "RM-DL-LAYER-ARITY"));
 }
 
 #[test]

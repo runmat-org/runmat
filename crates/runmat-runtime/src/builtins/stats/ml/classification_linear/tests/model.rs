@@ -3,19 +3,25 @@ use super::*;
 #[tokio::test]
 async fn fitclinear_logistic_returns_fitinfo_and_probability_scores() {
     let _guard = crate::output_count::push_output_count(Some(2)).expect("output-count scope");
-    let value = fitclinear_builtin(
-        None,
-        tensor(vec![0.0, 1.0, 2.0, 3.0], vec![4, 1]),
-        crate::builtins::common::test_support::builtin_arguments(vec![
-            tensor(vec![0.0, 0.0, 1.0, 1.0], vec![4, 1]),
-            Value::String("Learner".into()),
-            Value::String("logistic".into()),
-            Value::String("Lambda".into()),
-            Value::Num(0.0),
-        ]),
-    )
-    .await
-    .unwrap();
+    let fit = || {
+        fitclinear_builtin(
+            None,
+            tensor(vec![0.0, 1.0, 2.0, 3.0], vec![4, 1]),
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                tensor(vec![0.0, 0.0, 1.0, 1.0], vec![4, 1]),
+                Value::String("Learner".into()),
+                Value::String("logistic".into()),
+                Value::String("Lambda".into()),
+                Value::Num(0.0),
+            ]),
+        )
+    };
+    {
+        let _extra = crate::output_count::push_output_count(Some(3)).expect("output-count scope");
+        let err = fit().await.expect_err("extra output must not be padded");
+        assert!(err.message().contains("Hyperparameter optimization"));
+    }
+    let value = fit().await.unwrap();
     let (object, info) = match value {
         Value::OutputList(outputs) => {
             let mut outputs = outputs

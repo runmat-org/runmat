@@ -88,21 +88,22 @@ fn known_matrix_fit_returns_model_and_fit_info() {
 }
 
 #[test]
-fn unknown_data_and_variadic_output_padding_remain_sound() {
-    let call = request(
+fn unknown_data_still_has_a_bounded_output_count() {
+    let mut call = request(
         vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
         vec![LiteralValue::Unknown],
-        3,
+        2,
     );
     let result = inference::infer(&call, &FITCLINEAR_CATALOG_ENTRY);
     assert!(result.diagnostics.is_empty());
     assert!(matches!(result.outputs[0].kind, ValueKindFact::Object(_)));
     assert!(matches!(result.outputs[1].kind, ValueKindFact::Struct(_)));
-    assert_eq!(
-        result.outputs[2].numeric().unwrap().class,
-        NumericClass::Double
-    );
-    assert_eq!(result.outputs[2].shape, ShapeFact::Scalar);
+    call.outputs = OutputSelection::new(RequestedOutputCount::Exactly(3));
+    let result = inference::infer(&call, &FITCLINEAR_CATALOG_ENTRY);
+    assert!(result
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "RM-TYPE-CALL-ARITY"));
 }
 
 #[test]

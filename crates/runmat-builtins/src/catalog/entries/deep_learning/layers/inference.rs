@@ -176,6 +176,20 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
             }
         }
     }
+    // Input and dropout accept only Name. Even dynamic keys cannot
+    // supply a second distinct option on either constructor.
+    if matches!(kind, LayerKind::Input | LayerKind::Dropout)
+        && !entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
+        && request.arguments.len() >= required
+    {
+        diagnostics.push(argument_error(
+            "RM-DL-LAYER-ARITY",
+            "this layer accepts only one Name option",
+            request.arguments.len().saturating_sub(1),
+        ));
+    }
     if let Some(start) = options_start {
         if request.arguments.len() >= start
             && super::contract::layer_option_offsets(request.arguments.len() - start).is_none()

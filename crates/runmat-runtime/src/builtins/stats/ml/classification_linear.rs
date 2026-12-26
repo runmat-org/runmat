@@ -276,6 +276,10 @@ pub(crate) async fn fitclinear_builtin(
     first: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    let outputs = crate::output_count::current_output_count();
+    if outputs.is_some_and(|count| count > 2) {
+        return Err(fitclinear_invalid("fitclinear supports the model and FitInfo outputs. Hyperparameter optimization results are unavailable."));
+    }
     let inspection = HeaderInspection::inspect(&first, rest.view())?;
     ensure_fitclinear_extensions(&first, rest.view(), &inspection)?;
     preflight_matrix_rank(&first)?;
@@ -287,13 +291,13 @@ pub(crate) async fn fitclinear_builtin(
     let rest = gather_all(rest, &arguments, runtime.as_ref()).await?;
     let spec = build_fit_spec(first, rest.view(), arguments)?;
     let result = fit_models(runtime.as_ref(), &spec)?;
-    match crate::output_count::current_output_count() {
+    match outputs {
         Some(0) => Ok(Value::output_list(Vec::new())),
         Some(1) => Ok(Value::output_list(vec![Value::Object(result.object)])),
-        Some(out_count) => Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![Value::Object(result.object), result.fit_info],
-        )),
+        Some(_) => Ok(Value::output_list(vec![
+            Value::Object(result.object),
+            result.fit_info,
+        ])),
         None => Ok(Value::Object(result.object)),
     }
 }

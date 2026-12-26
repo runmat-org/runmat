@@ -18,26 +18,24 @@ const FOLDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Local TensorFlow 2 SavedModel folder containing saved_model.pb.",
 };
-const TARGET: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "TargetNetwork",
-    ty: BuiltinParamType::StringScalar,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Use dlnetwork for the serving model without a loss layer.",
+const OPTION_NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "name",
+    description:
+        "Option name. Supply TargetNetwork for dlnetwork or OutputLayerType for a legacy network.",
+    ..FOLDER
 };
-const OUTPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "OutputLayerType",
-    ty: BuiltinParamType::StringScalar,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Use classification or regression for the legacy DAGNetwork.",
+const OPTION_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "value",
+    ty: BuiltinParamType::Any,
+    description: "Value for the named option.",
+    ..FOLDER
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name,Value",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Additional Classes, ImageInputSize, Namespace, and Verbose settings.",
+    description: "Additional pairs for TargetNetwork, OutputLayerType, Classes, ImageInputSize, Namespace and Verbose.",
 };
 const NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "net",
@@ -48,19 +46,11 @@ const NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 
 pub const IMPORT_TENSOR_FLOW_NETWORK_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[
-        BuiltinSignatureDescriptor {
-            label:
-                "net = importTensorFlowNetwork(modelFolder,TargetNetwork='dlnetwork',Name,Value)",
-            inputs: &[FOLDER, TARGET, OPTIONS],
-            outputs: &[NETWORK],
-        },
-        BuiltinSignatureDescriptor {
-            label: "net = importTensorFlowNetwork(modelFolder,OutputLayerType=type,Name,Value)",
-            inputs: &[FOLDER, OUTPUT, OPTIONS],
-            outputs: &[NETWORK],
-        },
-    ],
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "net = importTensorFlowNetwork(modelFolder,Name,Value,...)",
+        inputs: &[FOLDER, OPTION_NAME, OPTION_VALUE, OPTIONS],
+        outputs: &[NETWORK],
+    }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[
@@ -181,10 +171,13 @@ pub const IMPORT_TENSOR_FLOW_NETWORK_CATALOG_ENTRY: BuiltinCatalogEntry = Builti
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len().is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-DL-IMPORTTENSORFLOW-ARITY",
-            "importTensorFlowNetwork requires a model folder and complete name-value pairs",
+            "importTensorFlowNetwork requires a model folder and at least one complete name-value pair",
             request.arguments.len().saturating_sub(1),
         ));
     }

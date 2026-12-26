@@ -1,8 +1,8 @@
 use super::FitclinearOption;
 use crate::{catalog::inference::argument_error, BuiltinCatalogEntry};
 use runmat_types::{
-    infer_call, standard, CallContract, CallInference, CallRequest, NumericClass, NumericDomain,
-    NumericFact, ObjectFact, ShapeFact, StorageFact, StructFact, ValueFact, ValueKindFact,
+    infer_call, standard, CallContract, CallInference, CallRequest, NumericDomain, ObjectFact,
+    ShapeFact, StorageFact, StructFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -78,14 +78,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         StorageFact::Opaque,
     );
     let mut contract = CallContract::fixed(vec![model, info]);
-    // Legacy execution explicitly pads requests beyond FitInfo with numeric zero.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::scalar(ValueKindFact::Numeric(
-        NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        },
-    ))));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

@@ -211,4 +211,16 @@ pub(super) const INPUTS_P_NU: [BuiltinParamDescriptor; 2] = [INPUT_P, INPUT_NU];
 pub(super) const INPUTS_X_N_P: [BuiltinParamDescriptor; 3] = [INPUT_X, INPUT_N, INPUT_PROB];
 pub(super) const INPUTS_X_N_P_UPPER: [BuiltinParamDescriptor; 4] =
     [INPUT_X, INPUT_N, INPUT_PROB, INPUT_TAIL];
-pub(super) const INPUTS_P_A_B: [BuiltinParamDescriptor; 3] = [INPUT_P, INPUT_A, INPUT_B];
+pub(super) const INPUTS_P_A_B: [BuiltinParamDescriptor; 3] = [
+    INPUT_P,
+    BuiltinParamDescriptor {
+        arity: BuiltinParamArity::Required,
+        default: None,
+        ..INPUT_A
+    },
+    BuiltinParamDescriptor {
+        arity: BuiltinParamArity::Required,
+        default: None,
+        ..INPUT_B
+    },
+];
