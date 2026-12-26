@@ -725,9 +725,11 @@ async fn a_node_takes_no_work_while_an_earlier_run_goes_on() {
     let service = service.with_earlier_runs(Box::new(EndsAtLast(attempts.clone())));
     let shutdown = Shutdown::default();
     let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let started = std::time::Instant::now();
     // The attempts come with the heartbeats, at 0, 2 and 4 s.
     for (second, expected) in [(1, 1), (3, 2)] {
         while attempts.load(Ordering::SeqCst) < expected {
+            assert!(started.elapsed() < Duration::from_secs(60), "no attempt");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
