@@ -23,17 +23,12 @@ const INPUT_1: [BuiltinParamDescriptor; 2] = [
         description: "Same-size values, or scalar values expanded to each key.",
     },
 ];
-const INPUT_2: [BuiltinParamDescriptor; 2] = [
+const INPUT_2: [BuiltinParamDescriptor; 3] = [
+    INPUT_1[0],
+    INPUT_1[1],
     BuiltinParamDescriptor {
-        name: "keyValuePair1",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "First key/value argument pair.",
-    },
-    BuiltinParamDescriptor {
-        name: "keyValuePairN",
-        ty: BuiltinParamType::Any,
+        name: "pairs",
+        ty: BuiltinParamType::KeyValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Additional key/value argument pairs.",

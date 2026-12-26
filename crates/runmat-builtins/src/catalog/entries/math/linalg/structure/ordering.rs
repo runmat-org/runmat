@@ -8,13 +8,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let rectangular = name == "colamd";
     let mut errors = vec![];
     let count = request.arguments.len();
-    if count == 0
-        || (if name == "dissect" {
-            count.is_multiple_of(2)
-        } else {
-            count > 2
-        })
-    {
+    if !entry.descriptor.accepts_input_count(count) {
         errors.push(argument_error(
             "RM-CATALOG-ORDERING-ARITY",
             "unsupported ordering argument count",
@@ -124,4 +118,4 @@ ordering!(
     "Reduce fill by approximate minimum degree ordering of the columns of a rectangular matrix.",
     "p=colamd(sparse([1 0 1;0 1 1]));"
 );
-ordering!("dissect",DISSECT_CATALOG_ENTRY,DISSECT_DESCRIPTOR,"p = dissect(A,...)",BuiltinParamDescriptor{name:"options",description:"VertexWeights, NumSeparators, NumIterations, MaxImbalance and MaxDegreeThreshold name-value pairs.",arity:BuiltinParamArity::Variadic,..OPT},&[P],Fixed,"Order matrix columns by nested dissection with weighted breadth-first separators.","p=dissect(sparse([2 1 0;1 2 1;0 1 2]));");
+ordering!("dissect",DISSECT_CATALOG_ENTRY,DISSECT_DESCRIPTOR,"p = dissect(A,...)",BuiltinParamDescriptor{name:"options",ty:BuiltinParamType::NameValuePairs,description:"VertexWeights, NumSeparators, NumIterations, MaxImbalance and MaxDegreeThreshold name-value pairs.",arity:BuiltinParamArity::Variadic,..OPT},&[P],Fixed,"Order matrix columns by nested dissection with weighted breadth-first separators.","p=dissect(sparse([2 1 0;1 2 1;0 1 2]));");

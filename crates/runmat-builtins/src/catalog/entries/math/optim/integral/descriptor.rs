@@ -34,23 +34,16 @@ const STRUCT: [BuiltinParamDescriptor; 4] = [
         description: "Scalar options struct.",
     },
 ];
-const PAIRS: [BuiltinParamDescriptor; 5] = [
+const PAIRS: [BuiltinParamDescriptor; 4] = [
     FUN,
     LOWER,
     UPPER,
     BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::PropertyName,
-        arity: BuiltinParamArity::Optional,
-        default: None,
-        description: "Option name.",
-    },
-    BuiltinParamDescriptor {
-        name: "value",
-        ty: BuiltinParamType::PropertyValue,
+        name: "options",
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Option value and further name/value pairs.",
+        description: "Integration option names and values.",
     },
 ];
 const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

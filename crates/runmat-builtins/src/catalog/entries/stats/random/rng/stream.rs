@@ -36,11 +36,11 @@ const fn param(
         default: None,
     }
 }
-use BuiltinParamArity::{Optional, Required};
+use BuiltinParamArity::Required;
 pub const RANDSTREAM_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     identity:BuiltinCatalogIdentity{name:"RandStream"},
     provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
-    descriptor:&BuiltinDescriptor{signatures:&[BuiltinSignatureDescriptor{label:"s = RandStream(generator,'Seed',seed)",inputs:&[param("generator","Algorithm name.",Required),param("option","Seed.",Optional),param("seed","Unsigned 32-bit seed or shuffle.",Optional)],outputs:&[param("s","Independent stream handle.",Required)]}],errors:&[
+    descriptor:&BuiltinDescriptor{signatures:&[BuiltinSignatureDescriptor{label:"s = RandStream(generator)",inputs:&[param("generator","Algorithm name.",Required)],outputs:&[param("s","Independent stream handle.",Required)]},BuiltinSignatureDescriptor{label:"s = RandStream(generator,'Seed',seed)",inputs:&[param("generator","Algorithm name.",Required),param("option","Seed.",Required),param("seed","Unsigned 32-bit seed or shuffle.",Required)],outputs:&[param("s","Independent stream handle.",Required)]}],errors:&[
     BuiltinErrorDescriptor{code:"RM.RANDSTREAM.ARGUMENT",identifier:Some("RunMat:RandStream:InvalidArgument"),when:"The algorithm or seed is invalid.",message:"Invalid stream argument"},
     BuiltinErrorDescriptor{code:"RM.RANDSTREAM.OUTPUTS",identifier:Some("RunMat:RandStream:TooManyOutputs"),when:"More than one result was requested.",message:"Expected at most one output"},
 ],output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public},

@@ -110,7 +110,7 @@ const NONLINEAR_CREATION_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
             BuiltinParamDescriptor {
                 name: "creationParameters",
                 description: "Unique SolverOpts,UseParallel,NumStartPts name/value pairs.",
-                ty: BuiltinParamType::Any,
+                ty: BuiltinParamType::NameValuePairs,
                 arity: BuiltinParamArity::Variadic,
                 default: None,
             },

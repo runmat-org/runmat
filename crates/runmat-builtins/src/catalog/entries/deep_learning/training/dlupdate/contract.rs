@@ -1,6 +1,6 @@
 use crate::*;
 
-const INPUTS: [BuiltinParamDescriptor; 2] = [
+const INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "fun",
         ty: BuiltinParamType::Callable,
@@ -9,12 +9,19 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "Function handle invoked once for each matching parameter leaf.",
     },
     BuiltinParamDescriptor {
-        name: "params, A1, ...",
+        name: "params",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Parameter tree to update.",
+    },
+    BuiltinParamDescriptor {
+        name: "A1, ...",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description:
-            "One or more matching scalar, cell, structure, learnables table, or dlnetwork trees.",
+            "Additional matching scalar, cell, structure, learnables table, or dlnetwork trees.",
     },
 ];
 const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

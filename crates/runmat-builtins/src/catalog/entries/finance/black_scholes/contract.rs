@@ -160,7 +160,7 @@ const BLSIMPV_INPUTS: [BuiltinParamDescriptor; 6] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options Limit, Yield, Tolerance, Class, and Method.",

@@ -100,6 +100,11 @@ fn table_schema_retains_native_columns_and_rejects_mismatched_rows() {
 
 #[test]
 fn dictionary_scalar_entry_facts_preserve_single_class() {
+    let descriptor = DICTIONARY_CATALOG_ENTRY.descriptor;
+    for n in 0usize..=8 {
+        assert_eq!(descriptor.accepts_counts(n, 1), n.is_multiple_of(2));
+    }
+    assert!(descriptor.option_names(2, 4).is_none());
     let value = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Single,

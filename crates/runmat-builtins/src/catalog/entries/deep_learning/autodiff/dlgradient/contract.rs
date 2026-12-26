@@ -1,6 +1,6 @@
 use crate::*;
 
-const INPUTS: [BuiltinParamDescriptor; 2] = [
+const INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "loss",
         ty: BuiltinParamType::Any,
@@ -9,11 +9,18 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "Scalar dlarray produced on the active dlfeval tape.",
     },
     BuiltinParamDescriptor {
+        name: "target",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "First differentiation target.",
+    },
+    BuiltinParamDescriptor {
         name: "targets",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "One or more traced dlarray values, learnables trees, or dlnetwork objects.",
+        description: "Additional traced dlarray values, learnables trees, or dlnetwork objects.",
     },
 ];
 const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -51,7 +58,7 @@ pub const DLGRADIENT_UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescripto
 const ERRORS: [BuiltinErrorDescriptor; 2] = [DLGRADIENT_INVALID_INPUT, DLGRADIENT_UNSUPPORTED];
 pub const DLGRADIENT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::UpToTrailingInputs,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &ERRORS,
 };

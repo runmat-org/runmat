@@ -277,7 +277,9 @@ fn parameter(parameter: &BuiltinParamDescriptor) -> OperationParameter {
     OperationParameter {
         name: parameter.name.to_string(),
         value: match parameter.ty {
-            BuiltinParamType::Any | BuiltinParamType::NameValuePairs => OperationTypePattern::Any,
+            BuiltinParamType::Any
+            | BuiltinParamType::KeyValuePairs
+            | BuiltinParamType::NameValuePairs => OperationTypePattern::Any,
             BuiltinParamType::NumericScalar => OperationTypePattern::NumericScalar,
             BuiltinParamType::IntegerScalar => OperationTypePattern::IntegerScalar,
             BuiltinParamType::StringScalar => OperationTypePattern::StringScalar,

@@ -81,6 +81,19 @@ fn both_forms_return_typed_scalar_metric_structure() {
 }
 #[test]
 fn known_invalid_forms_are_diagnosed_without_rejecting_unknowns() {
+    let time = ValueFact::unknown(DynamicReason::RuntimeValue);
+    let samples = request(vec![real_vector(3), time, real_vector(1)], 1);
+    assert!(crate::infer_catalog_call(&STEPINFO_CATALOG_ENTRY, &samples)
+        .diagnostics
+        .is_empty());
+    for n in 1..=5 {
+        let args = vec![ValueFact::unknown(DynamicReason::RuntimeValue); n];
+        assert!(
+            crate::infer_catalog_call(&STEPINFO_CATALOG_ENTRY, &request(args, 1))
+                .diagnostics
+                .is_empty()
+        );
+    }
     assert!(crate::infer_catalog_call(
         &STEPINFO_CATALOG_ENTRY,
         &request(vec![model(), real_vector(2)], 1)

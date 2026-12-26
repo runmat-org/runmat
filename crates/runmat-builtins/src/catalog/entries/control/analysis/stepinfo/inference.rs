@@ -94,7 +94,17 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 break;
             }
             if matches!(argument.kind, ValueKindFact::Unknown) {
-                break;
+                // Leave a complete option tail. An unknown value can be a
+                // positional time vector or final value before those pairs.
+                if (args.len() - index).is_multiple_of(2)
+                    && (index != 1
+                        || !args.get(2).is_some_and(real_scalar)
+                        || request.literals.literal_string_at(index).is_some())
+                {
+                    break;
+                }
+                end = index + 1;
+                continue;
             }
             if index == 1 && !real_vector(argument) {
                 diagnostics.push(argument_error(

@@ -3,15 +3,9 @@ use crate::catalog::inference::{argument_error, finish_fixed};
 use runmat_types::*;
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    let signature = &entry.descriptor.signatures[0];
-    let minimum = signature
-        .inputs
-        .iter()
-        .filter(|p| matches!(p.arity, BuiltinParamArity::Required))
-        .count();
-    if request.arguments.len() < minimum
-        || (request.arguments.len() > signature.inputs.len() && entry.identity.name != "mpmcreate")
-        || (entry.identity.name == "mpmcreate" && !request.arguments.len().is_multiple_of(2))
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
     {
         diagnostics.push(argument_error(
             "RM-CATALOG-MPM",
@@ -102,11 +96,14 @@ package!(
     [
         param("name", "Package name.", Required),
         param("location", "Local package folder.", Required),
-        param(
-            "options",
-            "Version, ID, DisplayName or Summary pairs.",
-            BuiltinParamArity::Variadic
-        )
+        BuiltinParamDescriptor {
+            ty: BuiltinParamType::NameValuePairs,
+            ..param(
+                "options",
+                "Version, ID, DisplayName or Summary pairs.",
+                BuiltinParamArity::Variadic
+            )
+        }
     ]
 );
 package!(

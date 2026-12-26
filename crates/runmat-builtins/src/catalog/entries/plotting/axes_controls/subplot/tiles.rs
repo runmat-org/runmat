@@ -2,15 +2,10 @@ use super::*;
 use crate::catalog::inference::{argument_error, finish_fixed_outputs};
 use runmat_types::*;
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let s = &entry.descriptor.signatures[0];
-    let min = s
-        .inputs
-        .iter()
-        .filter(|p| matches!(p.arity, Required))
-        .count();
     let mut errors = Vec::new();
-    if !(min..=s.inputs.len()).contains(&request.arguments.len())
-        || (entry.identity.name == "exportgraphics" && request.arguments.len() == 3)
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
     {
         errors.push(argument_error(
             "RM-LAYOUT-ARITY",
@@ -85,11 +80,11 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
 ];
 use BuiltinParamArity::{Optional, Required};
 macro_rules! layout {
-    ($id:ident,$name:literal,$examples:expr,$summary:literal,$base:ident,$label:literal,[$($arg:expr),*],[$($output:expr),*])=>{
+    ($id:ident,$name:literal,$examples:expr,$summary:literal,$base:ident,$label:literal,[$($arg:expr),*],[$($output:expr),*] $(, $extra:expr)?)=>{
         pub const $id:BuiltinCatalogEntry=BuiltinCatalogEntry{
             identity:BuiltinCatalogIdentity{name:$name},
             provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
-            descriptor:&BuiltinDescriptor{signatures:&[BuiltinSignatureDescriptor{label:$label,inputs:&[$($arg),*],outputs:&[$($output),*]}],errors:ERRORS,output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public},
+            descriptor:&BuiltinDescriptor{signatures:&[BuiltinSignatureDescriptor{label:$label,inputs:&[$($arg),*],outputs:&[$($output),*]} $(,$extra)?],errors:ERRORS,output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public},
             contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..$base.contract},
             extensions:&[],integer_capabilities:&[],
             documentation:BuiltinDocumentation{
@@ -153,10 +148,18 @@ layout!(
     [
         param("target", "Figure or layout.", Required),
         param("filename", "PNG file.", Required),
-        param("option", "Resolution.", Optional),
-        param("dpi", "Dots per inch.", Optional)
+        param("option", "Resolution.", Required),
+        param("dpi", "Dots per inch.", Required)
     ],
-    []
+    [],
+    BuiltinSignatureDescriptor {
+        label: "exportgraphics(target,filename)",
+        inputs: &[
+            param("target", "Figure or layout.", Required),
+            param("filename", "PNG file.", Required)
+        ],
+        outputs: &[],
+    }
 );
 
 pub const GETFRAME_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {

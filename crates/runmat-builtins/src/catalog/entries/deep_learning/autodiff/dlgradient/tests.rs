@@ -218,6 +218,11 @@ fn traced_dlarray_target_preserves_known_data_class_and_shape() {
 
 #[test]
 fn gradient_rejects_excess_outputs_and_known_non_dlarray_loss() {
+    let descriptor = DLGRADIENT_CATALOG_ENTRY.descriptor;
+    assert!(!descriptor.accepts_counts(1, 0));
+    assert!(!descriptor.accepts_counts(2, 2));
+    assert!(descriptor.accepts_counts(3, 2));
+    assert_eq!(descriptor.output_limit(Some(3)), Some(2));
     let scalar = ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
         class: NumericClass::Double,
         domain: NumericDomain::Real,

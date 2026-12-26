@@ -77,7 +77,15 @@ const ENCODE_TYPED_IN: [BuiltinParamDescriptor; 3] = [LABELS, DIM, TYPENAME];
 const ENCODE_OPTIONS_IN: [BuiltinParamDescriptor; 3] = [LABELS, DIM, OPTIONS];
 const DECODE_IN: [BuiltinParamDescriptor; 3] = [ENCODED, CLASSES, DIM];
 const DECODE_TYPED_IN: [BuiltinParamDescriptor; 4] = [ENCODED, CLASSES, DIM, TYPENAME];
-const DECODE_OPTIONS_IN: [BuiltinParamDescriptor; 4] = [ENCODED, CLASSES, DIM, OPTIONS];
+const DECODE_OPTIONS_IN: [BuiltinParamDescriptor; 4] = [
+    ENCODED,
+    CLASSES,
+    DIM,
+    BuiltinParamDescriptor {
+        ty: BuiltinParamType::NameValuePairs,
+        ..OPTIONS
+    },
+];
 
 const DUMMY_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "D = dummyvar(group)",

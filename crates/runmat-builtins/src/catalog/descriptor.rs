@@ -10,6 +10,8 @@ pub enum BuiltinOutputMode {
     MatchInputsOrReplicate,
     /// Request any prefix of the coordinate grids, or replicate a single axis.
     UpToInputsOrReplicate,
+    /// One optional result per argument after the first control input.
+    UpToTrailingInputs,
     /// Statement and value forms differ by an explicit output-name argument.
     NamedOutputs,
 }
@@ -44,6 +46,8 @@ pub enum BuiltinParamType {
     PropertyValue,
     /// A variadic tail of complete (name, value) pairs.
     NameValuePairs,
+    /// Complete key/value pairs with no text restriction on keys.
+    KeyValuePairs,
     Callable,
 }
 
@@ -146,11 +150,12 @@ impl BuiltinSignatureDescriptor {
         if count < required {
             return false;
         }
-        if self
-            .inputs
-            .last()
-            .is_some_and(|p| p.ty == BuiltinParamType::NameValuePairs)
-        {
+        if self.inputs.last().is_some_and(|p| {
+            matches!(
+                p.ty,
+                BuiltinParamType::NameValuePairs | BuiltinParamType::KeyValuePairs
+            )
+        }) {
             // Optional positionals can absorb a single odd element. Value
             // dispatch resolves which prefix was actually used.
             return (count - required).is_multiple_of(2) || self.inputs.len() > required + 1;
@@ -164,6 +169,9 @@ impl BuiltinDescriptor {
     /// specific argument types, literal options or dimensions.
     pub fn accepts_counts(&self, inputs: usize, outputs: usize) -> bool {
         match self.output_mode {
+            BuiltinOutputMode::UpToTrailingInputs if outputs > inputs.saturating_sub(1) => {
+                return false
+            }
             BuiltinOutputMode::UpToInputsOrReplicate if inputs != 1 && outputs > inputs => {
                 return false
             }
@@ -229,6 +237,11 @@ impl BuiltinDescriptor {
     /// every form eligible. No matching form leaves input diagnostics to
     /// the argument parser. A variadic output leaves the bound open.
     pub fn output_limit(&self, inputs: Option<usize>) -> Option<usize> {
+        if self.output_mode == BuiltinOutputMode::UpToTrailingInputs {
+            return inputs
+                .filter(|&n| self.accepts_input_count(n))
+                .map(|n| n.saturating_sub(1));
+        }
         if self.output_mode == BuiltinOutputMode::UpToInputsOrReplicate {
             if let Some(n) = inputs.filter(|&n| n > 1 && self.accepts_input_count(n)) {
                 return Some(n);
