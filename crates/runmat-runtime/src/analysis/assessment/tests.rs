@@ -240,6 +240,74 @@ fn reassessment_publication_is_immutable_and_content_addressed() {
     );
 }
 
+/// The reassessment repeats the saved warnings on where an output was read; the record it saves
+/// does not hold them. Movement warnings are in the assessments and are not repeated.
+#[test]
+fn a_reassessment_repeats_where_an_output_was_read_and_saves_the_same_record() {
+    use runmat_analysis_fea::diagnostics::FeaDiagnosticSeverity::{Info, Warning};
+    let _guard = crate::analysis::tests::analysis_test_guard();
+    let root = tempfile::tempdir().unwrap();
+    let _config = crate::analysis::tests::scoped_study_artifact_root(root.path());
+    let (compiled, published, criterion) = fixture();
+    let reassess = |published: &AnalysisStudyRunData| {
+        publish_study_reassessment(
+            &compiled,
+            published,
+            std::slice::from_ref(&criterion),
+            AssessmentEvaluationLimits::default(),
+            || false,
+        )
+        .unwrap()
+    };
+    let plain = reassess(&published);
+    let plain_bytes = std::fs::read(&plain.evidence_artifact_path).unwrap();
+    let plain_json = serde_json::to_value(&plain).unwrap();
+    assert!(plain_json.get("diagnostics").is_none());
+
+    let mut stated = published.clone();
+    for (code, severity, message) in [
+        (
+            runmat_analysis_fea::LARGE_MOVEMENT_CODE,
+            Warning,
+            "The part moves.",
+        ),
+        ("FEA_POINT_ON_PART_BORDER", Warning, "Read from `steel`."),
+        ("FEA_THERMAL_JOINT_SIDE", Warning, "Gives `copper`."),
+        ("FEA_THERMAL_JOINT_SIDE", Info, "Mean of `copper`."),
+    ] {
+        stated
+            .diagnostics
+            .push(runmat_analysis_fea::diagnostics::FeaDiagnostic {
+                code: code.into(),
+                severity,
+                message: message.into(),
+            });
+    }
+    let repeated = reassess(&stated);
+    assert_eq!(
+        repeated.diagnostics,
+        [
+            ("FEA_POINT_ON_PART_BORDER", "Read from `steel`."),
+            ("FEA_THERMAL_JOINT_SIDE", "Gives `copper`."),
+        ]
+        .map(|(code, message)| ReassessmentDiagnostic {
+            code: code.into(),
+            message: message.into(),
+        })
+    );
+    assert_eq!(
+        repeated.evidence_artifact_path,
+        plain.evidence_artifact_path
+    );
+    assert_eq!(
+        std::fs::read(&repeated.evidence_artifact_path).unwrap(),
+        plain_bytes
+    );
+    let mut without = serde_json::to_value(&repeated).unwrap();
+    without.as_object_mut().unwrap().remove("diagnostics");
+    assert_eq!(without, plain_json);
+}
+
 #[test]
 fn reassessment_rejects_wrong_dimensions_and_honors_limits_and_cancellation() {
     let (compiled, published, mut criterion) = fixture();

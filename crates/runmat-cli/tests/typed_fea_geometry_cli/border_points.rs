@@ -110,3 +110,55 @@ fn a_static_study_warns_for_the_output_on_the_border_only() {
     let text = output(&project, &["run", "study.fea"]);
     assert_eq!(text.matches(message).count(), 1, "{text}");
 }
+
+/// A stretch of 20 % is too large for a linear study, so the run also has a movement warning.
+#[test]
+fn reassess_repeats_each_warning_of_the_saved_run_once() {
+    let project = project();
+    let source = SOURCE.replace("ux = 0.02 mm", "ux = 4 mm");
+    fs::write(project.path().join("study.fea"), &source).unwrap();
+    let run: Value =
+        serde_json::from_str(&output(&project, &["run", "study.fea", "--json"])).unwrap();
+    let message = |code: &str| {
+        run["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|diagnostic| diagnostic["code"] == code)
+            .unwrap_or_else(|| panic!("{code} is missing: {:#}", run["diagnostics"]))["message"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let border = message("FEA_POINT_ON_PART_BORDER");
+    let movement = message("FEA_STRUCTURAL_LARGE_MOVEMENT");
+
+    // The criterion changes, the study is not solved again.
+    fs::write(
+        project.path().join("study.fea"),
+        source.replace("maximum = 900 GPa", "maximum = 1 Pa"),
+    )
+    .unwrap();
+    let mut args = vec![
+        "reassess",
+        "study.fea",
+        "--original-definition",
+        run["study_definition_digest"].as_str().unwrap(),
+        "--result-manifest",
+        run["result_manifest_artifact_path"].as_str().unwrap(),
+    ];
+    let text = output(&project, &args);
+    for warning in [&border, &movement] {
+        assert_eq!(text.matches(warning.as_str()).count(), 1, "{text}");
+    }
+    args.push("--json");
+    let report: Value = serde_json::from_str(&output(&project, &args)).unwrap();
+    assert_eq!(report["assessments"][0]["result"]["status"], "failed");
+    assert_eq!(
+        report["diagnostics"],
+        serde_json::json!([{ "code": "FEA_POINT_ON_PART_BORDER", "message": border }])
+    );
+    let saved = report["evidence_artifact_path"].as_str().unwrap();
+    let saved = fs::read_to_string(project.path().join(saved)).unwrap();
+    assert!(!saved.contains("FEA_POINT_ON_PART_BORDER"), "{saved}");
+}

@@ -139,6 +139,9 @@ pub async fn reassess(
                 println!("warning: {}", warning.message);
             }
         }
+        for diagnostic in &result.diagnostics {
+            println!("warning: {}", diagnostic.message);
+        }
         for assessment in &result.assessments {
             println!(
                 "{}: {:?}",

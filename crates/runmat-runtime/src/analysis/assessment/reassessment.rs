@@ -1,5 +1,10 @@
 //! Authenticated saved-study reassessment and receipt completion.
 use super::*;
+use runmat_analysis_fea::{
+    diagnostics::{FeaDiagnosticSeverity, THERMAL_JOINT_SIDE_CODE},
+    results::observation::POINT_ON_PART_BORDER_CODE,
+};
+
 #[derive(Serialize)]
 struct StudyReassessmentEvidence<'a> {
     schema_version: u16,
@@ -179,6 +184,7 @@ fn prepare_saved_reassessment(
     Ok(PreparedStudyReassessment {
         study_definition: definition,
         reports,
+        diagnostics: repeated_warnings(&published),
     })
 }
 
@@ -209,6 +215,7 @@ pub(super) fn publish_study_reassessment(
     PreparedStudyReassessment {
         study_definition,
         reports,
+        diagnostics: repeated_warnings(published),
     }
     .publish_without_function_execution(is_cancelled)
 }
@@ -217,7 +224,28 @@ pub(super) fn publish_study_reassessment(
 pub struct PreparedStudyReassessment {
     study_definition: Digest,
     reports: Vec<PublishedStudyAssessment>,
+    diagnostics: Vec<ReassessmentDiagnostic>,
 }
+
+/// The warnings of a saved study on where an output was read, which a reassessment repeats.
+/// Movement warnings reach it through its reports.
+const REPEATED_CODES: [&str; 2] = [POINT_ON_PART_BORDER_CODE, THERMAL_JOINT_SIDE_CODE];
+
+fn repeated_warnings(published: &AnalysisStudyRunData) -> Vec<ReassessmentDiagnostic> {
+    published
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| {
+            diagnostic.severity == FeaDiagnosticSeverity::Warning
+                && REPEATED_CODES.contains(&diagnostic.code.as_str())
+        })
+        .map(|diagnostic| ReassessmentDiagnostic {
+            code: diagnostic.code.clone(),
+            message: diagnostic.message.clone(),
+        })
+        .collect()
+}
+
 impl PreparedStudyReassessment {
     pub fn function_inputs(&self) -> impl Iterator<Item = &PublishedStudyAssessment> {
         self.reports.iter().filter(|report| {
@@ -247,6 +275,7 @@ impl PreparedStudyReassessment {
         let Self {
             study_definition,
             reports,
+            diagnostics,
         } = self;
         let payload = serde_json::to_value(StudyReassessmentEvidence {
             schema_version: 1,
@@ -265,6 +294,7 @@ impl PreparedStudyReassessment {
             study_definition,
             assessments: reports,
             evidence_artifact_path,
+            diagnostics,
         })
     }
 }

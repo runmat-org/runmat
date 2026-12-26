@@ -61,6 +61,20 @@ pub struct PublishedStudyReassessment {
     pub study_definition: Digest,
     pub assessments: Vec<PublishedStudyAssessment>,
     pub evidence_artifact_path: String,
+    /// The saved study's warnings on where an output was read: a point on the border of parts
+    /// (`FEA_POINT_ON_PART_BORDER`) and a thermal output on a joint (`FEA_THERMAL_JOINT_SIDE`).
+    /// They come from the saved run and are not part of the saved reassessment. Movement
+    /// warnings are in `assessments`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<ReassessmentDiagnostic>,
+}
+
+/// One statement of the saved study that a reassessment repeats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReassessmentDiagnostic {
+    pub code: String,
+    pub message: String,
 }
 
 /// Host request anchored to both the current checked source and the original publication.

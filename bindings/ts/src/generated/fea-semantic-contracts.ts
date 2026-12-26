@@ -3110,6 +3110,7 @@ export interface PublishedStudyReassessment {
   study_definition: string;
   assessments: PublishedStudyAssessment[];
   evidence_artifact_path: string;
+  diagnostics?: ReassessmentDiagnostic[];
 }
 
 export type QuantityKind = "length"
@@ -3251,6 +3252,11 @@ export interface RayleighStiffnessCoefficient {
 
 export interface ReactivePower {
   vars: number;
+}
+
+export interface ReassessmentDiagnostic {
+  code: string;
+  message: string;
 }
 
 export type RecoveredFieldSample = { domain: "final" }
