@@ -38,6 +38,8 @@ mod harmonic;
 mod thermal_domain;
 #[path = "typed_fea_geometry_cli/structural_impact.rs"]
 mod structural_impact;
+#[path = "typed_fea_geometry_cli/member_orientation.rs"]
+mod member_orientation;
 #[path = "typed_fea_geometry_cli/structural_load_balance.rs"]
 mod structural_load_balance;
 #[path = "typed_fea_geometry_cli/structural_vertex_moment.rs"]

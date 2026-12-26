@@ -6,6 +6,7 @@ mod impact;
 mod initial_conditions;
 mod load_cases;
 mod lower;
+mod member_orientation;
 mod member_properties;
 mod modal_reduction;
 mod output;

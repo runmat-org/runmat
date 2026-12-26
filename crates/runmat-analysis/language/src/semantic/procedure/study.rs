@@ -14,7 +14,7 @@ use runmat_analysis_core::{
 use runmat_geometry_core::GeometryDefinition;
 use runmat_meshing_core::{MeshDefinition, MeshDimension};
 
-use super::{lower, member_properties, values};
+use super::{lower, member_orientation, member_properties, values};
 use crate::semantic::CheckedGeometryInspection;
 
 pub(super) struct StudyLowering<'a> {
@@ -105,6 +105,8 @@ pub(super) fn lower(
     };
     let mut sequence = lower::lower_study(declaration, &model_closure, diagnostics)?;
     require_solid_mesh_for_preload(declaration, mesh_definition, &sequence.steps, diagnostics);
+    // Advice waits until the study is complete: any diagnostic before that point stops it.
+    let mut advice = Vec::new();
     if let Some((model, expression)) = bound_model {
         require_model_domains(
             declaration,
@@ -114,20 +116,17 @@ pub(super) fn lower(
             &sequence.steps,
             diagnostics,
         );
-        member_properties::require(
-            &member_properties::MeshedStudy {
-                geometry: geometry_definition,
-                mesh: mesh_definition,
-                inspection: context
-                    .inspections
-                    .get(&(geometry.0.clone(), geometry.1.name.clone())),
-                models: &model_closure,
-                steps: &sequence.steps,
-            },
-            declaration,
-            expression.span,
-            diagnostics,
-        );
+        let meshed = member_properties::MeshedStudy {
+            geometry: geometry_definition,
+            mesh: mesh_definition,
+            inspection: context
+                .inspections
+                .get(&(geometry.0.clone(), geometry.1.name.clone())),
+            models: &model_closure,
+            steps: &sequence.steps,
+        };
+        member_properties::require(&meshed, declaration, expression.span, diagnostics);
+        member_orientation::advise(&meshed, declaration, expression.span, &mut advice);
     }
     let cross_section = match &geometry_definition.source {
         runmat_geometry_core::GeometryDefinitionSource::CrossSection(section) => Some(section),
@@ -196,6 +195,7 @@ pub(super) fn lower(
         );
         return None;
     }
+    diagnostics.append(&mut advice);
     Some(study)
 }
 

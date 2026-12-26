@@ -15,7 +15,7 @@ fn bending_stiffness() -> f64 {
     YOUNGS_PA * SIDE_M.powi(4) / 12.0
 }
 
-fn example_project(name: &str, study: &str, materials: &str) -> TempDir {
+pub(super) fn example_project(name: &str, study: &str, materials: &str) -> TempDir {
     let examples =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/simulation/examples");
     let project = TempDir::new().unwrap();
@@ -37,19 +37,19 @@ fn example_project(name: &str, study: &str, materials: &str) -> TempDir {
     project
 }
 
-fn example(file: &str) -> String {
+pub(super) fn example(file: &str) -> String {
     let examples =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/simulation/examples");
     fs::read_to_string(examples.join(file)).unwrap()
 }
 
-fn replaced(text: &str, from: &str, to: &str) -> String {
+pub(super) fn replaced(text: &str, from: &str, to: &str) -> String {
     assert!(text.contains(from), "{from}");
     text.replace(from, to)
 }
 
 /// Publishes the rotation of a published study beside its displacement.
-fn with_rotation(study: &str) -> String {
+pub(super) fn with_rotation(study: &str) -> String {
     let displacement = "    output displacement = analysis.static.field.node.displacement\n";
     replaced(
         study,
@@ -112,13 +112,13 @@ fn frame(members: &[&str], extra: &str, load: &str) -> TempDir {
     example_project("portal-frame", &study, &materials)
 }
 
-struct Answer {
-    moved_m: f64,
+pub(super) struct Answer {
+    pub(super) moved_m: f64,
     turned_rad: f64,
     balance: Value,
 }
 
-fn answer(project: &TempDir) -> Answer {
+pub(super) fn answer(project: &TempDir) -> Answer {
     let source = project.path().join("src");
     fs::write(source.join("read.m"), READ).unwrap();
     let succeed = |args: &[&str]| {

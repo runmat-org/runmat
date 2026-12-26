@@ -92,22 +92,6 @@ struct AssignedRegions<'a> {
 impl<'a> AssignedRegions<'a> {
     /// `None` when an assignment targets a model input, whose region the study binds elsewhere.
     fn of(study: &MeshedStudy<'a>, role: GeometryRegionRole) -> Option<Self> {
-        let region = |target: &AuthoredPropertyTarget| {
-            let source = match (role, target) {
-                (GeometryRegionRole::Edge, AuthoredPropertyTarget::Beam(source))
-                | (GeometryRegionRole::Face, AuthoredPropertyTarget::Shell(source)) => source,
-                _ => return Some(None),
-            };
-            let AuthoredRegionSource::Geometry(reference) = source else {
-                return None;
-            };
-            study
-                .geometry
-                .regions
-                .iter()
-                .find(|region| region.region_id == reference.region_id)
-                .map(Some)
-        };
         let mut assigned = Self {
             sections: Vec::new(),
             materials: Vec::new(),
@@ -115,11 +99,15 @@ impl<'a> AssignedRegions<'a> {
         for model in study.models {
             for assignment in &model.property_assignments {
                 if let AuthoredPropertyAssignment::Section { target, .. } = assignment {
-                    assigned.sections.extend(region(target)?);
+                    assigned
+                        .sections
+                        .extend(assigned_region(study, role, target)?);
                 }
             }
             for assignment in &model.material_assignments {
-                assigned.materials.extend(region(&assignment.target)?);
+                assigned
+                    .materials
+                    .extend(assigned_region(study, role, &assignment.target)?);
             }
         }
         Some(assigned)
@@ -179,9 +167,32 @@ impl<'a> AssignedRegions<'a> {
     }
 }
 
+/// The region of `role` that an assignment targets: `Some(None)` for a target of another role,
+/// `None` for a target the check cannot resolve to a region of the geometry.
+pub(super) fn assigned_region<'a>(
+    study: &MeshedStudy<'a>,
+    role: GeometryRegionRole,
+    target: &AuthoredPropertyTarget,
+) -> Option<Option<&'a GeometryRegionDefinition>> {
+    let source = match (role, target) {
+        (GeometryRegionRole::Edge, AuthoredPropertyTarget::Beam(source))
+        | (GeometryRegionRole::Face, AuthoredPropertyTarget::Shell(source)) => source,
+        _ => return Some(None),
+    };
+    let AuthoredRegionSource::Geometry(reference) = source else {
+        return None;
+    };
+    study
+        .geometry
+        .regions
+        .iter()
+        .find(|region| region.region_id == reference.region_id)
+        .map(Some)
+}
+
 /// Whether two regions of one role can hold the same edge or face. An entity of an imported file
 /// carries one name, so two different names there are two different entities.
-fn may_overlap(
+pub(super) fn may_overlap(
     geometry: &GeometryDefinition,
     first: &GeometryRegionDefinition,
     second: &GeometryRegionDefinition,
@@ -197,7 +208,9 @@ fn may_overlap(
         }
 }
 
-fn distinct<'a, 'b>(regions: impl Iterator<Item = &'b &'a GeometryRegionDefinition>) -> Vec<&'a str>
+pub(super) fn distinct<'a, 'b>(
+    regions: impl Iterator<Item = &'b &'a GeometryRegionDefinition>,
+) -> Vec<&'a str>
 where
     'a: 'b,
 {
@@ -208,13 +221,12 @@ where
         .collect()
 }
 
-pub(super) fn message(noun: &str, names: &[&str], missing: Missing) -> String {
-    let one = names.len() == 1;
-    let quoted = |name: &&str| format!("`{name}`");
+/// The names in a sentence: the first five, then how many others there are.
+pub(super) fn listed(names: &[&str]) -> String {
     let mut listed = names
         .iter()
         .take(NAMED_MEMBERS)
-        .map(quoted)
+        .map(|name| format!("`{name}`"))
         .collect::<Vec<_>>();
     match names.len().saturating_sub(NAMED_MEMBERS) {
         0 => {}
@@ -222,10 +234,19 @@ pub(super) fn message(noun: &str, names: &[&str], missing: Missing) -> String {
         others => listed.push(format!("{others} others")),
     }
     let last = listed.pop().unwrap_or_default();
-    let subject = if listed.is_empty() {
-        format!("The {noun} {last} has")
+    if listed.is_empty() {
+        last
     } else {
-        format!("The {noun}s {} and {last} have", listed.join(", "))
+        format!("{} and {last}", listed.join(", "))
+    }
+}
+
+pub(super) fn message(noun: &str, names: &[&str], missing: Missing) -> String {
+    let one = names.len() == 1;
+    let subject = if one {
+        format!("The {noun} {} has", listed(names))
+    } else {
+        format!("The {noun}s {} have", listed(names))
     };
     let (lacks, give) = match missing {
         Missing::Section => ("no section", "a section"),
