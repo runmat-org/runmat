@@ -1875,28 +1875,36 @@ fn prepared_structural_study_closes_and_revalidates_its_real_result() {
         ObjectInventoryLimits::default(),
     )
     .unwrap();
-    let unmetered = completed.attempt_success();
-    let (outputs, result_objects) = unmetered.into_values().expect("original direct outputs");
-    let overrun_success = runmat_execution_runner::AttemptSuccess::new(
-        &attempt_request,
-        outputs,
-        result_objects,
-        prepared.resource_plan.request.max_wall_millis + 1,
-        0,
-        0,
-    )
-    .unwrap();
-    assert!(
+    let grant = &prepared.resource_plan.request;
+    assert_eq!(grant.wall_limit_millis(), None, "nobody chose a time limit");
+    let usage_after = |wall_millis: u64, egress_bytes: u64| {
+        let (outputs, result_objects) = completed
+            .attempt_success()
+            .into_values()
+            .expect("original direct outputs");
+        let success = runmat_execution_runner::AttemptSuccess::new(
+            &attempt_request,
+            outputs,
+            result_objects,
+            wall_millis,
+            egress_bytes,
+            0,
+        )
+        .unwrap();
         prepare_structural_resource_usage(
             &prepared,
             &imported_completion,
-            &overrun_success,
+            &success,
             4096,
             ObjectInventoryLimits::default(),
         )
-        .is_err(),
-        "publication accounting must reject consumption beyond the original grant"
-    );
+    };
+    usage_after(grant.max_wall_millis + 1, 0)
+        .expect("a step without a chosen limit may take longer than its planned duration");
+    let refused = usage_after(1, grant.max_egress_bytes + 1)
+        .map(|_| ())
+        .expect_err("publication accounting must reject consumption beyond the original grant");
+    assert!(refused.to_string().contains("original grant"), "{refused}");
     let decoded = import_structural_linear_result(
         &store,
         response.clone(),
