@@ -21,7 +21,7 @@ use crate::{
     post::fields::recover_deformation_result_fields,
     solve::{
         backend::kind::LinearAlgebraBackendKind,
-        buckling::{buckling_mode_accepted, solve_eigenvalue_buckling},
+        buckling::{buckling_mode_accepted, solve_eigenvalue_buckling, BucklingSolveError},
     },
 };
 
@@ -89,7 +89,10 @@ pub fn execute_structural_buckling_workload(
         workload.solver().relative_tolerance(),
         workload.solver().maximum_iterations(),
     )
-    .map_err(|error| FeaRunError::Solve(error.to_string()))?;
+    .map_err(|error| match error {
+        BucklingSolveError::MissingModes(missing) => FeaRunError::MissingModes(missing),
+        error => FeaRunError::Solve(error.to_string()),
+    })?;
     if !solved.converged
         || solved.modes.len() != workload.solver().requested_mode_count()
         || solved.modes.iter().any(|mode| {

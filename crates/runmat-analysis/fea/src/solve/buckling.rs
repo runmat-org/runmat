@@ -1,14 +1,25 @@
+use std::sync::Arc;
+
+use runmat_sparse_solvers::{
+    direct::DirectSolver,
+    eigen::{buckling_with_factor_beyond, EigenOptions, EigenResult},
+    SolverError,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{
     algebra::{
         AssembledRealSystem, CanonicalRealOperators, MatrixProperties, OperatorRole,
-        RealSparseMatrix,
+        PreparedRealLinearSystem, RealSparseMatrix,
     },
     assembly::AssemblySummary,
     pipeline::structural_linearization::StructuralLinearizationArtifact,
-    solve::preconditioner::SpdPreconditionerKind,
+    solve::{
+        mode_count::{complete_lowest, CountedModes, LowestPairs},
+        preconditioner::SpdPreconditionerKind,
+        shared_sparse::{with_plan, CsrArrays},
+    },
 };
 
 const POSITIVE_MULTIPLIER_TOLERANCE: f64 = 1.0e-12;
@@ -84,6 +95,14 @@ pub enum BucklingSolveError {
     DegenerateSubspace(&'static str),
     #[error("buckling requested mode count and convergence controls must be positive and finite")]
     InvalidControls,
+    #[error(transparent)]
+    MissingModes(#[from] crate::solve::MissingModes),
+}
+
+impl From<SolverError> for BucklingSolveError {
+    fn from(error: SolverError) -> Self {
+        Self::InnerSolve(error.to_string())
+    }
 }
 
 pub fn solve_eigenvalue_buckling(
@@ -155,18 +174,23 @@ pub fn solve_eigenvalue_buckling(
     .map_err(BucklingSolveError::OperatorAdmission)?;
     // The coercivity proof of K is a sparse Cholesky; that factor drives the Lanczos operator
     // K⁻¹(−K_G) in the K inner product.
-    let prepared = crate::solve::shared_sparse::with_plan(
-        crate::planning::resource::LocalExecutionPlan::serial(),
-        || system.prepare_linear(),
-    )
-    .map_err(BucklingSolveError::OperatorAdmission)?;
-    let factor = prepared
-        .admissibility()
-        .and_then(|evidence| evidence.factor())
-        .map(|factor| factor.0.clone());
-    let stiffness_arrays =
-        crate::solve::shared_sparse::CsrArrays::of(system.operators().stiffness());
-    let geometric_arrays = crate::solve::shared_sparse::CsrArrays::of(&geometric);
+    let prepare = || {
+        with_plan(
+            crate::planning::resource::LocalExecutionPlan::serial(),
+            || system.prepare_linear(),
+        )
+        .map_err(BucklingSolveError::OperatorAdmission)
+    };
+    let factor_of = |prepared: &PreparedRealLinearSystem| {
+        prepared
+            .admissibility()
+            .and_then(|evidence| evidence.factor())
+            .map(|factor| factor.0.clone())
+    };
+    let prepared = prepare()?;
+    let factor = factor_of(&prepared);
+    let stiffness_arrays = CsrArrays::of(system.operators().stiffness());
+    let geometric_arrays = CsrArrays::of(&geometric);
     let longest_row = (0..dimension)
         .map(|row| {
             system
@@ -180,13 +204,13 @@ pub fn solve_eigenvalue_buckling(
         .max()
         .unwrap_or(0);
     let rounding_bound = buckling_rounding_bound(longest_row);
-    let options = runmat_sparse_solvers::eigen::EigenOptions {
+    let options = EigenOptions {
         count: requested_mode_count.min(dimension),
         tolerance: (0.1 * relative_tolerance).min(1.0e-10),
         max_restarts: maximum_iterations,
         ..Default::default()
     };
-    let result = crate::solve::shared_sparse::with_plan(
+    let mut result = with_plan(
         crate::planning::resource::LocalExecutionPlan::serial(),
         || {
             let (k, kg) = (stiffness_arrays.view(), geometric_arrays.view());
@@ -208,6 +232,16 @@ pub fn solve_eigenvalue_buckling(
         },
     )
     .map_err(|error| BucklingSolveError::InnerSolve(error.to_string()))?;
+    // Accurate pairs may still skip a copy of an equal load factor, as in a row of identical
+    // columns. The count proves the list; what it finds missing is searched with the found shapes
+    // projected out. The factor and the count never occupy memory at once.
+    drop(factor);
+    drop(prepared);
+    if result.converged && !result.values.is_empty() {
+        complete_load_factors(&stiffness_arrays, &geometric, &options, &mut result, || {
+            Ok(factor_of(&prepare()?))
+        })?;
+    }
     // Load factors and their relative error bounds come from the shared eigensolver: one
     // definition of the residual for the Lanczos stopping test and for this acceptance test.
     let mut modes = Vec::with_capacity(result.values.len());
@@ -253,6 +287,59 @@ pub fn solve_eigenvalue_buckling(
     })
 }
 
+/// Proves `result` complete and searches the load factors it lacks. `factor` factors the elastic
+/// stiffness; it runs once per search.
+///
+/// The count is the inertia of `K − σ(−K_G)`. It holds although `K_G` is indefinite, because `K`
+/// is positive definite: only the load factors between 0 and `σ` turn a pivot negative. Those of
+/// the reversed load are negative and never enter.
+fn complete_load_factors(
+    stiffness: &CsrArrays,
+    geometric: &RealSparseMatrix,
+    options: &EigenOptions,
+    result: &mut EigenResult,
+    factor: impl Fn() -> Result<Option<Arc<DirectSolver<f64>>>, BucklingSolveError>,
+) -> Result<(), BucklingSolveError> {
+    let plan = crate::planning::resource::LocalExecutionPlan::serial();
+    let negative = RealSparseMatrix::scaled_sum(
+        &[(-1.0, geometric)],
+        OperatorRole::GeometricStiffness,
+        MatrixProperties::SYMMETRIC_INDEFINITE,
+    )
+    .map_err(BucklingSolveError::SparseOperatorConstruction)?;
+    let (geometric, negative) = (CsrArrays::of(geometric), CsrArrays::of(&negative));
+    complete_lowest(
+        LowestPairs {
+            stiffness: stiffness.view(),
+            right: negative.view(),
+            count: options.count,
+            tolerance: options.tolerance,
+            plan,
+            subject: CountedModes::BucklingModes,
+        },
+        result,
+        |found, wanted| {
+            let factor = factor()?.ok_or_else(|| {
+                BucklingSolveError::InnerSolve("the elastic stiffness has no direct factor".into())
+            })?;
+            Ok::<_, BucklingSolveError>(with_plan(plan, || {
+                buckling_with_factor_beyond(
+                    stiffness.view(),
+                    geometric.view(),
+                    &factor,
+                    &EigenOptions {
+                        count: wanted,
+                        ..options.clone()
+                    },
+                    found,
+                    crate::solve::shared_sparse::control(),
+                )
+            })?)
+        },
+    )?;
+    Ok(())
+}
+
 fn canonicalize_sign(vector: &mut [f64]) {
     let pivot = vector
         .iter()
@@ -268,7 +355,93 @@ fn canonicalize_sign(vector: &mut [f64]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{buckling_mode_accepted, buckling_rounding_bound};
+    use super::*;
+    use crate::algebra::RealSparseAssembler;
+    use runmat_sparse_solvers::{
+        control::SolveControl,
+        direct::{DirectOptions, FactorKind},
+    };
+
+    fn diagonal(values: impl Iterator<Item = f64>, role: OperatorRole) -> RealSparseMatrix {
+        let values = values.collect::<Vec<_>>();
+        let mut matrix = RealSparseAssembler::new(
+            values.len(),
+            values.len(),
+            role,
+            MatrixProperties::SYMMETRIC_INDEFINITE,
+        );
+        for (row, value) in values.iter().enumerate() {
+            matrix.add(row, row, *value);
+        }
+        matrix.finish().unwrap()
+    }
+
+    /// Eight equal load factors 2 and one 2.5, unit stiffness, every fifth further one of the
+    /// reversed load.
+    fn row_of_equal_columns() -> (RealSparseMatrix, RealSparseMatrix) {
+        let geometric = |i: usize| match i {
+            0..=7 => -1.0 / 2.0,
+            8 => -1.0 / 2.5,
+            i if i % 5 == 0 => 1.0 / 1.5,
+            i => -1.0 / (3.0 + i as f64),
+        };
+        (
+            diagonal((0..500).map(|_| 1.0), OperatorRole::Stiffness),
+            diagonal((0..500).map(geometric), OperatorRole::GeometricStiffness),
+        )
+    }
+
+    /// The pairs of the given rows, exact: what a search that skipped the other rows returns.
+    fn found(rows: &[usize], values: &[f64]) -> EigenResult {
+        let mut vectors = vec![0.0; 500 * rows.len()];
+        for (index, row) in rows.iter().enumerate() {
+            vectors[index * 500 + row] = 1.0;
+        }
+        EigenResult {
+            values: values.to_vec(),
+            vectors,
+            residuals: vec![0.0; rows.len()],
+            backward_errors: vec![0.0; rows.len()],
+            converged: true,
+            restarts: 0,
+            operator_applications: 0,
+            shift: 0.0,
+            factorization: None,
+            factor_kind: None,
+            sturm: None,
+        }
+    }
+
+    #[test]
+    fn load_factors_a_search_skipped_are_counted_and_found() {
+        let (stiffness, geometric) = row_of_equal_columns();
+        let arrays = CsrArrays::of(&stiffness);
+        let options = EigenOptions {
+            count: 9,
+            ..Default::default()
+        };
+        // Five of the eight equal ones, 2.5, and three from higher up.
+        let mut result = found(
+            &[0, 1, 2, 3, 4, 8, 9, 11, 12],
+            &[2.0, 2.0, 2.0, 2.0, 2.0, 2.5, 12.0, 14.0, 15.0],
+        );
+        complete_load_factors(&arrays, &geometric, &options, &mut result, || {
+            Ok(Some(Arc::new(
+                DirectSolver::new(
+                    arrays.view().into(),
+                    DirectOptions::new(FactorKind::Cholesky),
+                    SolveControl::NONE,
+                )
+                .unwrap(),
+            )))
+        })
+        .unwrap();
+        let expected = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.5];
+        assert_eq!(result.values.len(), expected.len());
+        for (value, expected) in result.values.iter().zip(expected) {
+            assert!((value - expected).abs() < 1e-9, "{:?}", result.values);
+        }
+    }
 
     #[test]
     fn rounding_bound_is_the_dot_product_bound_of_the_longest_row() {

@@ -35,6 +35,9 @@ use crate::ordering::Ordering;
 use crate::par;
 use lanczos::{thick_restart_block_lanczos, LanczosConfig};
 
+/// Pencils up to this dimension are solved densely, which returns every copy of an eigenvalue.
+pub const DENSE_DIMENSION: usize = 400;
+
 /// Default Lanczos block width. A block of `p` vectors resolves an eigenvalue of multiplicity up
 /// to `p` without relying on rounding to seed the missing directions.
 pub const DEFAULT_BLOCK_SIZE: usize = 6;
@@ -86,6 +89,11 @@ impl SturmCheck {
     pub fn complete(&self) -> bool {
         self.counted == self.returned
     }
+
+    /// Eigenvalues below `shift` that the search did not return.
+    pub fn missing(&self) -> usize {
+        self.counted.saturating_sub(self.returned)
+    }
 }
 
 /// Eigenpairs, ascending by eigenvalue.
@@ -129,7 +137,7 @@ impl EigenOptions {
 fn modal_takes_dense_path(options: &EigenOptions, n: usize) -> bool {
     let count = options.count.min(n);
     let p = options.block_size.max(1);
-    n <= 400 || n <= 3 * basis_size(options, n).max(count + 2 * p) || n < count + 4 * p
+    n <= DENSE_DIMENSION || n <= 3 * basis_size(options, n).max(count + 2 * p) || n < count + 4 * p
 }
 
 /// Upper bound on the `f64` working values that [`modal`] and [`modal_with_factor`] hold at once
@@ -272,7 +280,7 @@ pub fn modal(
     let count = options.count.min(n);
     let p = options.block_size.max(1);
     // Small problems: dense.
-    if n <= 3 * basis_size(options, n).max(count + 2 * p) || n <= 400 {
+    if n <= 3 * basis_size(options, n).max(count + 2 * p) || n <= DENSE_DIMENSION {
         return dense_modal(k, m, options, options.shift.unwrap_or(0.0));
     }
     // Factor K − σM: Cholesky when σ is below the spectrum, Bunch–Kaufman otherwise.
@@ -348,14 +356,28 @@ pub fn modal_with_factor(
     options: &EigenOptions,
     control: SolveControl<'_>,
 ) -> SolverResult<EigenResult> {
+    modal_with_factor_beyond(k, m, solver, shift, options, &[], control)
+}
+
+/// The `count` lowest eigenpairs apart from `found`, whose shapes (`n × c`, column-major,
+/// `M`-orthonormal) are projected out of every iterate, as in [`buckling_with_factor_beyond`].
+pub fn modal_with_factor_beyond(
+    k: CsrRef<'_, f64>,
+    m: CsrRef<'_, f64>,
+    solver: &DirectSolver<f64>,
+    shift: f64,
+    options: &EigenOptions,
+    found: &[f64],
+    control: SolveControl<'_>,
+) -> SolverResult<EigenResult> {
     let n = k.nrows();
-    if solver.dimension() != n || m.nrows() != n {
+    if solver.dimension() != n || m.nrows() != n || !found.len().is_multiple_of(n.max(1)) {
         return Err(SolverError::Dimension(
             "factorization does not match the pencil".into(),
         ));
     }
     let count = options.count.min(n);
-    if n <= 400 || n < count + 4 * options.block_size.max(1) {
+    if found.is_empty() && (n <= DENSE_DIMENSION || n < count + 4 * options.block_size.max(1)) {
         return dense_modal(k, m, options, shift);
     }
     let p = options.block_size.max(1);
@@ -373,7 +395,9 @@ pub fn modal_with_factor(
     let mut apply_op = |x: &[f64], y: &mut [f64], cols: usize| -> SolverResult<()> {
         blas::spmm(m, x, &mut mx[..n * cols], cols);
         y.copy_from_slice(&mx[..n * cols]);
-        solver.solve_in_place(y, cols)
+        solver.solve_in_place(y, cols)?;
+        project_out(found, m, y, cols);
+        Ok(())
     };
     let apply_b = |x: &[f64], y: &mut [f64], cols: usize| blas::spmm(m, x, y, cols);
     let output = thick_restart_block_lanczos(&config, &mut apply_op, &apply_b, control)?;
@@ -588,8 +612,8 @@ pub fn buckling(
         },
         control,
     )?;
-    let dense = n <= 400 || n <= 3 * basis_size(options, n).max(count + 2 * p);
-    solve_buckling(k, kg, &solver, options, control, dense)
+    let dense = n <= DENSE_DIMENSION || n <= 3 * basis_size(options, n).max(count + 2 * p);
+    solve_buckling(k, kg, &solver, options, control, dense, &[])
 }
 
 /// Buckling with a caller-provided Cholesky factorization of `K`.
@@ -609,8 +633,32 @@ pub fn buckling_with_factor(
         solver,
         options,
         control,
-        n <= 400 || n < count + 4 * p,
+        n <= DENSE_DIMENSION || n < count + 4 * p,
+        &[],
     )
+}
+
+/// The `count` smallest positive load factors apart from `found`, whose shapes (`n × c`,
+/// column-major, `K`-orthonormal, as [`buckling_with_factor`] returns them) are projected out of
+/// every iterate.
+///
+/// A block of `p` start vectors spans at most `p` directions of a group of equal load factors.
+/// With the found ones out of the way, a new block spans `p` further directions of the group.
+pub fn buckling_with_factor_beyond(
+    k: CsrRef<'_, f64>,
+    kg: CsrRef<'_, f64>,
+    solver: &DirectSolver<f64>,
+    options: &EigenOptions,
+    found: &[f64],
+    control: SolveControl<'_>,
+) -> SolverResult<EigenResult> {
+    if !found.len().is_multiple_of(k.nrows().max(1)) {
+        return Err(SolverError::Dimension(
+            "found buckling shapes do not match the pencil".into(),
+        ));
+    }
+    let dense = found.is_empty() && k.nrows() <= DENSE_DIMENSION;
+    solve_buckling(k, kg, solver, options, control, dense, found)
 }
 
 fn solve_buckling(
@@ -620,6 +668,7 @@ fn solve_buckling(
     options: &EigenOptions,
     control: SolveControl<'_>,
     dense: bool,
+    found: &[f64],
 ) -> SolverResult<EigenResult> {
     let n = k.nrows();
     if solver.dimension() != n || kg.nrows() != n || kg.ncols() != n {
@@ -646,7 +695,9 @@ fn solve_buckling(
         };
         let mut apply_op = |x: &[f64], y: &mut [f64], cols: usize| -> SolverResult<()> {
             blas::spmm(negative_kg.as_ref(), x, y, cols);
-            solver.solve_in_place(y, cols)
+            solver.solve_in_place(y, cols)?;
+            project_out(found, k, y, cols);
+            Ok(())
         };
         let apply_b = |x: &[f64], y: &mut [f64], cols: usize| blas::spmm(k, x, y, cols);
         let output = thick_restart_block_lanczos(&config, &mut apply_op, &apply_b, control)?;
@@ -686,6 +737,33 @@ fn solve_buckling(
         factor_kind: Some(FactorKind::Cholesky),
         sturm: None,
     })
+}
+
+/// Removes the span of the `metric`-orthonormal columns of `found` from the columns of `block`,
+/// in two passes so rounding leaves nothing of it.
+fn project_out(found: &[f64], metric: CsrRef<'_, f64>, block: &mut [f64], cols: usize) {
+    let n = metric.nrows();
+    let existing = found.len() / n.max(1);
+    if existing == 0 {
+        return;
+    }
+    let mut image = vec![0.0; n * cols];
+    for _pass in 0..2 {
+        blas::spmm(metric, block, &mut image, cols);
+        let coefficients = blas::gemm_tn(found, existing, &image, cols, n);
+        blas::gemm_nn(
+            block,
+            cols,
+            blas::ProductScale {
+                alpha: -1.0,
+                beta: 1.0,
+            },
+            found,
+            existing,
+            &coefficients,
+            n,
+        );
+    }
 }
 
 /// Relative load-factor error bounds `η = ‖K φ − λ (−K_G) φ‖_{K⁻¹} / ‖φ‖_K` of buckling Ritz pairs.
@@ -778,7 +856,7 @@ pub fn symmetric_extreme(
     let count = options.count.min(n);
     let p = options.block_size.max(1);
     let identity = CsrMatrix::<f64>::identity(n);
-    if n <= 400 || n < count + 4 * p {
+    if n <= DENSE_DIMENSION || n < count + 4 * p {
         let (values, vectors) = dense_generalized(a, identity.as_ref())?;
         let mut order: Vec<usize> = (0..n).collect();
         match selection {

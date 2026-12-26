@@ -71,6 +71,10 @@ impl<'a> SpdOperator<'a> {
         })
     }
 
+    pub(super) fn direct(&self) -> &DirectSolver<f64> {
+        &self.factor
+    }
+
     pub(super) fn dimension(&self) -> usize {
         self.matrix.rows()
     }

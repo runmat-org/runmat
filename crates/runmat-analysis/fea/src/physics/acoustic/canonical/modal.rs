@@ -9,6 +9,10 @@
 //! each block applies (K + s M)⁻¹ M, the basis is M-orthonormalized twice, and Rayleigh-Ritz
 //! with K gives the Ritz pairs. Blocks resolve repeated (degenerate) cavity modes. Every
 //! returned pair passes its own physical residual |K phi - lambda M phi|.
+//!
+//! Accurate pairs may still skip a copy of an equal mode, as in a row of identical cavities, and
+//! the expansion can run dry inside such a group. [`complete_lowest`] therefore counts the modes
+//! below the highest one and searches the missing ones with the found ones projected out.
 use super::{
     assembly::AcousticAssembly,
     real_solve::{dot, SpdOperator},
@@ -16,6 +20,10 @@ use super::{
 };
 use crate::{
     algebra::{spmv, MatrixProperties, OperatorRole, RealSparseMatrix},
+    solve::{
+        mode_count::{complete_lowest, CountedModes, InaccurateModes, LowestPairs},
+        shared_sparse::{ambient_plan, control, with_plan, CsrArrays},
+    },
     topology::AnalysisProjection,
 };
 use runmat_analysis_core::{
@@ -24,6 +32,7 @@ use runmat_analysis_core::{
     SolutionSpace, StepObjectRef,
 };
 use runmat_meshing_core::SolverMeshArtifact;
+use runmat_sparse_solvers::eigen::{modal_with_factor_beyond, EigenOptions, EigenResult};
 
 /// Numerical controls for cavity-mode extraction. The defaults are the authored-study policy.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -316,7 +325,8 @@ fn lowest_eigenpairs(
         })
         .collect::<Vec<_>>();
     let cancellation = crate::progress::cancellation_token();
-    loop {
+    let mut restarted = true;
+    let searched = loop {
         if cancellation.is_cancelled() {
             return Err(AcousticHarmonicError::Cancelled);
         }
@@ -357,9 +367,7 @@ fn lowest_eigenpairs(
             appended += 1;
         }
         if basis.len() < count && appended == 0 {
-            return Err(AcousticHarmonicError::Operator(
-                "cavity-mode Krylov basis cannot be extended".into(),
-            ));
+            break None;
         }
         // Rayleigh-Ritz with K on the M-orthonormal basis.
         let m = basis.len();
@@ -394,14 +402,7 @@ fn lowest_eigenpairs(
             let lambda = values[ritz];
             let k_phi = combine(&stiffness_basis, ritz);
             let m_phi = combine(&mass_basis, ritz);
-            let residual = k_phi
-                .iter()
-                .zip(&m_phi)
-                .map(|(k, m): (&f64, &f64)| (k - lambda * m).powi(2))
-                .sum::<f64>()
-                .sqrt();
-            let scale = (lambda.abs() + shift) * m_phi.iter().map(|v| v * v).sum::<f64>().sqrt();
-            residuals.push(residual / scale);
+            residuals.push(relative_residual(&k_phi, &m_phi, lambda, shift));
         }
         let converged = wanted == count
             && residuals
@@ -411,41 +412,28 @@ fn lowest_eigenpairs(
             let mut vectors = (0..count)
                 .map(|ritz| combine(&basis, ritz))
                 .collect::<Vec<_>>();
-            for vector in &mut vectors {
-                let largest = vector.iter().copied().fold(0.0_f64, |best, value| {
-                    if value.abs() > best.abs() {
-                        value
-                    } else {
-                        best
-                    }
-                });
-                if largest < 0.0 {
-                    vector.iter_mut().for_each(|value| *value = -*value);
-                }
-            }
+            vectors.iter_mut().for_each(|vector| orient_vector(vector));
             let mass_images = vectors
                 .iter()
                 .map(|vector| apply_m(vector))
                 .collect::<Result<Vec<_>, _>>()?;
-            let mut orthogonality_error = 0.0_f64;
-            for (i, vector) in vectors.iter().enumerate() {
-                for (j, image) in mass_images.iter().enumerate() {
-                    let expected = if i == j { 1.0 } else { 0.0 };
-                    orthogonality_error =
-                        orthogonality_error.max((dot(vector, image) - expected).abs());
-                }
-            }
-            return Ok(Eigenpairs {
+            let orthogonality_error = orthogonality_error(&vectors, &mass_images);
+            break Some(Eigenpairs {
                 values: values[..count].to_vec(),
                 vectors,
                 residuals,
                 orthogonality_error,
-                applications,
-                linear_iterations,
+                applications: 0,
+                linear_iterations: 0,
             });
         }
-        if applications >= policy.maximum_operator_applications || (m == n && wanted == count) {
-            return Err(AcousticHarmonicError::NotConverged);
+        // Out of steps or directions, or stalled: a block that adds nothing to an unchanged basis
+        // leaves the next iteration as it was.
+        if applications >= policy.maximum_operator_applications
+            || (m == n && wanted == count)
+            || (appended == 0 && !restarted)
+        {
+            break None;
         }
         // Expand from the unconverged Ritz vectors; restart thick when the basis is full.
         let unconverged = (0..wanted)
@@ -460,7 +448,8 @@ fn lowest_eigenpairs(
         if next_block.is_empty() {
             next_block = (0..block).map(|ritz| combine(&basis, ritz)).collect();
         }
-        if m + next_block.len() > capacity {
+        restarted = m + next_block.len() > capacity;
+        if restarted {
             let keep = retained_on_restart.min(m);
             let rotate = |source: &[Vec<f64>]| (0..keep).map(|r| combine(source, r)).collect();
             let new_basis: Vec<Vec<f64>> = rotate(&basis);
@@ -470,7 +459,238 @@ fn lowest_eigenpairs(
             mass_basis = new_mass;
             stiffness_basis = new_stiffness;
         }
+    };
+    drop((operator, basis, mass_basis, stiffness_basis));
+    let pencil = CavityPencil {
+        stiffness,
+        mass,
+        shifted: &shifted,
+        shift,
+    };
+    let mut pairs = complete_eigenpairs(searched, &pencil, count, policy)?;
+    pairs.applications += applications;
+    pairs.linear_iterations += linear_iterations;
+    Ok(pairs)
+}
+
+/// The pencil (K, M) with the definite operator K + s M of the shift-invert solves.
+struct CavityPencil<'a> {
+    stiffness: &'a RealSparseMatrix,
+    mass: &'a RealSparseMatrix,
+    shifted: &'a RealSparseMatrix,
+    shift: f64,
+}
+
+/// Proves the pairs of the first search complete, or searches what they lack.
+fn complete_eigenpairs(
+    searched: Option<Eigenpairs>,
+    pencil: &CavityPencil<'_>,
+    count: usize,
+    policy: AcousticModalPolicy,
+) -> Result<Eigenpairs, AcousticHarmonicError> {
+    let CavityPencil {
+        stiffness,
+        mass,
+        shifted,
+        shift,
+    } = *pencil;
+    let n = stiffness.rows();
+    // The pencil (K + s M, M) is definite and has the same vectors, with values lambda + s.
+    let (k, m) = (CsrArrays::of(shifted), CsrArrays::of(mass));
+    let held = searched.as_ref().map_or(0, |pairs| pairs.values.len());
+    let mut result = EigenResult {
+        values: searched
+            .iter()
+            .flat_map(|p| &p.values)
+            .map(|v| v + shift)
+            .collect(),
+        vectors: searched
+            .iter()
+            .flat_map(|p| &p.vectors)
+            .flatten()
+            .copied()
+            .collect(),
+        residuals: vec![0.0; held],
+        backward_errors: vec![0.0; held],
+        converged: true,
+        restarts: 0,
+        operator_applications: 0,
+        shift: 0.0,
+        factorization: None,
+        factor_kind: None,
+        sturm: None,
+    };
+    let plan = ambient_plan();
+    let search = |found: &[f64], wanted: usize| {
+        let operator = SpdOperator::factor(shifted, policy.linear_relative_tolerance)?;
+        let options = EigenOptions {
+            count: wanted,
+            tolerance: (0.1 * policy.relative_tolerance).min(1.0e-10),
+            ..Default::default()
+        };
+        with_plan(plan, || {
+            let mut further = modal_with_factor_beyond(
+                k.view(),
+                m.view(),
+                operator.direct(),
+                0.0,
+                &options,
+                found,
+                control(),
+            )?;
+            // The search bounds its error in 1/lambda, where a trace of a much higher mode weighs
+            // little. In the residual it weighs by its lambda. One more solve divides it by that.
+            for vector in further.vectors.chunks_exact_mut(n) {
+                let mut image = vec![0.0; n];
+                m.view().spmv(vector, &mut image);
+                operator.direct().solve_in_place(&mut image, 1)?;
+                vector.copy_from_slice(&image);
+                m.view().spmv(vector, &mut image);
+                let length = mass_norm(vector, &image);
+                vector.iter_mut().for_each(|value| *value /= length);
+            }
+            Ok::<_, AcousticHarmonicError>(further)
+        })
+    };
+    let again = complete_lowest(
+        LowestPairs {
+            stiffness: k.view(),
+            right: m.view(),
+            count,
+            tolerance: policy.relative_tolerance,
+            plan,
+            subject: CountedModes::CavityModes,
+        },
+        &mut result,
+        search,
+    )?;
+    if let (false, Some(pairs)) = (again, searched) {
+        return Ok(pairs);
     }
+    let failed = |error: &'static str| AcousticHarmonicError::Operator(error.into());
+    let found = result.vectors.chunks_exact(n).map(<[f64]>::to_vec);
+    let (values, vectors) = separate(found, stiffness, mass)?;
+    let mut residuals = Vec::with_capacity(count);
+    let mut images = Vec::with_capacity(count);
+    for (lambda, vector) in values.iter().zip(&vectors) {
+        let k_phi = spmv(stiffness, vector).map_err(failed)?;
+        let m_phi = spmv(mass, vector).map_err(failed)?;
+        residuals.push(relative_residual(&k_phi, &m_phi, *lambda, shift));
+        images.push(m_phi);
+    }
+    let accurate = residuals
+        .iter()
+        .map(|value| *value <= policy.relative_tolerance)
+        .collect::<Vec<_>>();
+    if let Some(inaccurate) =
+        InaccurateModes::among(CountedModes::CavityModes, &values, &accurate, 0, 0.0)
+    {
+        return Err(inaccurate.into());
+    }
+    if !result.converged || values.len() != count {
+        return Err(AcousticHarmonicError::Operator(format!(
+            "the search for the cavity modes ended with {} of the {count} requested modes",
+            values.len()
+        )));
+    }
+    Ok(Eigenpairs {
+        orthogonality_error: orthogonality_error(&vectors, &images),
+        values,
+        vectors,
+        residuals,
+        applications: result.operator_applications,
+        linear_iterations: 0,
+    })
+}
+
+/// Rayleigh-Ritz within the span of the found shapes, ascending. Two searches leave a trace of each
+/// other's shapes in their own, of the size of the first one's tolerance; this separates them.
+fn separate(
+    found: impl Iterator<Item = Vec<f64>>,
+    stiffness: &RealSparseMatrix,
+    mass: &RealSparseMatrix,
+) -> Result<(Vec<f64>, Vec<Vec<f64>>), AcousticHarmonicError> {
+    let failed = |error: &'static str| AcousticHarmonicError::Operator(error.into());
+    let mut basis: Vec<Vec<f64>> = Vec::new();
+    for mut vector in found {
+        for _ in 0..2 {
+            let image = spmv(mass, &vector).map_err(failed)?;
+            for existing in &basis {
+                let projection = dot(existing, &image);
+                for (value, basis_value) in vector.iter_mut().zip(existing) {
+                    *value -= projection * basis_value;
+                }
+            }
+        }
+        let length = mass_norm(&vector, &spmv(mass, &vector).map_err(failed)?);
+        if !(length.is_finite() && length > 0.0) {
+            return Err(failed("found cavity modes are not independent"));
+        }
+        vector.iter_mut().for_each(|value| *value /= length);
+        basis.push(vector);
+    }
+    let size = basis.len();
+    let mut projected = vec![0.0; size * size];
+    for (row, vector) in basis.iter().enumerate() {
+        let image = spmv(stiffness, vector).map_err(failed)?;
+        for (column, other) in basis.iter().enumerate() {
+            let half = 0.5 * dot(other, &image);
+            projected[row * size + column] += half;
+            projected[column * size + row] += half;
+        }
+    }
+    let (values, rotations) = runmat_sparse_solvers::dense::symmetric_eigen(&projected, size)?;
+    let vectors = (0..size)
+        .map(|ritz| {
+            let mut vector = vec![0.0; basis[0].len()];
+            for (weight, source) in rotations[ritz * size..].iter().zip(&basis) {
+                for (value, basis_value) in vector.iter_mut().zip(source) {
+                    *value += weight * basis_value;
+                }
+            }
+            orient_vector(&mut vector);
+            vector
+        })
+        .collect();
+    Ok((values, vectors))
+}
+
+/// |K phi - lambda M phi| / ((|lambda| + s) |M phi|).
+fn relative_residual(k_phi: &[f64], m_phi: &[f64], lambda: f64, shift: f64) -> f64 {
+    let residual = k_phi
+        .iter()
+        .zip(m_phi)
+        .map(|(k, m): (&f64, &f64)| (k - lambda * m).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let scale = (lambda.abs() + shift) * m_phi.iter().map(|v| v * v).sum::<f64>().sqrt();
+    residual / scale
+}
+
+/// Makes the entry of largest magnitude positive.
+fn orient_vector(vector: &mut [f64]) {
+    let largest = vector.iter().copied().fold(0.0_f64, |best, value| {
+        if value.abs() > best.abs() {
+            value
+        } else {
+            best
+        }
+    });
+    if largest < 0.0 {
+        vector.iter_mut().for_each(|value| *value = -*value);
+    }
+}
+
+/// Largest deviation of phi_i · M phi_j from the identity.
+fn orthogonality_error(vectors: &[Vec<f64>], mass_images: &[Vec<f64>]) -> f64 {
+    let mut error = 0.0_f64;
+    for (i, vector) in vectors.iter().enumerate() {
+        for (j, image) in mass_images.iter().enumerate() {
+            let expected = if i == j { 1.0 } else { 0.0 };
+            error = error.max((dot(vector, image) - expected).abs());
+        }
+    }
+    error
 }
 
 fn mass_norm(vector: &[f64], image: &[f64]) -> f64 {

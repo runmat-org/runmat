@@ -503,3 +503,64 @@ fn lobpcg_stops_on_the_backward_error_and_reports_both_measures() {
     }
     assert!(reference.backward_errors.iter().all(|&eta| eta < 1.0e-14));
 }
+
+/// Twelve equal load factors, a block of six: with the found shapes projected out, each further
+/// search returns shapes the earlier ones don't span, until all twelve are there.
+#[test]
+fn buckling_beyond_found_shapes_completes_a_group_wider_than_the_block() {
+    let n = 600;
+    let diagonal = |value: &dyn Fn(usize) -> f64| {
+        CsrMatrix::<f64>::from_diagonal(&(0..n).map(value).collect::<Vec<_>>())
+    };
+    let k = diagonal(&|i| 1.0 + i as f64 / 7.0);
+    // Load factors 2 (twelve times), then 3 and up; every fifth one belongs to the reversed load.
+    let factor = |i: usize| if i < 12 { 2.0 } else { 3.0 + i as f64 * 0.1 };
+    let kg = diagonal(&|i| {
+        let sign = if i >= 12 && i % 5 == 0 { 1.0 } else { -1.0 };
+        sign * (1.0 + i as f64 / 7.0) / factor(i)
+    });
+    let solver = DirectSolver::<f64>::new(
+        k.as_ref().into(),
+        DirectOptions::new(FactorKind::Cholesky),
+        SolveControl::NONE,
+    )
+    .unwrap();
+    let options = EigenOptions {
+        count: 4,
+        ..Default::default()
+    };
+    let mut found: Vec<f64> = Vec::new();
+    for _ in 0..3 {
+        let further = buckling_with_factor_beyond(
+            k.as_ref(),
+            kg.as_ref(),
+            &solver,
+            &options,
+            &found,
+            SolveControl::NONE,
+        )
+        .unwrap();
+        assert!(further.converged);
+        for value in &further.values {
+            assert!((value - 2.0).abs() < 1e-9, "{:?}", further.values);
+        }
+        found.extend(&further.vectors);
+    }
+    let next = buckling_with_factor_beyond(
+        k.as_ref(),
+        kg.as_ref(),
+        &solver,
+        &options,
+        &found,
+        SolveControl::NONE,
+    )
+    .unwrap();
+    let mut rest = (12..n)
+        .filter(|i| i % 5 != 0)
+        .map(factor)
+        .collect::<Vec<_>>();
+    rest.sort_by(f64::total_cmp);
+    for (value, expected) in next.values.iter().zip(rest) {
+        assert!((value - expected).abs() < 1e-9 * expected);
+    }
+}

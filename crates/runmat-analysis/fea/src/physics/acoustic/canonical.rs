@@ -104,6 +104,10 @@ pub enum AcousticHarmonicError {
     Boundary(String),
     #[error("canonical acoustic refined direct solve did not reach its residual target")]
     NotConverged,
+    #[error(transparent)]
+    InaccurateModes(#[from] crate::solve::InaccurateModes),
+    #[error(transparent)]
+    MissingModes(#[from] crate::solve::MissingModes),
     #[error("canonical acoustic power closure failed: refinement_steps={iterations}, relative_residual={relative_residual:e}, power_relative_error={power_relative_error:e}, power_tolerance={power_tolerance:e}")]
     PowerNotConverged {
         iterations: u32,
@@ -115,6 +119,15 @@ pub enum AcousticHarmonicError {
     Cancelled,
     #[error("canonical acoustic operator is not certified nonsingular: {0}")]
     Certificate(crate::solve::certificate::CertificateError),
+}
+
+impl From<runmat_sparse_solvers::SolverError> for AcousticHarmonicError {
+    fn from(error: runmat_sparse_solvers::SolverError) -> Self {
+        match error {
+            runmat_sparse_solvers::SolverError::Cancelled => Self::Cancelled,
+            error => Self::Operator(error.to_string()),
+        }
+    }
 }
 
 /// Solve one explicitly authored acoustic harmonic step on its sealed canonical mesh.

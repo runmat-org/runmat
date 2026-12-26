@@ -179,3 +179,38 @@ fn lossy_boundaries_and_sources_are_rejected() {
     .unwrap_err();
     assert!(error.to_string().contains("complex modes"), "{error}");
 }
+
+/// Twelve equal cavities give groups of twelve equal eigenvalues, three times the width of the
+/// search block. Whatever the size of the operator and the number of modes, the list holds the
+/// lowest values with all their copies.
+#[test]
+fn groups_wider_than_the_search_block_are_complete() {
+    let diagonal = |n: usize, value: &dyn Fn(usize) -> f64, role| {
+        let mut matrix = crate::algebra::RealSparseAssembler::new(
+            n,
+            n,
+            role,
+            MatrixProperties::SYMMETRIC_POSITIVE_SEMIDEFINITE,
+        );
+        for row in 0..n {
+            matrix.add(row, row, value(row));
+        }
+        matrix.finish().unwrap()
+    };
+    for n in [480, 540, 600, 660, 720] {
+        let eigenvalue = |i: usize| ((i / 12) as f64).powi(2);
+        let stiffness = diagonal(n, &eigenvalue, OperatorRole::Stiffness);
+        let mass = diagonal(n, &|_| 1.0, OperatorRole::Mass);
+        for count in [6, 10, 13, 14, 18, 25, 30] {
+            let pairs = lowest_eigenpairs(&stiffness, &mass, count, AcousticModalPolicy::default())
+                .unwrap();
+            for (index, value) in pairs.values.iter().enumerate() {
+                assert!(
+                    (value - eigenvalue(index)).abs() < 1e-6,
+                    "n {n}, {count} modes: {:?}",
+                    pairs.values
+                );
+            }
+        }
+    }
+}
