@@ -104,8 +104,17 @@ async fn execute_study(
             let selector = runmat_runtime::analysis::FeaRootSelector::Study {
                 id: study.study.study_id.clone(),
             };
-            let completed =
-                local::execute(source, selector, &execution.compute, execution.time_limit).await?;
+            let completed = local::execute(
+                source,
+                selector,
+                &execution.compute,
+                execution.time_limit,
+                |stop| {
+                    super::progress::observer_from_env()
+                        .or_else(|| super::progress::terminal_steps(&study, json, stop))
+                },
+            )
+            .await?;
             match completed {
                 runmat_execution_runner_native::LocalFeaExecution::Study(completed) => {
                     print_completed_fea_result(
@@ -156,8 +165,14 @@ async fn execute_sweep(
             let selector = runmat_runtime::analysis::FeaRootSelector::Sweep {
                 id: sweep.sweep.sweep_id.clone(),
             };
-            let completed =
-                local::execute(source, selector, &execution.compute, execution.time_limit).await?;
+            let completed = local::execute(
+                source,
+                selector,
+                &execution.compute,
+                execution.time_limit,
+                |_| super::progress::observer_from_env(),
+            )
+            .await?;
             let runmat_execution_runner_native::LocalFeaExecution::Sweep {
                 cases: completed, ..
             } = completed

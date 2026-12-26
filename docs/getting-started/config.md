@@ -458,6 +458,8 @@ FEA runtime config is preferred. These environment variables are supported as fa
 - `RUNMAT_FEA_ARTIFACT_MAX_RUNS_PER_KIND`
 - `RUNMAT_FEA_STUDY_ARTIFACT_ROOT`
 
+A local `runmat run` of a study with one analysis names each step on the terminal when it begins, such as `Meshing`, `Solving` and `Saving the results`. Each step appears once, on standard error. Nothing is added when standard error goes to a file or a pipe, with `--json`, or when the terminal already shows the run log. Sweeps, studies with several analyses or frequencies, cross-sections and impacts do not name their steps.
+
 Set `RUNMAT_FEA_PROGRESS=json` to follow a local `runmat run` of a `.fea` study. The CLI writes each progress event to standard error as one JSON line, `{"t_ms":<milliseconds since start>,"event":{...}}`, and leaves standard output unchanged. Each event names its `phase` (`geometry_load`, `mesh_prep`, `model_assembly`, `solve`, ...) and `status`. `advanced` events carry live counts in `current` and `total` and name the counted quantity in `metadata.unit`:
 
 | Phase | `metadata.unit` | Count |

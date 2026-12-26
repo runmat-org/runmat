@@ -514,6 +514,17 @@ async fn execute_admitted_root(
     }
 }
 
+/// Whether a local run of `study` is one analysis that passes once through the staged study
+/// path: geometry, mesh, assembly, solve and results. Studies with several analyses or cases
+/// repeat these steps; cross-sections and impacts run on paths of their own.
+pub fn runs_one_staged_analysis(study: &runmat_analysis_language::ResolvedAnalysisStudy) -> bool {
+    study.study.sequence.steps.len() == 1
+        && harmonic_frequency_cases(study).len() <= 1
+        && chain::electrothermal_analysis(study).is_none()
+        && !line_parameters::is_cross_section(study)
+        && !impact::is_impact(study)
+}
+
 /// Authored frequencies of the study's harmonic electromagnetic analysis (empty if none).
 fn harmonic_frequency_cases(study: &runmat_analysis_language::ResolvedAnalysisStudy) -> Vec<f64> {
     study

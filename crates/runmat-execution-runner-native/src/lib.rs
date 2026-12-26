@@ -321,12 +321,13 @@ pub use typed_fea::{
 pub use typed_fea::{
     execute_checked_fea_locally, execute_checked_fea_locally_with_timing,
     execute_prepared_fea_study_locally, imported_family_result, prepare_study_publication,
-    CompletedAuthoredAcousticResponseStudy, CompletedAuthoredAcousticStudy,
-    CompletedAuthoredElectricalStudy, CompletedAuthoredFluidStudy, CompletedAuthoredMagneticStudy,
-    CompletedAuthoredMaxwellStudy, CompletedAuthoredNonlinearSolidStudy,
-    CompletedAuthoredThermalStudy, CompletedFeaStudyResult, CompletedImpactStudy,
-    CompletedLineParametersStudy, CompletedLocalFeaCase, FamilyResultImportLimits,
-    FeaExecutionError, LocalFeaExecution, LocalFeaExecutionOptions, LocalFeaMeshObserver,
-    LocalFeaProgressObserver, LocalSweepCase, RunTimeLimit, RunTimeLimitReached,
+    runs_one_staged_analysis, CompletedAuthoredAcousticResponseStudy,
+    CompletedAuthoredAcousticStudy, CompletedAuthoredElectricalStudy, CompletedAuthoredFluidStudy,
+    CompletedAuthoredMagneticStudy, CompletedAuthoredMaxwellStudy,
+    CompletedAuthoredNonlinearSolidStudy, CompletedAuthoredThermalStudy, CompletedFeaStudyResult,
+    CompletedImpactStudy, CompletedLineParametersStudy, CompletedLocalFeaCase,
+    FamilyResultImportLimits, FeaExecutionError, LocalFeaExecution, LocalFeaExecutionOptions,
+    LocalFeaMeshObserver, LocalFeaProgressObserver, LocalSweepCase, RunTimeLimit,
+    RunTimeLimitReached,
 };
 pub use worker::{run_parquet_worker_stdio, run_worker_stdio};

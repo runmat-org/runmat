@@ -129,6 +129,15 @@ impl log::Log for CliLogger {
     }
 }
 
+/// Whether the terminal shows records of this target and level, whatever a log file or
+/// collector receives.
+pub(crate) fn terminal_shows(target: &str, level: log::Level) -> bool {
+    let metadata = log::Metadata::builder().target(target).level(level).build();
+    CLI_LOGGER
+        .get()
+        .is_some_and(|logger| log::Log::enabled(&logger.terminal, &metadata))
+}
+
 static CLI_LOGGER: std::sync::OnceLock<CliLogger> = std::sync::OnceLock::new();
 
 /// Initialize the actual single global log owner and subscriber, even when OTLP is off.

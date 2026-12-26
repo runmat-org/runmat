@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use runmat_analysis_fea::progress::{FeaProgressEvent, FeaProgressPhase};
-use runmat_execution::cancellation::CancellationSource;
+use runmat_execution::cancellation::{CancellationSource, CancellationToken};
 use runmat_execution_runner_native::{
     FeaExecutionError, LocalFeaExecution, LocalFeaExecutionOptions, LocalFeaProgressObserver,
     RunTimeLimit, RunTimeLimitReached,
@@ -59,14 +59,17 @@ impl Saving {
     }
 }
 
+/// `observe` makes the progress observer; the token it gets is cancelled on Ctrl-C.
 pub(super) async fn execute(
     source: &NativeCheckedFeaSource,
     root: FeaRootSelector,
     compute: &FeaComputeAllocation,
     time_limit: Option<RunTimeLimit>,
+    observe: impl FnOnce(CancellationToken) -> Option<LocalFeaProgressObserver>,
 ) -> Result<LocalFeaExecution> {
     let stop = CancellationSource::new();
     let interrupted = stop.token();
+    let progress_observer = observe(interrupted.clone());
     let limit = time_limit.clone();
     let saving = Saving::default();
     let saved = saving.clone();
@@ -119,9 +122,7 @@ pub(super) async fn execute(
                 backend: compute.backend,
                 accelerators: compute.accelerators.clone(),
                 accelerator_placement: compute.placement.clone(),
-                progress_observer: Some(
-                    saving.observer(super::super::progress::observer_from_env()),
-                ),
+                progress_observer: Some(saving.observer(progress_observer)),
                 time_limit,
                 ..Default::default()
             },
