@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use runmat_execution_transport_native::control::AllocationRole;
 use runmat_node_agent::allocation::{AllocationProcesses, Sandbox, WorkerRetirementScope};
+use sysinfo::{ProcessRefreshKind, UpdateKind};
 
 mod support;
 use support::launch_in;
@@ -37,8 +38,11 @@ async fn overdue(processes: &mut AllocationProcesses) -> Vec<String> {
 
 /// The order in which Linux ends processes for lack of memory, for the child with the 300 MB.
 fn score_of_the_large_child() -> Option<String> {
+    let details = ProcessRefreshKind::new()
+        .with_memory()
+        .with_environ(UpdateKind::Always);
     let mut system = sysinfo::System::new();
-    system.refresh_processes();
+    system.refresh_processes_specifics(details);
     let large = system
         .processes()
         .values()

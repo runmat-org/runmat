@@ -586,20 +586,25 @@ async fn a_run_that_the_server_no_longer_lists_holds_its_place_until_it_has_ende
                 .unwrap()
         });
         control.state.store(TAKEN_BACK, Ordering::SeqCst);
+        // The first run was accepted as well.
+        let next_accepted = || {
+            let accepted = control.accepted.lock().unwrap();
+            accepted.iter().any(|id| id == "lease-9")
+        };
         let waiting = Instant::now();
         if let Some(mut staying) = staying {
             while control.released.lock().unwrap().is_empty() {
                 assert!(waiting.elapsed() < Duration::from_secs(60), "not returned");
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
-            assert!(control.accepted.lock().unwrap().is_empty());
+            assert!(!next_accepted());
             assert_eq!(
                 control.release_requests()[0],
                 request("lease-9", Some("full"))
             );
             staying.wait().unwrap();
         }
-        while control.accepted.lock().unwrap().is_empty() {
+        while !next_accepted() {
             assert!(waiting.elapsed() < Duration::from_secs(120), "not accepted");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
