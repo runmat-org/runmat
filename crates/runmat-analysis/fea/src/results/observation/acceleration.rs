@@ -23,6 +23,7 @@ use super::{
     contract::{shape_component_count, OBSERVATION_LIMITS},
     distributed::validate_observation_partition_input,
     distributed_numeric::{select_values, ObservedField},
+    extrema::extrema_values,
     ObservationEntity, ObservationError, ObservationEventAttribution, ObservationPartition,
     ObservationPartitionContribution, ObservationPartitionPayload, ObservationPartitionPlan,
     ObservationPartitionTarget, ObservationTopology, ResolvedObservationPlan,
@@ -194,6 +195,8 @@ pub(crate) fn evaluate_observation_partition_with_provider(
             "accelerated extrema value and selected source disagree",
         ));
     }
+    let (entities, values) =
+        confirmed_extremum(governed.observation, governed.entities, selected, index)?;
     let provider_evidence = ObservationProviderReduction {
         schema_version: OBSERVATION_PROVIDER_REDUCTION_SCHEMA_VERSION,
         attempt_id,
@@ -222,10 +225,7 @@ pub(crate) fn evaluate_observation_partition_with_provider(
         execution.field,
         execution.event_attribution,
         Some(evidence),
-        ObservationPartitionPayload::ExtremaCandidates {
-            entities: vec![governed.entities[index].clone()],
-            values: vec![value],
-        },
+        ObservationPartitionPayload::ExtremaCandidates { entities, values },
     )
 }
 
@@ -315,6 +315,26 @@ fn download_scalar(
         ));
     }
     Ok(values[0])
+}
+
+/// Confirms that the provider named the extremum the processor selects from the
+/// same values, and returns the processor's result. A device command that never
+/// ran can leave an earlier search's answer in its result buffers, and that
+/// value can also occur in this selection.
+pub(super) fn confirmed_extremum(
+    observation: &super::ResolvedObservation,
+    entities: Vec<ObservationEntity>,
+    selected: Vec<f64>,
+    index: usize,
+) -> Result<(Vec<ObservationEntity>, Vec<f64>), ObservationError> {
+    let provider_entity = entities[index].clone();
+    let (entities, values) = extrema_values(observation, entities, selected)?;
+    if entities != [provider_entity] {
+        return Err(ObservationError::Identity(
+            "accelerated extrema differ from the extremum of the selected values",
+        ));
+    }
+    Ok((entities, values))
 }
 
 fn exact_one_based_index(value: f64, length: usize) -> Result<usize, ObservationError> {

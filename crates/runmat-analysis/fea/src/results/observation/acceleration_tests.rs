@@ -20,20 +20,22 @@ use runmat_execution::{
     resource::{AcceleratorClass, AcceleratorRequest},
     Digest,
 };
+use runmat_meshing_core::StableDigest;
 
 use super::{
     acceleration::{
-        classify_observation_partition_acceleration, evaluate_observation_partition_with_provider,
-        governed_extrema_device_resident_bytes, ObservationAccelerationEligibility,
-        ObservationProviderAccelerationInput,
+        classify_observation_partition_acceleration, confirmed_extremum,
+        evaluate_observation_partition_with_provider, governed_extrema_device_resident_bytes,
+        ObservationAccelerationEligibility, ObservationProviderAccelerationInput,
     },
     distributed::combine_observation_partitions,
     evaluate_solid_observation_partition,
     partition_tests::{prepared, spec},
     prepare_solid_observation_field_partition,
     topology::ObservationTopology,
-    ObservationAccelerationSummary, ObservationExecutionPolicy, ObservationPartitionContribution,
-    ObservationPartitionPlan, OBSERVATION_ACCELERATION_EVIDENCE_MAX_ENCODED_BYTES,
+    ObservationAccelerationSummary, ObservationEntity, ObservationExecutionPolicy,
+    ObservationPartitionContribution, ObservationPartitionPlan,
+    OBSERVATION_ACCELERATION_EVIDENCE_MAX_ENCODED_BYTES,
 };
 
 fn allocation() -> AcceleratorRequest {
@@ -282,10 +284,106 @@ fn governed_extrema_reject_unsupported_work_before_provider_allocation() {
     }
 }
 
+/// A refused device command leaves the result buffers as an earlier search
+/// filled them. That answer is a real member of the selection, at its place.
+#[test]
+fn a_failed_extrema_step_publishes_no_value() {
+    for spatial in [SpatialReduction::Maximum, SpatialReduction::Minimum] {
+        let mut request = spec("failed_step", ObservationTarget::WholeModel);
+        request.reduction = Some(ReductionPolicy {
+            spatial,
+            series: SeriesReduction::None,
+            extrema_ties: ExtremaTiePolicy::FirstCanonical,
+        });
+        let (projection, plan, field) = prepared(ObservationRequest::Reduction(request));
+        let partition_plan = ObservationPartitionPlan::derive(
+            &plan,
+            &ObservationId("failed_step".into()),
+            ObservationExecutionPolicy::serial(),
+        )
+        .unwrap();
+        let partition = &partition_plan.partitions[0];
+        let source = prepare_solid_observation_field_partition(
+            &plan,
+            &partition_plan,
+            partition,
+            &projection,
+            &field,
+        )
+        .unwrap();
+        let topology = ObservationTopology::from_projection(&projection).unwrap();
+        let provider = GovernedReductionTestProvider::default();
+        let evaluate = || {
+            evaluate_observation_partition_with_provider(
+                &plan,
+                &partition_plan,
+                partition,
+                ObservationProviderAccelerationInput {
+                    field: &source,
+                    event_attribution: None,
+                    allocation: &allocation(),
+                    resource_plan: resource_plan_identity(),
+                    topology: &topology,
+                    provider: &provider,
+                },
+            )
+        };
+        evaluate().expect("a completed search publishes its value");
+
+        provider.fail_step.store(true, Ordering::Relaxed);
+        let error = evaluate().expect_err("a failed step has no value");
+        assert!(
+            error.to_string().contains("differ from the extremum"),
+            "{error}"
+        );
+        assert_eq!(provider.live_handle_count(), 0);
+
+        provider.fail_step.store(false, Ordering::Relaxed);
+        evaluate().expect("the next completed search publishes its value");
+    }
+}
+
+/// Ties and NaN follow the processor's own search: the first equal value wins,
+/// and NaN never does.
+#[test]
+fn a_provider_extremum_must_be_the_one_the_processor_selects() {
+    let values = [f64::NAN, 2.0, 9.0, -4.0, f64::NAN, 9.0, -4.0];
+    let entities = [1, 2, 3, 4, 5, 6, 7]
+        .map(|node| ObservationEntity::Node(StableDigest::from_bytes([node; 32])))
+        .to_vec();
+    for (spatial, expected) in [
+        (SpatialReduction::Maximum, 2),
+        (SpatialReduction::Minimum, 3),
+    ] {
+        let mut request = spec("confirmed", ObservationTarget::WholeModel);
+        request.reduction = Some(ReductionPolicy {
+            spatial,
+            series: SeriesReduction::None,
+            extrema_ties: ExtremaTiePolicy::FirstCanonical,
+        });
+        let (_, plan, _) = prepared(ObservationRequest::Reduction(request));
+        let accepted = (0..values.len())
+            .filter(|&index| {
+                confirmed_extremum(
+                    &plan.observations[0],
+                    entities.clone(),
+                    values.to_vec(),
+                    index,
+                )
+                .is_ok()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(accepted, [expected]);
+    }
+}
+
 /// Exact-f64 reductions over real fixture allocations. `reject` withholds
 /// transactional results, so the governed path must decline before uploading.
+/// `fail_step` returns the answer that a search in the opposite direction left
+/// in the result buffers, as a refused device command does.
 #[derive(Default)]
 struct GovernedReductionTestProvider {
+    fail_step: AtomicBool,
     owner: TestAllocationOwner,
     reject: AtomicBool,
     probes: Mutex<Vec<RetirementProbe>>,
@@ -336,6 +434,7 @@ impl GovernedReductionTestProvider {
         Box::pin(async move {
             let result: anyhow::Result<ReduceDimResult> = (|| {
                 anyhow::ensure!(dim == 1 && input.shape()[0] == 1, "test reduces one row");
+                let minimum = minimum != self.fail_step.load(Ordering::Relaxed);
                 let (index, value) = self
                     .values(input)?
                     .into_iter()
