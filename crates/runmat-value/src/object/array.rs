@@ -186,6 +186,12 @@ impl ObjectArray {
     /// A slice keeps its declared array class even when it only contains a
     /// single concrete subclass. Never infer the array's methods from that leaf.
     pub fn has_subclass_elements(&self) -> bool {
+        if self.is_empty() {
+            return self
+                .selected_provenance()
+                .iter()
+                .any(|facts| facts.class() != self.class_name());
+        }
         self.builtin_family_for_projection().is_none()
             && self.data().iter().any(|item| match item {
                 Value::Object(obj) => obj.class_name() != self.class_name(),
@@ -311,6 +317,18 @@ impl ObjectArray {
         self
     }
 
+    /// Empty projections retain each constructor's declarations. A leaf can
+    /// supply provenance for its own class or an authored heterogeneous base.
+    pub fn accepts_selected_class(class: &ClassIdentity, facts: &SelectedObjectClassFacts) -> bool {
+        if facts.class() == class {
+            return true;
+        }
+        let mixin = runmat_types::standard::MIXIN_HETEROGENEOUS.owned();
+        class != &mixin
+            && facts.declarations().inherits_from(facts.class(), class)
+            && facts.declarations().inherits_from(class, &mixin)
+    }
+
     pub fn with_selected_provenance_unbounded(
         mut self,
         provenance: impl IntoIterator<Item = Rc<SelectedObjectClassFacts>>,
@@ -324,7 +342,7 @@ impl ObjectArray {
         for facts in provenance {
             if self.admitted_builtin_family.is_some()
                 || self.builtin_family().is_some()
-                || facts.class() != self.class_name.as_identity()
+                || !Self::accepts_selected_class(self.class_name.as_identity(), &facts)
             {
                 return Err("object-array selected product has a different class".into());
             }

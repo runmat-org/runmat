@@ -279,13 +279,9 @@ pub(super) fn validate_with_handle(
             }
             _ => None,
         };
-        let mixin = runmat_types::standard::MIXIN_HETEROGENEOUS.owned();
         if !selected.is_some_and(|facts| {
-            let declarations = facts.declarations();
             facts.class() == element_class
-                && declarations.inherits_from(element_class, class_name)
-                && class_name != &mixin
-                && declarations.inherits_from(class_name, &mixin)
+                && ObjectArray::accepts_selected_class(class_name, &facts)
         }) {
             return Err(format!(
                 "object array element class '{element_class}' does not match '{class_name}'"

@@ -198,7 +198,9 @@ pub(crate) fn selected_receiver_facts(
                     array.has_unselected_provenance(),
                 ) {
                     ([], _) => Ok(None),
-                    ([facts], false) => Ok(Some(Rc::clone(facts))),
+                    ([facts, rest @ ..], false) if rest.iter().all(|item| item == facts) => {
+                        Ok(Some(Rc::clone(facts)))
+                    }
                     _ => Err(semantic_error(
                         "SelectedObjectReceiverInvalid",
                         "empty object array has ambiguous retained class products",

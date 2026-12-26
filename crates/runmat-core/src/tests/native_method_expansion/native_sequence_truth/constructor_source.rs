@@ -81,6 +81,8 @@ fn registered_plain_and_package_sources_execute_their_exact_constructor_bodies()
             a(2)=x; assert(strcmp(class(a),'ImplicitBase'));
             a(3)=z; assert(isa(a(2),'ImplicitChild')); z.n=13; assert(a(1).n==13 && a(3).n==13);
             b=[x z]; assert(strcmp(class(b),'ImplicitBase')); b([1 2])=a([1 2]); assert(b(1).n==13);
+            b([1 2])=[]; assert(isempty(b)); b(end+1)=x; assert(b(1).n==9);
+            c=[x y]; c([1 2])=[]; c(end+1)=z; assert(c(1).n==13);
             other=UnrelatedPeer(); rejected=false; try; a(2)=other; catch; rejected=true; end; assert(rejected && a(2).n==9);",
         ).expect("default constructor source execution");
         assert!(

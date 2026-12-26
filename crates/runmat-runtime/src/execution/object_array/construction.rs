@@ -276,7 +276,9 @@ impl<'a> ObjectArrayConstruction<'a> {
                 family,
                 ..
             } => {
-                if family.is_some() || facts.class() != class.as_identity() {
+                if family.is_some()
+                    || !ObjectArray::accepts_selected_class(class.as_identity(), &facts)
+                {
                     return Err(build_error(
                         self.runtime,
                         ObjectArrayBuildError::InvalidProvenance,

@@ -79,16 +79,32 @@ pub(crate) fn common_authored_class<'a>(
     values: impl Iterator<Item = &'a Value> + Clone,
 ) -> Result<Option<runmat_types::ClassIdentity>, RuntimeError> {
     use crate::object::protocol::selected_receiver_facts;
-    fn elements(value: &Value) -> &[Value] {
+    fn count(value: &Value) -> usize {
         match value {
-            Value::ObjectArray(array) if !array.is_empty() => array.data(),
-            _ => std::slice::from_ref(value),
+            Value::ObjectArray(array) if array.is_empty() => array.selected_provenance().len(),
+            Value::ObjectArray(array) => array.len(),
+            _ => 1,
+        }
+    }
+    fn member(
+        value: &Value,
+        index: usize,
+    ) -> Result<Option<Rc<SelectedObjectClassFacts>>, RuntimeError> {
+        match value {
+            Value::ObjectArray(array) if array.is_empty() => {
+                if array.has_unselected_provenance() {
+                    return Ok(None);
+                }
+                Ok(array.selected_provenance().get(index).cloned())
+            }
+            Value::ObjectArray(array) => selected_receiver_facts(&array.data()[index]),
+            _ => selected_receiver_facts(value),
         }
     }
     let Some(first) = values.clone().next() else {
         return Ok(None);
     };
-    let Some(facts) = selected_receiver_facts(&elements(first)[0])? else {
+    let Some(facts) = member(first, 0)? else {
         return Ok(None);
     };
     let mixin = runmat_types::standard::MIXIN_HETEROGENEOUS.owned();
@@ -103,8 +119,12 @@ pub(crate) fn common_authored_class<'a>(
             let Some(declared) = crate::object::indexing::class_name_from_base(value) else {
                 return Ok(None);
             };
-            for leaf in elements(value) {
-                let Some(item) = selected_receiver_facts(leaf)? else {
+            let n = count(value);
+            if n == 0 {
+                return Ok(None);
+            }
+            for index in 0..n {
+                let Some(item) = member(value, index)? else {
                     return Ok(None);
                 };
                 let view = crate::class_registry::checked_receiver_facts(&item)?;

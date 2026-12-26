@@ -264,7 +264,9 @@ impl ObjectArrayBuilder {
         &mut self,
         facts: Rc<SelectedObjectClassFacts>,
     ) -> Result<bool, ObjectArrayBuildError> {
-        if self.family.is_some() || facts.class() != self.class_name.as_identity() {
+        if self.family.is_some()
+            || !crate::ObjectArray::accepts_selected_class(self.class_name.as_identity(), &facts)
+        {
             return Err(ObjectArrayBuildError::InvalidProvenance);
         }
         if self.data.expected_len() != 0 {
