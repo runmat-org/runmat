@@ -45,7 +45,9 @@ mod clock_wire_bound_tests {
         let entries = vec![entry; runmat_execution::security::MAX_CLOCK_OBSERVATIONS_PER_NODE];
         let body = serde_json::json!({
             "ttlSeconds": 30,
-            "clockStartReservations": vec![URL_SAFE_NO_PAD.encode([u8::MAX; 16]); 128],
+            "clockStartReservations": vec![serde_json::json!({
+                "observationId": URL_SAFE_NO_PAD.encode([u8::MAX; 16]),
+            }); 128],
             // A 4094-byte string occupies 4096 JSON bytes including quotes.
             "clockStartReceipts": vec!["x".repeat(4094); 128],
             "clockEndDemands": vec![serde_json::json!({
@@ -72,6 +74,39 @@ mod clock_wire_bound_tests {
                 <= runmat_execution::security::MAX_CLOCK_OBSERVATIONS_PER_NODE * 232 + 64 * 1024
         );
     }
+}
+
+fn clock_heartbeat_body(
+    ttl_seconds: u64,
+    request: &ClockDriverHeartbeatRequestV1,
+) -> serde_json::Value {
+    let manifest = request.release_manifest.as_ref().map(|value| {
+        serde_json::json!({
+            "checkpointSequence": value.checkpoint_sequence,
+            "checkpointArtifactId": value.checkpoint_artifact_id,
+            "checkpointCiphertextDigest": value.checkpoint_ciphertext_digest,
+            "driverFence": value.driver_fence,
+            "entries": value.entries.iter().map(|entry| serde_json::json!({
+                "observationId": encode_clock_id(&entry.observation_id),
+                "startReceiptDigest": entry.start_receipt_digest,
+                "endReceiptDigest": entry.end_receipt_digest,
+            })).collect::<Vec<_>>(),
+        })
+    });
+    serde_json::json!({
+        "ttlSeconds": ttl_seconds,
+        "clockStartReservations": request.start_reservations.iter().map(|id| serde_json::json!({
+            "observationId": encode_clock_id(id),
+        })).collect::<Vec<_>>(),
+        "clockStartReceipts": request.start_receipts,
+        "clockEndDemands": request.end_demands.iter().map(|demand| serde_json::json!({
+            "observationId": encode_clock_id(&demand.observation_id),
+            "startReceiptDigest": demand.start_receipt_digest,
+            "demandChallenge": encode_clock_id(&demand.demand_challenge),
+        })).collect::<Vec<_>>(),
+        "clockLookupIds": request.lookup_ids.iter().map(encode_clock_id).collect::<Vec<_>>(),
+        "clockObservationReleaseManifest": manifest,
+    })
 }
 
 /// The longest wait for another renewal of the same lease.
@@ -347,31 +382,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
                 .validate_shape()
                 .map_err(|error| TransportError::MalformedFrame(error.to_string()))?;
         }
-        let manifest = request.release_manifest.as_ref().map(|value| {
-            serde_json::json!({
-                "checkpointSequence": value.checkpoint_sequence,
-                "checkpointArtifactId": value.checkpoint_artifact_id,
-                "checkpointCiphertextDigest": value.checkpoint_ciphertext_digest,
-                "driverFence": value.driver_fence,
-                "entries": value.entries.iter().map(|entry| serde_json::json!({
-                    "observationId": encode_clock_id(&entry.observation_id),
-                    "startReceiptDigest": entry.start_receipt_digest,
-                    "endReceiptDigest": entry.end_receipt_digest,
-                })).collect::<Vec<_>>(),
-            })
-        });
-        let body = serde_json::json!({
-            "ttlSeconds": ttl_seconds,
-            "clockStartReservations": request.start_reservations.iter().map(encode_clock_id).collect::<Vec<_>>(),
-            "clockStartReceipts": request.start_receipts,
-            "clockEndDemands": request.end_demands.iter().map(|demand| serde_json::json!({
-                "observationId": encode_clock_id(&demand.observation_id),
-                "startReceiptDigest": demand.start_receipt_digest,
-                "demandChallenge": encode_clock_id(&demand.demand_challenge),
-            })).collect::<Vec<_>>(),
-            "clockLookupIds": request.lookup_ids.iter().map(encode_clock_id).collect::<Vec<_>>(),
-            "clockObservationReleaseManifest": manifest,
-        });
+        let body = clock_heartbeat_body(ttl_seconds, &request);
         let _one = self.one_renewal().await;
         let response = self
             .http
@@ -1133,6 +1144,75 @@ mod streamed_download_tests {
             tokio::time::timeout(Duration::from_millis(50), listener.accept())
                 .await
                 .is_err()
+        );
+    }
+}
+
+#[cfg(test)]
+mod clock_heartbeat_tests {
+    use runmat_execution::security::{NodeClockOwnerV1, NodeClockStartV1};
+    use runmat_execution::Digest;
+
+    use super::super::{
+        ClockEndDemandV1, ClockObservationReleaseEntryV1, ClockObservationReleaseManifestV1,
+    };
+    use super::*;
+
+    /// The generated types refuse a body that the published interface does not describe.
+    #[test]
+    fn the_clock_heartbeat_is_the_one_the_interface_describes() {
+        let digest = Digest::sha256(b"receipt");
+        let owner = NodeClockOwnerV1 {
+            org_id: "org".into(),
+            cluster_id: "cluster".into(),
+            node_id: "node".into(),
+            run_id: "run".into(),
+            driver_allocation_lease_id: "allocation".into(),
+            driver_allocation_fence: 1,
+            driver_process_launch_nonce: [1; 16],
+            observation_id: [2; 16],
+            clock_domain_nonce: [3; 16],
+            ticks_per_second: 1_000,
+            identity_public_key: vec![4; 32],
+            identity_fingerprint: "fingerprint".into(),
+        };
+        let body = clock_heartbeat_body(
+            180,
+            &ClockDriverHeartbeatRequestV1 {
+                start_reservations: vec![[2; 16], [5; 16]],
+                start_receipts: vec![NodeClockStartV1 {
+                    schema_version: 1,
+                    owner,
+                    started_monotonic_ticks: 7,
+                    signature: vec![6; 64],
+                }],
+                end_demands: vec![ClockEndDemandV1 {
+                    observation_id: [2; 16],
+                    start_receipt_digest: digest,
+                    demand_challenge: [8; 16],
+                }],
+                lookup_ids: vec![[2; 16]],
+                release_manifest: Some(ClockObservationReleaseManifestV1 {
+                    checkpoint_sequence: 1,
+                    checkpoint_artifact_id: "artifact".into(),
+                    checkpoint_ciphertext_digest: digest.to_string(),
+                    driver_fence: 1,
+                    entries: vec![ClockObservationReleaseEntryV1 {
+                        observation_id: [2; 16],
+                        start_receipt_digest: digest,
+                        end_receipt_digest: digest,
+                    }],
+                }),
+            },
+        );
+        let described: types::DriverHeartbeatRequest = serde_json::from_value(body).unwrap();
+        let reserved = described.clock_start_reservations.unwrap();
+        assert_eq!(
+            reserved
+                .iter()
+                .map(|reservation| reservation.observation_id.clone())
+                .collect::<Vec<_>>(),
+            [encode_clock_id(&[2; 16]), encode_clock_id(&[5; 16])]
         );
     }
 }
