@@ -122,7 +122,7 @@ fn a_refusal_says_what_is_not_allowed_and_what_to_do_instead() {
         (&["pyrun", "pyrunfile"], "runs Python"),
         (&["javaObject"], "runs Java"),
         (&["calllib"], "runs a native library"),
-        (&["mex", "h5read"], "uses compiled code"),
+        (&["mex"], "uses compiled code"),
         (&["getSecret", "isSecret"], "uses stored secrets"),
         (
             &["webread", "webwrite", "tcpclient", "sendmail"],
