@@ -39,6 +39,7 @@ pub(crate) fn import_cad_topology(
 ) -> Result<OcctCadTopology, GeometryImportError> {
     NATIVE_CAD_BACKEND_USED.store(true, Ordering::Relaxed);
     context.check_cancelled()?;
+    check_cad_source(path, bytes, format)?;
     let materialized = materialize_iges_input(bytes, format, context)?;
     let cancel_token = ffi::OcctCancelTokenRegistration::new(context.cancellation_probe());
     let payload = ffi::bridge::import_cad_bytes(
@@ -63,6 +64,7 @@ pub(crate) fn import_exact_cad_shape(
 ) -> Result<ImportedExactCad, GeometryImportError> {
     NATIVE_CAD_BACKEND_USED.store(true, Ordering::Relaxed);
     context.check_cancelled()?;
+    check_cad_source(path, bytes, format)?;
     // Exchange readers resolve file-declared units into a stable millimetre
     // kernel representation. Keep kernel tolerances independent of the caller's
     // fallback units; BREP has no declared units and uses that explicit fallback.
@@ -306,6 +308,22 @@ fn meters_per_unit(units: LengthUnit) -> Result<f64, GeometryImportError> {
     Ok(units.meters_per_unit())
 }
 
+/// Refuses damaged files before the kernel reads them. The kernel trusts BREP text, so damage there
+/// makes it crash or read forever.
+fn check_cad_source(
+    path: &str,
+    bytes: &[u8],
+    format: OcctCadFormat,
+) -> Result<(), GeometryImportError> {
+    if format != OcctCadFormat::Brep {
+        return Ok(());
+    }
+    super::brep_text::check_brep_text(bytes).map_err(|damage| {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        GeometryImportError::ParseFailed(format!("`{name}` is damaged or incomplete: {damage}"))
+    })
+}
+
 fn materialize_iges_input(
     bytes: &[u8],
     format: OcctCadFormat,
@@ -362,6 +380,7 @@ pub(crate) fn start_cad_preview_session(
 ) -> Result<OcctCadPreviewSessionStart, GeometryImportError> {
     NATIVE_CAD_BACKEND_USED.store(true, Ordering::Relaxed);
     context.check_cancelled()?;
+    check_cad_source(path, bytes, format)?;
     let materialized = materialize_iges_input(bytes, format, context)?;
     let cancel_token = ffi::OcctCancelTokenRegistration::new(context.cancellation_probe());
     let payload = ffi::bridge::start_cad_preview_session(

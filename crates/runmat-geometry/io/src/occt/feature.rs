@@ -128,6 +128,13 @@ impl GeometryFeatureProvider for OcctExactFeatureProvider {
             )));
         }
         validate_dependencies(operation, dependencies)?;
+        for (name, geometry) in dependencies {
+            super::brep_text::check_brep_text(&geometry.representation).map_err(|damage| {
+                OcctExactFeatureError::InvalidRequest(format!(
+                    "the geometry of `{name}` is damaged or incomplete: {damage}"
+                ))
+            })?;
+        }
         let encoded = encode_operation(operation, selection)?;
         let operands = dependencies
             .iter()

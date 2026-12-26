@@ -260,6 +260,35 @@ fn profile() -> ImportedExactCad {
     .unwrap()
 }
 
+#[test]
+fn a_damaged_input_shape_is_reported_before_the_kernel_reads_it() {
+    let mut damaged = profile();
+    let length = damaged.representation.len();
+    damaged.representation.truncate(length * 2 / 3);
+    let Err(error) = provider().execute(
+        "extrusion",
+        &ResolvedGeometryFeatureOperation::Extrude {
+            profile: GeometryFeatureRef("profile".into()),
+            distance_m:
+                runmat_types::physical::Quantity::<runmat_types::physical::kind::Length, _>::new(
+                    0.5,
+                ),
+            direction: [0.0, 0.0, 1.0],
+        },
+        &GeometryFeatureProviderSelection::None,
+        &[("profile", &damaged)],
+        None,
+    ) else {
+        panic!("a feature was built on a damaged shape");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("the geometry of `profile` is damaged or incomplete: it ends inside"),
+        "{error}"
+    );
+}
+
 fn provider() -> OcctExactFeatureProvider {
     OcctExactFeatureProvider::new(
         ExactCadImportOptions::default(),

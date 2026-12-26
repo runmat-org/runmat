@@ -1,5 +1,6 @@
 #pragma once
 
+#include "occt_failure.hxx"
 #include "rust/cxx.h"
 
 #include <cstdint>

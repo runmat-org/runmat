@@ -170,6 +170,7 @@ fn build_occt_backend() {
     ] {
         println!("cargo:rerun-if-changed={k1}");
     }
+    println!("cargo:rerun-if-changed=src/occt/occt_failure.hxx");
     println!("cargo:rerun-if-changed=src/occt/occt_bridge.hxx");
     println!("cargo:rerun-if-changed=src/occt/occt_bridge.cc");
     println!("cargo:rerun-if-changed=src/occt/exact_names.hxx");

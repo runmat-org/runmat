@@ -61,6 +61,11 @@ mod edge_tolerance_admission;
     any(not(target_arch = "wasm32"), target_os = "emscripten"),
     feature = "occt-native"
 ))]
+mod brep_text;
+#[cfg(all(
+    any(not(target_arch = "wasm32"), target_os = "emscripten"),
+    feature = "occt-native"
+))]
 mod exact_healing_projection;
 #[cfg(all(
     any(not(target_arch = "wasm32"), target_os = "emscripten"),
