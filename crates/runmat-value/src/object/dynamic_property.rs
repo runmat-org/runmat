@@ -57,6 +57,10 @@ impl DynamicPropertyDef {
         }
     }
 
+    #[allow(
+        clippy::result_large_err,
+        reason = "Return the original property on admission failure without allocating a box outside the permit"
+    )]
     pub fn try_admit_exact(
         self,
         permit: &dyn ExactHostAllocationPermit,

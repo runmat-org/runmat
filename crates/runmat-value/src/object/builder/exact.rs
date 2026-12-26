@@ -455,6 +455,10 @@ impl ExactObjectBuilder {
     ) -> Result<Value, Value> {
         self.properties.try_replace_existing(name, value)
     }
+    #[allow(
+        clippy::result_large_err,
+        reason = "Return the original property on admission failure without allocating a box outside the permit"
+    )]
     pub fn try_insert_dynamic_prepared(
         &mut self,
         definition: DynamicPropertyDef,
@@ -464,6 +468,10 @@ impl ExactObjectBuilder {
 
     /// Replace only an existing declaration in an unpublished exact generation.
     /// The caller admits the definition's original metadata owners first.
+    #[allow(
+        clippy::result_large_err,
+        reason = "Return the original property on admission failure without allocating a box outside the permit"
+    )]
     pub fn try_replace_existing_dynamic_property(
         &mut self,
         name: &str,
@@ -494,6 +502,10 @@ impl ExactObjectBuilder {
     }
 
     /// Preserve a decoded map key independently of its declaration spelling.
+    #[allow(
+        clippy::result_large_err,
+        reason = "Return the original property on admission failure without allocating a box outside the permit"
+    )]
     pub fn try_insert_dynamic_key_prepared(
         &mut self,
         key: Utf8Text,
