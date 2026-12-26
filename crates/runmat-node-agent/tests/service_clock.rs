@@ -596,7 +596,7 @@ async fn a_run_that_the_server_no_longer_lists_holds_its_place_until_it_has_ende
         };
         let waiting = Instant::now();
         if let Some(mut staying) = staying {
-            while control.released.lock().unwrap().is_empty() {
+            while control.release_requests().is_empty() {
                 assert!(waiting.elapsed() < Duration::from_secs(60), "not returned");
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
