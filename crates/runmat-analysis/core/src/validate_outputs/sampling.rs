@@ -50,6 +50,16 @@ pub(super) fn validate_sampling(
         }
     };
     if invalid {
+        if let (IndependentDomain::TimeSeconds { end, .. }, SamplingPolicy::TimeSeconds(values)) =
+            (&step.independent_domain, sampling)
+        {
+            if let Some(late) = values.iter().find(|value| *value > end) {
+                return observation_error(
+                    request,
+                    format!("sample `{late} s` is after the end of the step, `{end} s`"),
+                );
+            }
+        }
         observation_error(
             request,
             "sampling policy is invalid for the step's independent domain",

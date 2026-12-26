@@ -148,6 +148,22 @@ enum ObservationKind {
     History,
 }
 
+/// Set a last sample just after the end of the step to the end when it is the same time in another
+/// unit: `944 ms` rounds to a later time than `0.944 s`. No solver then sees a time after its end.
+fn end_with_the_step(sampling: &mut SamplingPolicy, step: &ProcedureStep) {
+    if let (
+        crate::IndependentDomain::TimeSeconds { end, .. },
+        SamplingPolicy::TimeSeconds(values),
+    ) = (&step.independent_domain, sampling)
+    {
+        if let Some(last) = values.last_mut() {
+            if *last > *end && crate::is_same_authored_time(*last, *end) {
+                *last = *end;
+            }
+        }
+    }
+}
+
 fn lower_expression(
     expression: &AuthoredOutputExpression,
     steps: &BTreeMap<&str, &ProcedureStep>,
@@ -333,6 +349,9 @@ fn lower_expression(
             let mut draft = lower_expression(source, steps, outputs)?;
             draft.kind = ObservationKind::History;
             draft.spec.sampling = sampling.clone();
+            if let Some(step) = steps.get(draft.step_id.as_str()) {
+                end_with_the_step(&mut draft.spec.sampling, step);
+            }
             Ok(draft)
         }
         AuthoredOutputExpression::SeriesReduction {
@@ -590,6 +609,54 @@ mod tests {
         assert_eq!(
             sequence.steps[0].observations[0].observation_id().0,
             "displacement"
+        );
+    }
+
+    /// A time in another unit is the end of the step; a time before the end keeps its digits, and a
+    /// time that is later by more than its rounding is refused with both times.
+    #[test]
+    fn a_sample_at_the_end_in_another_unit_is_the_end_of_the_step() {
+        let sampled = |end: f64, time: f64| {
+            let mut step = ProcedureStep::thermal_transient("heat");
+            step.independent_domain = crate::IndependentDomain::TimeSeconds {
+                origin: 0.0,
+                start: 0.0,
+                end,
+                interval_count: 4,
+            };
+            let output = AuthoredOutput {
+                output_id: "history".into(),
+                expression: AuthoredOutputExpression::Sampling {
+                    source: Box::new(AuthoredOutputExpression::AnalysisField {
+                        step_id: "heat".into(),
+                        quantity: ObservationQuantity::Temperature,
+                        location: FieldLocation::Node,
+                    }),
+                    domain: crate::AuthoredSeriesDomain::Time,
+                    sampling: SamplingPolicy::TimeSeconds(vec![0.0, time]),
+                },
+                policy: crate::AuthoredOutputPolicy::default(),
+            };
+            lower_authored_observations(&[output], &[step])
+                .map(|lowered| lowered[0].request.spec().unwrap().sampling.clone())
+                .map_err(|error| error.to_string())
+        };
+        let later = 944.0 * 1.0e-3;
+        assert!(later > 0.944);
+        assert_eq!(
+            sampled(0.944, later).unwrap(),
+            SamplingPolicy::TimeSeconds(vec![0.0, 0.944])
+        );
+        let earlier = 100.0 * 1.0e-6;
+        assert!(earlier < 1.0e-4);
+        assert_eq!(
+            sampled(1.0e-4, earlier).unwrap(),
+            SamplingPolicy::TimeSeconds(vec![0.0, earlier])
+        );
+        let refused = sampled(1.0e-4, 100.0001 * 1.0e-6).unwrap_err();
+        assert!(
+            refused.contains("is after the end of the step, `0.0001 s`"),
+            "{refused}"
         );
     }
 
