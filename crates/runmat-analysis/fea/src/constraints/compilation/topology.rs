@@ -9,6 +9,18 @@ use crate::physics::structural::topology::{
     node_space::CanonicalStructuralNodeSpace, CanonicalStructuralTopologyIdentity,
 };
 
+/// The identity of the discretization a structural solve of `model` on `mesh` uses: the mesh for
+/// solids, the structural nodes and elements for beams and shells, both for a mixture.
+///
+/// Structural resource plans carry the digest of this identity. It equals the mesh digest only
+/// for solids.
+pub fn structural_topology_identity(
+    model: &AnalysisModel,
+    mesh: Option<&SolverMeshArtifact>,
+) -> Result<CanonicalStructuralTopologyIdentity, ConstraintPlanError> {
+    Ok(CompilationTopology::derive(model, mesh)?.identity())
+}
+
 pub(super) enum CompilationTopology<'a> {
     Solid(&'a SolverMeshArtifact),
     Explicit {

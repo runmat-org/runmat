@@ -15,8 +15,9 @@ pub(crate) use translation_selection::HomogeneousTranslationSelection;
 mod compilation;
 pub use compilation::{
     constraint_group_construction_workspace_profile, constraint_preparation_workspace_profile,
-    ConstraintCompilation, ConstraintCompilationPhase, ConstraintCompilationWorkspace,
-    ConstraintGroupConstructionWorkspaceProfile, ConstraintPreparationWorkspaceProfile,
+    structural_topology_identity, ConstraintCompilation, ConstraintCompilationPhase,
+    ConstraintCompilationWorkspace, ConstraintGroupConstructionWorkspaceProfile,
+    ConstraintPreparationWorkspaceProfile,
 };
 mod compile;
 mod contract;

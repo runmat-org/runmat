@@ -72,6 +72,7 @@ pub use preparation::{
     constraint_preparation_workspace_profile, ConstraintPreparationWorkspaceProfile,
 };
 mod workspace;
+pub use topology::structural_topology_identity;
 use topology::CompilationTopology;
 use workspace::AccumulationWorkspace;
 pub use workspace::{

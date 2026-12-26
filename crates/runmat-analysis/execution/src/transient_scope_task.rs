@@ -170,10 +170,14 @@ pub fn transient_scope_task_identity(
     };
     let workload_digest = Digest::sha256(workload.canonical_bytes()?);
     let mesh_digest = Digest::from_bytes(*mesh.canonical_digest.bytes());
+    let discretization_digest =
+        runmat_analysis_fea::constraints::structural_topology_identity(&workload.model, Some(mesh))
+            .map_err(|error| invalid(error.to_string()))?
+            .discretization_digest();
     if resource_plan.input.phase
         != FeaResourcePhase::StructuralTransientScopePreparation(workload_digest)
         || demand.source_workload_digest != workload_digest
-        || demand.operator.topology_digest != mesh_digest
+        || demand.operator.topology_digest != discretization_digest
     {
         return Err(AnalysisBridgeError::Identity(
             "transient scope resource plan differs from its workload or mesh",

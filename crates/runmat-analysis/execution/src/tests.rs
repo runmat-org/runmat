@@ -47,6 +47,8 @@ mod thermal_observation_tests;
 mod thermal_result_access_tests;
 #[path = "tests/structural_preparation_usage.rs"]
 mod structural_preparation_usage;
+#[path = "tests/transient_scope_beam.rs"]
+mod transient_scope_beam_tests;
 
 fn digest(label: &str) -> Digest {
     Digest::sha256(label)
