@@ -17,17 +17,30 @@ pub async fn geometry_load_builtin(
     let path = geometry_path_from_value(&path, GEOMETRY_LOAD_NAME, &GEOMETRY_LOAD_ERROR_INPUT)?;
     let import_options = super::display::parse_load_options(rest.view())?;
     let bytes = read_file(GEOMETRY_LOAD_NAME, &GEOMETRY_LOAD_ERROR_IO, &path).await?;
+    let loaded = crate::geometry::geometry_load_with_options_op_async(
+        &path,
+        &bytes,
+        import_options,
+        OperationContext::new(None, None),
+    )
+    .await;
+    if let Ok(envelope) = &loaded {
+        for notice in &envelope.data.diagnostics {
+            if notice.code == runmat_geometry_io::STEP_CLOSING_LINE_MISSING {
+                crate::warnings::emit(crate::warnings::WarningRequest {
+                    builtin: GEOMETRY_LOAD_NAME,
+                    identifier: "RunMat:geometry:load:ClosingLineMissing",
+                    message: &notice.message,
+                    show_identifier: false,
+                })?;
+            }
+        }
+    }
     operation_result_to_value(
         GEOMETRY_LOAD_NAME,
         &GEOMETRY_LOAD_ERROR_OPERATION,
         &GEOMETRY_LOAD_ERROR_INTERNAL,
-        crate::geometry::geometry_load_with_options_op_async(
-            &path,
-            &bytes,
-            import_options,
-            OperationContext::new(None, None),
-        )
-        .await,
+        loaded,
         Some(GEOMETRY_ASSET_CLASS),
         Some(GEOMETRY_ASSET_JSON_PROPERTY),
     )

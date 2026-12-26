@@ -32,8 +32,9 @@ pub use exact::{
 };
 pub use faceted::{import_faceted_solid, FacetedSolidImportOptions, ImportedFacetedSolid};
 pub use import::{
-    import_geometry, import_geometry_with_context, import_materialized_geometry_preview,
-    GeometryImportBudgetPolicy, GeometryImportContext, GeometryImportOptions,
+    check_exchange_file_end, import_geometry, import_geometry_with_context,
+    import_materialized_geometry_preview, GeometryImportBudgetPolicy, GeometryImportContext,
+    GeometryImportOptions, STEP_CLOSING_LINE_MISSING,
 };
 #[cfg(all(
     any(not(target_arch = "wasm32"), target_os = "emscripten"),

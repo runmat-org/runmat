@@ -4,6 +4,7 @@ use super::{
     OcctCadTopology, OcctRawAssemblyNode, OcctRawFaceEvaluationSample, OcctRawFaceSemantic,
     OcctRawTopology,
 };
+use crate::cad::{check_step_data, file_name, step_outline, StepEnd};
 use crate::exact::{ExactCadImportOptions, ImportedExactCad};
 use crate::import::{
     GeometryImportBudgetPolicy, GeometryImportContext, GeometryImportError, GeometryImportOptions,
@@ -14,6 +15,7 @@ use runmat_geometry_core::{
     GeometryDigest, GeometrySourceFormat, LengthUnit,
 };
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -44,7 +46,7 @@ pub(crate) fn import_cad_topology(
     let cancel_token = ffi::OcctCancelTokenRegistration::new(context.cancellation_probe());
     let payload = ffi::bridge::import_cad_bytes(
         path,
-        bytes,
+        &kernel_input(bytes, format),
         materialized_path(&materialized)?,
         ffi_format(format),
         ffi_import_options(options, cancel_token.id())?,
@@ -75,7 +77,7 @@ pub(crate) fn import_exact_cad_shape(
     let cancel_token = ffi::OcctCancelTokenRegistration::new(context.cancellation_probe());
     let payload = ffi::bridge::import_exact_cad_bytes(
         path,
-        bytes,
+        &kernel_input(bytes, format),
         materialized_path(&materialized)?,
         ffi_format(format),
         ffi_exact_import_options(
@@ -315,13 +317,32 @@ fn check_cad_source(
     bytes: &[u8],
     format: OcctCadFormat,
 ) -> Result<(), GeometryImportError> {
-    if format != OcctCadFormat::Brep {
-        return Ok(());
+    match format {
+        OcctCadFormat::Brep => super::brep_text::check_brep_text(bytes).map_err(|damage| {
+            GeometryImportError::ParseFailed(format!(
+                "`{}` is damaged or incomplete: {damage}",
+                file_name(path)
+            ))
+        }),
+        OcctCadFormat::Step => check_step_data(path, bytes),
+        OcctCadFormat::Iges => Ok(()),
     }
-    super::brep_text::check_brep_text(bytes).map_err(|damage| {
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        GeometryImportError::ParseFailed(format!("`{name}` is damaged or incomplete: {damage}"))
-    })
+}
+
+/// The bytes the kernel reads. Its STEP reader refuses a file without the closing line, so a file
+/// whose data is complete and that lacks only this line is given it. Checksums are taken from the
+/// file itself.
+fn kernel_input(bytes: &[u8], format: OcctCadFormat) -> Cow<'_, [u8]> {
+    const SECTION_END: &[u8] = b"ENDSEC";
+    if format != OcctCadFormat::Step || step_outline(bytes).end != StepEnd::ClosingLineMissing {
+        return Cow::Borrowed(bytes);
+    }
+    // Behind the last section there is, at most, a piece of the closing line.
+    let last_section = bytes
+        .windows(SECTION_END.len())
+        .rposition(|word| word.eq_ignore_ascii_case(SECTION_END))
+        .map_or(bytes.len(), |at| at + SECTION_END.len());
+    Cow::Owned([&bytes[..last_section], b";\nEND-ISO-10303-21;\n"].concat())
 }
 
 fn materialize_iges_input(
@@ -385,7 +406,7 @@ pub(crate) fn start_cad_preview_session(
     let cancel_token = ffi::OcctCancelTokenRegistration::new(context.cancellation_probe());
     let payload = ffi::bridge::start_cad_preview_session(
         path,
-        bytes,
+        &kernel_input(bytes, format),
         materialized_path(&materialized)?,
         ffi_format(format),
         ffi_import_options(options, cancel_token.id())?,

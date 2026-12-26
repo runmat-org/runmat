@@ -11,10 +11,13 @@ use runmat_geometry_core::{
 };
 
 use crate::{
-    cad::{parse_step_summary, StepImportSummary},
+    cad::{
+        check_step_data, file_name, parse_step_summary, step_outline, StepEnd, StepImportSummary,
+        StepOutline,
+    },
     occt::{import_cad_topology, OcctCadFormat, OcctCadTopology},
     report::{ImportDiagnostic, ImportDiagnosticSeverity, ImportResult},
-    sniff::GeometryFormat,
+    sniff::{detect_geometry_format, GeometryFormat},
 };
 
 use super::{
@@ -35,17 +38,38 @@ pub(super) fn import_cad(
         return Err(GeometryImportError::UnsupportedFormat);
     };
 
-    let metadata = match occt_format {
-        OcctCadFormat::Step => Some(parse_step_metadata(path, bytes, context)?),
-        OcctCadFormat::Iges | OcctCadFormat::Brep => None,
+    let (metadata, outline) = match occt_format {
+        OcctCadFormat::Step => {
+            check_step_data(path, bytes)?;
+            let outline = step_outline(bytes);
+            let mut summary = parse_step_metadata(path, bytes, context)?;
+            if !outline.has_entities {
+                return Err(no_shape(path, "its data section is empty"));
+            }
+            summary
+                .diagnostics
+                .extend(closing_line_notice(path, outline));
+            (Some(summary), Some(outline))
+        }
+        OcctCadFormat::Iges | OcctCadFormat::Brep => (None, None),
     };
 
-    if occt_format == OcctCadFormat::Step && !step_payload_has_topology_entities(bytes) {
+    let has_faces = outline.is_some_and(|outline| outline.has_faces);
+    if occt_format == OcctCadFormat::Step
+        && !has_faces
+        && !step_payload_has_topology_entities(bytes)
+    {
         return build_step_metadata_result(path, metadata.expect("STEP metadata"), options);
     }
 
     context.check_cancelled()?;
     if let Some(topology) = import_cad_topology(path, bytes, occt_format, &options, context)? {
+        if has_faces && topology.faces.is_empty() {
+            return Err(no_shape(
+                path,
+                "it describes faces, but none of them could be read",
+            ));
+        }
         context.check_cancelled()?;
         let imported_projection;
         let selection = match exact_selection {
@@ -77,6 +101,36 @@ pub(super) fn import_cad(
             ),
         )),
     }
+}
+
+/// Refuses an exchange file that was cut off, before anything is read from it. What is left of such
+/// a file may, for example, declare no units.
+pub fn check_exchange_file_end(path: &str, bytes: &[u8]) -> Result<(), GeometryImportError> {
+    match detect_geometry_format(path, bytes) {
+        GeometryFormat::Step => check_step_data(path, bytes),
+        _ => Ok(()),
+    }
+}
+
+fn no_shape(path: &str, reason: &str) -> GeometryImportError {
+    GeometryImportError::ParseFailed(format!(
+        "no shape was read from `{}`: {reason}. Export the file again.",
+        file_name(path)
+    ))
+}
+
+/// The code of the notice about a STEP file that ends without `END-ISO-10303-21;`.
+pub const STEP_CLOSING_LINE_MISSING: &str = "CAD_IMPORT_STEP_CLOSING_LINE_MISSING";
+
+fn closing_line_notice(path: &str, outline: StepOutline) -> Option<ImportDiagnostic> {
+    (outline.end == StepEnd::ClosingLineMissing).then(|| ImportDiagnostic {
+        code: STEP_CLOSING_LINE_MISSING.to_string(),
+        severity: ImportDiagnosticSeverity::Warning,
+        message: format!(
+            "`{}` has no closing line `END-ISO-10303-21;`. Its data section is complete, so the shape was loaded.",
+            file_name(path)
+        ),
+    })
 }
 
 fn parse_step_metadata(

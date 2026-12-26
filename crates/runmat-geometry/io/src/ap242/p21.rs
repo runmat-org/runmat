@@ -135,7 +135,8 @@ fn statements(source: &str) -> Result<Vec<String>, Ap242InspectionError> {
     if quoted || comment {
         return Err(syntax("unterminated string or comment"));
     }
-    if !current.trim().is_empty() {
+    // A piece of the closing line may be all that is left of it; it holds no data.
+    if !"END-ISO-10303-21".starts_with(current.trim().to_ascii_uppercase().as_str()) {
         return Err(syntax("statement is missing `;`"));
     }
     Ok(values)

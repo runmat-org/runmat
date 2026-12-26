@@ -1,4 +1,5 @@
 pub(crate) mod cad;
+pub use cad::{check_exchange_file_end, STEP_CLOSING_LINE_MISSING};
 mod gltf;
 mod obj;
 mod ply;

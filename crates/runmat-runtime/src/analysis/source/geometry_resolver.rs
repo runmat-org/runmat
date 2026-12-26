@@ -7,8 +7,9 @@ use runmat_analysis_language::{
 use runmat_geometry_core::{Ap242Capability, Ap242CapabilityDisposition, Ap242ExchangeInventory};
 use runmat_geometry_io::import::GeometryImportError;
 use runmat_geometry_io::{
-    detect_geometry_format, import_exact_cad, import_geometry, ExactCadImportOptions,
-    GeometryFormat, GeometryImportContext, GeometryImportOptions, SourceUnitsAuthority,
+    check_exchange_file_end, detect_geometry_format, import_exact_cad, import_geometry,
+    ExactCadImportOptions, GeometryFormat, GeometryImportContext, GeometryImportOptions,
+    SourceUnitsAuthority,
 };
 use sha2::{Digest, Sha256};
 
@@ -78,6 +79,8 @@ fn inspect_uncached(
     logical_path: &str,
     content_digest: SourceDigest,
 ) -> Result<GeometryInspection, SourceDiagnostic> {
+    check_exchange_file_end(logical_path, bytes)
+        .map_err(|error| inspection_failed(logical_path, error))?;
     // Authored `units` are authoritative: they reinterpret a file declaring a different single
     // length unit (the declaration stays in the evidence as provenance). Without authored units
     // the file's own single declared unit applies.
@@ -103,13 +106,7 @@ fn inspect_uncached(
             ..GeometryImportOptions::default()
         },
     )
-    .map_err(|error| {
-        diagnostic(
-            "fea.host.geometry_inspection_failed",
-            format!("cannot inspect geometry `{logical_path}`: {error}"),
-            SourceAvailability::Available,
-        )
-    })?;
+    .map_err(|error| inspection_failed(logical_path, error))?;
     let exchange = imported.asset.source_geometry.exchange.clone();
     let format = detect_geometry_format(logical_path, bytes);
     let exact = matches!(
@@ -232,6 +229,14 @@ fn shared_face_inspections(
             ],
         })
         .collect()
+}
+
+fn inspection_failed(logical_path: &str, error: GeometryImportError) -> SourceDiagnostic {
+    diagnostic(
+        "fea.host.geometry_inspection_failed",
+        format!("cannot inspect geometry `{logical_path}`: {error}"),
+        SourceAvailability::Available,
+    )
 }
 
 /// An imported geometry without authored `units` uses the single length unit its STEP or IGES
@@ -383,3 +388,6 @@ mod inspection_cache {
 
 #[cfg(test)]
 mod preflight_extent_tests;
+
+#[cfg(test)]
+mod cut_off_file_tests;
