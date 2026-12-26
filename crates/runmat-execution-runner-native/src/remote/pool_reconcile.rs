@@ -35,7 +35,6 @@ pub(super) async fn reconcile_workers(
     registered: &mut HashMap<String, WorkerId>,
 ) -> NativeExecutionResult<()> {
     let authority = authorization.authority;
-    let run_key = authorization.run_key;
     let recorded = registered
         .iter()
         .map(|(allocation, worker)| (allocation.clone(), *worker))
@@ -81,6 +80,12 @@ pub(super) async fn reconcile_workers(
             authority.run_id.as_bytes(),
             worker.allocation_lease_id.as_bytes(),
         ]);
+        // One allocation gets one worker process. Its route has already tried
+        // to restore the connection, so a lost worker never comes back; the
+        // Server hands out another allocation once the node returns this one.
+        if pool.worker_was_lost(worker_id) {
+            continue;
+        }
         pool.record_original_worker_owner(
             worker_id,
             OriginalWorkerOwner {
@@ -94,47 +99,74 @@ pub(super) async fn reconcile_workers(
         )?;
         // Reconciliation may be cancelled immediately after add_worker atomically admits the
         // worker but before this local allocation index is updated. Recover only a ready worker
-        // with a live route; lost workers must reconnect through normal admission.
+        // with a live route; that includes a route restoring its connection.
         if pool.worker_is_ready_and_routed(worker_id).await {
             registered.insert(worker.allocation_lease_id.clone(), worker_id);
             continue;
         }
-        if !worker.run_key_envelope_authorized {
-            authorize_worker(control, authorization, worker).await?;
+        // A fault of one allocation leaves the other workers alone. The next
+        // pass tries again.
+        match admit_worker(authorization, control, pool_id, pool, worker, worker_id).await {
+            Ok(()) => {
+                pool.forget_admission_fault(worker_id);
+                registered.insert(worker.allocation_lease_id.clone(), worker_id);
+            }
+            Err(error) => {
+                if pool.remember_admission_fault(worker_id) {
+                    eprintln!("a cluster worker couldn't join the run, trying again: {error}");
+                }
+            }
         }
-        let channel = RelayRemoteWorkerChannel::connect(
-            &worker_relay_url(authority, &worker.allocation_lease_id)?,
-            &[
-                (
-                    "X-RunMat-Driver-Credential".into(),
-                    authority.credential.clone(),
-                ),
-                (
-                    "Sec-WebSocket-Protocol".into(),
-                    "runmat-worker-relay-v1".into(),
-                ),
-            ],
-            super::RemoteWorkerChannelConfig {
-                run_identity: authority.run_id.clone(),
-                node_identity: evidence.node_id.clone(),
-                worker: WorkerSpec {
-                    id: worker_id,
-                    pool_id,
-                    resources: inventory(&worker.resources, &worker.accelerator_devices)?,
-                    host: worker.host.clone(),
-                },
-                driver_fence: authority.fencing_token,
-                session_id: session_id(&authority.run_id, &worker.allocation_lease_id),
-                run_key: run_key.clone(),
-                limits: FrameLimits::default(),
-            },
-        )
-        .await?;
-        pool.add_worker(channel).await?;
-        registered.insert(worker.allocation_lease_id.clone(), worker_id);
     }
     pool.refresh_worker_software_capabilities().await?;
     Ok(())
+}
+
+async fn admit_worker(
+    authorization: &WorkerAuthorizationContext<'_>,
+    control: &dyn DriverControlPlane,
+    pool_id: PoolId,
+    pool: &std::sync::Arc<RemotePoolDriver>,
+    worker: &DriverWorkerAllocation,
+    worker_id: WorkerId,
+) -> NativeExecutionResult<()> {
+    let authority = authorization.authority;
+    let evidence = worker
+        .endpoint_identity
+        .as_ref()
+        .ok_or_else(|| protocol("worker endpoint identity is missing"))?;
+    if !worker.run_key_envelope_authorized {
+        authorize_worker(control, authorization, worker).await?;
+    }
+    let channel = RelayRemoteWorkerChannel::connect(
+        &worker_relay_url(authority, &worker.allocation_lease_id)?,
+        &[
+            (
+                "X-RunMat-Driver-Credential".into(),
+                authority.credential.clone(),
+            ),
+            (
+                "Sec-WebSocket-Protocol".into(),
+                "runmat-worker-relay-v1".into(),
+            ),
+        ],
+        super::RemoteWorkerChannelConfig {
+            run_identity: authority.run_id.clone(),
+            node_identity: evidence.node_id.clone(),
+            worker: WorkerSpec {
+                id: worker_id,
+                pool_id,
+                resources: inventory(&worker.resources, &worker.accelerator_devices)?,
+                host: worker.host.clone(),
+            },
+            driver_fence: authority.fencing_token,
+            session_id: session_id(&authority.run_id, &worker.allocation_lease_id),
+            run_key: authorization.run_key.clone(),
+            limits: FrameLimits::default(),
+        },
+    )
+    .await?;
+    pool.add_worker(channel).await
 }
 
 async fn authorize_worker(

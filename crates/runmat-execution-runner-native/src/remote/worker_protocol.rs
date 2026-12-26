@@ -7,7 +7,7 @@ use tokio::sync::Mutex;
 use super::protocol::{
     RemoteWorkerCommand, RemoteWorkerOutcome, RemoteWorkerReply, REMOTE_WORKER_PROTOCOL_VERSION,
 };
-use super::route::RemoteFrameRoute;
+use super::route::{seal_and_send, RemoteFrameRoute};
 use crate::{NativeExecutionError, NativeExecutionResult, ProgramProgress};
 
 /// Compiled support of this worker executable. Allocation requests and node
@@ -35,12 +35,9 @@ pub(super) async fn reply_kind(
     let plaintext =
         runmat_canonical_codec::encode_json_bounded(&reply, limits.maximum_payload_bytes as u64)
             .map_err(protocol)?;
-    let frame = sender
-        .lock()
+    seal_and_send(connection, sender, limits, kind, &plaintext)
         .await
-        .seal(kind, &plaintext, limits)
-        .map_err(protocol)?;
-    connection.send(frame).await
+        .map_err(Into::into)
 }
 
 pub(super) async fn reply_progress(

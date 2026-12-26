@@ -252,3 +252,184 @@ async fn foreign_or_late_progress_cannot_allocate_history_or_refresh_a_live_requ
         assert!(!activity_receiver.has_changed().unwrap());
     }
 }
+
+/// Delivers its frames in order, then ends.
+struct FramesRoute {
+    frames: std::sync::Mutex<VecDeque<WireFrame>>,
+    peer_resumes: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait]
+impl RemoteFrameRoute for FramesRoute {
+    async fn send(&self, _: WireFrame) -> NativeExecutionResult<()> {
+        Ok(())
+    }
+    fn peer_can_resume(&self) {
+        self.peer_resumes.store(true, Ordering::SeqCst);
+    }
+    async fn receive(&self) -> NativeExecutionResult<WireFrame> {
+        self.frames
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or_else(|| NativeExecutionError::Configuration("route exhausted".into()))
+    }
+}
+
+#[tokio::test]
+async fn an_announcement_belongs_to_no_request() {
+    let key = RunKeyMaterial::from_entropy([29; 32]).unwrap();
+    let limits = FrameLimits::default();
+    let mut sender =
+        EncryptedFrameSession::new("announce", [31; 16], "worker-to-driver", 1, key.clone())
+            .unwrap();
+    let mut receiver =
+        EncryptedFrameSession::new("announce", [31; 16], "worker-to-driver", 1, key).unwrap();
+    let announcement = super::super::route_resume::announcement();
+    let answer = super::super::worker_protocol::acknowledged("live".into());
+    let frames = [announcement, answer]
+        .iter()
+        .map(|reply| {
+            sender
+                .seal(
+                    FrameKind::Control,
+                    &serde_json::to_vec(reply).unwrap(),
+                    limits,
+                )
+                .unwrap()
+        })
+        .collect::<VecDeque<_>>();
+    let begun = tokio::time::Instant::now();
+    let mut registry = ReplyRegistry::default();
+    let (reply_sender, reply_receiver) = oneshot::channel();
+    let (activity, activity_receiver) = watch::channel(begun);
+    registry
+        .register(
+            "live".into(),
+            PendingReply {
+                frame_kind: FrameKind::Control,
+                attempt_id: None,
+                sender: reply_sender,
+                activity,
+            },
+        )
+        .unwrap();
+    let registry = Mutex::new(registry);
+    let progress = Mutex::new(HashMap::new());
+    let collectives = Mutex::new(HashMap::new());
+    let fea_calls = Mutex::new(HashMap::new());
+    let secret_calls = Mutex::new(HashMap::new());
+    let ready = receive::ReadyExpectation {
+        run_identity: "announce".into(),
+        session_id: [31; 16],
+        driver_fence: 1,
+        worker_id: runmat_execution::identity::WorkerId::derive(&[b"w"]),
+        pool_id: runmat_execution::identity::PoolId::derive(&[b"p"]),
+        capabilities: Arc::new(Mutex::new(None)),
+    };
+    let route = FramesRoute {
+        frames: std::sync::Mutex::new(frames),
+        peer_resumes: Default::default(),
+    };
+    let error = receive::run(
+        &route,
+        &mut receiver,
+        limits,
+        &ready,
+        receive::Registries {
+            pending: &registry,
+            progress: &progress,
+            collectives: &collectives,
+            fea_calls: &fea_calls,
+            secret_calls: &secret_calls,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&error, NativeExecutionError::Configuration(message) if message == "route exhausted"),
+        "{error}"
+    );
+    assert_eq!(
+        reply_receiver.await.unwrap().unwrap().correlation_id,
+        "live"
+    );
+    assert!(route.peer_resumes.load(Ordering::SeqCst));
+    assert!(progress.lock().unwrap().is_empty());
+    assert_eq!(*activity_receiver.borrow(), begun);
+}
+
+/// Never answers; the test decides what it says about its connection.
+struct SilentRoute(watch::Sender<RouteHealth>);
+
+#[async_trait]
+impl RemoteFrameRoute for SilentRoute {
+    async fn send(&self, _: WireFrame) -> NativeExecutionResult<()> {
+        Ok(())
+    }
+    async fn receive(&self) -> NativeExecutionResult<WireFrame> {
+        std::future::pending().await
+    }
+    fn health(&self) -> Option<watch::Receiver<RouteHealth>> {
+        Some(self.0.subscribe())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interruption_does_not_count_as_silence_of_the_worker() {
+    let start = tokio::time::Instant::now();
+    let route = Arc::new(SilentRoute(
+        watch::channel(RouteHealth {
+            open: true,
+            opened_at: start,
+            proves_life: false,
+            heard_at: start,
+        })
+        .0,
+    ));
+    let channel = QuicRemoteWorkerChannel::connect_route(
+        RemoteWorkerChannelConfig {
+            run_identity: "silence".into(),
+            node_identity: "silent-node".into(),
+            worker: WorkerSpec {
+                host: crate::test_support::host_inventory(),
+                id: WorkerId::derive(&[b"silent-worker"]),
+                pool_id: PoolId::derive(&[b"silent-pool"]),
+                resources: crate::remote::pool_tests::inventory(1_000),
+            },
+            driver_fence: 1,
+            session_id: [37; 16],
+            run_key: RunKeyMaterial::from_entropy([41; 32]).unwrap(),
+            limits: FrameLimits::default(),
+        },
+        route.clone(),
+    )
+    .await
+    .unwrap();
+    let interruption = Duration::from_secs(270);
+    let timeline = async {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        route.0.send_modify(|health| health.open = false);
+        tokio::time::sleep(interruption).await;
+        route.0.send_modify(|health| {
+            health.open = true;
+            health.opened_at = tokio::time::Instant::now();
+        });
+    };
+    let begun = tokio::time::Instant::now();
+    let request = async {
+        let error = channel.describe_worker().await.unwrap_err();
+        assert!(
+            error.to_string().contains("timed out after inactivity"),
+            "{error}"
+        );
+        begun.elapsed()
+    };
+    let (waited, ()) = tokio::join!(request, timeline);
+    // The full limit starts again with the restored connection.
+    let expected = Duration::from_secs(10) + interruption + RESPONSE_TIMEOUT;
+    assert!(
+        waited >= expected && waited < expected + Duration::from_secs(1),
+        "{waited:?}"
+    );
+}

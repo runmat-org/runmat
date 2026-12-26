@@ -18,7 +18,8 @@ use super::protocol::{
     RemoteWorkerCommand, RemoteWorkerOutcome, RemoteWorkerReply, RemoteWorkerRequest,
     REMOTE_WORKER_PROTOCOL_VERSION,
 };
-use super::route::{QuicFrameRoute, RemoteFrameRoute};
+use super::resumable_route::RouteHealth;
+use super::route::{seal_and_send, QuicFrameRoute, RemoteFrameRoute, SealedSendError};
 use super::{
     RemoteAttempt, RemoteBundleReceipt, RemoteObjectReceipt, RemoteValueReceipt,
     RemoteWorkerChannel,
@@ -220,12 +221,6 @@ impl QuicRemoteWorkerChannel {
             command,
         };
         let plaintext = serde_json::to_vec(&request).map_err(protocol)?;
-        let frame = self
-            .sender
-            .lock()
-            .await
-            .seal(kind, &plaintext, self.limits)
-            .map_err(protocol)?;
         let (sender, receiver) = oneshot::channel();
         // Activity is a coalesced timestamp, not an unbounded queue of notifications.
         let (activity, mut activity_receiver) = watch::channel(tokio::time::Instant::now());
@@ -242,17 +237,39 @@ impl QuicRemoteWorkerChannel {
                 },
             )
             .map_err(|source| NativeExecutionError::RemoteChannel { source })?;
-        if let Err(error) = self.route.send(frame).await {
-            let source = self
-                .pending
-                .lock()
-                .expect("remote reply registry poisoned")
-                .fail(error);
-            return Err(NativeExecutionError::RemoteChannel { source });
+        match seal_and_send(
+            self.route.as_ref(),
+            &self.sender,
+            self.limits,
+            kind,
+            &plaintext,
+        )
+        .await
+        {
+            Ok(()) => {}
+            Err(SealedSendError::Seal(error)) => {
+                self.pending
+                    .lock()
+                    .expect("remote reply registry poisoned")
+                    .remove(&correlation_id);
+                return Err(error);
+            }
+            Err(SealedSendError::Route(error)) => {
+                let source = self
+                    .pending
+                    .lock()
+                    .expect("remote reply registry poisoned")
+                    .fail(error);
+                return Err(NativeExecutionError::RemoteChannel { source });
+            }
         }
         tokio::pin!(receiver);
         let mut activity_open = true;
-        let mut inactivity_deadline = *activity_receiver.borrow_and_update() + RESPONSE_TIMEOUT;
+        // Waiting for room in the route's buffer doesn't count.
+        let sent_at = tokio::time::Instant::now();
+        let mut inactivity_deadline =
+            sent_at.max(*activity_receiver.borrow_and_update()) + RESPONSE_TIMEOUT;
+        let mut health = self.route.health();
         let reply = loop {
             tokio::select! {
                 reply = &mut receiver => {
@@ -266,7 +283,16 @@ impl QuicRemoteWorkerChannel {
                         activity_open = false;
                     }
                 }
-                _ = tokio::time::sleep_until(inactivity_deadline) => {
+                () = health_changed(&mut health) => {}
+                _ = tokio::time::sleep_until(inactivity_deadline), if may_expire(&health, inactivity_deadline) => {
+                    let opened_at = health.as_ref().map(|health| health.borrow().opened_at);
+                    if let Some(after) = opened_at
+                        .map(|opened| opened + RESPONSE_TIMEOUT)
+                        .filter(|after| *after > tokio::time::Instant::now())
+                    {
+                        inactivity_deadline = after;
+                        continue;
+                    }
                     let mut pending = self.pending.lock().expect("remote reply registry poisoned");
                     let refreshed = *activity_receiver.borrow_and_update() + RESPONSE_TIMEOUT;
                     if refreshed > tokio::time::Instant::now() {
@@ -879,8 +905,40 @@ impl RemoteWorkerChannel for QuicRemoteWorkerChannel {
         .await
     }
 
+    fn stop_restoring(&self) {
+        self.route.stop_restoring();
+    }
+
     async fn drain(&self) -> NativeExecutionResult<()> {
         self.ack(RemoteWorkerCommand::Drain).await
+    }
+}
+
+type Health = Option<watch::Receiver<RouteHealth>>;
+
+async fn health_changed(health: &mut Health) {
+    let ended = match health {
+        Some(receiver) => receiver.changed().await.is_err(),
+        None => std::future::pending().await,
+    };
+    if ended {
+        *health = None;
+    }
+}
+
+/// While a route restores its connection no reply can come. On a route whose
+/// peer sends signs of life a reply is missing only if the peer was heard
+/// after the deadline: frames arrive in order.
+fn may_expire(health: &Health, deadline: tokio::time::Instant) -> bool {
+    health.as_ref().is_none_or(|health| {
+        let health = health.borrow();
+        health.open && (!health.proves_life || health.heard_at >= deadline)
+    })
+}
+
+impl Drop for QuicRemoteWorkerChannel {
+    fn drop(&mut self) {
+        self.route.close();
     }
 }
 

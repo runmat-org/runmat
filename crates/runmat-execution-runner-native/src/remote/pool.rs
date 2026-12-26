@@ -105,6 +105,11 @@ pub struct RemotePoolDriver {
     original_owners:
         Mutex<HashMap<runmat_execution::identity::WorkerId, recovery::OriginalWorkerOwner>>,
     applied_software_readiness: Mutex<HashSet<runmat_execution::identity::WorkerId>>,
+    /// Workers this process has admitted. A replacement process starts empty,
+    /// so it may admit a worker that its checkpoint records as lost.
+    admitted_workers: Mutex<HashSet<runmat_execution::identity::WorkerId>>,
+    /// Workers whose failed admission has been reported.
+    admission_faults: Mutex<HashSet<runmat_execution::identity::WorkerId>>,
     next_route_generation: AtomicU64,
     installed_nodes: AsyncMutex<BTreeSet<String>>,
     value_scope: String,
@@ -272,6 +277,8 @@ impl RemotePoolDriver {
             channels: RwLock::new(HashMap::new()),
             original_owners: Mutex::new(HashMap::new()),
             applied_software_readiness: Mutex::new(HashSet::new()),
+            admitted_workers: Mutex::new(HashSet::new()),
+            admission_faults: Mutex::new(HashSet::new()),
             next_route_generation: AtomicU64::new(1),
             installed_nodes: AsyncMutex::new(BTreeSet::new()),
             value_scope: value_scope.into(),

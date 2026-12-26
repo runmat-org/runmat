@@ -39,7 +39,9 @@ mod quic_channel;
 mod recovery;
 mod relay_channel;
 mod result_objects;
+mod resumable_route;
 mod route;
+mod route_resume;
 pub(crate) mod structural_study;
 pub(crate) mod value_transfer;
 mod worker_bundle;
@@ -78,6 +80,10 @@ pub use worker_env::run_remote_worker_from_env;
 mod driver_replacement_tests;
 #[cfg(test)]
 mod pool_tests;
+#[cfg(test)]
+mod relay_cut_tests;
+#[cfg(test)]
+mod test_allocation;
 #[cfg(test)]
 pub(crate) mod test_ids;
 #[cfg(test)]

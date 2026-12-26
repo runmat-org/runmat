@@ -107,6 +107,10 @@ impl RemotePoolDriver {
             })?);
             actions
         };
+        self.admitted_workers
+            .lock()
+            .expect("admitted workers poisoned")
+            .insert(channel.worker().id);
         if !node_was_installed && self.direct_bundle.is_some() {
             installed_nodes.insert(node);
         }
@@ -243,6 +247,7 @@ impl RemotePoolDriver {
         self.dispatch(actions);
         if lost {
             if let Some(channel) = channel.as_ref() {
+                channel.stop_restoring();
                 self.reconcile_physical_retirements(channel.as_ref(), &uncertain_requests)
                     .await;
             }

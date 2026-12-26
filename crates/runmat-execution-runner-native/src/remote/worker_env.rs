@@ -115,6 +115,7 @@ pub async fn run_remote_worker_from_env() -> NativeExecutionResult<()> {
         std::sync::Arc::new(crate::native_meshing_kernel_dispatcher()),
         crate::NativeMeshingHostLimits::default(),
         journal,
+        None,
     )
     .await
 }

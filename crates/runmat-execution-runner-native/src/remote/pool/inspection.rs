@@ -225,4 +225,48 @@ impl RemotePoolDriver {
                 })
             })
     }
+
+    /// This process had the worker, and its route has ended for good.
+    pub(in crate::remote) fn worker_was_lost(
+        &self,
+        worker_id: runmat_execution::identity::WorkerId,
+    ) -> bool {
+        let admitted = self
+            .admitted_workers
+            .lock()
+            .expect("admitted workers poisoned")
+            .contains(&worker_id);
+        admitted
+            && self
+                .driver
+                .lock()
+                .expect("remote driver poisoned")
+                .pool_record(self.pool_id)
+                .is_ok_and(|pool| {
+                    pool.workers.get(&worker_id).is_some_and(|worker| {
+                        worker.lifecycle == runmat_execution_runner::pool::WorkerLifecycle::Lost
+                    })
+                })
+    }
+
+    /// True for the first fault since the worker's last admission.
+    pub(in crate::remote) fn remember_admission_fault(
+        &self,
+        worker_id: runmat_execution::identity::WorkerId,
+    ) -> bool {
+        self.admission_faults
+            .lock()
+            .expect("admission faults poisoned")
+            .insert(worker_id)
+    }
+
+    pub(in crate::remote) fn forget_admission_fault(
+        &self,
+        worker_id: runmat_execution::identity::WorkerId,
+    ) {
+        self.admission_faults
+            .lock()
+            .expect("admission faults poisoned")
+            .remove(&worker_id);
+    }
 }

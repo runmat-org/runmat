@@ -286,6 +286,10 @@ pub trait RemoteWorkerChannel: Send + Sync {
         reason: runmat_execution::CancellationReason,
     ) -> NativeExecutionResult<()>;
 
+    /// The worker is no longer needed, so a lost connection isn't restored.
+    /// Requests that wait for that end at once.
+    fn stop_restoring(&self) {}
+
     async fn drain(&self) -> NativeExecutionResult<()>;
 }
 /// Exact attempt identity carried only after authoritative durable checkpoint

@@ -28,6 +28,9 @@ pub enum TransportError {
     /// The size in bytes of an object that the server refused as too large.
     #[error("{}{:.1} MB in one piece, which is more than the server accepts, so it was ended. Save or return less data.", OBJECT_TOO_LARGE, *.0 as f64 / 1e6)]
     DataTooLarge(u64),
+    /// The server answered a relay connection request with an HTTP error.
+    #[error("control-plane transport is unavailable: HTTP error: {status}{}", .code.as_deref().map(|code| format!(" ({code})")).unwrap_or_default())]
+    ConnectRefused { status: u16, code: Option<String> },
     #[error("control-plane resource is not ready")]
     NotReady,
     #[error("credential or lease is stale")]

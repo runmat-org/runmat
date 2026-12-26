@@ -206,6 +206,8 @@ pub(super) struct WorkerLoopContext {
     pub(super) meshing_host: Option<super::worker_execution::RemoteMeshingHost>,
     /// Set only by an allocation-bound NodeAgent bootstrap from the driver.
     pub(super) ready_v1: bool,
+    /// The worker can get another connection when this one ends.
+    pub(super) resumes: bool,
     pub(super) journal: Option<WorkerAttemptJournalOwner>,
 }
 
@@ -223,6 +225,7 @@ pub(super) async fn run_worker_loop(
         bundle_cache,
         meshing_host,
         ready_v1,
+        resumes,
         journal,
     } = context;
     let end_notice = journal.as_ref().map(|owner| {
@@ -273,6 +276,15 @@ pub(super) async fn run_worker_loop(
                     },
                 },
             },
+        )
+        .await?;
+    }
+    if resumes {
+        reply(
+            connection.as_ref(),
+            &sender,
+            limits,
+            super::route_resume::announcement(),
         )
         .await?;
     }
@@ -364,6 +376,7 @@ pub(super) async fn run_worker_loop(
             ));
         }
         let plaintext = receiver.open(&frame, limits).map_err(protocol)?;
+        connection.taken(frame.sequence);
         super::protocol_schema::admit_remote_worker_bytes(&plaintext).map_err(protocol)?;
         let request: RemoteWorkerRequest = serde_json::from_slice(&plaintext).map_err(protocol)?;
         if command_frame_kind(&request.command) != frame.kind {
@@ -1644,6 +1657,7 @@ pub(super) async fn run_worker_loop(
     drop(retired_staging);
     drop(retired_programs);
     drop(retired_cache);
+    connection.finish().await;
     result
 }
 

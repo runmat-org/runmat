@@ -3,14 +3,17 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use runmat_execution::Digest;
 use runmat_execution_runner::{AttemptReport, AttemptRequest, WorkerSpec};
-use runmat_execution_transport_native::overlay::WebSocketRelayConnection;
+use runmat_execution_transport_native::frame::FrameLimits;
 
-use super::route::RelayFrameRoute;
+use super::resumable_route::{
+    connect_failure, connect_relay, ConnectFailure, FrameLink, PositionSession, ResumableRoute,
+    RouteConnector, RouteLimits, RouteSide,
+};
 use super::{
     QuicRemoteWorkerChannel, RemoteAttempt, RemoteBundleReceipt, RemoteObjectReceipt,
     RemoteValueReceipt, RemoteWorkerChannel, RemoteWorkerChannelConfig,
 };
-use crate::NativeExecutionResult;
+use crate::{NativeExecutionError, NativeExecutionResult};
 
 /// Allocation-scoped worker channel over the Server's opaque WebSocket relay.
 ///
@@ -26,16 +29,53 @@ impl RelayRemoteWorkerChannel {
         headers: &[(String, String)],
         config: RemoteWorkerChannelConfig,
     ) -> NativeExecutionResult<Arc<Self>> {
-        let connection = WebSocketRelayConnection::connect(url, headers, config.limits)
-            .await
-            .map_err(|error| crate::NativeExecutionError::Protocol(error.to_string()))?;
-        let protocol = QuicRemoteWorkerChannel::connect_route(
-            config,
-            Arc::new(RelayFrameRoute::new(connection)),
+        let connector = DriverConnector {
+            url: url.into(),
+            headers: headers.to_vec(),
+            limits: config.limits,
+        };
+        let link = connector.connect(1).await.map_err(|failure| {
+            let (ConnectFailure::Retry(reason) | ConnectFailure::Final(reason)) = failure;
+            protocol_error(reason)
+        })?;
+        let session = PositionSession::new(
+            RouteSide::Driver,
+            &config.run_identity,
+            config.session_id,
+            &config.run_key,
+            config.limits,
         )
-        .await?;
+        .map_err(protocol_error)?;
+        let route = ResumableRoute::start(
+            link,
+            Some(Box::new(connector)),
+            session,
+            RouteLimits::default(),
+        );
+        let protocol = QuicRemoteWorkerChannel::connect_route(config, Arc::new(route)).await?;
         Ok(Arc::new(Self { protocol }))
     }
+}
+
+/// The main program's credential stays valid for the whole run, so every
+/// connection uses the same request.
+struct DriverConnector {
+    url: String,
+    headers: Vec<(String, String)>,
+    limits: FrameLimits,
+}
+
+#[async_trait]
+impl RouteConnector for DriverConnector {
+    async fn connect(&self, _connection: u64) -> Result<Arc<dyn FrameLink>, ConnectFailure> {
+        connect_relay(&self.url, &self.headers, self.limits)
+            .await
+            .map_err(connect_failure)
+    }
+}
+
+fn protocol_error(reason: String) -> NativeExecutionError {
+    NativeExecutionError::Protocol(reason)
 }
 
 #[async_trait]
@@ -207,6 +247,10 @@ impl RemoteWorkerChannel for RelayRemoteWorkerChannel {
         reason: runmat_execution::CancellationReason,
     ) -> NativeExecutionResult<()> {
         self.protocol.cancel(request, reason).await
+    }
+
+    fn stop_restoring(&self) {
+        self.protocol.stop_restoring();
     }
 
     async fn drain(&self) -> NativeExecutionResult<()> {

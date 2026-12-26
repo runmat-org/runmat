@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::OverlayRoute;
 use crate::frame::{FrameLimits, WireFrame};
 use crate::{TransportError, TransportResult};
@@ -25,8 +27,11 @@ pub struct WebSocketRelayConnection {
 }
 
 pub struct WebSocketRelayDuplex {
-    outbound: tokio::sync::mpsc::Sender<WireFrame>,
+    outbound: std::sync::Mutex<Option<tokio::sync::mpsc::Sender<Arc<WireFrame>>>>,
     inbound: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<TransportResult<WireFrame>>>,
+    reader: tokio::task::AbortHandle,
+    stop_writer: tokio::task::AbortHandle,
+    writer: tokio::sync::Mutex<tokio::task::JoinHandle<()>>,
 }
 
 impl WebSocketRelayConnection {
@@ -79,7 +84,7 @@ impl WebSocketRelayConnection {
         let (socket, _) =
             tokio_tungstenite::connect_async_with_config(request, Some(config), false)
                 .await
-                .map_err(unavailable)?;
+                .map_err(refused)?;
         Ok(Self { socket, limits })
     }
 
@@ -112,67 +117,87 @@ impl WebSocketRelayConnection {
         self.socket.close(None).await.map_err(unavailable)
     }
 
+    /// Writes and reads in two tasks, so that a full socket in one direction
+    /// never stops the other one.
     pub fn into_duplex(self) -> WebSocketRelayDuplex {
-        let (outbound, mut outbound_rx) = tokio::sync::mpsc::channel::<WireFrame>(DUPLEX_CAPACITY);
+        let (outbound, mut outbound_rx) =
+            tokio::sync::mpsc::channel::<Arc<WireFrame>>(DUPLEX_CAPACITY);
         let (inbound_tx, inbound) = tokio::sync::mpsc::channel(DUPLEX_CAPACITY);
+        let (pong_tx, mut pong_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(DUPLEX_CAPACITY);
         let limits = self.limits;
         let (mut sink, mut source) = self.socket.split();
-        tokio::spawn(async move {
+        let failure_tx = inbound_tx.clone();
+        let reader = tokio::spawn(async move {
             loop {
-                tokio::select! {
+                let result = match source.next().await {
+                    Some(Ok(Message::Binary(bytes))) => WireFrame::decode(&bytes, limits),
+                    Some(Ok(Message::Ping(bytes))) => {
+                        // A full queue means that enough answers already wait.
+                        let _ = pong_tx.try_send(bytes);
+                        continue;
+                    }
+                    Some(Ok(Message::Pong(_)))
+                    | Some(Ok(Message::Text(_)))
+                    | Some(Ok(Message::Frame(_))) => continue,
+                    Some(Ok(Message::Close(_))) | None => {
+                        Err(TransportError::Unavailable("relay closed".into()))
+                    }
+                    Some(Err(error)) => Err(unavailable(error)),
+                };
+                let terminal = result.is_err();
+                if inbound_tx.send(result).await.is_err() || terminal {
+                    break;
+                }
+            }
+        });
+        let reader = reader.abort_handle();
+        let stop_reader = reader.clone();
+        let writer = tokio::spawn(async move {
+            loop {
+                let message = tokio::select! {
                     outgoing = outbound_rx.recv() => {
                         let Some(frame) = outgoing else { break; };
-                        let encoded = match frame.encode(limits) {
-                            Ok(encoded) => encoded,
+                        match frame.encode(limits) {
+                            Ok(encoded) => Message::Binary(encoded),
                             Err(error) => {
-                                let _ = inbound_tx.send(Err(error)).await;
+                                let _ = failure_tx.send(Err(error)).await;
                                 break;
                             }
-                        };
-                        if let Err(error) = sink.send(Message::Binary(encoded)).await {
-                            let _ = inbound_tx.send(Err(unavailable(error))).await;
-                            break;
                         }
                     }
-                    incoming = source.next() => {
-                        let result = match incoming {
-                            Some(Ok(Message::Binary(bytes))) => WireFrame::decode(&bytes, limits),
-                            Some(Ok(Message::Ping(bytes))) => {
-                                if let Err(error) = sink.send(Message::Pong(bytes)).await {
-                                    Err(unavailable(error))
-                                } else {
-                                    continue;
-                                }
-                            }
-                            Some(Ok(Message::Pong(_))) | Some(Ok(Message::Text(_)))
-                            | Some(Ok(Message::Frame(_))) => continue,
-                            Some(Ok(Message::Close(_))) | None => {
-                                Err(TransportError::Unavailable("relay closed".into()))
-                            }
-                            Some(Err(error)) => Err(unavailable(error)),
-                        };
-                        let terminal = result.is_err();
-                        if inbound_tx.send(result).await.is_err() || terminal {
-                            break;
-                        }
+                    pong = pong_rx.recv() => {
+                        // Without a sender the reader has ended.
+                        let Some(bytes) = pong else { break; };
+                        Message::Pong(bytes)
                     }
+                };
+                if let Err(error) = sink.send(message).await {
+                    let _ = failure_tx.send(Err(unavailable(error))).await;
+                    break;
                 }
             }
             let _ = sink.close().await;
+            stop_reader.abort();
         });
         WebSocketRelayDuplex {
-            outbound,
+            outbound: std::sync::Mutex::new(Some(outbound)),
             inbound: tokio::sync::Mutex::new(inbound),
+            reader,
+            stop_writer: writer.abort_handle(),
+            writer: tokio::sync::Mutex::new(writer),
         }
     }
 }
 
 impl WebSocketRelayDuplex {
-    pub async fn send(&self, frame: WireFrame) -> TransportResult<()> {
-        self.outbound
-            .send(frame)
+    pub async fn send(&self, frame: impl Into<Arc<WireFrame>>) -> TransportResult<()> {
+        let outbound = self.outbound.lock().expect("relay sender poisoned").clone();
+        let closed = || TransportError::Unavailable("relay closed".into());
+        outbound
+            .ok_or_else(closed)?
+            .send(frame.into())
             .await
-            .map_err(|_| TransportError::Unavailable("relay closed".into()))
+            .map_err(|_| closed())
     }
 
     pub async fn receive(&self) -> TransportResult<WireFrame> {
@@ -182,6 +207,53 @@ impl WebSocketRelayDuplex {
             .recv()
             .await
             .unwrap_or_else(|| Err(TransportError::Unavailable("relay closed".into())))
+    }
+
+    /// Ends the connection at once; frames that weren't written are lost.
+    pub fn abort(&self) {
+        self.stop_writer.abort();
+        self.reader.abort();
+    }
+
+    /// Writes the frames already handed over and closes the connection.
+    pub async fn finish(&self) {
+        self.outbound.lock().expect("relay sender poisoned").take();
+        let mut writer = self.writer.lock().await;
+        if !writer.is_finished() {
+            let _ = (&mut *writer).await;
+        }
+    }
+}
+
+/// Keeps the status and the error code of a refused connection, because they
+/// decide whether another attempt makes sense.
+fn refused(error: tokio_tungstenite::tungstenite::Error) -> TransportError {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        error: Detail,
+    }
+    #[derive(serde::Deserialize)]
+    struct Detail {
+        code: String,
+    }
+    let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
+        return unavailable(error);
+    };
+    let code = response
+        .body()
+        .as_deref()
+        .and_then(|body| serde_json::from_slice::<Body>(body).ok())
+        .map(|body| body.error.code)
+        .filter(|code| {
+            !code.is_empty()
+                && code.len() <= 128
+                && code
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        });
+    TransportError::ConnectRefused {
+        status: response.status().as_u16(),
+        code,
     }
 }
 

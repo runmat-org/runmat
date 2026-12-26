@@ -11,6 +11,9 @@ pub enum FrameKind {
     Artifact = 1,
     Cancellation = 2,
     Telemetry = 3,
+    /// How far a side of a resumable route has taken over the other side's
+    /// frames. Its sequences belong to a session of their own.
+    Position = 4,
 }
 
 impl TryFrom<u8> for FrameKind {
@@ -22,6 +25,7 @@ impl TryFrom<u8> for FrameKind {
             1 => Ok(Self::Artifact),
             2 => Ok(Self::Cancellation),
             3 => Ok(Self::Telemetry),
+            4 => Ok(Self::Position),
             _ => Err(TransportError::MalformedFrame(
                 "unknown frame kind".to_string(),
             )),

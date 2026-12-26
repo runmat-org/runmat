@@ -102,10 +102,7 @@ impl EncryptedFrameSession {
             ));
         }
         let sequence = self.next_sequence;
-        self.next_sequence = self
-            .next_sequence
-            .checked_add(1)
-            .ok_or(TransportError::Overflow)?;
+        let following = sequence.checked_add(1).ok_or(TransportError::Overflow)?;
         let payload = seal_transfer_frame(
             &self.key,
             &self.authority(kind, sequence),
@@ -114,6 +111,9 @@ impl EncryptedFrameSession {
             limits.maximum_payload_bytes,
         )
         .map_err(encryption)?;
+        // A refused plaintext produces no frame, so its sequence stays unused
+        // and the numbering has no gap.
+        self.next_sequence = following;
         Ok(WireFrame {
             session_id: self.session_id,
             sequence,

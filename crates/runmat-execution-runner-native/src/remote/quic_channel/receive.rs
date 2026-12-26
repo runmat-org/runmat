@@ -41,6 +41,7 @@ pub(super) async fn run(
     loop {
         let frame = route.receive().await?;
         let plaintext = receiver.open(&frame, limits).map_err(protocol)?;
+        route.taken(frame.sequence);
         // AEAD has authenticated this peer/frame. A malformed or unsupported envelope is
         // the original channel failure, not ignorable traffic that may strand all waiters.
         super::super::protocol_schema::admit_remote_worker_bytes(&plaintext).map_err(protocol)?;
@@ -75,6 +76,10 @@ pub(super) async fn run(
         } = &reply.outcome
         {
             event.validate().map_err(protocol)?;
+            if super::super::route_resume::is_announcement(&reply.correlation_id, event) {
+                route.peer_can_resume();
+                continue;
+            }
             // Late progress cannot recreate closed request state or grow queues
             // for arbitrary attempts. Live activity belongs to its exact task.
             let pending = pending.lock().expect("remote reply registry poisoned");

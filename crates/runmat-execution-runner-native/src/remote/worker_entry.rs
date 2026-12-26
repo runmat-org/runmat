@@ -3,10 +3,13 @@ use std::sync::Arc;
 use runmat_execution_artifact::encryption::RunKeyMaterial;
 use runmat_execution_runner::WorkerSpec;
 use runmat_execution_transport_native::frame::FrameLimits;
-use runmat_execution_transport_native::overlay::{QuicOverlayListener, WebSocketRelayConnection};
+use runmat_execution_transport_native::overlay::QuicOverlayListener;
 use runmat_meshing_execution::MeshingStageKernel;
 
-use super::route::{QuicFrameRoute, RelayFrameRoute};
+use super::resumable_route::{
+    connect_relay, PositionSession, ResumableRoute, RouteConnector, RouteLimits, RouteSide,
+};
+use super::route::QuicFrameRoute;
 use super::worker_attempt_journal::WorkerAttemptJournalOwner;
 use super::worker_server::{run_worker_loop, WorkerLoopContext};
 use crate::{NativeExecutionError, NativeExecutionResult};
@@ -76,6 +79,7 @@ async fn run_remote_worker_quic_inner(
                 bundle_cache: None,
                 meshing_host,
                 ready_v1,
+                resumes: false,
                 journal: None,
             },
         ))
@@ -94,6 +98,9 @@ pub struct RemoteWorkerRelayRequest<'a> {
     pub ready_v1: bool,
 }
 
+/// Where the worker gets its next connection from, if it can get one.
+pub(crate) type WorkerConnector = Option<Box<dyn RouteConnector>>;
+
 pub async fn run_remote_worker_relay(
     request: RemoteWorkerRelayRequest<'_>,
 ) -> NativeExecutionResult<()> {
@@ -104,7 +111,7 @@ pub(crate) async fn run_remote_worker_relay_cached(
     request: RemoteWorkerRelayRequest<'_>,
     bundle_cache: Option<std::path::PathBuf>,
 ) -> NativeExecutionResult<()> {
-    run_remote_worker_relay_cached_with_meshing(request, bundle_cache, None, None).await
+    run_remote_worker_relay_cached_with_meshing(request, bundle_cache, None, None, None).await
 }
 
 pub(crate) async fn run_remote_meshing_worker_relay_cached_with_journal(
@@ -113,6 +120,7 @@ pub(crate) async fn run_remote_meshing_worker_relay_cached_with_journal(
     kernel: Arc<dyn MeshingStageKernel>,
     limits: crate::NativeMeshingHostLimits,
     journal: WorkerAttemptJournalOwner,
+    connector: WorkerConnector,
 ) -> NativeExecutionResult<()> {
     limits.validate()?;
     run_remote_worker_relay_cached_with_meshing(
@@ -122,6 +130,7 @@ pub(crate) async fn run_remote_meshing_worker_relay_cached_with_journal(
             kernel, limits,
         )),
         Some(journal),
+        connector,
     )
     .await
 }
@@ -133,6 +142,7 @@ pub(crate) async fn run_remote_meshing_worker_relay_with_held_attempt(
     limits: crate::NativeMeshingHostLimits,
     attempt: super::worker_execution::HeldWorkloadAttempt,
     journal: WorkerAttemptJournalOwner,
+    connector: WorkerConnector,
 ) -> NativeExecutionResult<()> {
     limits.validate()?;
     run_remote_worker_relay_cached_with_meshing(
@@ -140,15 +150,17 @@ pub(crate) async fn run_remote_meshing_worker_relay_with_held_attempt(
         None,
         Some(super::worker_execution::RemoteMeshingHost::new(kernel, limits).hold_attempt(attempt)),
         Some(journal),
+        connector,
     )
     .await
 }
 
-async fn run_remote_worker_relay_cached_with_meshing(
+pub(super) async fn run_remote_worker_relay_cached_with_meshing(
     request: RemoteWorkerRelayRequest<'_>,
     bundle_cache: Option<std::path::PathBuf>,
     meshing_host: Option<super::worker_execution::RemoteMeshingHost>,
     journal: Option<WorkerAttemptJournalOwner>,
+    connector: WorkerConnector,
 ) -> NativeExecutionResult<()> {
     let RemoteWorkerRelayRequest {
         url,
@@ -161,12 +173,22 @@ async fn run_remote_worker_relay_cached_with_meshing(
         limits,
         ready_v1,
     } = request;
-    let connection = WebSocketRelayConnection::connect(url, headers, limits)
+    let link = connect_relay(url, headers, limits)
         .await
         .map_err(protocol)?;
+    let session = PositionSession::new(
+        RouteSide::Worker,
+        &run_identity,
+        session_id,
+        &run_key,
+        limits,
+    )
+    .map_err(protocol)?;
+    let resumes = connector.is_some();
+    let route = ResumableRoute::start(link, connector, session, RouteLimits::default());
     tokio::task::LocalSet::new()
         .run_until(run_worker_loop(
-            Arc::new(RelayFrameRoute::new(connection)),
+            Arc::new(route),
             WorkerLoopContext {
                 run_identity,
                 worker,
@@ -177,6 +199,7 @@ async fn run_remote_worker_relay_cached_with_meshing(
                 bundle_cache,
                 meshing_host,
                 ready_v1,
+                resumes,
                 journal,
             },
         ))
