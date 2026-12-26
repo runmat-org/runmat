@@ -750,7 +750,7 @@ fn open_work_closes_the_lease_of_a_finished_run_and_leaves_the_next_run_alone() 
         .unwrap();
     counted.complete(ops(5)).unwrap();
     drop(counted);
-    let child = scope.control().delegate(ops(3)).unwrap();
+    let child = scope.state.accounting.delegate(ops(3)).unwrap();
     let capture = crate::console::begin_capture().unwrap();
     scope.settle(FeaRunOutcome::Completed).unwrap();
     let console = capture.finish().unwrap();
@@ -775,7 +775,7 @@ fn open_work_closes_the_lease_of_a_finished_run_and_leaves_the_next_run_alone() 
 fn open_work_of_a_failed_run_is_refused_as_before() {
     let events = Arc::new(Mutex::new(Events::default()));
     let scope = FeaRunScope::admit_with(request(), &Host(events.clone())).unwrap();
-    let child = scope.control().delegate(ops(3)).unwrap();
+    let child = scope.state.accounting.delegate(ops(3)).unwrap();
     assert_eq!(
         scope.settle(FeaRunOutcome::Failed),
         Err(FeaRunDenied::Accounting(LedgerError::OutstandingWork))
