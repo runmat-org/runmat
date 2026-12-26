@@ -122,28 +122,30 @@ async fn regexp_builtin(
 ) -> crate::BuiltinResult<Value> {
     let evaluation =
         evaluate_with_default(BUILTIN_NAME, subject, pattern, rest.view(), false).await?;
-    if let Some(out_count) = crate::output_count::current_output_count() {
-        if out_count == 0 {
-            return Ok(Value::output_list(Vec::new()));
+    evaluation.into_result()
+}
+
+impl RegexpEvaluation {
+    pub(super) fn into_result(self) -> BuiltinResult<Value> {
+        let builtin = self.builtin;
+        if let Some(count) = crate::output_count::current_output_count() {
+            let specs = self.options.outputs_for_multi();
+            let selected = specs.get(..count).ok_or_else(|| {
+                runtime_error_for(builtin, format!("{builtin}: too many output arguments"))
+            })?;
+            return Ok(Value::output_list(self.values_for_specs(selected)?));
         }
-        let mut outputs = evaluation.outputs_for_multi()?;
-        if outputs.len() > out_count {
-            outputs.truncate(out_count);
+        let mut outputs = self.outputs_for_single()?;
+        if outputs.is_empty() {
+            return Ok(Value::Num(0.0));
         }
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count, outputs,
-        ));
-    }
-    let mut outputs = evaluation.outputs_for_single()?;
-    if outputs.is_empty() {
-        return Ok(Value::Num(0.0));
-    }
-    if outputs.len() == 1 {
-        Ok(outputs.remove(0))
-    } else {
-        let len = outputs.len();
-        make_cell(outputs, 1, len)
-            .map_err(|err| runtime_error_for(BUILTIN_NAME, format!("{BUILTIN_NAME}: {err}")))
+        if outputs.len() == 1 {
+            Ok(outputs.remove(0))
+        } else {
+            let len = outputs.len();
+            make_cell(outputs, 1, len)
+                .map_err(|err| runtime_error_for(builtin, format!("{builtin}: {err}")))
+        }
     }
 }
 
@@ -518,6 +520,7 @@ impl RegexpEvaluation {
         self.values_for_specs(&specs)
     }
 
+    #[cfg(test)]
     pub fn outputs_for_multi(&self) -> BuiltinResult<Vec<Value>> {
         let specs = self.options.outputs_for_multi();
         self.values_for_specs(&specs)
@@ -1626,20 +1629,21 @@ pub(crate) mod tests {
                 Value::output_list(vec![])
             );
         }
-        for count in [7, 8] {
-            let _outputs =
-                crate::output_count::push_output_count(Some(count)).expect("output-count scope");
-            match call(vec![]) {
-                Value::OutputList(values) => {
-                    assert_eq!(values.len(), count);
-                    assert!(matches!(values[6], Value::StringArray(_)));
-                    if count == 8 {
-                        assert_eq!(values[7], Value::Num(0.0));
-                    }
-                }
-                other => panic!("expected output list, got {other:?}"),
-            }
+        {
+            let _scope = crate::output_count::push_output_count(Some(7)).unwrap();
+            let Value::OutputList(values) = call(vec![]) else {
+                panic!("expected seven outputs")
+            };
+            assert_eq!(values.len(), 7);
+            assert!(matches!(values[6], Value::StringArray(_)));
         }
+        let _scope = crate::output_count::push_output_count(Some(8)).unwrap();
+        assert!(futures::executor::block_on(regexp_builtin(
+            Value::from("aba"),
+            Value::from("a"),
+            crate::builtins::common::test_support::builtin_arguments(vec![])
+        ))
+        .is_err());
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -13,7 +13,6 @@ use crate::builtins::strings::regex::regexp;
 use crate::builtins::strings::regex::regexp::RegexpEvaluation;
 #[cfg(test)]
 use crate::BuiltinResult;
-use crate::{build_runtime_error, make_cell, RuntimeError};
 
 #[runmat_macros::register_gpu_spec(builtin_path = "crate::builtins::strings::regex::regexpi")]
 pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
@@ -32,12 +31,6 @@ pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
 };
 
 const BUILTIN_NAME: &str = "regexpi";
-
-fn runtime_error_for(message: impl Into<String>) -> RuntimeError {
-    build_runtime_error(message)
-        .with_builtin(BUILTIN_NAME)
-        .build()
-}
 
 /// Evaluate `regexpi` with MATLAB-compatible defaults and return the shared regex evaluation handle.
 #[cfg(test)]
@@ -68,29 +61,7 @@ async fn regexpi_builtin(
 ) -> crate::BuiltinResult<Value> {
     let evaluation =
         regexp::evaluate_with_default(BUILTIN_NAME, subject, pattern, rest.view(), true).await?;
-    if let Some(out_count) = crate::output_count::current_output_count() {
-        if out_count == 0 {
-            return Ok(Value::output_list(Vec::new()));
-        }
-        let mut outputs = evaluation.outputs_for_multi()?;
-        if outputs.len() > out_count {
-            outputs.truncate(out_count);
-        }
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count, outputs,
-        ));
-    }
-    let mut outputs = evaluation.outputs_for_single()?;
-    if outputs.is_empty() {
-        return Ok(Value::Num(0.0));
-    }
-    if outputs.len() == 1 {
-        Ok(outputs.remove(0))
-    } else {
-        let len = outputs.len();
-        make_cell(outputs, 1, len)
-            .map_err(|err| runtime_error_for(format!("{BUILTIN_NAME}: {err}")))
-    }
+    evaluation.into_result()
 }
 
 #[cfg(test)]

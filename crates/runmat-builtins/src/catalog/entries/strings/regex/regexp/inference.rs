@@ -90,7 +90,13 @@ pub(crate) fn infer_for(
     )
     .expect("inference projection does not reject unknown literals");
     let specs = projection.options.outputs_for_multi();
-    for index in 0..requested.min(7) {
+    // An unknown flag may select an output or preserve the default list.
+    let maximum = if projection.complete {
+        specs.len()
+    } else {
+        specs.len().max(option_len)
+    };
+    for index in 0..requested.min(maximum) {
         let output = if !projection.complete {
             ValueFact::unknown(DynamicReason::RuntimeValue)
         } else {
@@ -130,7 +136,7 @@ pub(crate) fn infer_for(
         outputs.push(output);
     }
     let mut contract = CallContract::fixed(outputs);
-    contract.maximum_outputs = None;
+    contract.maximum_outputs = Some(maximum);
     contract.variadic_output = Some(Box::new(ValueFact::unknown(DynamicReason::RuntimeValue)));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
@@ -327,9 +333,8 @@ mod tests {
             ShapeFact::from(vec![Some(1), None])
         );
         request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(8));
-        let padded = infer(&request, entry);
-        assert_eq!(padded.outputs.len(), 8);
-        assert_eq!(padded.outputs[7].kind, ValueKindFact::Unknown);
+        assert!(!infer(&request, entry).diagnostics.is_empty());
+        request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(1));
         request
             .arguments
             .push(ValueFact::scalar(ValueKindFact::String));
