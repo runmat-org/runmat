@@ -217,6 +217,7 @@ async fn a_worker_that_is_told_why_it_ends_ends_with_this_reason() {
         .execution_host_inventory(runmat_execution::security::ExecutionTrustTier::CustomerTrusted)
         .unwrap();
     let context = super::WorkerLoopContext {
+        resumes: false,
         run_identity: "run".into(),
         worker: super::WorkerSpec {
             id: WorkerId::derive(&[b"run", b"lease"]),
