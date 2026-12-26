@@ -260,3 +260,82 @@ fn an_impact_reports_loads_it_would_not_apply() {
     assert!(!output.status.success(), "{text}");
     assert!(text.contains("fea.admission.impact"), "{text}");
 }
+
+/// Five output intervals of 0.008 ms add up to another last digit than an end time of 0.04 ms, and
+/// a history may write its times in another unit. Each output reads the written time, in the run
+/// and when the saved result is assessed again.
+#[test]
+fn an_impact_gives_its_outputs_at_the_written_times() {
+    let project = project("");
+    let path = project.path().join("fall.fea");
+    let study = fs::read_to_string(&path)
+        .unwrap()
+        .replace("end_time = 40 us", "end_time = 0.04 ms")
+        .replace("output_interval = 1 us", "output_interval = 0.008 ms");
+    let end = study.rfind('}').unwrap();
+    let study = format!(
+        "{}    output history = sample(output.peak_stress, over = time, at = [0 us, 24 us, 0.032 ms, 40 us])
+    output largest = max(output.history, over = time)
+    assessment last {{ value = output.peak_stress; maximum = 10 GPa; evidence = authored_samples }}
+    assessment all {{ value = output.largest; maximum = 10 GPa; evidence = authored_samples }}
+}}
+",
+        &study[..end]
+    );
+    fs::write(&path, &study).unwrap();
+    let json = |args: &[&str]| -> Value {
+        let output = runmat(&project, args);
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(
+            output.status.success(),
+            "{args:?} stdout={text} stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_str(&text[text.find('{').unwrap()..]).unwrap()
+    };
+    let measured = |payload: &Value| -> Vec<(String, f64)> {
+        payload["assessments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|assessment| {
+                let result = &assessment["result"];
+                (
+                    result["status"].as_str().unwrap().to_owned(),
+                    result["measured"]["value_si"].as_f64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    assert!(runmat(&project, &["check", "fall.fea"]).status.success());
+    let run = json(&["run", "fall.fea", "--json"]);
+    let solved = measured(&run);
+    let [(last_status, last), (all_status, largest)] = solved.as_slice() else {
+        panic!("{run:#}");
+    };
+    assert_eq!(
+        (last_status.as_str(), all_status.as_str()),
+        ("passed", "passed")
+    );
+    assert!(*last > 0.0 && largest >= last, "{largest} {last}");
+
+    fs::write(&path, study.replace("maximum = 10 GPa", "maximum = 1 Pa")).unwrap();
+    let again = json(&[
+        "reassess",
+        "fall.fea",
+        "--study",
+        "fall",
+        "--original-definition",
+        run["study_definition_digest"].as_str().unwrap(),
+        "--result-manifest",
+        run["result_manifest_artifact_path"].as_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(
+        measured(&again),
+        [
+            ("failed".to_owned(), *last),
+            ("failed".to_owned(), *largest)
+        ]
+    );
+}

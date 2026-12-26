@@ -1,5 +1,8 @@
 //! A `structural impact` study: compiled model and mesh in, histories and fields out.
-use runmat_analysis_core::{AnalysisField, ObservationRequest, ProcedureStep, SamplingPolicy};
+use runmat_analysis_core::{
+    is_same_authored_time, AnalysisField, IndependentDomain, ObservationRequest, ProcedureStep,
+    SamplingPolicy,
+};
 use runmat_meshing_core::SolverMeshArtifact;
 use serde::{Deserialize, Serialize};
 
@@ -142,9 +145,14 @@ fn finish(
     translated: translate::TranslatedStudy,
     step: &ProcedureStep,
     projection: &AnalysisProjection,
-    snapshots: Vec<ImpactSnapshot>,
+    mut snapshots: Vec<ImpactSnapshot>,
     summary: ImpactSummary,
 ) -> Result<ImpactStudyResult, FeaRunError> {
+    if let (IndependentDomain::TimeSeconds { end, .. }, Some(last)) =
+        (&step.independent_domain, snapshots.last_mut())
+    {
+        last.time = same_time_in(&[*end], last.time);
+    }
     let times_s: Vec<f64> = snapshots.iter().map(|snapshot| snapshot.time).collect();
     let published = published_fields();
     let mut series = Vec::with_capacity(published.len());
@@ -202,6 +210,32 @@ fn finish(
     })
 }
 
+/// The entry of `times` that is the same time as `time`, or `time` itself. The solver counts output
+/// intervals, and five times 8 us rounds to another number than an end time of 0.04 ms.
+fn same_time_in(times: &[f64], time: f64) -> f64 {
+    times
+        .iter()
+        .copied()
+        .find(|other| is_same_authored_time(*other, time))
+        .unwrap_or(time)
+}
+
+/// The step with each sampled time as the solver has it.
+fn sampled_at_solved_times(step: &ProcedureStep, times_s: &[f64]) -> ProcedureStep {
+    let mut step = step.clone();
+    for request in &mut step.observations {
+        let ObservationRequest::History(spec) = request else {
+            continue;
+        };
+        if let SamplingPolicy::TimeSeconds(samples) = &mut spec.sampling {
+            for sample in samples {
+                *sample = same_time_in(times_s, *sample);
+            }
+        }
+    }
+    step
+}
+
 fn history_observations(
     step: &ProcedureStep,
     projection: &AnalysisProjection,
@@ -231,7 +265,7 @@ fn history_observations(
         })
         .collect();
     evaluate_field_histories(
-        step,
+        &sampled_at_solved_times(step, times_s),
         HistoryTopology::Solid(projection),
         &coordinates,
         None,
@@ -295,4 +329,45 @@ fn final_observations(
         .map_err(observation_error)?;
     let catalog = RecoveredFieldCatalog::new(projection, fields).map_err(observation_error)?;
     evaluate_observations(&plan, projection, &catalog).map_err(observation_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// End and samples in several units; most of the pairs do not divide exactly as numbers.
+    #[test]
+    fn every_written_time_finds_the_time_the_solver_has() {
+        for (end_ms, interval_count, sampled_us) in [
+            (0.04, 5, [8.0, 24.0, 40.0]),
+            (0.03, 3, [10.0, 20.0, 30.0]),
+            (0.07, 7, [30.0, 60.0, 70.0]),
+            (1.0, 10, [300.0, 700.0, 1000.0]),
+        ] {
+            let end = end_ms * 1.0e-3;
+            let interval = end / interval_count as f64;
+            let mut solved: Vec<f64> = (0..=interval_count)
+                .map(|output| interval * output as f64)
+                .collect();
+            let last = solved.last_mut().unwrap();
+            *last = same_time_in(&[end], *last);
+            assert_eq!(*last, end);
+            for sample in sampled_us {
+                let read = same_time_in(&solved, sample * 1.0e-6);
+                assert!(solved.contains(&read), "{sample} us of {end_ms} ms");
+            }
+        }
+        // These differ, so the pairs above test something.
+        assert_ne!(0.04 * 1.0e-3 / 5.0 * 5.0, 0.04 * 1.0e-3);
+        assert_ne!(0.03 * 1.0e-3 / 3.0 * 3.0, 0.03 * 1.0e-3);
+        assert_ne!(40.0 * 1.0e-6, 0.04 * 1.0e-3);
+    }
+
+    #[test]
+    fn another_time_keeps_its_digits() {
+        let solved = [0.0, 1.6e-5, 4.0e-5];
+        for time in [8.0e-6, 1.6e-5 + 1.0e-12, 4.0e-5 - 1.0e-12] {
+            assert_eq!(same_time_in(&solved, time), time);
+        }
+    }
 }
