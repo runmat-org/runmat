@@ -393,3 +393,73 @@ fn colon_over_an_empty_dimension_takes_its_length_from_the_rhs() {
     let bounded = plan(0b10, &[Value::Num(3.0)], &[2, 2], &[1, 2]);
     assert_eq!(bounded.base_shape[..], [3, 2]);
 }
+
+#[test]
+fn narrowed_complex_reads_stay_charged_to_the_host_budget() {
+    use crate::context::host_effect::ManagedHostEffectLedger;
+    use crate::context::{
+        ParallelCapability, RuntimeContext, RuntimeParallelResources, RuntimeParallelService,
+        RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+
+    struct Parallel(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Parallel {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..RuntimeParallelResources::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+
+    const ROWS: usize = 256;
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Parallel(ledger.clone()))),
+        );
+    let mut data = vec![(0.0, 1.0)];
+    data.extend((1..=ROWS).map(|row| (row as f64, 0.0)));
+    let source =
+        Value::ComplexTensor(runmat_value::ComplexTensor::new(data, vec![ROWS + 1, 1]).unwrap());
+    let plan =
+        crate::indexing::plan::build_row_span_plan(None, &[ROWS + 1, 1], 1..ROWS + 1).unwrap();
+    let selected = read_with_plan_in_context(Some(&runtime), source, &plan).unwrap();
+    let Value::Tensor(real) = &selected else {
+        panic!("zero imaginary parts narrow to a real tensor")
+    };
+    assert_eq!(real.shape(), &[ROWS, 1]);
+    assert_eq!(real.as_f64_slice().unwrap()[ROWS - 1], ROWS as f64);
+    let claimed = ledger.snapshot().live_claimed_bytes;
+    assert!(claimed >= (ROWS * 8) as u64, "claimed {claimed} bytes");
+    drop(selected);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+}
+
+#[test]
+fn partition_row_reads_keep_complex_storage_for_real_valued_rows() {
+    use crate::parallel::distribution::{
+        select_partition_row_span, select_partition_rows, validate_row_preview,
+    };
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    let input = Value::ComplexTensor(
+        runmat_value::ComplexTensor::new(vec![(0.0, 1.0), (2.0, 0.0), (3.0, 0.0)], vec![3, 1])
+            .unwrap(),
+    );
+    let kind = crate::value_fact::value_fact(&input).kind;
+    let span = select_partition_row_span(&runtime, input.clone(), 1..3).unwrap();
+    validate_row_preview(&span, 2, &[1], &kind).unwrap();
+    let rows = select_partition_rows(&runtime, &input, &[1, 2]).unwrap();
+    validate_row_preview(&rows, 2, &[1], &kind).unwrap();
+}

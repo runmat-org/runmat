@@ -87,6 +87,21 @@ pub fn read_with_plan_in_context(
     value: Value,
     plan: &IndexPlan,
 ) -> Result<Value, RuntimeError> {
+    let narrow = matches!(value, Value::ComplexTensor(_));
+    let selected = read_preserving_storage_in_context(context, value, plan)?;
+    if narrow {
+        narrow_zero_imaginary(context, selected)
+    } else {
+        Ok(selected)
+    }
+}
+
+/// Plan read that keeps the storage family of the source, for typed distributed partitions.
+pub(crate) fn read_preserving_storage_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    value: Value,
+    plan: &IndexPlan,
+) -> Result<Value, RuntimeError> {
     match value {
         Value::Tensor(value) => {
             super::read_slice::read_tensor_slice_from_plan_in_context(context, &value, plan)
@@ -226,4 +241,36 @@ fn invalid_base() -> RuntimeError {
         "InvalidObjectSubscriptBase",
         "value does not support this subscript",
     )
+}
+
+/// MATLAB returns a real array when every selected element has a zero imaginary part.
+pub fn narrow_zero_imaginary(
+    context: Option<&crate::context::RuntimeContext>,
+    value: Value,
+) -> Result<Value, RuntimeError> {
+    match value {
+        Value::Complex(re, im) if im == 0.0 => Ok(Value::Num(re)),
+        Value::ComplexTensor(tensor) => {
+            let Some(data) = tensor.as_f64_slice() else {
+                return Ok(Value::ComplexTensor(tensor));
+            };
+            if !data.iter().all(|element| element.1 == 0.0) {
+                return Ok(Value::ComplexTensor(tensor));
+            }
+            let shape = primitive_output::shape(context, &tensor.shared_shape())?;
+            super::read_slice::payload::output::real(
+                context,
+                runmat_value::NumericDType::F64,
+                shape,
+                |output| {
+                    for (index, element) in data.iter().enumerate() {
+                        output.set(index, runmat_value::NumericScalar::F64(element.0))?;
+                    }
+                    Ok(())
+                },
+            )
+            .map(Value::Tensor)
+        }
+        other => Ok(other),
+    }
 }

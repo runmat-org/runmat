@@ -109,7 +109,7 @@ pub fn select_partition_row_span(
         .ok_or_else(|| error("this partition does not support class-preserving row selection"))?;
     let source = scalar_partition_source(&value)?.unwrap_or(value);
     let plan = crate::indexing::plan::build_row_span_plan(Some(runtime), &shape, rows)?;
-    crate::indexing::value::read_with_plan_in_context(Some(runtime), source, &plan)
+    crate::indexing::value::read_preserving_storage_in_context(Some(runtime), source, &plan)
 }
 
 /// Select ordered rows of one existing partition for a redistribution.
@@ -122,7 +122,7 @@ pub fn select_partition_rows(
         .ok_or_else(|| error("this partition does not support class-preserving row selection"))?;
     let source = scalar_partition_source(value)?.unwrap_or_else(|| value.clone());
     let plan = crate::indexing::plan::build_row_selection_plan(Some(runtime), &shape, rows)?;
-    crate::indexing::value::read_with_plan_in_context(Some(runtime), source, &plan)
+    crate::indexing::value::read_preserving_storage_in_context(Some(runtime), source, &plan)
 }
 
 /// Bound the canonical numeric/logical renderer before assembling a console
