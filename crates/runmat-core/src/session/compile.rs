@@ -2083,7 +2083,7 @@ impl RunMatSession {
                 frozen_initializers,
             )
         };
-        let (lowering, mut mir, mut bytecode) = {
+        let (lowering, mut mir, mut bytecode, frontend_facts) = {
             let _span = info_span!("runtime.lower").entered();
             // WASM registrations are explicit rather than inventory-backed. Install
             // them before analysis so the retained catalog revision is identical to
@@ -2145,6 +2145,7 @@ impl RunMatSession {
                 frontend
                     .bytecode
                     .expect("canonical frontend returned no bytecode without an error"),
+                frontend.facts,
             )
         };
         let sources_span = info_span!("runtime.compile.bind_sources").entered();
@@ -2188,8 +2189,10 @@ impl RunMatSession {
         // session publication only renames compiler coordinates; retain this
         // analysis's original revision-level function/point identities.
         drop(sources_span);
-        let analysis = info_span!("runtime.compile.mir_analysis")
-            .in_scope(|| runmat_mir::analysis::analyze_assembly(&mir));
+        let analysis = info_span!("runtime.compile.mir_analysis").in_scope(|| {
+            // The frontend analyzed this same MIR; it is not changed before the remap below.
+            frontend_facts.unwrap_or_else(|| runmat_mir::analysis::analyze_assembly(&mir))
+        });
         let _registry_span = info_span!("runtime.compile.publish_registry").entered();
         let (
             function_registry_after_success,
