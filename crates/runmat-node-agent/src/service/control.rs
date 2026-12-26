@@ -57,7 +57,7 @@ impl HttpNodeControlPlane {
                     .map_err(|error| TransportError::Unavailable(error.to_string()))
             };
         let version = (VERSION_HEADER, version);
-        let http = sending(&[version.clone()])?;
+        let http = sending(std::slice::from_ref(&version))?;
         let full = sending(&[version, (RELEASE_REASON, reason)])?;
         Ok(Self {
             client: public_api::Client::new_with_client(&base_url, http.clone()),
