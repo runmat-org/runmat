@@ -49,6 +49,9 @@ struct Control {
     accepted: std::sync::Mutex<Vec<String>>,
     refuses_evidence: std::sync::atomic::AtomicBool,
     unanswered: std::sync::Mutex<Vec<Instant>>,
+    heartbeats: AtomicU8,
+    /// The allocations whose start data the node has asked for.
+    asked: std::sync::Mutex<Vec<String>>,
     reports: std::sync::Mutex<Vec<(String, String, bool)>>,
     /// The answers to the next reports of an end, last one first.
     report_errors: std::sync::Mutex<Vec<TransportError>>,
@@ -61,6 +64,7 @@ impl NodeControlPlane for Control {
     }
 
     async fn heartbeat(&self, _: NodeHeartbeat) -> TransportResult<NodeStatus> {
+        self.heartbeats.fetch_add(1, Ordering::SeqCst);
         if self.state.load(Ordering::SeqCst) == UNREACHABLE {
             self.unanswered.lock().unwrap().push(Instant::now());
             return Err(TransportError::Unavailable("no answer".into()));
@@ -172,6 +176,7 @@ impl NodeControlPlane for Control {
         heartbeat: &NodeHeartbeat,
         allocation: &NodeAllocation,
     ) -> TransportResult<DriverBootstrapCredential> {
+        self.asked.lock().unwrap().push(allocation.id.clone());
         if allocation.id == "lease-refused" {
             return Err(TransportError::Refused("404 Not Found".into()));
         }
@@ -429,6 +434,8 @@ fn node_running(
         accepted: Default::default(),
         refuses_evidence: Default::default(),
         unanswered: Default::default(),
+        heartbeats: Default::default(),
+        asked: Default::default(),
         reports: Default::default(),
         report_errors: Default::default(),
     });
@@ -581,7 +588,10 @@ async fn a_run_that_was_started_is_returned_without_a_reason() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fault_of_one_run_does_not_end_the_others() {
     let Node {
-        service, directory, ..
+        service,
+        control,
+        directory,
+        ..
     } = node(FAULTY, Duration::from_secs(600), Duration::from_secs(1));
     let shutdown = Shutdown::default();
     let running = tokio::spawn(service.run(shutdown.subscribe()));
@@ -595,6 +605,9 @@ async fn a_fault_of_one_run_does_not_end_the_others() {
     for process in &processes {
         assert!(is_process_alive(*process), "a neighbor was ended");
     }
+    // Asking again would tell the server that nothing of the run is left here.
+    let asked = control.asked.lock().unwrap().clone();
+    assert_eq!(asked.iter().filter(|id| *id == "lease-1").count(), 1);
     shutdown.trigger();
     running.await.unwrap().unwrap();
     gone_within(&processes, Duration::from_millis(500)).await;
@@ -673,6 +686,7 @@ async fn the_allocation_of_an_earlier_driver_is_returned_and_not_started_again()
     let running = tokio::spawn(service.run(shutdown.subscribe()));
     launched(directory.path()).await;
     assert_eq!(*control.released.lock().unwrap(), ["lease-9"]);
+    assert_eq!(*control.asked.lock().unwrap(), ["lease-1"]);
     let allocations = directory.path().join("state/allocations");
     assert!(!allocations.join("lease-9").exists());
     let records = std::fs::read_dir(&records).unwrap();
@@ -768,6 +782,7 @@ async fn a_node_takes_no_work_while_an_earlier_run_goes_on() {
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(attempts.load(Ordering::SeqCst), expected, "second {second}");
+        assert_eq!(control.heartbeats.load(Ordering::SeqCst), 0);
         assert!(control.accepted.lock().unwrap().is_empty());
         assert!(!directory.path().join("state/allocations").exists());
     }
@@ -836,6 +851,8 @@ async fn an_answer_about_one_allocation_differs_from_a_silent_server() {
         accepted: Default::default(),
         refuses_evidence: Default::default(),
         unanswered: Default::default(),
+        heartbeats: Default::default(),
+        asked: Default::default(),
         reports: Default::default(),
         report_errors: Default::default(),
         cancelled: false,
