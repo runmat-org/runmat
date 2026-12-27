@@ -86,6 +86,13 @@ fn layer_column(source: Option<&ValueFact>, count: Option<usize>) -> ValueFact {
             .cloned(),
         _ => None,
     };
+    typed_layer_column(class, count)
+}
+
+fn typed_layer_column(
+    class: Option<runmat_types::ClassIdentity>,
+    count: Option<usize>,
+) -> ValueFact {
     ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
@@ -222,7 +229,7 @@ pub(super) fn find_placeholder_layers(
         entry,
         request,
         vec![
-            layer_column(None, None),
+            typed_layer_column(Some(standard::ONNX_PLACEHOLDER_LAYER_CLASS.owned()), None),
             ValueFact::proven(
                 ValueKindFact::Numeric(runmat_types::NumericFact {
                     class: runmat_types::NumericClass::Double,
