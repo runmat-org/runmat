@@ -14,7 +14,8 @@ use crate::{
     solve::linear::LinearSolveResult,
 };
 
-/// A cantilever of 3 m in `count` equal beam elements with 1 kN across its free end.
+/// A cantilever of 3 m in `count` equal beam elements with 10 N across its free end, which moves
+/// it by 7 cm.
 fn cantilever(count: usize) -> AnalysisModel {
     let mut model = fixture_model(FixtureId::StructuralBeamCantileverEndMomentReference);
     let structural = model.structural.as_mut().unwrap();
@@ -44,7 +45,7 @@ fn cantilever(count: usize) -> AnalysisModel {
         vec![FixtureExcitation {
             id: "tip_force_y".into(),
             region_id: format!("node:{}", count + 1),
-            kind: FixtureExcitationKind::Force([0.0, 1000.0, 0.0]),
+            kind: FixtureExcitationKind::Force([0.0, 10.0, 0.0]),
         }],
     );
     model
