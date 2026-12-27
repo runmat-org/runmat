@@ -2,6 +2,10 @@
 __runmat_ga_feasible_start	ga-integer-option
 __runmat_ga_feasible_start	ga-native-numeric
 __runmat_ga_feasible_start	ga-single-to-double
+allchild	findobj-integer-root-aliases
+busdate	business-day-typed-legacy-serial-input
+busdate	datetime-logical-numeric-input
+busdate	datetime-resident-numeric-input
 crossoverarithmetic	ga-integer-option
 crossoverarithmetic	ga-native-numeric
 crossoverarithmetic	ga-single-to-double
@@ -23,11 +27,14 @@ crossoversinglepoint	ga-single-to-double
 crossovertwopoint	ga-integer-option
 crossovertwopoint	ga-native-numeric
 crossovertwopoint	ga-single-to-double
+datetime.empty	empty-resident-size
+duration.empty	empty-resident-size
 fgoalattain	fgoalattain-exact-native-numeric
 fgoalattain	fgoalattain-explicit-gpu-input
 fgoalattain	fgoalattain-integer-option
 fgoalattain	fgoalattain-single-host
 fgoalattain	fgoalattain-sparse-sqp
+findall	findobj-integer-root-aliases
 fitscalingprop	ga-integer-option
 fitscalingprop	ga-native-numeric
 fitscalingprop	ga-single-to-double
@@ -107,6 +114,7 @@ gaplotstopping	ga-single-to-double
 half.empty	empty-resident-size
 intlinprog	intlinprog-native-integer-numeric
 intlinprog	intlinprog-single-data
+ishghandle	isgraphics-integer-handle-alias
 linprog	linprog-integer-option
 lsqlin	lsqlin-integer-a
 lsqlin	lsqlin-integer-aeq
@@ -203,5 +211,8 @@ solve	linprog-integer-option
 solve	lsqlin-integer-option
 solve	quadprog-explicit-gpu-input
 solve	quadprog-integer-option
+sprandn	sprand-integer-numeric-control
+strvcat	char-logical-input
+strvcat	char-resident-numeric-input
 surrogateopt	surrogateopt-explicit-gpu-option
 surrogateopt	surrogateopt-integer-option

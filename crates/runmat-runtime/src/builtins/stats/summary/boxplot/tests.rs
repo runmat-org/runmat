@@ -84,6 +84,19 @@ fn heterogeneous_cell_group_keys_do_not_collapse_into_display_text() {
 
 #[test]
 fn character_group_rows_follow_the_canonical_row_major_payload() {
+    let row = Value::CharArray(CharArray::from_unicode_scalars(vec!['B', 'A', 'B'], 1, 3).unwrap());
+    let mut work = cooperation::BoxplotCooperation::new(None);
+    let indices = block_on(chart::color_partitions(&row, 3, &mut work)).unwrap();
+    assert_eq!(indices, vec![vec![1], vec![0, 2]]);
+    assert!(block_on(chart::color_partitions(&row, 2, &mut work)).is_err());
+    let exact = int_tensor(
+        IntegerStorage::U64(vec![u64::MAX, u64::MAX - 1, u64::MAX]),
+        vec![3, 1],
+    );
+    assert_eq!(
+        block_on(chart::color_partitions(&exact, 3, &mut work)).unwrap(),
+        indices
+    );
     let row_major = CharArray::from_unicode_scalars(vec!['A', '1', 'B', '2'], 2, 2).unwrap();
     let column_major =
         CharArray::from_column_major(runmat_value::encode_utf16_code_units("AB12"), vec![2, 2])

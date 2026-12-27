@@ -187,7 +187,7 @@ fn infer_chart(
                 properties_complete: false,
                 handle_semantics: Some(true),
             }),
-            if request.arguments.iter().take(2).any(|arg| matches!(
+            if request.arguments.len()>2 || request.arguments.iter().take(2).any(|arg| matches!(
                 &arg.kind, ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|class| class.is(standard::TABLE) || class.is(standard::TIMETABLE))
             )) { ShapeFact::Unknown } else { ShapeFact::Scalar },
             StorageFact::Opaque,
@@ -199,6 +199,21 @@ pub const BOXCHART_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
  identity:BuiltinCatalogIdentity{name:"boxchart"},
  contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_chart)),..BOXPLOT_CATALOG_ENTRY.contract},
  descriptor:&BOXCHART_DESCRIPTOR,
+ extensions:&[],
+ integer_capabilities:&[
+    BuiltinIntegerCapabilityDescriptor {
+        form:"boxchart(ydata) with integer samples",
+        inputs:&[BuiltinIntegerInputCapability {name:"ydata", classes:&crate::ALL_INTEGER_CLASSES, availability:BuiltinIntegerInputAvailability::Documented, scalar_double:BuiltinIntegerScalarDoubleRule::NotApplicable,notes:"Numeric sample data."}],
+        notes:"Compute statistics in double precision and retain the sample class in YData.",
+        ..BOXPLOT_INTEGER_CAPABILITIES[0]
+    },
+    BuiltinIntegerCapabilityDescriptor {
+        form:"boxchart(xgroupdata,ydata) or GroupByColor with integer groups",
+        inputs:&[BuiltinIntegerInputCapability {name:"xgroupdata or cgroupdata", classes:&crate::ALL_INTEGER_CLASSES, availability:BuiltinIntegerInputAvailability::Documented, scalar_double:BuiltinIntegerScalarDoubleRule::NotApplicable,notes:"Numeric position or color groups."}],
+        notes:"Group by exact keys. Position coordinates must be representable for rendering.",
+        ..BOXPLOT_INTEGER_CAPABILITIES[1]
+    }
+ ],
  documentation:BuiltinDocumentation{
  authority:BuiltinDocumentationAuthority::Catalog,
  title:Some("boxchart"),
@@ -207,7 +222,7 @@ pub const BOXCHART_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
  description:concat!(
     "Supply a vector, a matrix of sample columns or numeric group coordinates and a sample vector. ",
     "Set Orientation and BoxWidth at creation. Change BoxFaceColor on the returned chart. ",
-    "For a table, select numeric columns by name or index. Pair each sample column with a group column or share one column across series. GroupByColor is unavailable.",
+    "For a table, select numeric columns by name or index. Pair each sample column with a group column or share one column across series. Use GroupByColor with a vector of labels to draw one series per color group.",
  ),
  examples:&[BuiltinExample::checked(
     "Compare sample columns",

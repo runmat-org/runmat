@@ -8,16 +8,16 @@ mod tests;
 mod text_copy;
 use builder::{GroupLabelBuilder, LabelProgress};
 
-pub(super) type GroupLabel = Vec<KeyAtom>;
+pub(in crate::builtins::stats::summary::boxplot) type GroupLabel = Vec<KeyAtom>;
 
 #[derive(Debug)]
-pub(super) enum CooperativeLabelError {
+pub(in crate::builtins::stats::summary::boxplot) enum CooperativeLabelError {
     Semantic(RuntimeError),
     Service(RuntimeError),
 }
 
 impl CooperativeLabelError {
-    pub(super) fn into_runtime(self) -> RuntimeError {
+    pub(in crate::builtins::stats::summary::boxplot) fn into_runtime(self) -> RuntimeError {
         match self {
             Self::Semantic(error) | Self::Service(error) => error,
         }
@@ -54,7 +54,7 @@ pub(super) fn group_labels(
     }
 }
 
-pub(super) async fn group_labels_cooperative(
+pub(in crate::builtins::stats::summary::boxplot) async fn group_labels_cooperative(
     value: &Value,
     expected_len: usize,
     cooperation: &mut super::super::cooperation::BoxplotCooperation,

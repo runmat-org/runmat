@@ -76,12 +76,19 @@ pub(super) async fn create(
         outlier_color: None,
         ..Default::default()
     };
+    let mut color_group = None;
+    let mut explicit_face = false;
     while let Some(name) = args.pop_front() {
         let value = args.pop_front().expect("paired options");
         match options::text_scalar(&name, "property")?
             .to_ascii_lowercase()
             .as_str()
         {
+            "groupbycolor" => {
+                if color_group.replace(value).is_some() {
+                    return Err(error("specify GroupByColor only once"));
+                }
+            }
             "boxwidth" => {
                 let width = options::scalar(&value, "BoxWidth")?;
                 if !width.is_finite() || width <= 0. {
@@ -90,6 +97,7 @@ pub(super) async fn create(
                 options.widths = vec![width];
             }
             "boxfacecolor" => {
+                explicit_face = true;
                 options.box_colors = vec![parse_color_value(
                     &LineStyleParseOptions::generic(CHART),
                     &value,
@@ -110,22 +118,31 @@ pub(super) async fn create(
     }
     // Prepare all series before changing the active axes.
     let mut charts = Vec::with_capacity(series.len());
+    let palette = crate::builtins::plotting::state::default_color_order();
+    let colors = match color_group {
+        Some(value) => Some(gather_value(value).await?),
+        None => None,
+    };
     for (i, (group, y, label)) in series.into_iter().enumerate() {
         let mut work = cooperation::BoxplotCooperation::new(runtime);
-        ensure_sample_group_extensions(&y, group.as_ref(), &mut work).await?;
+        if value_is_logical_numeric(&y) || group.as_ref().is_some_and(value_is_logical_numeric) {
+            return Err(error("samples and position coordinates must be numeric"));
+        }
         admission::admit_host_visible(&y, group.as_ref(), &mut work).await?;
         let y = gather_value(y).await?;
-        let samples = Tensor::try_from(&y).map_err(|_| error("expected numeric samples"))?;
+        let samples = tensor::value_into_tensor_for(CHART, y)
+            .map_err(|_| error("expected numeric samples"))?;
         if label.is_some() && samples.cols() != 1 {
             return Err(error("select a single-column sample variable"));
         }
-        let groups = if let Some(group) = group {
-            let group = gather_value(group).await?;
-            let x = Tensor::try_from(&group).map_err(|_| error("expected numeric groups"))?;
-            if (x.rows() > 1 && x.cols() > 1)
-                || (samples.rows() > 1 && samples.cols() > 1)
-                || tensor::tensor_element_len(&x) != tensor::tensor_element_len(&samples)
-            {
+        if (colors.is_some() || group.is_some()) && samples.rows() > 1 && samples.cols() > 1 {
+            return Err(error("grouped samples must be a vector"));
+        }
+        let groups = if let Some(value) = group {
+            let group = gather_value(value).await?;
+            let x = tensor::value_into_tensor_for(CHART, group)
+                .map_err(|_| error("expected numeric group coordinates"))?;
+            if (x.rows() > 1 && x.cols() > 1) || x.len() != samples.len() {
                 return Err(error(
                     "groups and samples must be vectors of the same length",
                 ));
@@ -134,60 +151,87 @@ pub(super) async fn create(
         } else {
             None
         };
-        let mut layout = groups::build_box_layout_cooperative(
-            y,
-            groups.clone().map(Value::Tensor),
-            &options,
-            &mut work,
-        )
-        .await?;
-        if layout.boxes.is_empty() {
-            return Err(error("expected at least one nonmissing sample"));
-        }
-        // Numeric groups use their own coordinates, including gaps.
-        if groups.is_some() {
-            for slot in &mut layout.slots {
-                let x = match slot.key.as_slice() {
-                    [KeyAtom::Number(value)] => *value,
-                    [KeyAtom::Integer(value)] if value.to_i128().abs() <= 9007199254740991 => {
-                        value.to_i128() as f64
-                    }
-                    _ => {
-                        return Err(error(
-                            "expected numeric group coordinates representable as doubles",
-                        ))
-                    }
-                };
-                if !x.is_finite() {
-                    return Err(error("expected finite group coordinates"));
-                }
-                slot.position = x;
-                if let Some(index) = slot.box_index {
-                    layout.boxes[index].position = x;
-                }
-            }
-        }
-        if groups.is_none() {
-            if let Some(name) = label {
-                for slot in &mut layout.slots {
-                    slot.label = name.clone();
-                    slot.key.clear();
-                    slot.position = (i + 1) as f64;
-                    if let Some(index) = slot.box_index {
-                        layout.boxes[index].position = slot.position;
-                    }
-                }
-            }
-        }
-        let prepared = plot::prepare_box_layout_cooperative(&layout, &options, &mut work).await?;
-        let data = BoxChartData {
-            samples,
-            groups,
-            width: options.widths[0],
-            horizontal: matches!(options.orientation, Orientation::Horizontal),
-            face: options.box_colors[0],
+        let partitions = match colors.as_ref() {
+            Some(value) => color_partitions(value, samples.len(), &mut work).await?,
+            None => vec![],
         };
-        charts.push((prepared, data));
+        let count = partitions.len().max(1);
+        for index in 0..count {
+            let mut style = options.clone();
+            let mut samples = samples.clone();
+            let mut groups = groups.clone();
+            if let Some(rows) = partitions.get(index) {
+                samples = select_vector(runtime, samples, rows)?;
+                groups = groups
+                    .map(|x| select_vector(runtime, x, rows))
+                    .transpose()?;
+                if !explicit_face {
+                    style.box_colors = vec![palette[index % palette.len()]];
+                }
+                style.widths[0] /= count as f64;
+            }
+            let mut layout = groups::build_box_layout_cooperative(
+                Value::Tensor(samples.clone()),
+                groups.clone().map(Value::Tensor),
+                &style,
+                &mut work,
+            )
+            .await?;
+            if layout.boxes.is_empty() {
+                return Err(error("expected at least one nonmissing sample"));
+            }
+            // Numeric groups use their own coordinates, including gaps.
+            if groups.is_some() {
+                for slot in &mut layout.slots {
+                    let x = match slot.key.as_slice() {
+                        [KeyAtom::Number(value)] => *value,
+                        [KeyAtom::Integer(value)] if value.to_i128().abs() <= 9007199254740991 => {
+                            value.to_i128() as f64
+                        }
+                        _ => {
+                            return Err(error(
+                                "expected numeric group coordinates representable as doubles",
+                            ))
+                        }
+                    };
+                    if !x.is_finite() {
+                        return Err(error("expected finite group coordinates"));
+                    }
+                    slot.position = x;
+                    if let Some(index) = slot.box_index {
+                        layout.boxes[index].position = x;
+                    }
+                }
+            }
+            if groups.is_none() {
+                if let Some(name) = &label {
+                    for slot in &mut layout.slots {
+                        slot.label = name.clone();
+                        slot.key.clear();
+                        slot.position = (i + 1) as f64;
+                        if let Some(index) = slot.box_index {
+                            layout.boxes[index].position = slot.position;
+                        }
+                    }
+                }
+            }
+            // Leave ticks at the group centers and move only the rendered boxes.
+            if count > 1 {
+                let delta = (index as f64 - (count - 1) as f64 / 2.) * style.widths[0];
+                for item in &mut layout.boxes {
+                    item.position += delta;
+                }
+            }
+            let prepared = plot::prepare_box_layout_cooperative(&layout, &style, &mut work).await?;
+            let data = BoxChartData {
+                samples,
+                groups,
+                width: options.widths[0],
+                horizontal: matches!(options.orientation, Orientation::Horizontal),
+                face: style.box_colors[0],
+            };
+            charts.push((prepared, data));
+        }
     }
     apply_axes_target(target, CHART)?;
     let ids = plot::publish_charts(charts, &options)?;
@@ -199,4 +243,84 @@ pub(super) async fn create(
         true,
     )?
     .ok_or_else(|| error("expected a live box chart"))
+}
+
+fn select_vector(
+    runtime: Option<&crate::context::RuntimeContext>,
+    x: Tensor,
+    rows: &[usize],
+) -> BuiltinResult<Tensor> {
+    let n = x.len();
+    let column = Value::Tensor(
+        x.reshape(vec![n, 1])
+            .map_err(|_| error("invalid vector shape"))?,
+    );
+    match table::select_rows_in_context(runtime, &column, rows)? {
+        Value::Tensor(t) => Ok(t),
+        other => tensor::value_into_tensor_for(CHART, other)
+            .map_err(|_| error("invalid selected values")),
+    }
+}
+
+pub(super) async fn color_partitions(
+    colors: &Value,
+    n: usize,
+    work: &mut cooperation::BoxplotCooperation,
+) -> BuiltinResult<Vec<Vec<usize>>> {
+    let mut partitions = std::collections::BTreeMap::new();
+    if let Value::Object(object) = colors {
+        let labels = table::categorical_label_view(object)?;
+        if labels.len() != n || labels.shape().iter().filter(|&&d| d > 1).count() > 1 {
+            return Err(error("GroupByColor must be a vector matching the samples"));
+        }
+        for i in 0..n {
+            if let Some(code) = labels.observation_index_at(i)? {
+                partitions
+                    .entry(vec![KeyAtom::Number(code as f64)])
+                    .or_insert_with(Vec::new)
+                    .push(i);
+            }
+            work.completed(1).await?;
+        }
+    } else {
+        let (r, c) = crate::builtins::common::validation::value_shape_2d(colors);
+        if !crate::builtins::common::validation::value_is_vector(colors)?
+            || (r != 1 && c != 1)
+            || r.checked_mul(c) != Some(n)
+        {
+            return Err(error("GroupByColor must be a vector matching the samples"));
+        }
+        if let Value::Cell(cell) = colors {
+            for item in cell.data() {
+                if !matches!(item,Value::CharArray(a) if a.rows<=1) {
+                    return Err(error("color group cells must contain character vectors"));
+                }
+                work.completed(1).await?;
+            }
+        }
+        let column;
+        let colors = match colors {
+            Value::CharArray(chars) if chars.rows == 1 => {
+                column = Value::CharArray(
+                    CharArray::from_code_units(chars.data().to_vec(), n, 1)
+                        .map_err(|_| error("invalid color labels"))?,
+                );
+                &column
+            }
+            _ => colors,
+        };
+        let keys = groups::labels::group_labels_cooperative(colors, n, work)
+            .await
+            .map_err(|err| err.into_runtime())?;
+        for (i, key) in keys.into_iter().enumerate() {
+            if let Some(key) = key {
+                partitions.entry(key).or_insert_with(Vec::new).push(i);
+            }
+            work.completed(1).await?;
+        }
+    }
+    if partitions.is_empty() {
+        return Err(error("no nonmissing color groups"));
+    }
+    Ok(partitions.into_values().collect())
 }
