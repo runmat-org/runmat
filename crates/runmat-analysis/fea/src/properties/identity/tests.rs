@@ -253,6 +253,6 @@ fn a_cancelled_run_stops_between_the_elements_of_a_digest() {
             cancellation.cancel();
         }
     });
-    assert!(sequence_digest(b"test", "test", elements).is_err());
+    assert!(sequence_digest(b"test\0", "test", elements).is_err());
     assert_eq!(read, 4);
 }

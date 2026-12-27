@@ -205,4 +205,4 @@ fn listed(mut parts: Vec<String>, last: &str) -> String {
 
 #[cfg(test)]
 #[path = "structural_chain/tests.rs"]
-mod tests;
+pub(super) mod tests;

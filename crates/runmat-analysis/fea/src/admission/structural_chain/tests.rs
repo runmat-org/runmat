@@ -68,7 +68,7 @@ fn stiffened_sweep(on_modes: bool, preload: &str) -> ProcedureStep {
 }
 
 /// The sequence the compiler builds: each state input adds its dependency and its transition.
-fn sequence(steps: Vec<ProcedureStep>) -> AnalysisSequence {
+pub(in crate::admission) fn sequence(steps: Vec<ProcedureStep>) -> AnalysisSequence {
     let mut sequence = AnalysisSequence::from_steps("study", steps);
     sequence.dependencies.clear();
     for step in &sequence.steps {

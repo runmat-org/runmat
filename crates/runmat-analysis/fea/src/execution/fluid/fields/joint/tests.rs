@@ -296,16 +296,8 @@ fn a_point_beside_a_resistive_wall_reads_the_body_it_lies_in() {
 /// The temperature at heights above one point of the floor, as one output.
 fn path(id: &str, heights: &[f64]) -> ObservationRequest {
     let at = |&y: &f64| Position::new([0.31, y, 0.107]);
-    let first = ObservationTarget::Point {
-        position: at(&heights[0]),
-    };
-    let ObservationRequest::Field(mut spec) = temperature(id, first, None) else {
-        unreachable!()
-    };
-    spec.target = ObservationTarget::Path {
-        positions: heights.iter().map(at).collect(),
-    };
-    ObservationRequest::Field(spec)
+    let positions = heights.iter().map(at).collect();
+    temperature(id, ObservationTarget::Path { positions }, None)
 }
 
 /// In the plate, on the wall, in the coolant's cell at the wall and in one away from it.
@@ -627,14 +619,7 @@ fn only_outputs_with_a_point_on_the_wall_name_both_bodies() {
         ("through", path(&[PLATE + 0.01, PLATE, PLATE - 0.01])),
         ("beside", path(&[PLATE + 0.01, PLATE - 0.01])),
     ]
-    .map(|(id, target)| {
-        // A path is read like the points on it.
-        let ObservationRequest::Field(mut spec) = temperature(id, point(PLATE), None) else {
-            unreachable!()
-        };
-        spec.target = target;
-        ObservationRequest::Field(spec)
-    })
+    .map(|(id, target)| temperature(id, target, None))
     .to_vec();
     let points =
         joint_point_outputs(&solved.case.model, &solved.case.mesh, &solved.fields).unwrap();

@@ -1516,16 +1516,18 @@ mod tests {
 
     #[test]
     fn thermal_prefix_and_thermomechanical_graphs_select_the_structural_root() {
+        let heat = ProcedureStep::thermal_steady("heat");
+        let heated = heat.state_outputs[0].state_id.0.clone();
         let chained = vec![
-            ProcedureStep::thermal_steady("heat"),
-            ProcedureStep::thermomechanical_preload("preload", "heat", "heated"),
+            heat,
+            ProcedureStep::thermomechanical_preload("preload", "heat", heated),
             ProcedureStep::structural_prestressed_modal("modes", "preload", "geometric_stiffness"),
         ];
         let mut prescribed = ProcedureStep::structural_static("coupled");
         prescribed.family = PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical);
         for steps in [chained, vec![prescribed]] {
             assert_eq!(
-                select_family(&AnalysisSequence::from_steps("thermal_stress", steps)).unwrap(),
+                select_family(&super::super::structural_chain::tests::sequence(steps)).unwrap(),
                 AdmittedFamily::Structural
             );
         }

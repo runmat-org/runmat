@@ -288,7 +288,7 @@ fn pressure_drop_of_a_tetrahedral_pipe_is_hagen_poiseuille() {
 #[test]
 fn cell_fields_of_plane_poiseuille_flow_are_reduced_over_the_body() {
     let mut errors: Vec<[f64; 4]> = Vec::new();
-    for n in [3, 6] {
+    for n in [4, 8] {
         let (mut workload, mesh, mean_speed, _) = channel(n);
         let source = workload.prepare(&mesh).unwrap();
         let projection = &source.source;

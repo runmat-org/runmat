@@ -355,14 +355,10 @@ fn a_path_through_the_joint_reads_each_body_on_its_own_side() {
                 temperature(&format!("{y}"), ObservationTarget::Point { position }, None)
             })
             .to_vec();
-        let ObservationRequest::Field(mut spec) = requests[0].clone() else {
-            unreachable!()
-        };
-        spec.observation_id.0 = "path".into();
-        spec.target = ObservationTarget::Path {
+        let path = ObservationTarget::Path {
             positions: [0, 1, 2, 0, 3, 1].map(|at| position(alone[at])).to_vec(),
         };
-        requests.push(ObservationRequest::Field(spec));
+        requests.push(temperature("path", path, None));
         let results = observe(&mesh, &input, requests);
         let value = |index: usize| results[index].field.as_host_f64().unwrap();
         let [above, below, on, far] = [0, 1, 2, 3].map(|index| value(index)[0]);
@@ -460,16 +456,9 @@ fn a_path_history_through_the_joint_is_published_from_both_fields() {
         let position = |y: f64| Position::new([0.2, y, 0.2]);
         let heights = [SPLIT + 0.03, SPLIT, SPLIT - 0.03, 0.9];
         let history = |id: &str, target: ObservationTarget| {
-            let ObservationRequest::Field(mut spec) = temperature(
-                id,
-                ObservationTarget::Point {
-                    position: position(heights[0]),
-                },
-                None,
-            ) else {
+            let ObservationRequest::Probe(mut spec) = temperature(id, target, None) else {
                 unreachable!()
             };
-            spec.target = target;
             spec.sampling = SamplingPolicy::EveryAcceptedIncrement;
             ObservationRequest::History(spec)
         };

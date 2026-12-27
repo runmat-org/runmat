@@ -182,6 +182,10 @@ fn assert_each_body_reads_its_own_values(
             spec.reduction = None;
             return ObservationRequest::Field(spec);
         }
+        // A study takes the smallest and largest value of one component.
+        if components > 1 && spec.output_location != FieldLocation::Global {
+            spec.component = ObservationComponent::X;
+        }
         ObservationRequest::Reduction(spec)
     };
     let reductions = [
