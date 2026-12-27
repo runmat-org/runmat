@@ -51,29 +51,38 @@ pub const HOLD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: true,
 };
 
-pub const ISHOLD_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
-    identity:BuiltinCatalogIdentity{name:"ishold"},
-    documentation:BuiltinDocumentation{
-        authority:BuiltinDocumentationAuthority::Catalog,
-        title:Some("ishold"),
-        slug:Some("ishold"),
-        summary:"Query the current or specified axes hold state.",
-        description:"Return true when new plots are added to the selected axes without replacing existing plots.",
-        examples:&[BuiltinExample::checked("Read the hold state","ax = axes(); hold(ax,'on'); tf = ishold(ax);","assert(tf); hold(ax,'off'); assert(~ishold(ax));",BuiltinExampleHarness::BrowserGraphics)],
-        related:&["hold","axes"],
+pub const ISHOLD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "ishold" },
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("ishold"),
+        slug: Some("ishold"),
+        summary: "Query the current or specified axes hold state.",
+        description: "Return true when the selected axes retain existing plots.",
+        examples: &[BuiltinExample::checked(
+            "Read the hold state",
+            "ax = axes(); hold(ax,'on'); tf = ishold(ax);",
+            "assert(tf); hold(ax,'off'); assert(~ishold(ax));",
+            BuiltinExampleHarness::BrowserGraphics,
+        )],
+        keywords: &["ishold", "hold state", "axes"],
+        related: &["hold", "axes"],
         ..BuiltinDocumentation::EMPTY
     },
-    descriptor:&ISHOLD_DESCRIPTOR,
-    contract:BuiltinContractDeclaration{
-        inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(inference::query)),
+    descriptor: &ISHOLD_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::query,
+        )),
         ..HOLD_CATALOG_ENTRY.contract
     },
-    integer_capabilities:&[],
-    integer_audit:Some(&BuiltinIntegerAuditDescriptor{
-        kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,
-        notes:"The axes handle selects graphics state without integer arithmetic."
+    integer_capabilities: &[],
+    integer_audit: Some(&BuiltinIntegerAuditDescriptor {
+        kind: BuiltinIntegerAuditKind::NotApplicable,
+        canonical_builtin: None,
+        notes: "The axes handle selects graphics state without integer arithmetic.",
     }),
-    suppress_auto_output:false,
+    suppress_auto_output: false,
     ..HOLD_CATALOG_ENTRY
 };
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&HOLD_CATALOG_ENTRY, &ISHOLD_CATALOG_ENTRY];
