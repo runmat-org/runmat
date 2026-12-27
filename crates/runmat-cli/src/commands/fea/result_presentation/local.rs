@@ -211,7 +211,7 @@ pub(in super::super) fn completed_summary(
             }),
             impact: None,
             root_id: root_id.into(),
-            procedure: "steady_incompressible_fluid",
+            procedure: fluid_procedure(result.completion.result.retained()),
             study_definition_digest: result
                 .completion
                 .compiled()
@@ -394,4 +394,16 @@ pub(in super::super) fn print_completed_fea_result(
         published_load_balances(publication)?,
         json,
     )
+}
+
+/// The kind of flow study a result comes from, as `procedure` in the run summary.
+fn fluid_procedure(result: &FluidRetainedOriginal) -> &'static str {
+    match result {
+        FluidRetainedOriginal::Steady(_) => "steady_incompressible_fluid",
+        FluidRetainedOriginal::Transient(_) => "transient_incompressible_fluid",
+        FluidRetainedOriginal::FluidStructure(_) => "fluid_structure_steady",
+        FluidRetainedOriginal::FluidStructureTransient(_) => "fluid_structure_transient",
+        FluidRetainedOriginal::ConjugateHeat { .. } => "conjugate_heat_steady",
+        FluidRetainedOriginal::ConjugateHeatTransient(_) => "conjugate_heat_transient",
+    }
 }

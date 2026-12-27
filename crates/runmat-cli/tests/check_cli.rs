@@ -1808,7 +1808,8 @@ const HEATER_W: f64 = 1000.0 * 0.3 * 0.005;
 #[test]
 fn a_heated_coolant_takes_heat_in_the_conjugate_balance() {
     let temp = TempDir::new().unwrap();
-    let (_, balance) = energy_balance(&temp, plate_channel(&temp, &[]));
+    let (payload, balance) = energy_balance(&temp, plate_channel(&temp, &[]));
+    assert_eq!(payload["procedure"], "conjugate_heat_steady");
     assert_near(
         watts(&balance, "applied_power_w"),
         HEATER_W,
@@ -1877,7 +1878,8 @@ fn a_transient_conjugate_balance_counts_the_heat_it_stores() {
             (INTERFACE, &format!("    initial start {{ thermal.temperature {{ target = whole_model; uniform = 293.15 K }} }}\n{INTERFACE}")),
         ],
     );
-    let (_, balance) = energy_balance(&temp, study);
+    let (payload, balance) = energy_balance(&temp, study);
+    assert_eq!(payload["procedure"], "conjugate_heat_transient");
     assert_near(watts(&balance, "storage_rate_w"), HEATER_W, 0.02, "stored");
     assert_eq!(balance["last_time_step_end_s"], 0.01);
 }
