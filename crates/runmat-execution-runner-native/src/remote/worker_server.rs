@@ -989,6 +989,7 @@ pub(super) async fn run_worker_loop(
                 let reserved_resources = scheduling.task.resources.clone();
                 let reserved_assignment = scheduling.resource_assignment.clone();
                 let graph_run_identity = run_identity.clone();
+                let result_run_id = run_identity.clone();
                 let graph_worker_resources = worker.resources.clone();
                 let graph_worker_host = worker.host.clone();
                 let correlation_id = request.correlation_id;
@@ -1029,6 +1030,7 @@ pub(super) async fn run_worker_loop(
                         state.objects.clone(),
                     )
                 };
+                let result_objects = objects.clone();
                 // Direct invocations run in the installed bundle's frozen
                 // portable environment; Graph attempts carry their own.
                 let environment = bundle
@@ -1248,6 +1250,23 @@ pub(super) async fn run_worker_loop(
                             }
                         }
                     };
+                    // The run's own program returns to the person who sent it, so its result may
+                    // exceed what one reply carries. Results of its tasks stay inline.
+                    let store_result = |response| {
+                        if scheduling.task.id != super::pool_tasks::root_task_id(&result_run_id) {
+                            return response;
+                        }
+                        super::result_objects::store_large_result(
+                            response,
+                            &result_objects,
+                            &result_run_id,
+                            runmat_execution_artifact::LargeResultBudget {
+                                envelope_bytes: FrameLimits::default().maximum_payload_bytes as u64,
+                                memory_bytes: scheduling.task.resources.memory_bytes,
+                                scratch_bytes: scheduling.task.resources.scratch_bytes,
+                            },
+                        )
+                    };
                     // Cancellation enters the selected runtime token and
                     // completes cooperative/adapter retirement before terminal
                     // publication. Never publish a late successful result after
@@ -1264,7 +1283,7 @@ pub(super) async fn run_worker_loop(
                             } else {
                                 super::worker_execution::report(
                                     &scheduling,
-                                    response,
+                                    store_result(response),
                                     u64::try_from(started.elapsed().as_millis())
                                         .unwrap_or(u64::MAX)
                                         .max(1),
@@ -1277,7 +1296,7 @@ pub(super) async fn run_worker_loop(
                             let report = if cancellation_after_task.was_cancelled() {
                                 runmat_execution_runner::AttemptReport::Cancelled
                             } else {
-                                super::worker_execution::report(&scheduling, response,
+                                super::worker_execution::report(&scheduling, store_result(response),
                                     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX).max(1))
                             };
                             (report, false)

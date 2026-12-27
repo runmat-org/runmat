@@ -2,6 +2,7 @@ mod artifact;
 mod executable_unit;
 mod host;
 mod identity;
+mod large_result;
 mod native_object;
 mod recipe;
 mod region_sources;
@@ -19,6 +20,10 @@ pub use worker_inventory::{ProgramWorkerInventory, PROGRAM_WORKER_INVENTORY_SCHE
 
 pub use artifact::{ExecutableForm, ProgramArtifact, PROGRAM_ARTIFACT_SCHEMA_VERSION};
 pub use identity::{ProgramArtifactId, ProgramRecipeId};
+pub use large_result::{
+    distinct_megabytes, large_result_value_bytes, LargeResultBudget, LARGE_RESULT_PIECE_BYTES,
+    RESULT_TOO_LARGE,
+};
 pub use native_object::{NativeObjectPayload, NATIVE_OBJECT_PAYLOAD_SCHEMA_VERSION};
 pub use recipe::{
     ProgramBuildRecipe, LEGACY_PROGRAM_BUILD_RECIPE_SCHEMA_VERSION,

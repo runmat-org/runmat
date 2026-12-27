@@ -8712,6 +8712,7 @@ dependencies = [
  "serde_yaml",
  "sha2 0.11.0",
  "supports-color",
+ "sysinfo 0.30.13",
  "target-lexicon 0.12.16",
  "tempfile",
  "tokio",
@@ -9281,6 +9282,7 @@ name = "runmat-execution-artifact"
 version = "0.7.9"
 dependencies = [
  "aes-gcm 0.10.3",
+ "flate2",
  "getrandom 0.2.17",
  "hex",
  "hkdf 0.12.4",

@@ -742,7 +742,16 @@ async fn execute_local_direct(
                 )
                 .await;
             console = captured.map(super::pool_execution::RemoteTerminalConsole::Owned);
-            response
+            super::result_objects::store_large_result(
+                response,
+                &objects,
+                &authority.run_id,
+                runmat_execution_artifact::LargeResultBudget {
+                    envelope_bytes: super::result_objects::STORED_ENVELOPE_BYTES,
+                    memory_bytes: allocation.memory_bytes,
+                    scratch_bytes: allocation.scratch_bytes,
+                },
+            )
         }
     };
     let mut result = collect_result_objects(response, objects)?;
@@ -832,6 +841,14 @@ pub(super) async fn commit_response(
         )
         .await;
     }
+    let failure_reason = match &response {
+        ProgramExecutionResponse::Failure { message }
+            if message.starts_with(runmat_execution_artifact::RESULT_TOO_LARGE) =>
+        {
+            "data-too-large"
+        }
+        _ => "execution-failed",
+    };
     let response = match response {
         ProgramExecutionResponse::SpmdSuccess { .. } => {
             return fail_with_diagnostic(
@@ -863,7 +880,7 @@ pub(super) async fn commit_response(
                 config,
                 run_key,
                 message.as_bytes(),
-                "execution-failed",
+                failure_reason,
             )
             .await;
         }
@@ -931,7 +948,7 @@ pub(super) async fn commit_response(
         if cancelled {
             Some("cancelled-during-execution")
         } else if failed {
-            Some("execution-failed")
+            Some(failure_reason)
         } else {
             None
         },

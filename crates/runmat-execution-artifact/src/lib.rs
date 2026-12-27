@@ -64,6 +64,10 @@ pub use program::{
     PROGRAM_TARGET_SCHEMA_VERSION, RESERVED_PROGRAM_REQUEST_SCHEMA_VERSION,
 };
 pub use program::{
+    distinct_megabytes, large_result_value_bytes, LargeResultBudget, LARGE_RESULT_PIECE_BYTES,
+    RESULT_TOO_LARGE,
+};
+pub use program::{
     ProgramTaskCancellation, ProgramTaskRetirement, ProgramTaskTerminal,
     PROGRAM_TASK_CONTROL_SCHEMA_VERSION, PROGRAM_TASK_TERMINAL_SCHEMA_VERSION,
 };

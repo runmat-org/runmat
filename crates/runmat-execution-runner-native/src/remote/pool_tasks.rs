@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use runmat_execution::identity::ArtifactId;
+use runmat_execution::resource::ResourceRequest as TaskResources;
 use runmat_execution::state::TaskState;
 use runmat_execution::task::{Callable, RetryPolicy, TaskRequest};
 use runmat_execution::{OutputContract, TaskId};
@@ -20,7 +21,7 @@ pub(super) async fn execute_single_root(
     run_id: String,
     resources: AllocationResources,
 ) -> NativeExecutionResult<RemotePoolExecutionOutcome> {
-    let root_id = TaskId::derive(&[run_id.as_bytes(), b"remote-root"]);
+    let root_id = root_task_id(&run_id);
     let mut wave = RemoteObservedWave::begin(Arc::clone(&pool), &[root_id]).await?;
     let (task_id, completion) = submit_root_task(
         &pool,
@@ -59,7 +60,7 @@ pub(super) async fn execute_graph_root(
     run_id: String,
     resources: AllocationResources,
 ) -> NativeExecutionResult<RemotePoolExecutionOutcome> {
-    let root_id = TaskId::derive(&[run_id.as_bytes(), b"remote-root"]);
+    let root_id = root_task_id(&run_id);
     let mut wave = RemoteObservedWave::begin(Arc::clone(&pool), &[root_id]).await?;
     let super::pool_execution::GraphRoot {
         request,
@@ -70,7 +71,7 @@ pub(super) async fn execute_graph_root(
     let host = request
         .execution_host_requirement(admitted_trust())
         .map_err(protocol)?;
-    let task_id = TaskId::derive(&[run_id.as_bytes(), b"remote-root"]);
+    let task_id = root_task_id(&run_id);
     let mut task_resources = task_resources(&resources)?;
     task_resources
         .required_capabilities
@@ -197,7 +198,7 @@ pub(super) fn submit_root_task(
                 owned_work: None,
             },
             resources: {
-                let mut task_resources = task_resources(resources)?;
+                let mut task_resources = root_resources(resources)?;
                 task_resources.required_capabilities = required_capabilities;
                 task_resources
             },
@@ -301,4 +302,35 @@ pub(super) fn packaged(
 
 fn protocol(error: impl std::fmt::Display) -> NativeExecutionError {
     NativeExecutionError::Protocol(error.to_string())
+}
+
+pub(super) fn root_task_id(run_id: &str) -> TaskId {
+    TaskId::derive(&[run_id.as_bytes(), b"remote-root"])
+}
+
+/// What the run's own program may use. Its result may fill the disk space of the run.
+fn root_resources(resources: &AllocationResources) -> NativeExecutionResult<TaskResources> {
+    let mut root = task_resources(resources)?;
+    root.max_artifact_bytes = root.max_artifact_bytes.max(root.scratch_bytes);
+    root.max_egress_bytes = root.max_egress_bytes.max(root.scratch_bytes);
+    Ok(root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_result_of_a_run_may_fill_its_disk_space() {
+        let resources = AllocationResources {
+            cpu_millicores: 1_000,
+            memory_bytes: 1 << 30,
+            scratch_bytes: 1 << 30,
+            maximum_wall_millis: 60_000,
+            accelerators: Vec::new(),
+        };
+        let root = root_resources(&resources).unwrap();
+        assert_eq!(root.max_artifact_bytes, 1 << 30);
+        assert_eq!(root.max_egress_bytes, 1 << 30);
+    }
 }

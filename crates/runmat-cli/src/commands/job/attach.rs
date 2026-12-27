@@ -11,6 +11,7 @@ use runmat_server_client::auth::{
 };
 use runmat_server_client::execution::{public_error, ExecutionClient};
 
+use super::large_result::{summary, ResultJson, RunObjects};
 use super::secret;
 
 pub async fn list(
@@ -111,13 +112,14 @@ async fn await_outputs_of(run_id: &str, time_option: bool) -> Result<ProgramExec
                 EncryptionPurpose::Result,
                 &ciphertext,
             )?;
-            let outputs = ProgramExecutionOutputs::decode_terminal(&plaintext)
-                .context("remote result payload failed integrity validation")?;
+            let outputs = super::large_result::decode(&plaintext)?;
             super::console::validate_requested_capture(
                 &outputs,
                 saved.console,
                 saved.console_budget,
             )?;
+            let key = saved.key()?;
+            let (outputs, _) = run_objects(&client, &saved, &key).join(outputs).await?;
             return Ok(outputs);
         }
         bail!("{}", error_of(&client, &saved, &run, time_option).await);
@@ -139,31 +141,26 @@ async fn download_output_objects(
     outputs: &ProgramExecutionOutputs,
 ) -> Result<Vec<ProgramExecutionObject>> {
     let key = saved.key()?;
+    let source = run_objects(client, saved, &key);
     let mut objects = Vec::with_capacity(outputs.objects.len());
     for location in &outputs.objects {
-        let ciphertext = client
-            .download_artifact(
-                &saved.project_id,
-                &location.artifact_id,
-                &saved.endpoint_fingerprint,
-            )
-            .await?;
-        let bytes = super::crypto::open_run_object(
-            &key,
-            &saved.run_id,
-            EncryptionPurpose::Result,
-            &ciphertext,
-        )?;
-        let object = ProgramExecutionObject {
-            reference: location.reference.clone(),
-            bytes,
-        };
-        object
-            .validate()
-            .context("remote result object failed integrity validation")?;
-        objects.push(object);
+        objects.push(source.download(location).await?);
     }
     Ok(objects)
+}
+
+fn run_objects<'a>(
+    client: &'a ExecutionClient,
+    saved: &'a secret::SavedRemoteRun,
+    key: &'a runmat_execution_artifact::encryption::RunKeyMaterial,
+) -> RunObjects<'a> {
+    RunObjects {
+        client,
+        project_id: &saved.project_id,
+        run_id: &saved.run_id,
+        endpoint_fingerprint: &saved.endpoint_fingerprint,
+        key,
+    }
 }
 
 pub async fn attach(run_id: &str, no_follow: bool, json: bool) -> Result<()> {
@@ -211,8 +208,7 @@ async fn print_terminal(
             .await?;
         let plaintext =
             super::crypto::open_run_object(&key, &run.id, EncryptionPurpose::Result, &ciphertext)?;
-        let outputs = ProgramExecutionOutputs::decode_terminal(&plaintext)
-            .context("remote result payload failed integrity validation")?;
+        let outputs = super::large_result::decode(&plaintext)?;
         super::console::validate_requested_capture(&outputs, saved.console, saved.console_budget)?;
         if !json {
             super::console::print_outputs(&outputs)?;
@@ -353,31 +349,24 @@ async fn print_terminal(
             }
             return Ok(());
         }
-        let result_object_count = outputs.objects.len();
-        let response = outputs.response;
+        let (outputs, large) = run_objects(client, saved, &key).join(outputs).await?;
         if json {
-            println!(
-                "{}",
-                serde_json::to_string(&serde_json::json!({
-                    "run": run,
-                    "result": response,
-                    "resultObjectCount": result_object_count,
-                    "console": outputs.console,
-                    "consoleScopes": outputs.console_scopes,
-                    "consoleBudget": outputs.console_budget,
-                    "delegatedConsoleRoot": outputs.delegated_console_root,
-                }))?
-            );
+            ResultJson::new(serde_json::json!({ "run": run }), &outputs).print()?;
             super::result::ensure_terminal_success(
-                response,
+                outputs.response,
                 super::result::ResultOrigin::Attached,
             )?;
         } else {
             print_run(&run);
+            if let Some(value_bytes) = large {
+                let all = format!("runmat job attach {} --json", run.id);
+                println!("{}", summary(&outputs.response, value_bytes, &all));
+                return Ok(());
+            }
             println!(
                 "{}",
                 super::result::format_terminal_result(
-                    response,
+                    outputs.response,
                     super::result::ResultOrigin::Attached,
                 )?
             );

@@ -10,7 +10,6 @@ use runmat_execution_artifact::encryption::{
     decode_run_key_envelope, EncryptionPurpose, ExecutionHpkeSuite, ExecutionRecipientKey,
     PortableExecutionEncryption, PortableExecutionPrivateKey,
 };
-use runmat_execution_artifact::ProgramExecutionOutputs;
 use runmat_server_client::auth::resolve_public_project_id;
 use runmat_server_client::execution::public_error;
 use runmat_server_client::public_api::types;
@@ -331,35 +330,39 @@ async fn recover(
             EncryptionPurpose::Result,
             &ciphertext,
         )?;
-        let outputs: ProgramExecutionOutputs =
-            serde_json::from_slice(&plaintext).context("recovered result payload is malformed")?;
-        outputs
-            .validate()
-            .context("recovered result payload failed integrity validation")?;
+        let outputs = super::large_result::decode(&plaintext)?;
         if !json {
             super::console::print_outputs(&outputs)?;
         }
-        let result_object_count = outputs.objects.len();
-        let result = outputs.response;
+        let source = super::large_result::RunObjects {
+            client: &client,
+            project_id: project_id.as_str(),
+            run_id,
+            endpoint_fingerprint: &recovery.recipient_fingerprint,
+            key: &run_key,
+        };
+        let (outputs, large) = source.join(outputs).await?;
         if json {
+            super::large_result::ResultJson::new(serde_json::json!({ "runId": run_id }), &outputs)
+                .print()?;
+            super::result::ensure_terminal_success(
+                outputs.response,
+                super::result::ResultOrigin::Recovered,
+            )?;
+        } else if let Some(value_bytes) = large {
+            let all = format!(
+                "runmat job recovery recover {run_id} --key {} --json",
+                key_path.display()
+            );
             println!(
                 "{}",
-                serde_json::to_string(&serde_json::json!({
-                    "runId": run_id,
-                    "result": result,
-                    "resultObjectCount": result_object_count,
-                    "console": outputs.console,
-                    "consoleScopes": outputs.console_scopes,
-                    "consoleBudget": outputs.console_budget,
-                    "delegatedConsoleRoot": outputs.delegated_console_root,
-                }))?
+                super::large_result::summary(&outputs.response, value_bytes, &all)
             );
-            super::result::ensure_terminal_success(result, super::result::ResultOrigin::Recovered)?;
         } else {
             println!(
                 "{}",
                 super::result::format_terminal_result(
-                    result,
+                    outputs.response,
                     super::result::ResultOrigin::Recovered,
                 )?
             );

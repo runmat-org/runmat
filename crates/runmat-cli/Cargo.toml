@@ -101,6 +101,7 @@ runmat-test-runner-native = { workspace = true }
 runmat-python = { workspace = true }
 runmat-design-tools = { path = "../runmat-design-tools", version = "=0.7.9", features = ["m-values"] }
 sha2 = { workspace = true }
+sysinfo = { version = "0.30", default-features = false }
 hex = { workspace = true }
 
 [features]

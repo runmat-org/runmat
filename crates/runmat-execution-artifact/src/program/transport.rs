@@ -12,6 +12,9 @@ use crate::{ArtifactError, ArtifactResult};
 
 pub const MAX_PROGRAM_EXECUTION_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
 pub const PROGRAM_EXECUTION_OUTPUTS_SCHEMA_VERSION: u16 = 9;
+/// Outputs whose response is stored as the pieces of one large result. A receiver that does not
+/// know how to join them refuses this version.
+pub const PROGRAM_EXECUTION_LARGE_OUTPUTS_SCHEMA_VERSION: u16 = 10;
 pub const MAX_PROGRAM_EXECUTION_CONSOLE_SCOPES: u32 = 1024;
 pub const PROGRAM_EXECUTION_CONSOLE_SCOPE_BYTES: u64 =
     runmat_execution::console::CONSOLE_SCOPE_BYTES;
@@ -527,7 +530,7 @@ impl ProgramExecutionOutputs {
         console_budget: Option<ProgramExecutionConsoleBudget>,
     ) -> ArtifactResult<Self> {
         let outputs = Self {
-            schema_version: PROGRAM_EXECUTION_OUTPUTS_SCHEMA_VERSION,
+            schema_version: outputs_schema_version(&response),
             response,
             objects,
             console,
@@ -557,6 +560,16 @@ impl ProgramExecutionOutputs {
                 }
             }
         }
+    }
+
+    /// Whether a later version than this one wrote the terminal envelope in `bytes`.
+    pub fn is_newer_form(bytes: &[u8]) -> bool {
+        #[derive(Deserialize)]
+        struct Form {
+            schema_version: u16,
+        }
+        serde_json::from_slice::<Form>(bytes)
+            .is_ok_and(|form| form.schema_version > PROGRAM_EXECUTION_LARGE_OUTPUTS_SCHEMA_VERSION)
     }
 
     /// Encode original sources during their owner's synchronous visit. The
@@ -658,7 +671,7 @@ impl ProgramExecutionOutputs {
     }
 
     pub fn validate(&self) -> ArtifactResult<()> {
-        if self.schema_version != PROGRAM_EXECUTION_OUTPUTS_SCHEMA_VERSION {
+        if self.schema_version != outputs_schema_version(&self.response) {
             return Err(ArtifactError::Invalid(
                 "program outputs use an unsupported schema".into(),
             ));
@@ -764,6 +777,14 @@ impl ProgramExecutionOutputs {
             }
         }
         Ok(())
+    }
+}
+
+fn outputs_schema_version(response: &ProgramExecutionResponse) -> u16 {
+    if response.is_large_result() {
+        PROGRAM_EXECUTION_LARGE_OUTPUTS_SCHEMA_VERSION
+    } else {
+        PROGRAM_EXECUTION_OUTPUTS_SCHEMA_VERSION
     }
 }
 

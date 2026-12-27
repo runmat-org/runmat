@@ -38,6 +38,7 @@ use super::config::RemoteDriverConfig;
 use super::crypto::{ciphertext_digest, open_object, project_revision_identity, seal_object};
 use super::driver::run_remote_driver;
 
+mod large_result;
 mod mixed_recovery;
 
 use super::test_ids::{test_driver_lease_id, test_org_id, TEST_ORG_ID};
@@ -53,6 +54,8 @@ struct FakeState {
     fail_store_at: Option<usize>,
     usage_fails: bool,
     server: FakeServer,
+    /// Everything the driver sent about its results: contents and descriptions.
+    sent: Vec<Vec<u8>>,
     started: Option<Instant>,
     renewed: Option<Instant>,
 }
@@ -211,6 +214,17 @@ impl DriverControlPlane for FakeControl {
         }
         let artifact_id = format!("stored-{store_index}");
         let kind = format!("{:?}", artifact.kind).to_ascii_lowercase();
+        state.sent.push(artifact.ciphertext.to_vec());
+        state.sent.push(
+            format!(
+                "{kind} {} {} {} {:?}",
+                artifact.ciphertext_digest,
+                artifact.media_type,
+                artifact.retain_for_seconds,
+                artifact.checkpoint
+            )
+            .into_bytes(),
+        );
         state.stored.push(FakeStoredArtifact {
             kind: artifact.kind,
             ciphertext: artifact.ciphertext.to_vec(),
@@ -236,6 +250,7 @@ impl DriverControlPlane for FakeControl {
     ) -> TransportResult<()> {
         let mut state = self.state.lock().unwrap();
         state.answer()?;
+        state.sent.push(format!("{transition:?}").into_bytes());
         state
             .diagnostics
             .push((transition.reason_code, transition.diagnostic_artifact_id));

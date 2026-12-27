@@ -1,6 +1,7 @@
 pub(crate) mod attach;
 mod console;
 mod crypto;
+mod large_result;
 mod recovery;
 mod result;
 pub(crate) mod secret;
