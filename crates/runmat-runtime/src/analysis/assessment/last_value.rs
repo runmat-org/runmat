@@ -108,7 +108,8 @@ mod tests {
         let limit = bound.canonical_value();
         let at = |value: f64| AssessmentQuantity::try_from_descriptor(bound.descriptor(), value);
         let measurement = |value: f64| AssessmentMeasurement {
-            quantity: at(value).unwrap(),
+            value,
+            dimension: Some(bound.descriptor()),
             complete: true,
             numerically_acceptable: true,
             absolute_error_bound: None,

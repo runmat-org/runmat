@@ -21,16 +21,26 @@ mod local;
 mod remote_study;
 use remote_study::execute_study_remotely;
 
+/// What the command line says about a run besides the study.
+pub(super) struct RunOptions {
+    pub(super) execution: ExecutionTargetArgs,
+    pub(super) time_limit: Option<runmat_execution_runner_native::RunTimeLimit>,
+    pub(super) json: bool,
+}
+
 pub(super) async fn execute(
     path: PathBuf,
     mut source: NativeCheckedFeaSource,
     mut root: ResolvedFeaRoot,
-    execution: ExecutionTargetArgs,
-    time_limit: Option<runmat_execution_runner_native::RunTimeLimit>,
+    options: RunOptions,
     cli: &Cli,
     config: &RunMatRuntimeConfig,
-    json: bool,
 ) -> Result<()> {
+    let RunOptions {
+        execution,
+        time_limit,
+        json,
+    } = options;
     let mut resolved_execution = resolve_execution(&source, &root, &execution)?;
     let project_policy = if matches!(resolved_execution.target, ExecutionTarget::Remote(_)) {
         let frozen = source

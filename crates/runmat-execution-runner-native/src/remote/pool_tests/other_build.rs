@@ -10,7 +10,6 @@ use runmat_execution_transport_native::control::{
     ResourceRequest as AllocationResources, StoreDriverArtifact, StoredDriverArtifact,
 };
 use runmat_execution_transport_native::{TransportError, TransportResult};
-use runmat_runtime::native::runtime_fingerprint_of_version;
 
 use super::*;
 use crate::remote::clock_observer::RemoteWaveIdentity;

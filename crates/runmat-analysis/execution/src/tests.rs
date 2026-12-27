@@ -1903,7 +1903,8 @@ fn prepared_structural_study_closes_and_revalidates_its_real_result() {
     };
     usage_after(grant.max_wall_millis + 1, 0)
         .expect("a step without a chosen limit may take longer than its planned duration");
-    let refused = usage_after(1, grant.max_egress_bytes + 1)
+    let assigned = attempt_request.task.resources.max_egress_bytes;
+    let refused = usage_after(1, assigned + 1)
         .map(|_| ())
         .expect_err("publication accounting must reject consumption beyond the original grant");
     assert!(refused.to_string().contains("original grant"), "{refused}");

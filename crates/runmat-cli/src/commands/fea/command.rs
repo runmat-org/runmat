@@ -39,10 +39,12 @@ pub(crate) async fn run(
     let checked = super::source::check_source(&file, cli, config).await?;
     require_valid(&checked, &file, json)?;
     let selected = resolve_root(&checked, &root)?;
-    super::run::execute(
-        file, checked, selected, execution, time_limit, cli, config, json,
-    )
-    .await
+    let options = super::run::RunOptions {
+        execution,
+        time_limit,
+        json,
+    };
+    super::run::execute(file, checked, selected, options, cli, config).await
 }
 
 /// `runmat snapshot <file>.fea --out <metadata>`

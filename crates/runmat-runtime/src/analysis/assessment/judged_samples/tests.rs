@@ -1,4 +1,4 @@
-use runmat_analysis_core::{AssessmentStatus, ObservationId};
+use runmat_analysis_core::{AssessmentQuantity, AssessmentStatus, ObservationId};
 
 use super::*;
 use runmat_types::PhysicalDimension;
@@ -12,6 +12,7 @@ fn judged(values: &[f64]) -> Extremes {
         entity: None,
         source_field_id: None,
         recovery_difference: None,
+        joint_point: None,
     };
     let mut extremes = Extremes::at(0.0, evidence(0));
     for index in 1..values.len() {

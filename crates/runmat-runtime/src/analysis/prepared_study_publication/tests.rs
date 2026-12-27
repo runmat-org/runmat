@@ -71,6 +71,7 @@ fn fixture() -> (
                 entity: None,
                 source_field_id: None,
                 recovery_difference: None,
+                joint_point: None,
             },
         ),
         function_execution_identity: None,

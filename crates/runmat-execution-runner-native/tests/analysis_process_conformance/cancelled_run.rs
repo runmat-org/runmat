@@ -87,7 +87,7 @@ async fn cancel(
         execute_checked_fea_locally(&checked, options),
     )
     .await;
-    let error = result.err().expect("a cancelled run has no result");
+    let error = result.expect_err("a cancelled run has no result");
     assert!(error.to_string().contains("cancelled"), "{error}");
     let took = cancelled
         .lock()

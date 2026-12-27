@@ -290,7 +290,8 @@ fn cell_fields_of_plane_poiseuille_flow_are_reduced_over_the_body() {
     let mut errors: Vec<[f64; 4]> = Vec::new();
     for n in [3, 6] {
         let (mut workload, mesh, mean_speed, _) = channel(n);
-        let projection = workload.prepare(&mesh).unwrap().source;
+        let source = workload.prepare(&mesh).unwrap();
+        let projection = &source.source;
         let entities = projection
             .elements
             .iter()

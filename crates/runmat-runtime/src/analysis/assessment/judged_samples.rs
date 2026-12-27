@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use runmat_analysis_core::{
-    AssessmentMeasurement, AssessmentQuantity, AssessmentResult, AssessmentRule,
-    AuthoredAssessment, LoweredAuthoredObservation,
+    AssessmentMeasurement, AssessmentResult, AssessmentRule, AuthoredAssessment,
+    LoweredAuthoredObservation,
 };
 use runmat_analysis_fea::results::{
     assessment::{scalar_observation_evidence, ScalarObservationEvidence},
@@ -337,18 +337,14 @@ impl Extremes {
         candidates.extend(minimum.map(|_| (&self.smallest, "smallest")));
         let measurements = candidates
             .iter()
-            .map(|((_, evidence), _)| {
-                Ok(AssessmentMeasurement {
-                    quantity: AssessmentQuantity::try_from_descriptor(dimension, evidence.value)
-                        .map_err(|error| {
-                            Error::InvalidEvidence(format!("invalid assessment quantity: {error}"))
-                        })?,
-                    complete: true,
-                    numerically_acceptable,
-                    absolute_error_bound: None,
-                })
+            .map(|((_, evidence), _)| AssessmentMeasurement {
+                value: evidence.value,
+                dimension: Some(dimension),
+                complete: true,
+                numerically_acceptable,
+                absolute_error_bound: None,
             })
-            .collect::<Result<Vec<_>, Error>>()?;
+            .collect::<Vec<_>>();
         let (result, governing) =
             runmat_analysis_core::evaluate_per_mode_assessment(definition, &measurements);
         Ok(governing.map(|governing| {

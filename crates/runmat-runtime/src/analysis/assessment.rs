@@ -2,7 +2,7 @@
 //! This owner does not execute solvers or reinterpret observation reductions.
 use super::{storage, AnalysisStudyRunData};
 use runmat_analysis_core::{
-    evaluate_assessment, lower_authored_observations, AssessmentMeasurement, AssessmentQuantity,
+    evaluate_assessment, lower_authored_observations, AssessmentMeasurement,
     AssessmentResult, AssessmentStatus, AuthoredAssessment,
 };
 use runmat_analysis_fea::{
