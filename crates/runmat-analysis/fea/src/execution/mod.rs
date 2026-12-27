@@ -6,6 +6,7 @@
 pub use crate::pipeline::thermal::{PreparedThermalPrimarySolve, PreparedThermalSolve};
 
 mod accuracy;
+mod accuracy_availability;
 mod acoustic;
 pub use acoustic::{
     acoustic_native_field_definitions, assemble_acoustic_frequency_result,
@@ -151,6 +152,7 @@ mod transient_template;
 mod transient_workload;
 
 pub use accuracy::{AccuracyEvaluationRequest, AccuracySourceKind};
+pub use accuracy_availability::unavailable_mandatory_criteria;
 pub use accuracy_source::AccuracySourceReceipt;
 pub use buckling_result::{
     StructuralBucklingMode, StructuralBucklingNumericalReceipt, StructuralBucklingSolverResult,

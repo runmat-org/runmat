@@ -68,6 +68,7 @@ use runmat_meshing_core::{
 
 use super::*;
 
+mod accuracy_marking;
 mod admission_roots;
 mod admission_validation;
 mod document_diagnostics;

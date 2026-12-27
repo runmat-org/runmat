@@ -95,6 +95,7 @@ struct CompletedRunFacts {
         Option<crate::analysis::study_publication::AcousticFrequencyPersistence>,
 }
 
+mod accuracy_mark;
 mod run_facts;
 mod state_publication;
 use state_publication::{validate_and_persist_states, validate_entry_scoped_acoustic_states};
@@ -202,7 +203,8 @@ pub(in crate::analysis) fn complete_study_run_prepared(
                 )
             })?;
         let (completed_run, source) = original_fields::take(completed.run);
-        let run = completed_run_facts(completed_run);
+        let mut run = completed_run_facts(completed_run);
+        accuracy_mark::mark_unavailable_evidence(&authored.procedure_step, &mut run);
         if let Some(source) = source {
             original_fields::validate_source(
                 &context,
