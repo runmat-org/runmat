@@ -1177,8 +1177,10 @@ fn results_by_run_id(
             )
         })?;
         if let Some(frequency) = frequency {
-            let mut envelope = structural_frequency::results_op(&frequency, query, context)?;
+            let mut envelope =
+                structural_frequency::results_op(&frequency, query, context.clone())?;
             envelope.data.saved_by = saved_by;
+            state_units(run_id, &mut envelope.data, &context)?;
             return Ok(envelope);
         }
         let frequency = storage::load_acoustic_frequency_result(run_id).map_err(|err| {
@@ -1197,8 +1199,9 @@ fn results_by_run_id(
             )
         })?;
         if let Some(frequency) = frequency {
-            let mut envelope = acoustic_frequency::results_op(&frequency, query, context)?;
+            let mut envelope = acoustic_frequency::results_op(&frequency, query, context.clone())?;
             envelope.data.saved_by = saved_by;
+            state_units(run_id, &mut envelope.data, &context)?;
             return Ok(envelope);
         }
 
@@ -1233,7 +1236,30 @@ fn results_by_run_id(
     if !include_field_values {
         envelope.data.fields = per_mode_fields(run_id, &envelope.data.field_descriptors, &context)?;
     }
+    state_units(run_id, &mut envelope.data, &context)?;
     Ok(envelope)
+}
+
+fn state_units(
+    run_id: &str,
+    results: &mut AnalysisResultsData,
+    context: &OperationContext,
+) -> Result<(), OperationErrorEnvelope> {
+    storage::state_output_units(run_id, &mut results.field_descriptors).map_err(|err| {
+        operation_error(
+            ANALYSIS_RESULTS_OPERATION,
+            ANALYSIS_RESULTS_OP_VERSION,
+            context,
+            OperationErrorSpec {
+                error_code: "RM.FEA.RESULTS.ARTIFACT_STORE_FAILED",
+                error_type: OperationErrorType::Internal,
+                retryable: true,
+                severity: OperationErrorSeverity::Error,
+            },
+            format!("failed to read the units of the run's outputs: {err}"),
+            BTreeMap::from([("run_id".to_string(), run_id.to_string())]),
+        )
+    })
 }
 
 fn frequency_field_descriptor(

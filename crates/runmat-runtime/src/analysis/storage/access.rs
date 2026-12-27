@@ -325,6 +325,14 @@ impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {
                 .map_err(|error| error.to_string())
         })
     }
+    fn load_run_outputs(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<Arc<publication::outputs::RunOutputs>>, String> {
+        self.access(false).and_then(|scope| {
+            publication::outputs::from_filesystem(&scope, run_id).map_err(|error| error.to_string())
+        })
+    }
     fn load_assessment_metadata(
         &self,
         run_id: &str,

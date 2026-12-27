@@ -4,6 +4,7 @@ use anyhow::{anyhow, ensure, Context, Result};
 use runmat_runtime::analysis::{
     analysis_field_page_by_run_id_op, analysis_results_by_run_id_op, AnalysisFieldPageValues,
     AnalysisFieldRequestOptions, AnalysisFieldSelection, AnalysisResultsData, AnalysisResultsQuery,
+    AnalysisStudyRunData,
 };
 use runmat_runtime::operations::OperationContext;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ mod geometry;
 #[derive(Deserialize)]
 struct SavedRun {
     run_id: String,
+    publication: AnalysisStudyRunData,
     results: AnalysisResultsData,
 }
 
@@ -56,7 +58,7 @@ pub(in crate::commands::fea) fn verify_saved_fields(snapshot: &Path, output: &Pa
         "unsupported snapshot schema"
     );
     for run in std::iter::once(&mut snapshot.primary).chain(&mut snapshot.runs) {
-        super::restate_units(&mut run.results);
+        super::restate_units(&run.run_id, &run.publication, &mut run.results);
     }
     let runs = std::iter::once(&snapshot.primary)
         .chain(&snapshot.runs)

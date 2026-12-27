@@ -1225,7 +1225,7 @@ impl AnalysisFieldDescriptor {
             class_name,
             kind,
             dtype: if complex { "complex" } else { "double" }.to_string(),
-            unit: runmat_analysis_fea::field_unit(layout, &field.field_id).map(str::to_string),
+            unit: runmat_analysis_fea::field_unit(layout, &field.field_id),
             location,
             shape,
             element_count: value_count,
@@ -1310,8 +1310,7 @@ impl AnalysisFieldDescriptor {
                 "double"
             }
             .to_string(),
-            unit: runmat_analysis_fea::field_unit(&layout, entry.definition.field_id())
-                .map(str::to_string),
+            unit: runmat_analysis_fea::field_unit(&layout, entry.definition.field_id()),
             location,
             shape,
             element_count: value_count,

@@ -146,6 +146,20 @@ impl ObservationSpec {
     }
 
     pub fn result_descriptor(&self) -> Option<runmat_types::physical::DynamicDimension> {
+        let sample = self.sample_descriptor()?;
+        let level_or_angle = matches!(
+            self.complex_representation,
+            ComplexRepresentation::PhaseRadians | ComplexRepresentation::SoundPressureLevel
+        );
+        match self.reduction.as_ref().map(|reduction| reduction.series) {
+            Some(SeriesReduction::Variance { .. }) if !level_or_angle => sample.power(2),
+            _ => Some(sample),
+        }
+    }
+
+    /// Dimension of the result at one time or frequency: after the spatial reduction and before
+    /// a reduction over the samples.
+    pub fn sample_descriptor(&self) -> Option<runmat_types::physical::DynamicDimension> {
         if matches!(
             self.complex_representation,
             ComplexRepresentation::PhaseRadians | ComplexRepresentation::SoundPressureLevel
@@ -160,7 +174,7 @@ impl ObservationSpec {
             .as_ref()
             .map_or(SpatialReduction::None, |reduction| reduction.spatial);
         let measure = self.target.measure_dimension();
-        let spatial_dimension = match spatial {
+        match spatial {
             SpatialReduction::Integral | SpatialReduction::NormalFlux => {
                 source.multiply(measure?.into())
             }
@@ -192,10 +206,6 @@ impl ObservationSpec {
             | SpatialReduction::LineParameter => Some(source),
             // A level in dB of a power ratio.
             SpatialReduction::TransmissionLoss => Some(PhysicalDimension::DIMENSIONLESS.into()),
-        }?;
-        match self.reduction.as_ref().map(|reduction| reduction.series) {
-            Some(SeriesReduction::Variance { .. }) => spatial_dimension.power(2),
-            _ => Some(spatial_dimension),
         }
     }
 }

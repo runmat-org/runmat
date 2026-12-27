@@ -358,7 +358,10 @@ impl SelectedField {
             }
             .with("requested_field", field_id));
         };
-        let descriptor = AnalysisFieldDescriptor::from_field(&field);
+        let mut descriptor = AnalysisFieldDescriptor::from_field(&field);
+        storage::state_output_units(&run_result.run_id, [&mut descriptor]).map_err(|error| {
+            PointError::internal("FIELD_ARTIFACT_FAILED", error).with("field_id", field_id)
+        })?;
         supported_location(field_id, descriptor.location)?;
         let complex = field.layout.representation == ComplexRepresentation::Complex;
         let AnalysisFieldValues::HostF64(values) = field.values else {

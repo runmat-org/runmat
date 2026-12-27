@@ -1684,11 +1684,10 @@ fn every_scalar_series_operation_has_defined_numerical_semantics() {
     assert!((field.as_host_f64().unwrap()[0] - 2.0 / 3.0).abs() < 1.0e-14);
 }
 
-/// The fields a study's outputs over time store, under a name that states the quantity and one
-/// that does not. The record does not say which reduction a field holds, so a name that states
-/// the quantity gives the right unit except for a variance, and another name gives none.
+/// The fields a study's outputs over time store: the unit comes from the reduction the study
+/// defines, and only a variance squares it.
 #[test]
-fn an_output_over_time_has_the_unit_its_name_states() {
+fn an_output_over_time_has_the_unit_of_its_reduction() {
     let weighting = SeriesWeighting::UniformSamples;
     // Every reduction in turn; a new one does not compile until it has a place here.
     let next = |operation| match operation {
@@ -1726,11 +1725,20 @@ fn an_output_over_time_has_the_unit_its_name_states() {
         };
         for field in std::iter::once(sampled).chain(reduced) {
             let stored = field.field_id.strip_prefix("series").unwrap();
-            let unit = |name: &str| crate::field_unit(&field.layout, &format!("{name}{stored}"));
-            // A variance shows "K" here, and its unit is K^2.
-            assert_eq!(unit("temperature_spread"), Some("K"), "{reduction:?}");
-            let known = matches!(stored, "" | ".series.minimum" | ".series.maximum");
-            assert_eq!(unit("spread"), known.then_some("K"), "{reduction:?}");
+            let mut output = plan.observations[0].spec.clone();
+            output.observation_id = ObservationId("displacement".into());
+            let unit = crate::output_unit(
+                runmat_analysis_core::AnalysisProcedure::TransientResponse,
+                [&output],
+                &format!("displacement{stored}"),
+            );
+            let variance = matches!(reduction, SeriesReduction::Variance { .. });
+            let expected = if variance && stored == ".series" {
+                "K^2"
+            } else {
+                "K"
+            };
+            assert_eq!(unit.as_deref(), Some(expected), "{reduction:?} {stored}");
             checked += 1;
         }
         operation = next(reduction);

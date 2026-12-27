@@ -824,6 +824,7 @@ pub use async_access::{
     with_artifact_access, with_artifact_access_async, with_result_reads,
     with_selected_artifact_publication, AnalysisArtifactSealJournal, ArtifactAccessScope,
 };
+pub(crate) use source_access::state_output_units;
 pub use source_access::{
     load_acoustic_frequency_result, load_assessment_metadata, load_run_metadata, load_run_result,
     load_structural_frequency_result, resolve_run_attempt, result_origin, run_attempts,
@@ -888,7 +889,7 @@ pub fn load_field_page(
     options: AnalysisFieldRequestOptions,
 ) -> Result<AnalysisFieldPageLookup, String> {
     let guard = capture_artifact_store()?;
-    guard.load_field_page(run_id, selection, options)
+    with_output_unit(run_id, guard.load_field_page(run_id, selection, options)?)
 }
 
 /// Load any number of a field's values: see [`AnalysisArtifactStore::load_field_values`].
@@ -898,7 +899,17 @@ pub(in crate::analysis) fn load_field_values(
     options: AnalysisFieldRequestOptions,
 ) -> Result<AnalysisFieldPageLookup, String> {
     let guard = capture_artifact_store()?;
-    guard.load_field_values(run_id, selection, options)
+    with_output_unit(run_id, guard.load_field_values(run_id, selection, options)?)
+}
+
+fn with_output_unit(
+    run_id: &str,
+    mut lookup: AnalysisFieldPageLookup,
+) -> Result<AnalysisFieldPageLookup, String> {
+    if let AnalysisFieldPageLookup::Page(page) = &mut lookup {
+        state_output_units(run_id, [&mut page.descriptor])?;
+    }
+    Ok(lookup)
 }
 
 pub fn list_run_results() -> Result<Vec<AnalysisRunResult>, String> {

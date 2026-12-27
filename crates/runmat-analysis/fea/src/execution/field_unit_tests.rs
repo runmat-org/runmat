@@ -546,6 +546,7 @@ fn every_published_field_has_the_unit_of_its_quantity() {
             wrong.insert(format!("{id}: no unit"));
             continue;
         };
+        let unit = unit.as_str();
         if layout.normalized_unit().is_some() {
             // A mode shape's scale is a normalization, whatever its quantity.
             assert_eq!(unit, "1", "{id}");

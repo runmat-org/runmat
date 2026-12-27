@@ -517,9 +517,22 @@ async fn create_field_object_from_args(
                 || field.as_host_f64().is_none_or(|values| !values.is_empty())
         });
     let mut object = if let Some(field) = inline_field {
-        let descriptor = find_descriptor(results.field_descriptors.iter(), &field_id)
-            .cloned()
-            .unwrap_or_else(|| AnalysisFieldDescriptor::from_field(&field));
+        let descriptor = match find_descriptor(results.field_descriptors.iter(), &field_id) {
+            Some(descriptor) => descriptor.clone(),
+            None => {
+                let mut descriptor = AnalysisFieldDescriptor::from_field(&field);
+                if let Some(run_id) = run_id_context_from_value(&args[0]) {
+                    artifact_access::read(FIELD_NAME, || {
+                        crate::analysis::storage::state_output_units(&run_id, [&mut descriptor])
+                            .map_err(|error| {
+                                builtin_error(FIELD_NAME, &ERROR_OPERATION, error.to_string())
+                            })
+                    })
+                    .await?;
+                }
+                descriptor
+            }
+        };
         field_to_object(&field, &descriptor)?
     } else {
         let run_id = run_id_context_from_value(&args[0]).ok_or_else(|| {

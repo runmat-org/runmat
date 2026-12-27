@@ -143,6 +143,13 @@ impl AnalysisArtifactStore for InMemoryAnalysisArtifactStore {
         Ok(Some(persisted.metadata.clone()))
     }
 
+    fn load_run_outputs(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<Arc<publication::outputs::RunOutputs>>, String> {
+        publication::outputs::from_memory(self, run_id)
+    }
+
     fn load_assessment_metadata(
         &self,
         run_id: &str,

@@ -1,83 +1,135 @@
 //! Result-facing units of published fields.
 use runmat_analysis_core::{
-    AnalysisFieldLayout, ComplexRepresentation, FieldLocation, FieldStatistic, ObservationQuantity,
+    AnalysisFieldLayout, AnalysisProcedure, ComplexRepresentation, FieldLocation, FieldStatistic,
+    ObservationQuantity, ObservationSpec, SeriesReduction, SpatialReduction,
 };
-use runmat_types::{physical::parse_unit_expression, PhysicalDimension};
+use runmat_types::PhysicalDimension;
 
-/// The SI unit of a published field's values, or `None` when the record does not determine it.
+mod expression;
+use expression::{squared, times_length};
+
+/// The SI unit of a published field's values, or `None` when its layout does not determine it.
 ///
-/// The layout decides: a mode shape is normalized, and any other field has the unit of its
-/// quantity. Three solver fields hold something other than their quantity (`solver_exception`).
-/// An output has the name a study gives it, which says nothing about the unit of a whole field.
-/// Reduced to one value or over time, it keeps the quantity of its source in the record but not
-/// the reduction, and an integral or a variance has another unit than a maximum. There the name
-/// is the only statement of a unit.
-pub fn field_unit(layout: &AnalysisFieldLayout, field_id: &str) -> Option<&'static str> {
+/// A mode shape is normalized, and any other field has the unit of its quantity. Three solver
+/// fields hold something other than their quantity (`solver_exception`). An output keeps the
+/// quantity of its source in its layout but not its reduction, and an integral or a variance has
+/// another unit than a maximum. A reduced output therefore has no unit here: [`output_unit`]
+/// reads it from the study that defines the output.
+pub fn field_unit(layout: &AnalysisFieldLayout, field_id: &str) -> Option<String> {
     if let Some(unit) = layout.normalized_unit() {
-        return Some(unit);
+        return Some(unit.to_string());
+    }
+    let (name, stored) = StoredAs::of(field_id);
+    if name.contains('.') {
+        // A solver field: its identifier starts with the family and a period.
+        return Some(
+            solver_exception(field_id).map_or_else(|| declared_unit(layout), str::to_string),
+        );
     }
     let whole_field = layout.location != FieldLocation::Global;
-    match FieldSource::of(field_id) {
-        FieldSource::Solver => solver_exception(field_id).or(declared_unit(layout)),
-        FieldSource::Output | FieldSource::Envelope if whole_field => declared_unit(layout),
-        FieldSource::Output => stated_unit(field_id).filter(|unit| can_reduce_to(layout, unit)),
-        // A variance named after its source shows the unit of the source, not its square.
-        FieldSource::Envelope | FieldSource::SeriesStatistic => stated_unit(field_id),
+    (whole_field && stored != StoredAs::Statistic).then(|| declared_unit(layout))
+}
+
+/// The SI unit of the values an output stores under `field_id`, worked out from the output's
+/// definition among the `outputs` of a step that ran `procedure`. `None` when no output has this
+/// identifier or its measure is not known.
+pub fn output_unit<'a>(
+    procedure: AnalysisProcedure,
+    outputs: impl IntoIterator<Item = &'a ObservationSpec>,
+    field_id: &str,
+) -> Option<String> {
+    let (name, stored) = StoredAs::of(field_id);
+    let output = outputs
+        .into_iter()
+        .find(|output| output.observation_id.0 == name)?;
+    let unit = sample_unit(procedure, output)?;
+    let series = output.reduction.as_ref().map(|reduction| reduction.series);
+    match (stored, series) {
+        (StoredAs::Statistic, Some(SeriesReduction::Variance { .. })) => Some(squared(&unit)),
+        _ => Some(unit),
     }
 }
 
-/// Whether a reduction of the field over a region can be in `unit`: that of the quantity for a
-/// mean, times a length, area or volume for an integral, a resultant or a moment.
-fn can_reduce_to(layout: &AnalysisFieldLayout, unit: &str) -> bool {
-    if matches!(
-        layout.representation,
+/// The unit of an output at one time or frequency, after its reduction over a region.
+fn sample_unit(procedure: AnalysisProcedure, output: &ObservationSpec) -> Option<String> {
+    use SpatialReduction as S;
+    let spatial = output.spatial_reduction();
+    let angle_or_level = matches!(
+        output.complex_representation,
         ComplexRepresentation::PhaseRadians | ComplexRepresentation::SoundPressureLevel
-    ) {
-        return true;
-    }
-    let stated = match unit {
-        "1" => PhysicalDimension::DIMENSIONLESS,
-        _ => match parse_unit_expression(unit) {
-            Ok(unit) => unit.dimension(),
-            // A unit without a symbol in study files, such as Wb/m.
-            Err(_) => return declared_unit(layout) == Some(unit),
-        },
+    ) || matches!(
+        output.quantity,
+        ObservationQuantity::SoundPressureLevel | ObservationQuantity::TransmissionLoss
+    );
+    let source = match output.complex_representation {
+        ComplexRepresentation::PhaseRadians => "rad",
+        ComplexRepresentation::SoundPressureLevel => "dB",
+        _ if spatial == S::TransmissionLoss => return Some("dB".into()),
+        // The scale of a mode shape is a normalization, whatever its quantity.
+        _ if is_mode_shape(procedure, output) => "1",
+        _ => quantity_unit(output.quantity),
     };
-    let quantity = layout.quantity.physical_dimension();
-    (0..=3).any(|power| {
-        PhysicalDimension::LENGTH
-            .power(power)
-            .and_then(|measure| quantity.multiply(measure))
-            == Some(stated)
-    })
+    match spatial {
+        S::None
+        | S::Average
+        | S::RootMeanSquare
+        | S::Minimum
+        | S::Maximum
+        | S::MeanDifference
+        | S::LineParameter => Some(source.into()),
+        // The square root of an integral over the region: over an edge or a volume its unit has
+        // half a power of a length.
+        S::EuclideanNorm => None,
+        // The sum of an angle or a level over a region measures nothing.
+        _ if angle_or_level => None,
+        S::Integral | S::NormalFlux | S::Resultant | S::Moment { .. } => {
+            let result = output.sample_descriptor()?.dimension();
+            let quantity = output.quantity.physical_dimension();
+            // An integral over an edge, face or volume, and the lever arm of a moment.
+            let power = (0..=4).find(|power| {
+                PhysicalDimension::LENGTH
+                    .power(*power)
+                    .and_then(|measure| quantity.multiply(measure))
+                    == Some(result)
+            })?;
+            Some(times_length(source, power))
+        }
+        S::TransmissionLoss => Some("dB".into()),
+    }
 }
 
-/// What an identifier says about where its field comes from.
-enum FieldSource {
-    /// A solver field: its identifier starts with the family and a period.
-    Solver,
-    /// An output under the plain name the study gives it.
-    Output,
-    /// A bound of an output's envelope over time or frequency, in the unit of its source.
+fn is_mode_shape(procedure: AnalysisProcedure, output: &ObservationSpec) -> bool {
+    matches!(
+        procedure,
+        AnalysisProcedure::ModalExtraction
+            | AnalysisProcedure::PrestressedModalExtraction
+            | AnalysisProcedure::EigenvalueBuckling
+    ) && !matches!(
+        output.source_location,
+        FieldLocation::Mode | FieldLocation::Global
+    )
+}
+
+/// What a field identifier says its field holds of the source it names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StoredAs {
+    /// The values themselves.
+    Values,
+    /// A bound of an envelope over time or frequency, in the unit of its source.
     Envelope,
-    /// An output reduced to one statistic over time or frequency.
-    SeriesStatistic,
+    /// One statistic over time or frequency.
+    Statistic,
 }
 
-impl FieldSource {
-    fn of(field_id: &str) -> Self {
+impl StoredAs {
+    fn of(field_id: &str) -> (&str, Self) {
         let bound = field_id
             .strip_suffix(".series.minimum")
             .or_else(|| field_id.strip_suffix(".series.maximum"));
-        let (name, source) = match (bound, field_id.strip_suffix(".series")) {
+        match (bound, field_id.strip_suffix(".series")) {
             (Some(name), _) => (name, Self::Envelope),
-            (None, Some(name)) => (name, Self::SeriesStatistic),
-            (None, None) => (field_id, Self::Output),
-        };
-        if name.contains('.') {
-            Self::Solver
-        } else {
-            source
+            (None, Some(name)) => (name, Self::Statistic),
+            (None, None) => (field_id, Self::Values),
         }
     }
 }
@@ -100,7 +152,7 @@ fn solver_exception(field_id: &str) -> Option<&'static str> {
 }
 
 /// The unit of the quantity a layout declares.
-fn declared_unit(layout: &AnalysisFieldLayout) -> Option<&'static str> {
+fn declared_unit(layout: &AnalysisFieldLayout) -> String {
     let unit = match layout.representation {
         ComplexRepresentation::PhaseRadians => "rad",
         ComplexRepresentation::SoundPressureLevel => "dB",
@@ -109,26 +161,7 @@ fn declared_unit(layout: &AnalysisFieldLayout) -> Option<&'static str> {
     if layout.statistic == Some(FieldStatistic::Variance) {
         return squared(unit);
     }
-    Some(unit)
-}
-
-fn squared(unit: &str) -> Option<&'static str> {
-    Some(match unit {
-        "1" => "1",
-        "m" => "m^2",
-        "rad" => "rad^2",
-        "m/s" => "m^2/s^2",
-        "rad/s" => "rad^2/s^2",
-        "m/s^2" => "m^2/s^4",
-        "rad/s^2" => "rad^2/s^4",
-        "Pa" => "Pa^2",
-        "N" => "N^2",
-        "N*m" => "N^2*m^2",
-        "N/m" => "N^2/m^2",
-        "N*m/m" => "N^2",
-        "K" => "K^2",
-        _ => return None,
-    })
+    unit.to_string()
 }
 
 /// The unit solvers publish `quantity` in. Every quantity is listed, so a new one cannot be
@@ -220,182 +253,5 @@ pub(crate) fn quantity_unit(quantity: ObservationQuantity) -> &'static str {
     }
 }
 
-/// The unit that the words of an output's name state.
-fn stated_unit(name: &str) -> Option<&'static str> {
-    let name = name.to_ascii_lowercase();
-    if name.contains("frequency_hz") || name.contains("frequency_response") {
-        return Some("Hz");
-    }
-    if name.contains("eigenvalue") {
-        return Some("rad^2/s^2");
-    }
-    if name.contains("sound_pressure_level_db") {
-        return Some("dB");
-    }
-    if name.contains("temperature_gradient") {
-        return Some("K/m");
-    }
-    if name.contains("temperature") {
-        return Some("K");
-    }
-    if name.contains("electric_potential") {
-        return Some("V");
-    }
-    if name.contains("electric_field") {
-        return Some("V/m");
-    }
-    if name.contains("electric_flux_density") {
-        return Some("C/m^2");
-    }
-    if name.contains("current_density") {
-        return Some("A/m^2");
-    }
-    if name.contains("vector_potential") {
-        return Some("Wb/m");
-    }
-    if name.contains("magnetic_flux_density") {
-        return Some("T");
-    }
-    if name.contains("magnetic_field") {
-        return Some("A/m");
-    }
-    if name.contains("poynting_vector")
-        || name.contains("boundary_heat_flux")
-        || name.contains("interface_heat_flux")
-    {
-        return Some("W/m^2");
-    }
-    if name.contains("power_loss_density")
-        || name.contains("joule_power_density")
-        || name.contains("joule_heat")
-        || name.contains("heat_source")
-        || name.contains("energy_storage_rate")
-    {
-        return Some("W/m^3");
-    }
-    if name.contains("energy_density") {
-        return Some("J/m^3");
-    }
-    if name.contains("kinetic_energy")
-        || name.contains("strain_energy")
-        || name.contains("external_work")
-        || name.contains("support_work")
-        || name.contains("damping_dissipation")
-        || name.contains("energy_balance_residual")
-    {
-        return Some("J");
-    }
-    if name.contains("modal_mass") {
-        return Some("kg");
-    }
-    if name.contains("modal_stiffness") {
-        return Some("N/m");
-    }
-    if name.contains("wall_shear_stress")
-        || name.contains("contact_pressure")
-        || name.contains("interface_pressure")
-        || name.contains("fluid_pressure")
-        || name.contains("stress")
-        || name.contains("traction")
-        || name.contains("von_mises")
-    {
-        return Some("Pa");
-    }
-    if name.contains("reaction_force")
-        || name.contains("beam_axial_force")
-        || name.contains("beam_shear_force")
-        || name.contains("shell_membrane_force")
-        || name.contains("shell_transverse_shear")
-    {
-        return Some("N");
-    }
-    if name.contains("reaction_moment")
-        || name.contains("beam_torsion_moment")
-        || name.contains("beam_bending_moment")
-        || name.contains("shell_bending_moment")
-    {
-        return Some("N*m");
-    }
-    if name.contains("angular_velocity") {
-        return Some("rad/s");
-    }
-    if name.contains("angular_acceleration") {
-        return Some("rad/s^2");
-    }
-    if name.contains("rotation") {
-        return Some("rad");
-    }
-    if name.contains("contact_gap") || name.contains("displacement") {
-        return Some("m");
-    }
-    if name.contains("velocity") {
-        return Some("m/s");
-    }
-    if name.contains("acceleration") {
-        return Some("m/s^2");
-    }
-    if name.contains("strain")
-        || name.contains("residual")
-        || name.contains("equation_scale")
-        || name.contains("load_factor")
-        || name.contains("coupling_iteration_count")
-        || name.contains("reynolds_number")
-        || name.contains("phase")
-        || name.contains("orthogonality")
-        || name.contains("participation_factor")
-        || name.contains("relative_frequency_separation")
-    {
-        return Some("1");
-    }
-    None
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ObservationQuantity as Q;
-
-    #[test]
-    fn an_authored_field_has_the_unit_of_its_quantity_whatever_its_name() {
-        let unit = |quantity, name| {
-            field_unit(
-                &AnalysisFieldLayout::canonical(quantity, FieldLocation::Element),
-                name,
-            )
-        };
-        assert_eq!(
-            unit(Q::ElectricDisplacement, "displacement_field"),
-            Some("C/m^2")
-        );
-        assert_eq!(
-            unit(Q::Displacement, "temperature_drift.series.maximum"),
-            Some("m")
-        );
-        assert_eq!(unit(Q::ShellMembraneForce, "shown"), Some("N/m"));
-    }
-
-    #[test]
-    fn a_reduced_output_keeps_the_unit_its_name_states_unless_no_reduction_gives_it() {
-        let unit = |quantity, name| {
-            field_unit(
-                &AnalysisFieldLayout::scalar(quantity, FieldLocation::Global),
-                name,
-            )
-        };
-        assert_eq!(unit(Q::Displacement, "mean_displacement"), Some("m"));
-        assert_eq!(
-            unit(Q::MagneticVectorPotential, "mean_vector_potential"),
-            Some("Wb/m")
-        );
-        // The resultant of a stress over a face is a force, and its moment a moment.
-        assert_eq!(unit(Q::Stress, "reaction_force"), Some("N"));
-        assert_eq!(unit(Q::Stress, "reaction_moment"), Some("N*m"));
-        // The integral of a power density over a body is a power, which the name does not state.
-        assert_eq!(unit(Q::JoulePowerDensity, "loss"), None);
-        assert_eq!(unit(Q::ElectricDisplacement, "displacement_total"), None);
-        assert_eq!(
-            unit(Q::StrainEnergy, "structural.total_strain_energy"),
-            Some("J")
-        );
-    }
-}
+mod tests;

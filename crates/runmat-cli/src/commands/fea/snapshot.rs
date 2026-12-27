@@ -89,11 +89,28 @@ fn step_results(run_id: &str) -> Result<AnalysisResultsData> {
 }
 
 /// Gives saved field descriptors the units a query returns today. A unit is derived from the
-/// field, so a snapshot an earlier version wrote can hold another unit, or none.
-fn restate_units(results: &mut AnalysisResultsData) {
+/// field, or for a reduced output from the study's definition of it, so a snapshot an earlier
+/// version wrote can hold another unit, or none.
+fn restate_units(
+    run_id: &str,
+    publication: &AnalysisStudyRunData,
+    results: &mut AnalysisResultsData,
+) {
+    let step = publication
+        .steps
+        .iter()
+        .find(|step| step.run_id == run_id)
+        .map(|step| &step.procedure_step);
     for field in &mut results.field_descriptors {
         field.unit =
-            runmat_analysis_fea::field_unit(&field.layout, &field.field_id).map(str::to_string);
+            runmat_analysis_fea::field_unit(&field.layout, &field.field_id).or_else(|| {
+                let step = step?;
+                runmat_analysis_fea::output_unit(
+                    step.procedure,
+                    step.observations.iter().filter_map(|output| output.spec()),
+                    &field.field_id,
+                )
+            });
     }
 }
 

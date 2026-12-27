@@ -58,6 +58,12 @@ pub trait AnalysisArtifactStore: Send + Sync {
     fn persist_run(&self, run: &AnalysisRunResult) -> Result<AnalysisArtifactRecord, String>;
     fn load_run(&self, run_id: &str) -> Result<Option<AnalysisRunResult>, String>;
     fn load_run_metadata(&self, run_id: &str) -> Result<Option<AnalysisRunResult>, String>;
+    /// The outputs of the study step that produced a run; `None` when the run has no study or the
+    /// study is not in this store.
+    fn load_run_outputs(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<Arc<publication::outputs::RunOutputs>>, String>;
     /// Which RunMat saved a stored result; `None` when no result has this run id.
     fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, AssessmentStoreError>;
     /// The content digest of a stored result's record; `None` when no result has this run id.

@@ -52,6 +52,31 @@ pub fn load_assessment_metadata(
     .map_err(|error| AssessmentStoreError::Invalid(error.to_string()))?
 }
 
+/// Gives the output fields of a stored run their units, which the run's record alone does not
+/// determine. The saved study is read only when `descriptors` has a field without a unit.
+pub(crate) fn state_output_units<'a>(
+    run_id: &str,
+    descriptors: impl IntoIterator<Item = &'a mut super::super::AnalysisFieldDescriptor>,
+) -> Result<(), String> {
+    let mut unstated = descriptors
+        .into_iter()
+        .filter(|descriptor| descriptor.unit.is_none())
+        .peekable();
+    if unstated.peek().is_none() {
+        return Ok(());
+    }
+    let outputs = reads(|| {
+        let guard = capture_artifact_store()?;
+        guard.load_run_outputs(&guard.resolve_run_attempt(run_id)?)
+    })?;
+    if let Some(outputs) = outputs {
+        for descriptor in unstated {
+            descriptor.unit = outputs.unit(&descriptor.field_id);
+        }
+    }
+    Ok(())
+}
+
 /// Which RunMat saved a stored result; `None` when no result has this run id.
 pub(in crate::analysis) fn record_origin(run_id: &str) -> Result<Option<ResultOrigin>, String> {
     saved_record_origin(run_id).map_err(|error| match error {

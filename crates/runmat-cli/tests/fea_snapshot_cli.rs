@@ -588,7 +588,7 @@ fn structural_modal_snapshot_shows_only_mode_shapes_and_verifies() {
 fn magnetostatic_snapshot_draws_flux_density_and_reads_older_units() {
     let project = project("");
     fs::write(project.path().join("main.fea"), MAGNETOSTATIC).unwrap();
-    let mut snapshot = snapshot(&project, &[]);
+    let snapshot = snapshot(&project, &[]);
     let flux = "magnetic.element_flux_density";
     let unit_of = |snapshot: &Value| {
         snapshot["views"]
@@ -603,6 +603,25 @@ fn magnetostatic_snapshot_draws_flux_density_and_reads_older_units() {
     assert_eq!(unit_of(&snapshot), "T");
     check_scenes(&project, &snapshot);
 
+    assert_eq!(unit_of(&draw_with_older_units(&project, snapshot)), "T");
+}
+
+/// An output integrated over a body has the unit of the integral in a snapshot, whatever its
+/// name, and again when a snapshot with older units is drawn.
+#[test]
+fn a_snapshot_states_the_unit_of_an_integrated_output() {
+    let output = "    output displacement = integral(analysis.static.field.element.von_mises_stress, over = geometry.part.region.body)\n}\n";
+    let study = STRUCTURAL_STATIC.strip_suffix("}\n").unwrap();
+    let project = project(&format!("{study}{output}"));
+    let snapshot = snapshot(&project, &[]);
+    assert_eq!(descriptor(&snapshot, "displacement")["unit"], "N*m");
+    let drawn = draw_with_older_units(&project, snapshot);
+    assert_eq!(descriptor(&drawn, "displacement")["unit"], "N*m");
+}
+
+/// Rewrites a snapshot as an earlier version could have, with fields without a unit or with
+/// another one, then verifies and draws it. Returns the drawn snapshot.
+fn draw_with_older_units(project: &TempDir, mut snapshot: Value) -> Value {
     let fields = snapshot["results"]["field_descriptors"]
         .as_array_mut()
         .unwrap();
@@ -615,7 +634,7 @@ fn magnetostatic_snapshot_draws_flux_density_and_reads_older_units() {
         serde_json::to_vec(&snapshot).unwrap(),
     )
     .unwrap();
-    verify(&project, "out/older.json");
+    verify(project, "out/older.json");
     let drawn = Command::new(env!("CARGO_BIN_EXE_runmat"))
         .current_dir(project.path())
         .args([
@@ -637,9 +656,7 @@ fn magnetostatic_snapshot_draws_flux_density_and_reads_older_units() {
         "render-snapshot failed: {}",
         String::from_utf8_lossy(&drawn.stderr)
     );
-    let drawn: Value =
-        serde_json::from_slice(&fs::read(project.path().join("out/drawn.json")).unwrap()).unwrap();
-    assert_eq!(unit_of(&drawn), "T");
+    serde_json::from_slice(&fs::read(project.path().join("out/drawn.json")).unwrap()).unwrap()
 }
 
 /// Run `runmat verify-snapshot` on a captured snapshot and require it to pass.

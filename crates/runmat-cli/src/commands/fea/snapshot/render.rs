@@ -101,7 +101,7 @@ pub(in crate::commands::fea) async fn render_saved(
     let mut runs = vec![saved.primary];
     runs.extend(saved.runs);
     for run in &mut runs {
-        super::restate_units(&mut run.results);
+        super::restate_units(&run.run_id, &run.publication, &mut run.results);
         authenticate(run)?;
     }
     // A redraw keeps the output names the capture gave its views; it has no study source.

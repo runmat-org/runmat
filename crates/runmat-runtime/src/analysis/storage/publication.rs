@@ -25,6 +25,7 @@ pub(in crate::analysis) use resources::resident;
 pub(in crate::analysis::storage) mod retention;
 pub(in crate::analysis::storage) mod reclamation;
 mod outcome;
+pub(in crate::analysis) mod outputs;
 pub use outcome::AnalysisPublicationError;
 #[cfg(test)]
 mod tests;
