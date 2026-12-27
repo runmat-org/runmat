@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 mod fea_admission;
 #[path = "support/local_offline.rs"]
 mod local_offline;
+#[path = "support/terminal.rs"]
+mod terminal;
 
 const OPTION: &str = "--allow-programs";
 const SETTING: &str = "Allow running Python and external programs";
@@ -191,6 +193,37 @@ fn a_study_that_is_not_allowed_stops_before_meshing() {
         assert!(!refused.status.success(), "{}", text(&refused));
         starts_no_work(&project);
     }
+}
+
+/// The study in a terminal, whose question gets `answers`. It ends by itself within a minute.
+fn at_the_question(options: &[&str], answers: &[(&str, f64)]) -> (Project, String) {
+    let project = Project::python("    return 412.5");
+    let mut study = project.command(&["run", "loads/oven.fea"]);
+    study.args(options);
+    let _admission = fea_admission::AdmissionServer::for_command(&mut study, &project.folder());
+    let ended = terminal::run(&study, answers, 60);
+    let shown = text(&ended);
+    assert!(!ended.status.success(), "{shown}");
+    assert_eq!(shown.matches("[y/N]").count(), 1, "{shown}");
+    assert!(!shown.contains("went on past"), "{shown}");
+    (project, shown)
+}
+
+#[test]
+fn ctrl_c_at_the_question_ends_the_study() {
+    let (project, shown) = at_the_question(&[], &[(terminal::CTRL_C, 1.0)]);
+    assert!(
+        shown.contains("the run was cancelled; no result was saved"),
+        "{shown}"
+    );
+    starts_no_work(&project);
+}
+
+#[test]
+fn the_time_limit_ends_the_study_while_its_question_is_open() {
+    let (project, shown) = at_the_question(&["--time-limit", "20s"], &[]);
+    assert!(shown.contains("`--time-limit`"), "{shown}");
+    starts_no_work(&project);
 }
 
 #[test]

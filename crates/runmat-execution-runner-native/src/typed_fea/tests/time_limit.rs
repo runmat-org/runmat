@@ -79,3 +79,31 @@ fn a_run_without_a_limit_keeps_its_own_result() {
         assert_eq!(error.to_string(), "nothing stopped the phase");
     }
 }
+
+#[test]
+fn a_question_ends_at_the_limit_of_its_run() {
+    let limit = RunTimeLimit::starting_now(Some(Duration::from_millis(300)));
+    let asked = futures::executor::block_on(limit.during(|| compute(Duration::from_secs(20))));
+    assert!(matches!(asked, Err(FeaExecutionError::TimeLimit(_))));
+}
+
+#[test]
+fn a_run_repeated_after_its_question_keeps_the_limit() {
+    let limit = RunTimeLimit::starting_now(Some(Duration::from_millis(500)));
+    let run = |most| {
+        block_on(supervise(
+            options(Some(limit.clone())),
+            move |_| async move { compute(most) },
+        ))
+        .unwrap_err()
+    };
+    assert_eq!(
+        run(Duration::from_millis(20)).to_string(),
+        "nothing stopped the phase"
+    );
+    assert!(futures::executor::block_on(limit.during(|| true)).unwrap());
+    assert!(matches!(
+        run(Duration::from_secs(20)),
+        FeaExecutionError::TimeLimit(_)
+    ));
+}

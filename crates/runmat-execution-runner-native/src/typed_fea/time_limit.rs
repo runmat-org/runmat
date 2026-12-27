@@ -4,8 +4,9 @@
 //! number. The host keeps a [`RunTimeLimit`] and may change it while the run is under way.
 use super::{FeaExecutionError, LocalFeaExecution, LocalFeaExecutionOptions};
 use runmat_analysis_fea::progress::{FeaProgressEvent, FeaProgressPhase, FeaProgressStatus};
-use runmat_execution::cancellation::CancellationSource;
+use runmat_execution::cancellation::{CancellationSource, CancellationToken};
 use runmat_execution::CancellationReason;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -26,7 +27,6 @@ struct State {
     phase: FeaProgressPhase,
     phase_started: Instant,
     reached: Option<RunTimeLimitReached>,
-    finished: bool,
 }
 
 /// Why a run stopped at its time limit. `Display` states the facts; each host adds how its user
@@ -63,7 +63,6 @@ impl RunTimeLimit {
                 phase: FeaProgressPhase::GeometryLoad,
                 phase_started: started,
                 reached: None,
-                finished: false,
             }),
             changed: Condvar::new(),
         }))
@@ -86,6 +85,33 @@ impl RunTimeLimit {
         self.0.state().reached.clone()
     }
 
+    /// Does `work` that is part of the run outside its execution, such as a question to the
+    /// person. At the limit `work` is interrupted, and the run's error is returned.
+    pub async fn during<R>(&self, work: impl FnOnce() -> R) -> Result<R, FeaExecutionError> {
+        let (token, _watch) = self.watch()?;
+        let result = runmat_runtime::interrupt::with_interrupt(token, async { work() }).await;
+        match self.reached() {
+            Some(reached) => Err(FeaExecutionError::TimeLimit(Box::new(reached))),
+            None => Ok(result),
+        }
+    }
+
+    /// Watches the limit until the returned [`Watch`] is dropped; the token is cancelled at it.
+    fn watch(&self) -> Result<(CancellationToken, Watch), FeaExecutionError> {
+        let stop = CancellationSource::new();
+        let token = stop.token();
+        let watch = Watch {
+            shared: Arc::clone(&self.0),
+            finished: Arc::default(),
+        };
+        let (shared, finished) = (Arc::clone(&self.0), Arc::clone(&watch.finished));
+        std::thread::Builder::new()
+            .name("runmat-time-limit".into())
+            .spawn(move || shared.watch(&stop, &finished))
+            .map_err(|error| format!("cannot start the timer of the run's time limit: {error}"))?;
+        Ok((token, watch))
+    }
+
     fn observe(&self, event: &FeaProgressEvent) {
         let mut state = self.0.state();
         if state.phase != event.phase && event.status != FeaProgressStatus::Completed {
@@ -101,9 +127,9 @@ impl Shared {
     }
 
     /// Waits on its own thread, so that a phase which computes without yielding is stopped too.
-    fn watch(&self, stop: &CancellationSource) {
+    fn watch(&self, stop: &CancellationSource, finished: &AtomicBool) {
         let mut state = self.state();
-        while !state.finished {
+        while !finished.load(Ordering::Relaxed) {
             let Some(limit) = state.limit else {
                 state = self
                     .changed
@@ -132,12 +158,17 @@ impl Shared {
 }
 
 /// Ends the watching thread when the run ends or its future is dropped.
-struct Watch(Arc<Shared>);
+struct Watch {
+    shared: Arc<Shared>,
+    finished: Arc<AtomicBool>,
+}
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        self.0.state().finished = true;
-        self.0.changed.notify_all();
+        // Set under the lock, so that the thread can't miss it between its check and its wait.
+        let _state = self.shared.state();
+        self.finished.store(true, Ordering::Relaxed);
+        self.shared.changed.notify_all();
     }
 }
 
@@ -160,14 +191,7 @@ where
             host(event);
         }
     }));
-    let stop = CancellationSource::new();
-    let token = stop.token();
-    let shared = Arc::clone(&limit.0);
-    std::thread::Builder::new()
-        .name("runmat-time-limit".into())
-        .spawn(move || shared.watch(&stop))
-        .map_err(|error| format!("cannot start the timer of the run's time limit: {error}"))?;
-    let _watch = Watch(Arc::clone(&limit.0));
+    let (token, _watch) = limit.watch()?;
     let result = runmat_runtime::interrupt::with_interrupt(token, run(options)).await;
     match (result, limit.reached()) {
         // What a stopped run saved, or failed to save, stays the storage outcome.

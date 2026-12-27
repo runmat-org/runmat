@@ -35,7 +35,12 @@ pub(super) async fn solve(
                 file: Some(refused.used.file.display().to_string()),
                 line: refused.used.line,
             };
-            if ask_outside_code(&project, &used) {
+            let ask = || ask_outside_code(&project, &used);
+            let allowed = match &options.time_limit {
+                Some(limit) => limit.during(ask).await?,
+                None => ask(),
+            };
+            if allowed {
                 options.outside_code = StudyOutsideCode::Allowed(AllowedProject::on_disk(project));
                 result = execute_checked_fea_locally(source, options).await;
             }

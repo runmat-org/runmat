@@ -11,11 +11,13 @@ use runmat_design_tools::inspect::m_values::{
     with_outside_code_host, with_outside_code_host_in, OutsideCode, OutsideCodeHost,
     OutsideCodeKind, OutsideCodeUse,
 };
+use runmat_runtime::interrupt::is_cancelled;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /* Every text about this is here, in the app's words (outside-code.ts there). */
@@ -152,10 +154,12 @@ fn place(used: &OutsideCodeUse) -> Option<String> {
     })
 }
 
-/// The question in a terminal. Only a typed `y` or `yes` allows; Enter and an ended input don't.
+/// The question in a terminal. Only a typed `y` or `yes` allows; Enter, an ended input and Ctrl-C
+/// don't.
 fn ask(project: &Path, used: &OutsideCodeUse) -> bool {
     let name = project.file_name().unwrap_or(project.as_os_str());
-    let mut screen = std::io::stderr().lock();
+    // Not locked while it waits: what ends the command says so on this screen first.
+    let mut screen = std::io::stderr();
     let _ = writeln!(
         screen,
         "\nAllow \"{}\" to run {}?\n\
@@ -173,14 +177,37 @@ fn ask(project: &Path, used: &OutsideCodeUse) -> bool {
         let _ = write!(screen, "Allow for this command only? [y/N] ");
         let _ = screen.flush();
         let shown = Instant::now();
-        let mut answer = String::new();
-        match std::io::stdin().lock().read_line(&mut answer) {
-            Ok(0) | Err(_) => return false,
-            Ok(_) if shown.elapsed() < ANSWER_DELAY => continue,
-            Ok(_) => {}
+        let Some(answer) = typed_line(is_cancelled) else {
+            let _ = writeln!(screen);
+            return false;
+        };
+        if shown.elapsed() < ANSWER_DELAY {
+            continue;
         }
         let answer = answer.trim();
         return answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes");
+    }
+}
+
+/// The next line typed, or `None` when the input ends or the command is `cancelled` first. The
+/// thread that reads then stays behind: the command ends with it.
+fn typed_line(cancelled: impl Fn() -> bool) -> Option<String> {
+    let (typed, line) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let read = std::io::stdin().read_line(&mut text);
+        let _ = typed.send(read.is_ok_and(|bytes| bytes > 0).then_some(text));
+    });
+    loop {
+        let answer = line.recv_timeout(Duration::from_millis(50));
+        if cancelled() {
+            return None;
+        }
+        match answer {
+            Ok(text) => return text,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
     }
 }
 

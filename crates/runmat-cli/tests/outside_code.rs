@@ -5,6 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+#[path = "support/terminal.rs"]
+mod terminal;
+
 /// A cam whose twelve station radii call Python, and a file that Python makes when it runs.
 struct Cam(tempfile::TempDir);
 
@@ -62,40 +65,7 @@ impl Cam {
     }
     /// The same check in a terminal. Each answer is typed `wait` seconds after a question shows.
     fn in_terminal(&self, answers: &[(&str, f64)]) -> (bool, String) {
-        const TERMINAL: &str = r#"
-import json, os, pty, select, sys, time
-answers, argv = json.loads(sys.argv[1]), sys.argv[2:]
-pid, screen = pty.fork()
-if pid == 0:
-    os.execv(argv[0], argv)
-shown, asked, end = b"", 0, time.time() + 240
-while time.time() < end:
-    if select.select([screen], [], [], 0.2)[0]:
-        try:
-            more = os.read(screen, 65536)
-        except OSError:
-            break
-        if not more:
-            break
-        shown += more
-    if shown.count(b"[y/N]") > asked and asked < len(answers):
-        text, wait = answers[asked]
-        asked += 1
-        time.sleep(wait)
-        os.write(screen, text.encode())
-status = os.waitpid(pid, 0)[1]
-sys.stdout.buffer.write(shown)
-sys.exit(0 if status == 0 else 1)
-"#;
-        let mut command = Command::new("python3");
-        self.prepare(&mut command);
-        let output = command
-            .args(["-c", TERMINAL, &serde_json::to_string(answers).unwrap()])
-            .arg(env!("CARGO_BIN_EXE_runmat"))
-            .arg("check")
-            .arg(self.project().join("disc_cam.part"))
-            .output()
-            .unwrap();
+        let output = terminal::run(&self.command(&[]), answers, 240);
         (output.status.success(), text(&output))
     }
 }
@@ -196,6 +166,33 @@ fn an_answer_typed_before_the_question_could_be_read_does_not_count() {
     let (passed, said) = cam.in_terminal(&[("y\n", 0.0), ("n\n", 0.8)]);
     assert!(!passed, "{said}");
     assert_eq!(said.matches("[y/N]").count(), 2, "{said}");
+    assert_eq!(cam.runs(), 0);
+}
+
+#[test]
+fn ctrl_c_at_the_question_ends_the_script() {
+    if !has_python() {
+        return;
+    }
+    let cam = Cam::new();
+    let script = cam.project().join("load_cam.m");
+    std::fs::write(
+        &script,
+        format!(
+            "cam = geometry.load('{}');\ndisp('the script went on');\n",
+            cam.project().join("disc_cam.part").display()
+        ),
+    )
+    .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
+    cam.prepare(&mut command);
+    command.current_dir(cam.project()).arg("run").arg(&script);
+    let output = terminal::run(&command, &[(terminal::CTRL_C, 0.8)], 60);
+    let said = text(&output);
+    assert!(!output.status.success(), "{said}");
+    assert_eq!(said.matches("[y/N]").count(), 1, "{said}");
+    assert!(said.contains("cancelled"), "{said}");
+    assert!(!said.contains("went on"), "{said}");
     assert_eq!(cam.runs(), 0);
 }
 
