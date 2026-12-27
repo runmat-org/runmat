@@ -1,5 +1,6 @@
 mod admission;
 mod beam_and_shell_regions;
+pub use admission::load_time_diagnostics;
 mod compile;
 mod fluid_solid_faces;
 mod geometry_resolver;
@@ -47,5 +48,7 @@ pub use source_index::{
 mod closing_line_notice_tests;
 #[cfg(test)]
 mod evaluated_signal_tests;
+#[cfg(test)]
+mod load_time_tests;
 #[cfg(test)]
 mod tests;

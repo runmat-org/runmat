@@ -1956,7 +1956,9 @@ pub struct AnalysisStudyRunData {
     /// `FEA_BEAM_STRESS_UNDETERMINED` warning names an output whose beam stress the numbers of a
     /// section don't determine. With several steps a movement, border or beam warning names its
     /// step. `FEA_INPUT_NOT_USED` names the constraints and boundaries of the model that no step
-    /// of the study uses.
+    /// of the study uses. A study over time also has the notices about loads that add many time
+    /// steps (`fea.admission.load_adds_time_steps`) or that reach a peak between two steps
+    /// (`fea.admission.load_peak_missed`), once per load.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<FeaDiagnostic>,
 }

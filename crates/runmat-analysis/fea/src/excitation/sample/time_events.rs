@@ -202,49 +202,68 @@ fn visit_events(
     kind: TimeEvents,
     visitor: &mut impl FnMut(f64),
 ) {
-    macro_rules! collect {
-        ($signal:expr) => {
-            visit_signal_events(
-                $signal,
-                start_time_s,
-                end_time_s,
-                kind,
-                |value| value.canonical_value(),
-                visitor,
-            )
-        };
-    }
     for signal in &model.signals {
-        if !active_signal_ids.contains(&signal.signal_id().0.as_str()) {
-            continue;
-        }
-        match signal {
-            PhysicalSignal::Displacement(signal) => collect!(signal),
-            PhysicalSignal::Rotation(signal) => collect!(signal),
-            PhysicalSignal::Velocity(signal) => collect!(signal),
-            PhysicalSignal::Acceleration(signal) => collect!(signal),
-            PhysicalSignal::AngularVelocity(signal) => collect!(signal),
-            PhysicalSignal::AngularAcceleration(signal) => collect!(signal),
-            PhysicalSignal::Force(signal) => collect!(signal),
-            PhysicalSignal::Moment(signal) => collect!(signal),
-            PhysicalSignal::Traction(signal) => collect!(signal),
-            PhysicalSignal::Pressure(signal) => collect!(signal),
-            PhysicalSignal::BodyForceDensity(signal) => collect!(signal),
-            PhysicalSignal::Temperature(signal) => collect!(signal),
-            PhysicalSignal::TemperatureDifference(signal) => collect!(signal),
-            PhysicalSignal::HeatFlux(signal) => collect!(signal),
-            PhysicalSignal::HeatGenerationDensity(signal) => collect!(signal),
-            PhysicalSignal::HeatRate(signal) => collect!(signal),
-            PhysicalSignal::ElectricPotential(signal) => collect!(signal),
-            PhysicalSignal::ElectricCurrent(signal) => collect!(signal),
-            PhysicalSignal::ElectricCharge(signal) => collect!(signal),
-            PhysicalSignal::ElectricCurrentDensity(signal) => collect!(signal),
-            PhysicalSignal::ElectricChargeDensity(signal) => collect!(signal),
-            PhysicalSignal::MagneticVectorPotential(signal) => collect!(signal),
-            PhysicalSignal::MassFlowRate(signal) => collect!(signal),
-            PhysicalSignal::VolumeFlowRate(signal) => collect!(signal),
+        if active_signal_ids.contains(&signal.signal_id().0.as_str()) {
+            visit_physical_signal(signal, start_time_s, end_time_s, kind, visitor);
         }
     }
+}
+
+fn visit_physical_signal(
+    signal: &PhysicalSignal,
+    start_time_s: f64,
+    end_time_s: f64,
+    kind: TimeEvents,
+    visitor: &mut impl FnMut(f64),
+) {
+    with_signal!(signal, signal => visit_signal_events(
+        signal,
+        start_time_s,
+        end_time_s,
+        kind,
+        |value| value.canonical_value(),
+        visitor,
+    ))
+}
+
+/// The times after `start_time_s` and up to `end_time_s` at which one signal has a step
+/// boundary. With `written_only`, a table counts with its written jumps alone, as in
+/// [`written_time_breakpoints`].
+pub(crate) fn signal_breakpoints(
+    signal: &PhysicalSignal,
+    start_time_s: f64,
+    end_time_s: f64,
+    written_only: bool,
+) -> Vec<f64> {
+    let kind = if written_only {
+        TimeEvents::WrittenBreakpoints
+    } else {
+        TimeEvents::Breakpoints
+    };
+    ordered_events(signal, start_time_s, end_time_s, kind)
+}
+
+/// The [`signal_breakpoints`] at which the signal has two different one-sided values.
+pub(crate) fn signal_jumps(
+    signal: &PhysicalSignal,
+    start_time_s: f64,
+    end_time_s: f64,
+    written_only: bool,
+) -> Vec<f64> {
+    let mut jumps = ordered_events(signal, start_time_s, end_time_s, TimeEvents::Jumps);
+    if written_only {
+        let written = signal_breakpoints(signal, start_time_s, end_time_s, true);
+        jumps.retain(|jump| written.contains(jump));
+    }
+    jumps
+}
+
+fn ordered_events(signal: &PhysicalSignal, start: f64, end: f64, kind: TimeEvents) -> Vec<f64> {
+    let mut events = Vec::new();
+    visit_physical_signal(signal, start, end, kind, &mut |time| events.push(time));
+    events.sort_unstable_by(f64::total_cmp);
+    events.dedup();
+    events
 }
 fn storage_error(error: crate::topology::storage::TopologyStorageError) -> RealizationError {
     RealizationError::new(error.to_string())

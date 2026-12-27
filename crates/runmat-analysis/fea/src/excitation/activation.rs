@@ -74,7 +74,7 @@ pub(crate) fn active_actions<'a>(
     }))
 }
 
-fn case_is_active(activation: &ExcitationCaseActivation, step: Option<&str>) -> bool {
+pub(crate) fn case_is_active(activation: &ExcitationCaseActivation, step: Option<&str>) -> bool {
     match activation {
         ExcitationCaseActivation::Always => true,
         ExcitationCaseActivation::Steps(steps) => {

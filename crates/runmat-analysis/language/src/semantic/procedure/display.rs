@@ -52,6 +52,17 @@ impl<'a> AuthoredUnitSources<'a> {
     }
 }
 
+/// The unit the study `declaration` and its `models` write quantities of `dimension` in.
+pub(in crate::semantic) fn written_unit(
+    declarations: &BTreeMap<(LogicalSourcePath, FeaSymbolKey), CheckedFeaDeclaration>,
+    declaration: &CheckedFeaDeclaration,
+    models: &[&runmat_analysis_core::AuthoredModel],
+    dimension: PhysicalDimension,
+) -> Option<String> {
+    let sources = AuthoredUnitSources::of(declarations, declaration, models);
+    units::authored_unit(&sources, dimension)
+}
+
 /// The display of each field output of the study that has a `display` statement or a default
 /// unit other than SI, in output order.
 pub(super) fn lower_displays(

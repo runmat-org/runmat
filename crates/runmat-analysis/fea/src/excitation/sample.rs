@@ -59,11 +59,45 @@ impl ExcitationSamplePoint<'_> {
     }
 }
 
+/// Evaluates one expression for the typed signal inside a [`PhysicalSignal`].
+macro_rules! with_signal {
+    ($signal:expr, $typed:ident => $body:expr) => {
+        match $signal {
+            PhysicalSignal::Displacement($typed) => $body,
+            PhysicalSignal::Rotation($typed) => $body,
+            PhysicalSignal::Velocity($typed) => $body,
+            PhysicalSignal::Acceleration($typed) => $body,
+            PhysicalSignal::AngularVelocity($typed) => $body,
+            PhysicalSignal::AngularAcceleration($typed) => $body,
+            PhysicalSignal::Force($typed) => $body,
+            PhysicalSignal::Moment($typed) => $body,
+            PhysicalSignal::Traction($typed) => $body,
+            PhysicalSignal::Pressure($typed) => $body,
+            PhysicalSignal::BodyForceDensity($typed) => $body,
+            PhysicalSignal::Temperature($typed) => $body,
+            PhysicalSignal::TemperatureDifference($typed) => $body,
+            PhysicalSignal::HeatFlux($typed) => $body,
+            PhysicalSignal::HeatGenerationDensity($typed) => $body,
+            PhysicalSignal::HeatRate($typed) => $body,
+            PhysicalSignal::ElectricPotential($typed) => $body,
+            PhysicalSignal::ElectricCurrent($typed) => $body,
+            PhysicalSignal::ElectricCharge($typed) => $body,
+            PhysicalSignal::ElectricCurrentDensity($typed) => $body,
+            PhysicalSignal::ElectricChargeDensity($typed) => $body,
+            PhysicalSignal::MagneticVectorPotential($typed) => $body,
+            PhysicalSignal::MassFlowRate($typed) => $body,
+            PhysicalSignal::VolumeFlowRate($typed) => $body,
+        }
+    };
+}
+
 mod time_events;
+mod trace;
 pub(crate) use time_events::{
-    time_breakpoints, time_breakpoints_profiled, time_jumps, transient_start,
-    written_time_breakpoints,
+    signal_breakpoints, signal_jumps, time_breakpoints, time_breakpoints_profiled, time_jumps,
+    transient_start, written_time_breakpoints,
 };
+pub(crate) use trace::{range, signal_traces, SignalTrace};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SampledValue {

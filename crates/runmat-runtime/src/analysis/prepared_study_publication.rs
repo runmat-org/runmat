@@ -113,6 +113,14 @@ impl PreparedStudyPublication {
         Ok(())
     }
 
+    /// Saves `notices` with the result, for a host that knows the study's source.
+    pub fn add_diagnostics(
+        &mut self,
+        notices: Vec<runmat_analysis_fea::diagnostics::FeaDiagnostic>,
+    ) {
+        self.completion.published.data.diagnostics.extend(notices);
+    }
+
     pub fn function_inputs(&self) -> impl Iterator<Item = &PublishedStudyAssessment> {
         self.completion
             .published

@@ -430,14 +430,14 @@ pub use runmat_analysis_language::{
 };
 pub use source::{
     check_fea_path, check_fea_path_in_root, check_fea_source_in_root, check_fea_sources_in_root,
-    lexically_normalized, logical_source_path, physical_source_path, prepare_fea_path_in_root,
-    prepare_fea_sources_in_root, source_digest, CheckedFeaSource, FeaBrowseOutcome, FeaBrowsePage,
-    FeaBrowseRequest, FeaCheckStatus, FeaDeclaredMaterial, FeaExecutionBinding, FeaExecutionTarget,
-    FeaModelMemberKind, FeaQueryCursor, FeaQueryDetail, FeaQueryError, FeaQueryFilter,
-    FeaRootSelectionError, FeaRootSelector, FeaSemanticProgram, FeaSourceCheckResult,
-    FeaSourceIdentity, FeaSourceIndex, FeaSourceIndexEntry, FeaSourceSnapshotBuilder,
-    FeaSourceSnapshotRequests, FeaStudyMemberKind, FeaWorkspaceCandidate, FeaWorkspaceEdit,
-    FeaWorkspaceError, FeaWorkspaceFile, FeaWorkspaceSnapshot, FilesystemFeaHost,
+    lexically_normalized, load_time_diagnostics, logical_source_path, physical_source_path,
+    prepare_fea_path_in_root, prepare_fea_sources_in_root, source_digest, CheckedFeaSource,
+    FeaBrowseOutcome, FeaBrowsePage, FeaBrowseRequest, FeaCheckStatus, FeaDeclaredMaterial,
+    FeaExecutionBinding, FeaExecutionTarget, FeaModelMemberKind, FeaQueryCursor, FeaQueryDetail,
+    FeaQueryError, FeaQueryFilter, FeaRootSelectionError, FeaRootSelector, FeaSemanticProgram,
+    FeaSourceCheckResult, FeaSourceIdentity, FeaSourceIndex, FeaSourceIndexEntry,
+    FeaSourceSnapshotBuilder, FeaSourceSnapshotRequests, FeaStudyMemberKind, FeaWorkspaceCandidate,
+    FeaWorkspaceEdit, FeaWorkspaceError, FeaWorkspaceFile, FeaWorkspaceSnapshot, FilesystemFeaHost,
     PreparedFeaSource, PreparedFeaSourceSnapshot, ProjectFeaHost, ResolvedFeaRoot,
 };
 

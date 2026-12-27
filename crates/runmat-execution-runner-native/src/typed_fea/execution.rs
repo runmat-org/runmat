@@ -25,7 +25,12 @@ pub async fn execute_prepared_fea_study_locally(
     request.site = FeaRunScope::admission_site().map_err(|e| format!("{}: {e}", e.error_code()))?;
     let scope = FeaRunScope::admit(request).map_err(|e| format!("{}: {e}", e.error_code()))?;
     let result = match scope
-        .run_checked_result_future(execute_prepared_with_source(prepared, options, None))
+        .run_checked_result_future(execute_prepared_with_source(
+            prepared,
+            options,
+            None,
+            LoadTimeNotices::Saved,
+        ))
         .await
     {
         Ok(result) => result,
@@ -50,13 +55,29 @@ pub async fn execute_prepared_fea_study_locally(
     }
 }
 
+/// Whether a case saves what the time steps make of the study's loads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LoadTimeNotices {
+    Saved,
+    /// Another case of the same study saves them.
+    SavedByAnotherCase,
+}
+
 pub(super) async fn execute_prepared_with_source(
     prepared: PreparedFeaStudy,
     options: &LocalFeaExecutionOptions,
     source: Option<&runmat_core::CheckedFeaSessionSource>,
+    load_times: LoadTimeNotices,
 ) -> Result<CompletedLocalFeaCase, FeaExecutionError> {
     validate_prepared_execution(&prepared, options)?;
     let case_id = prepared.realized.study_id.clone();
+    let notices = match load_times {
+        LoadTimeNotices::Saved => runmat_runtime::analysis::load_time_diagnostics(
+            source.map(|source| &source.checked().program),
+            &prepared.realized,
+        ),
+        LoadTimeNotices::SavedByAnotherCase => Vec::new(),
+    };
     let workers = options.workers.unwrap_or(prepared.workers).max(1);
     let root = crate::prepare_structural_study_root(prepared.root).map_err(|e| e.to_string())?;
     let completed = crate::execute_prepared_study_locally_with_observers(
@@ -76,7 +97,8 @@ pub(super) async fn execute_prepared_with_source(
         }
         crate::LocalStudyCompletion::Family(result) => *result,
     };
-    let publication = publish_completed_study(&result, "typed-local", options, source).await?;
+    let publication =
+        publish_completed_study(&result, "typed-local", options, source, notices).await?;
     Ok(CompletedLocalFeaCase {
         case_id,
         result,
@@ -96,6 +118,7 @@ pub(super) async fn publish_completed_study(
     placement: &str,
     options: &LocalFeaExecutionOptions,
     source: Option<&runmat_core::CheckedFeaSessionSource>,
+    notices: Vec<runmat_analysis_fea::diagnostics::FeaDiagnostic>,
 ) -> Result<runmat_runtime::analysis::AnalysisStudyRunData, FeaExecutionError> {
     let (progress, _heartbeat) =
         crate::local_progress::relay_observer(options.progress_observer.clone());
@@ -107,6 +130,7 @@ pub(super) async fn publish_completed_study(
             publication
                 .admit_accelerator_placement(&options.accelerator_placement)
                 .map_err(|error| error.to_string())?;
+            publication.add_diagnostics(notices);
             if publication.function_inputs().next().is_some() {
                 ResultStep::EvaluatingAndSaving.report_and_log(progress);
             } else {

@@ -12,10 +12,10 @@
 //! the warning that its published result carries.
 
 use super::beam_and_shell_regions::{outputs_without_elements, Regions};
-use runmat_analysis_core::AuthoredStudyInputBinding;
+use runmat_analysis_core::{AuthoredStudyInputBinding, RealizedStudy};
 use runmat_analysis_fea::admission::{
-    admit_accelerator_policy, admit_study, load_warnings, structural_chain_refusal,
-    unused_input_warnings, AdmissionIssue, InputKind, UnusedInput,
+    admit_accelerator_policy, admit_study, load_time_notices, load_warnings,
+    structural_chain_refusal, unused_input_warnings, AdmissionIssue, InputKind, UnusedInput,
 };
 use runmat_analysis_fea::diagnostics::{
     FeaDiagnostic as RunDiagnostic, FeaDiagnosticSeverity as RunSeverity,
@@ -61,6 +61,7 @@ pub(super) fn append_admission_diagnostics(
         };
         let inspection = inspection_of(program, &resolved);
         let (issues, warnings) = admit_resolved(&resolved, inspection, &[Vec::new()]);
+        let admitted = issues.is_empty();
         push(
             program,
             root,
@@ -68,6 +69,19 @@ pub(super) fn append_admission_diagnostics(
             &id,
             issues,
             warnings,
+            &mut diagnostics,
+        );
+        let notices = if admitted {
+            load_notices(program, &resolved, &[Vec::new()])
+        } else {
+            Vec::new()
+        };
+        push_notices(
+            program,
+            root,
+            FeaSymbolKind::Study,
+            &id,
+            notices,
             &mut diagnostics,
         );
     }
@@ -99,6 +113,7 @@ pub(super) fn append_admission_diagnostics(
             .collect::<Vec<_>>();
         let inspection = inspection_of(program, &resolved.study);
         let (issues, warnings) = admit_resolved(&resolved.study, inspection, &inputs);
+        let admitted = issues.is_empty();
         push(
             program,
             root,
@@ -106,6 +121,19 @@ pub(super) fn append_admission_diagnostics(
             &id,
             issues,
             warnings,
+            &mut diagnostics,
+        );
+        let notices = if admitted {
+            load_notices(program, &resolved.study, &inputs)
+        } else {
+            Vec::new()
+        };
+        push_notices(
+            program,
+            root,
+            FeaSymbolKind::Sweep,
+            &id,
+            notices,
             &mut diagnostics,
         );
     }
@@ -284,16 +312,74 @@ fn declaration_of(
         })
 }
 
-fn push(
+/// What the time steps of `realized` make of its loads, with values in the units `program` writes
+/// them in, or else in SI units. The check, the start of a run and the saved result all say this.
+pub fn load_time_diagnostics(
+    program: Option<&CheckedFeaProgram>,
+    realized: &RealizedStudy,
+) -> Vec<RunDiagnostic> {
+    load_time_notices(realized)
+        .into_iter()
+        .map(|notice| RunDiagnostic {
+            code: notice.code().into(),
+            severity: RunSeverity::Warning,
+            message: notice.message(|dimension| {
+                program.and_then(|program| program.study_unit(realized, dimension))
+            }),
+        })
+        .collect()
+}
+
+/// The [`load_time_diagnostics`] of a study with each of `input_sets`, each text once.
+fn load_notices(
+    program: &CheckedFeaProgram,
+    resolved: &ResolvedAnalysisStudy,
+    input_sets: &[Vec<AuthoredStudyInputBinding>],
+) -> Vec<RunDiagnostic> {
+    let mut notices = Vec::<RunDiagnostic>::new();
+    for inputs in input_sets {
+        let Ok(realized) =
+            resolved
+                .study
+                .realize_with_models(&resolved.models, &resolved.geometry, inputs)
+        else {
+            continue;
+        };
+        for notice in load_time_diagnostics(Some(program), &realized) {
+            if !notices.contains(&notice) {
+                notices.push(notice);
+            }
+        }
+    }
+    notices
+}
+
+fn push_notices(
     program: &CheckedFeaProgram,
     root: &LogicalSourcePath,
     kind: FeaSymbolKind,
     id: &str,
-    issues: Vec<AdmissionIssue>,
-    warnings: Vec<AdmissionWarning>,
+    notices: Vec<RunDiagnostic>,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) {
-    let location = program
+    diagnostics.extend(notices.into_iter().map(|notice| FeaDiagnostic {
+        severity: FeaDiagnosticSeverity::Warning,
+        ..FeaDiagnostic::error(
+            notice.code,
+            notice.message,
+            FeaDiagnosticPhase::Lowering,
+            declaration_location(program, root, kind, id),
+        )
+    }));
+}
+
+fn declaration_location(
+    program: &CheckedFeaProgram,
+    root: &LogicalSourcePath,
+    kind: FeaSymbolKind,
+    id: &str,
+) -> Option<FeaDiagnosticLocation> {
+    program
         .declarations
         .get(&(
             root.clone(),
@@ -305,7 +391,19 @@ fn push(
         .map(|declaration| FeaDiagnosticLocation {
             path: root.clone(),
             span: declaration.span,
-        });
+        })
+}
+
+fn push(
+    program: &CheckedFeaProgram,
+    root: &LogicalSourcePath,
+    kind: FeaSymbolKind,
+    id: &str,
+    issues: Vec<AdmissionIssue>,
+    warnings: Vec<AdmissionWarning>,
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) {
+    let location = declaration_location(program, root, kind, id);
     let noun = match kind {
         FeaSymbolKind::Sweep => "sweep",
         _ => "study",

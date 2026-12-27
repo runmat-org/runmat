@@ -17,7 +17,7 @@ mod target;
 mod time_grid;
 mod waveform;
 
-pub(crate) use activation::{active_actions, ActiveAction};
+pub(crate) use activation::{active_actions, case_is_active, ActiveAction};
 
 pub(crate) use coupling::realize_coupling_contexts;
 pub use evidence::{
@@ -35,12 +35,12 @@ pub(crate) use projection::{ScalarProjectionAccumulator, SpatialProjectionAccumu
 pub(crate) use realize::realize_step_excitations;
 pub(crate) use realize::RealizationError;
 pub(crate) use sample::{
-    expect_scalar, expect_vector3, expect_vector3_or_direction, initial_signal_sample_point,
+    expect_scalar, expect_vector3, expect_vector3_or_direction, initial_signal_sample_point, range,
     sample_prescribed_current, sample_prescribed_heat_flux, sample_prescribed_potential,
     sample_prescribed_pressure, sample_prescribed_temperature,
     sample_prescribed_temperature_difference, sample_prescribed_velocity, sample_signal,
-    time_breakpoints, time_breakpoints_profiled, time_jumps, transient_start,
-    written_time_breakpoints, ExcitationSamplePoint,
+    signal_breakpoints, signal_jumps, signal_traces, time_breakpoints, time_breakpoints_profiled,
+    time_jumps, transient_start, written_time_breakpoints, ExcitationSamplePoint, SignalTrace,
 };
 pub(crate) use time_grid::{
     same_time, ProcedureTimeGrid, ProcedureTimeSchedule, TimeScheduleError,

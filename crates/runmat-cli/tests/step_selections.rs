@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
+#[path = "support/load_times.rs"]
+mod load_times;
 #[path = "support/table_changes.rs"]
 mod table_changes;
 
@@ -93,6 +95,17 @@ fn command(verb: &str, source: &str) -> (bool, String, String) {
 
 /// Runs `args` where `source` is `study.fea` and `script` is `read.m`.
 fn in_project(source: &str, script: &str, args: &[&str]) -> (bool, String, String) {
+    let (temp, project) = project(source, script);
+    let output = runmat(&temp, &project, args);
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// A project folder in which `source` is `study.fea` and `script` is `read.m`.
+fn project(source: &str, script: &str) -> (TempDir, PathBuf) {
     let temp = TempDir::new().unwrap();
     let project = temp.path().join("project");
     fs::create_dir_all(project.join("geometry")).unwrap();
@@ -117,12 +130,7 @@ fn in_project(source: &str, script: &str, args: &[&str]) -> (bool, String, Strin
     fs::write(project.join(materials), conducting).unwrap();
     fs::write(project.join("study.fea"), source).unwrap();
     fs::write(project.join("read.m"), script).unwrap();
-    let output = runmat(&temp, &project, args);
-    (
-        output.status.success(),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
+    (temp, project)
 }
 
 /// Solves `source` and reads the displacement of every node at each of `times`, as x, y and z.

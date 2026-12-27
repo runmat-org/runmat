@@ -1,4 +1,5 @@
 use anyhow::Result;
+use runmat_analysis_language::{FeaDiagnostic, FeaSymbolKey, FeaSymbolKind};
 use runmat_config::runtime::RunMatRuntimeConfig;
 use runmat_runtime::analysis::{FeaRootSelector, FeaSourceCheckResult, ResolvedFeaRoot};
 use std::path::PathBuf;
@@ -39,6 +40,16 @@ pub(crate) async fn run(
     let checked = super::source::check_source(&file, cli, config).await?;
     require_valid(&checked, &file, json)?;
     let selected = resolve_root(&checked, &root)?;
+    let notices = load_time_notices(&checked, &selected);
+    if !notices.is_empty() {
+        let sources = crate::commands::check::FeaDiagnosticSources::new(
+            &file,
+            &checked.root_module,
+            &checked.source_root,
+        );
+        let styles = presentation::stderr();
+        crate::commands::check::print_fea_diagnostics(&notices, &sources, &styles, true);
+    }
     let options = super::run::RunOptions {
         execution,
         time_limit,
@@ -175,6 +186,47 @@ pub async fn reassess(
         println!("Reassessment evidence: {}", result.evidence_artifact_path);
     }
     Ok(())
+}
+
+/// Whether `code` is a notice about loads and time steps, which `runmat run` gives before it
+/// starts.
+pub(super) fn is_load_time_notice(code: &str) -> bool {
+    use runmat_analysis_fea::admission::{LOAD_ADDS_TIME_STEPS_CODE, LOAD_PEAK_MISSED_CODE};
+    [LOAD_ADDS_TIME_STEPS_CODE, LOAD_PEAK_MISSED_CODE].contains(&code)
+}
+
+/// What the check says about the loads and time steps of `root`.
+fn load_time_notices(
+    source: &super::source::NativeCheckedFeaSource,
+    root: &ResolvedFeaRoot,
+) -> Vec<FeaDiagnostic> {
+    let (kind, name) = match root {
+        ResolvedFeaRoot::Study(study) => (FeaSymbolKind::Study, &study.study.study_id),
+        ResolvedFeaRoot::Sweep(sweep) => (FeaSymbolKind::Sweep, &sweep.sweep.sweep_id),
+    };
+    let key = FeaSymbolKey {
+        kind,
+        name: name.clone(),
+    };
+    let Some(declaration) = source
+        .program
+        .declarations
+        .get(&(source.root_module.clone(), key))
+    else {
+        return Vec::new();
+    };
+    source
+        .check_result()
+        .diagnostics
+        .into_iter()
+        .filter(|diagnostic| {
+            is_load_time_notice(&diagnostic.code)
+                && diagnostic
+                    .location
+                    .as_ref()
+                    .is_some_and(|location| location.span == declaration.span)
+        })
+        .collect()
 }
 
 fn require_valid(

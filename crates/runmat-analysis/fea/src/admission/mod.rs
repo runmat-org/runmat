@@ -18,6 +18,7 @@ mod structural;
 mod structural_chain;
 mod study;
 mod thermal_advice;
+mod load_times;
 mod thermal_stress;
 
 use std::fmt;
@@ -44,6 +45,9 @@ pub use fluid_solid::{
 };
 pub use identity::AnalysisRunIdentity;
 pub use impact::{admit_structural_impact, IMPACT_MODEL_CODE};
+pub use load_times::{
+    load_time_notices, LoadTimeNotice, LOAD_ADDS_TIME_STEPS_CODE, LOAD_PEAK_MISSED_CODE,
+};
 pub use magnetic::admit_canonical_magnetostatic;
 pub(crate) use magnetic::realization as canonical_magnetic_realization;
 pub use maxwell::{admit_canonical_maxwell, canonical_maxwell_realization};

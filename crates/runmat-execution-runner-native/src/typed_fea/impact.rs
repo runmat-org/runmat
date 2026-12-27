@@ -154,9 +154,14 @@ pub(super) async fn execute_case(
         meshing_evidence: geometry.meshing.evidence,
         options: AnalysisImpactRunOptions::default(),
     }));
-    let publication =
-        super::execution::publish_completed_study(&result, "typed-local", options, Some(source))
-            .await?;
+    let publication = super::execution::publish_completed_study(
+        &result,
+        "typed-local",
+        options,
+        Some(source),
+        Vec::new(),
+    )
+    .await?;
     Ok(CompletedLocalFeaCase {
         case_id,
         result,

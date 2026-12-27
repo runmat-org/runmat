@@ -26,8 +26,8 @@ pub use duration::execute_checked_fea_locally_with_timing;
 mod cancel;
 pub use time_limit::{RunTimeLimit, RunTimeLimitReached};
 mod planning;
-use execution::execute_prepared_with_source;
 pub use execution::{execute_prepared_fea_study_locally, prepare_study_publication};
+use execution::{execute_prepared_with_source, LoadTimeNotices};
 pub(crate) use family_execution::local_result as local_family_result;
 pub use family_execution::{
     imported_family_result, CompletedAuthoredAcousticResponseStudy, CompletedAuthoredAcousticStudy,
@@ -685,7 +685,13 @@ async fn execute_study_cases(
                 },
             )
             .await?;
-            execute_prepared_with_source(prepared, options, Some(source)).await
+            execute_prepared_with_source(
+                prepared,
+                options,
+                Some(source),
+                LoadTimeNotices::SavedByAnotherCase,
+            )
+            .await
         })
         .await?;
         conduction.case_id = conduction_id;
@@ -730,7 +736,7 @@ async fn execute_study_cases(
             }),
         )
         .await?;
-        execute_prepared_with_source(prepared, options, Some(source)).await
+        execute_prepared_with_source(prepared, options, Some(source), LoadTimeNotices::Saved).await
     })
     .await?;
     thermal.case_id = label(&chain.thermal);
@@ -753,5 +759,5 @@ async fn execute_case(
     }
     let authority = format!("typed-fea-local:{}", uuid::Uuid::new_v4());
     let prepared = prepare_checked_fea_study(source, study, &inputs, &authority, options).await?;
-    execute_prepared_with_source(prepared, options, Some(source)).await
+    execute_prepared_with_source(prepared, options, Some(source), LoadTimeNotices::Saved).await
 }

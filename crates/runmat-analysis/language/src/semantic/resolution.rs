@@ -45,6 +45,23 @@ impl CheckedFeaProgram {
         self.resolve_study_from(key, study, None)
     }
 
+    /// The unit in which `study`, realized from this program, writes quantities of `dimension`.
+    pub fn study_unit(
+        &self,
+        study: &runmat_analysis_core::RealizedStudy,
+        dimension: runmat_types::PhysicalDimension,
+    ) -> Option<String> {
+        let (key, _) = find_study(self, &study.module_path, &study.study_id).ok()?;
+        super::procedure::display::written_unit(
+            &self.declarations,
+            self.declarations.get(key)?,
+            &std::iter::once(&study.model)
+                .chain(&study.included_models)
+                .collect::<Vec<_>>(),
+            dimension,
+        )
+    }
+
     pub fn resolve_sweep(
         &self,
         module_path: &str,

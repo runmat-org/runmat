@@ -1,6 +1,6 @@
 mod accuracy;
 mod assessment;
-mod display;
+pub(super) mod display;
 mod header;
 mod impact;
 mod initial_conditions;

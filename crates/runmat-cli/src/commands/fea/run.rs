@@ -116,7 +116,8 @@ async fn execute_study(
             )
             .await?;
             match completed {
-                runmat_execution_runner_native::LocalFeaExecution::Study(completed) => {
+                runmat_execution_runner_native::LocalFeaExecution::Study(mut completed) => {
+                    drop_announced(&mut completed.publication, json);
                     print_completed_fea_result(
                         &completed.case_id,
                         &completed.result,
@@ -146,6 +147,16 @@ async fn execute_study(
             )
             .await
         }
+    }
+}
+
+/// Leaves out of the printed text what the run has said before it started. The saved result and
+/// the JSON output have it.
+fn drop_announced(publication: &mut runmat_runtime::analysis::AnalysisStudyRunData, json: bool) {
+    if !json {
+        publication
+            .diagnostics
+            .retain(|diagnostic| !super::command::is_load_time_notice(&diagnostic.code));
     }
 }
 
@@ -218,12 +229,15 @@ fn print_local_sweep(
                 |(study_index, case)| super::remote::MaterializedFeaSweepEntry {
                     study_index,
                     terminal: match case.outcome {
-                        Ok(completed) => super::remote::MaterializedFeaSweepTerminal::Succeeded(
-                            Box::new(super::remote::MaterializedFeaStudy {
-                                result: completed.result,
-                                publication: completed.publication,
-                            }),
-                        ),
+                        Ok(mut completed) => {
+                            drop_announced(&mut completed.publication, json);
+                            super::remote::MaterializedFeaSweepTerminal::Succeeded(Box::new(
+                                super::remote::MaterializedFeaStudy {
+                                    result: completed.result,
+                                    publication: completed.publication,
+                                },
+                            ))
+                        }
                         Err(message) => {
                             super::remote::MaterializedFeaSweepTerminal::Failed(message.to_string())
                         }
