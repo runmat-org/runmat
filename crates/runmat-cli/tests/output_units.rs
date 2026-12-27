@@ -52,17 +52,20 @@ fn units(model: &str, study: &str, fields: &[&str]) -> Vec<String> {
     let mut script = String::from("results = fea.results(fea.run(\"study.fea\"));\n");
     for field in fields {
         // A statistic over time is listed under a name `fea.OutputField` does not take.
-        let listed = field.strip_suffix(".series").map_or_else(
-            || format!("fea.field(results, fea.OutputField.named(\"{field}\"))"),
-            |_| {
-                format!(
-                    "results.field_descriptors(strcmp({{results.field_descriptors.field_id}}, \"{field}\"))"
-                )
-            },
-        );
-        script.push_str(&format!(
-            "field = {listed};\nfprintf(\"unit=%s;\\n\", field.unit);\n"
-        ));
+        let read = if field.ends_with(".series") {
+            format!(
+                "for k = 1:numel(results.field_descriptors)
+    if strcmp(results.field_descriptors{{k}}.field_id, \"{field}\")
+        field = results.field_descriptors{{k}};
+    end
+end
+"
+            )
+        } else {
+            format!("field = fea.field(results, fea.OutputField.named(\"{field}\"));\n")
+        };
+        script.push_str(&read);
+        script.push_str("fprintf(\"unit=%s;\\n\", field.unit);\n");
     }
     fs::write(project.join("read.m"), script).unwrap();
     let artifacts = toml::Value::String(temp.path().join("artifacts").to_string_lossy().into());

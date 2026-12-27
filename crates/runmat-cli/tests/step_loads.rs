@@ -143,7 +143,7 @@ fn command(verb: &str, source: &str) -> (bool, Value) {
 /// The largest axial displacement of a node, as printed with 16 digits.
 fn longest_axial_displacement_m(source: &str) -> f64 {
     let script = "run = fea.run(\"study.fea\");
-field = fea.field(fea.results(run), fea.StructuralField.displacement());
+field = fea.field(fea.results(run.step(\"stress\")), fea.StructuralField.displacement());
 first = 1;
 longest = 0;
 more = true;

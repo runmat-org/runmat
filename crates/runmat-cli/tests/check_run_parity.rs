@@ -639,14 +639,14 @@ fn flow_and_heat_name_a_load_that_changes_over_time() {
     for (source, input) in [
         (
             plate_beside_coolant(OVER_TEN_SECONDS, &format!("{WARM_START}{}", power(RAMP))),
-            "Load `heater`",
+            "Load `excitation.heater`",
         ),
         (
             plate_beside_coolant(
                 OVER_TEN_SECONDS,
                 &format!("{WARM_START}{}", power(SWITCHED)),
             ),
-            "Load `heater`",
+            "Load `excitation.heater`",
         ),
         (
             plate_beside_coolant(OVER_TEN_SECONDS, &format!("{WARM_START}{wall}")),
@@ -681,7 +681,7 @@ fn flow_and_heat_take_constant_loads_and_leave_out_unused_ones() {
     load_case level { include excitation.steady_heater }";
     let one_case = OVER_TEN_SECONDS.replacen(
         "time_step = 1 s",
-        "time_step = 1 s; load_cases = [model.load_case.level]",
+        "time_step = 1 s; load_cases = [load_case.level]",
         1,
     );
     for source in [
