@@ -1,6 +1,6 @@
 use crate::*;
 
-const INPUTS: [BuiltinParamDescriptor; 2] = [
+const INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "A",
         ty: BuiltinParamType::Any,
@@ -8,14 +8,8 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         default: None,
         description: "Value or container to inspect for missing entries.",
     },
-    BuiltinParamDescriptor {
-        name: "indicator_and_options",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description:
-            "Optional replacement indicators and OutputFormat for table or timetable data.",
-    },
+    BuiltinParamDescriptor::optional("indicator", "Replacement missing indicators."),
+    BuiltinParamDescriptor::options(1, "OutputFormat for tables or timetables."),
 ];
 const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "TF",

@@ -24,14 +24,10 @@ const GCP_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Current session pool, or an empty double matrix for 'nocreate' without a pool.",
 }];
-const PARPOOL_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "options",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description:
-        "Optional local cluster object (its PreferredPoolNumWorkers sets the default size and each worker starts with its NumThreads), pool kind, positive count or inclusive range, and pinned local AttachedFiles.",
-}];
+const PARPOOL_INPUTS: [BuiltinParamDescriptor; 2] = [
+BuiltinParamDescriptor::optional("pool","Local cluster, pool kind, worker count or inclusive range. A cluster supplies PreferredPoolNumWorkers and NumThreads."),
+BuiltinParamDescriptor::optional("workers","Positive count or inclusive range after the pool kind or cluster."),
+];
 const GCP_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "option",
     ty: BuiltinParamType::StringScalar,
@@ -47,7 +43,12 @@ const PARPOOL_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     },
     BuiltinSignatureDescriptor {
         label: "pool = parpool(___, 'AttachedFiles', paths)",
-        inputs: &PARPOOL_INPUTS,
+        inputs: &[
+            PARPOOL_INPUTS[0],
+            PARPOOL_INPUTS[1],
+            BuiltinParamDescriptor::option_name("AttachedFiles", "Attach local files to the pool."),
+            BuiltinParamDescriptor::option_value("paths"),
+        ],
         outputs: &POOL_OUTPUT,
     },
 ];

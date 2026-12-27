@@ -125,6 +125,7 @@ fn compute_builtin_catalog_fingerprint() -> [u8; 32] {
                         BuiltinOutputMode::ExactResults => b"exact-results",
                         BuiltinOutputMode::DimensionSelectors => b"dimension-selectors",
                         BuiltinOutputMode::NamedOutputs => b"named-outputs",
+                        BuiltinOutputMode::RegexSelectors => b"regex-selectors",
                         BuiltinOutputMode::UpToTrailingInputs => b"up-to-trailing-inputs",
                         BuiltinOutputMode::UpToInputsOrReplicate => b"up-to-inputs-or-replicate",
                         BuiltinOutputMode::MatchInputsOrReplicate => b"match-inputs-or-replicate",
@@ -175,12 +176,16 @@ fn encode_parameters(hash: &mut Sha256, parameters: &[crate::BuiltinParamDescrip
                 BuiltinParamType::StyleSpec => b"style-spec",
                 BuiltinParamType::PropertyName => b"property-name",
                 BuiltinParamType::KeyValuePairs => b"key-value-pairs",
+                BuiltinParamType::BoundedNameValuePairs(_) => b"bounded-name-value-pairs",
                 BuiltinParamType::NonEmptyNameValuePairs => b"nonempty-name-value-pairs",
                 BuiltinParamType::NameValuePairs => b"name-value-pairs",
                 BuiltinParamType::PropertyValue => b"property-value",
                 BuiltinParamType::Callable => b"callable",
             },
         );
+        if let BuiltinParamType::BoundedNameValuePairs(limit) = parameter.ty {
+            field(hash, &[limit]);
+        }
         field(
             hash,
             match parameter.arity {

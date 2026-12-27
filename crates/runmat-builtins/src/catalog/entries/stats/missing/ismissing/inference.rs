@@ -73,7 +73,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
-    if !(1..=4).contains(&request.arguments.len()) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         result.diagnostics.push(InferenceDiagnostic::error(
             "RM.MISSING.INVALID_ARGUMENT",
             "ismissing requires one to four inputs",

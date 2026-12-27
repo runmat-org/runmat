@@ -20,7 +20,7 @@ pub(super) fn parse(
     rhs: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<PcgRequest> {
-    if rest.len() > 5 {
+    if !runmat_builtins::PCG_DESCRIPTOR.accepts_input_count(2 + rest.len()) {
         return Err(invalid("pcg accepts at most seven inputs"));
     }
     let (rows, cols, dtype) = if is_callable(&coefficient) {

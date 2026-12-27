@@ -21,7 +21,7 @@ pub(super) fn infer_parpool(request: &CallRequest, entry: &BuiltinCatalogEntry) 
             .get(count - 2)
             .and_then(literal_text)
             .is_some_and(|name| name != "AttachedFiles");
-    let diagnostics = if count > 4 || bad_option {
+    let diagnostics = if !entry.descriptor.accepts_input_count(count) || bad_option {
         vec![argument_error(
             "RM-CATALOG-PARPOOL-ARITY",
             "parpool accepts a pool kind, worker count, and one AttachedFiles option",

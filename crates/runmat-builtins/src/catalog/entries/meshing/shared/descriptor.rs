@@ -72,7 +72,7 @@ const SAVE_INPUTS: [BuiltinParamDescriptor; 4] = [
     },
     BuiltinParamDescriptor {
         name: "Name, Value",
-        ty: BuiltinParamType::NameValuePairs,
+        ty: BuiltinParamType::BoundedNameValuePairs(1),
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Optional Force (logical, default false) to replace existing destinations.",

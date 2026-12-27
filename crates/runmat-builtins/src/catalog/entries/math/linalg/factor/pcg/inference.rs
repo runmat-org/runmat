@@ -10,7 +10,10 @@ use runmat_types::{
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !(2..=7).contains(&request.arguments.len()) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM.PCG.INVALID_INPUT",
             "pcg requires A and b, followed by at most five optional arguments",

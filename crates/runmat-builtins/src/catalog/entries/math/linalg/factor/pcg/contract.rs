@@ -1,6 +1,6 @@
 use crate::*;
 
-const INPUTS: [BuiltinParamDescriptor; 3] = [
+const INPUTS: [BuiltinParamDescriptor; 7] = [
     BuiltinParamDescriptor {
         name: "A",
         ty: BuiltinParamType::Any,
@@ -15,13 +15,11 @@ const INPUTS: [BuiltinParamDescriptor; 3] = [
         default: None,
         description: "Column right-hand side matching the class and order of A.",
     },
-    BuiltinParamDescriptor {
-        name: "args",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Optional tol, maxit, M1, M2, and x0 positions. Preconditioners are selected callable inverse actions or reusable native-class dense/CSC matrix solves; general CSC factors require unrestricted host allocation.",
-    },
+    BuiltinParamDescriptor::optional("tol", "Relative residual tolerance."),
+BuiltinParamDescriptor::optional("maxit", "Maximum iteration count."),
+BuiltinParamDescriptor::optional("M1", "First preconditioner."),
+BuiltinParamDescriptor::optional("M2", "Second preconditioner."),
+BuiltinParamDescriptor::optional("x0", "Initial solution estimate."),
 ];
 
 const OUTPUTS: [BuiltinParamDescriptor; 5] = [

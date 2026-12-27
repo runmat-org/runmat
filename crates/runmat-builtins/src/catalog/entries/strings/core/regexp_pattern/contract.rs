@@ -8,7 +8,7 @@ const EXPRESSION: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "NameValue",
-    ty: BuiltinParamType::NameValuePairs,
+    ty: BuiltinParamType::BoundedNameValuePairs(4),
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "DotExceptNewline, FreeSpacing, IgnoreCase, and Anchors options.",

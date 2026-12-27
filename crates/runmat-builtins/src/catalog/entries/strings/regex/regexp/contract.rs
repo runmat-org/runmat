@@ -101,7 +101,7 @@ const REGEXP_INPUTS_OPTIONS: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-const REGEXP_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+const REGEXP_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "out = regexp(subject, pattern)",
         inputs: &REGEXP_INPUTS_CORE,
@@ -116,6 +116,16 @@ const REGEXP_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
         label: "[start,end_idx,token_extents,match,tokens,names,split] = regexp(subject, pattern, options...)",
         inputs: &REGEXP_INPUTS_OPTIONS,
         outputs: &REGEXP_OUTPUT_MULTI,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[out1,...,outN] = regexp(subject, pattern, outkey1,...,outkeyN)",
+        inputs: &REGEXP_INPUTS_OPTIONS,
+        outputs: &[BuiltinParamDescriptor {
+            name:"selected",
+            arity:BuiltinParamArity::Variadic,
+            description:"One result for each output key, in the specified order.",
+            ..REGEXP_OUTPUT_ANY[0]
+        }],
     },
 ];
 
@@ -148,7 +158,7 @@ const REGEXP_ERRORS: [BuiltinErrorDescriptor; 3] = [
 
 pub const REGEXP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &REGEXP_SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::RegexSelectors,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &REGEXP_ERRORS,
 };

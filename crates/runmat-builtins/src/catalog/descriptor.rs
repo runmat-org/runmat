@@ -12,6 +12,9 @@ pub enum BuiltinOutputMode {
     UpToInputsOrReplicate,
     /// One optional result per argument after the first control input.
     UpToTrailingInputs,
+    /// Return the default result list or one result per explicit selector
+    /// after the subject and pattern.
+    RegexSelectors,
     /// Statement and value forms differ by an explicit output-name argument.
     NamedOutputs,
     /// Each signature declares the exact number of results. A single
@@ -54,6 +57,8 @@ pub enum BuiltinParamType {
     NameValuePairs,
     /// One or more complete (name, value) pairs.
     NonEmptyNameValuePairs,
+    /// Complete option pairs with a fixed upper bound on the number of names.
+    BoundedNameValuePairs(u8),
     /// Complete key/value pairs with no text restriction on keys.
     KeyValuePairs,
     Callable,
@@ -113,6 +118,25 @@ impl DeclaredArity {
 }
 
 impl BuiltinParamDescriptor {
+    pub(crate) const fn optional(name: &'static str, description: &'static str) -> Self {
+        Self {
+            name,
+            description,
+            arity: BuiltinParamArity::Optional,
+            ..Self::option_value(name)
+        }
+    }
+
+    pub(crate) const fn options(limit: u8, description: &'static str) -> Self {
+        Self {
+            name: "options",
+            description,
+            arity: BuiltinParamArity::Variadic,
+            ty: BuiltinParamType::BoundedNameValuePairs(limit),
+            default: None,
+        }
+    }
+
     pub(crate) const fn option_name(name: &'static str, description: &'static str) -> Self {
         Self {
             name,
@@ -136,6 +160,7 @@ impl BuiltinParamDescriptor {
     /// Indices of option names within an already selected argument tail.
     pub fn pair_offsets(&self, count: usize) -> Option<std::iter::StepBy<std::ops::Range<usize>>> {
         ((self.ty == BuiltinParamType::NameValuePairs
+            || matches!(self.ty,BuiltinParamType::BoundedNameValuePairs(limit) if count<=usize::from(limit)*2)
             || (self.ty == BuiltinParamType::NonEmptyNameValuePairs && count >= 2))
             && self.arity == BuiltinParamArity::Variadic
             && count.is_multiple_of(2))
@@ -160,6 +185,12 @@ impl BuiltinSignatureDescriptor {
             return false;
         }
         let tail = self.inputs.last().map(|p| p.ty);
+        if let Some(BuiltinParamType::BoundedNameValuePairs(limit)) = tail {
+            let optional = (self.inputs.len() - required).saturating_sub(1);
+            let extra = count - required;
+            return extra <= optional + 2 * usize::from(limit)
+                && (optional > 0 || extra.is_multiple_of(2));
+        }
         if tail == Some(BuiltinParamType::NonEmptyNameValuePairs) && count - required < 2 {
             return false;
         }
@@ -183,6 +214,11 @@ impl BuiltinDescriptor {
     /// Check counts before value dispatch. A matching form can still require
     /// specific argument types, literal options or dimensions.
     pub fn accepts_counts(&self, inputs: usize, outputs: usize) -> bool {
+        if self.output_mode == BuiltinOutputMode::RegexSelectors {
+            return self
+                .output_limit(Some(inputs))
+                .is_some_and(|limit| outputs <= limit);
+        }
         match self.output_mode {
             BuiltinOutputMode::DimensionSelectors
                 if inputs > 2 && outputs > 1 && outputs != inputs - 1 =>
@@ -280,9 +316,15 @@ impl BuiltinDescriptor {
                 .iter()
                 .any(|v| v.arity == BuiltinParamArity::Variadic)
             {
+                if self.output_mode == BuiltinOutputMode::RegexSelectors {
+                    continue;
+                }
                 return None;
             }
             maximum = Some(form.outputs.len().max(maximum.unwrap_or(0)));
+        }
+        if self.output_mode == BuiltinOutputMode::RegexSelectors {
+            return Some(maximum?.max(inputs?.saturating_sub(2)));
         }
         maximum
     }

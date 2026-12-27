@@ -1,6 +1,6 @@
 use crate::*;
 
-const INPUTS: [BuiltinParamDescriptor; 3] = [
+const INPUTS: [BuiltinParamDescriptor; 8] = [
     BuiltinParamDescriptor {
         name: "A",
         ty: BuiltinParamType::Any,
@@ -16,13 +16,12 @@ const INPUTS: [BuiltinParamDescriptor; 3] = [
         default: None,
         description: "Native single/double real or complex column vector matching A.",
     },
-    BuiltinParamDescriptor {
-        name: "args",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Optional restart, tol, maxit, M1, M2, and x0 positions.",
-    },
+    BuiltinParamDescriptor::optional("restart", "Iterations per restart."),
+    BuiltinParamDescriptor::optional("tol", "Relative residual tolerance."),
+    BuiltinParamDescriptor::optional("maxit", "Maximum iteration count."),
+    BuiltinParamDescriptor::optional("M1", "First preconditioner."),
+    BuiltinParamDescriptor::optional("M2", "Second preconditioner."),
+    BuiltinParamDescriptor::optional("x0", "Initial solution estimate."),
 ];
 
 const OUTPUTS: [BuiltinParamDescriptor; 5] = [

@@ -346,7 +346,7 @@ pub(super) const REPORT_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     descriptor: &BuiltinDescriptor {
         signatures:&[BuiltinSignatureDescriptor {
             label:"report = getReport(exception, ...)",
-            inputs:&[EXCEPTION,BuiltinParamDescriptor {name:"options",description:"Report style and optional Hyperlinks setting.",..REPLACEMENTS}],
+            inputs:&[EXCEPTION,BuiltinParamDescriptor::optional("style","Report style."),BuiltinParamDescriptor::options(1,"Hyperlinks setting.")],
             outputs:&[BuiltinParamDescriptor {name:"report",ty:BuiltinParamType::Any,description:"Character row containing the report.",..MESSAGE}],
         }],
         errors:&[],

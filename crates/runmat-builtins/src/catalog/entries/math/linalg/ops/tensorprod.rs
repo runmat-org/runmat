@@ -58,13 +58,9 @@ const TENSORPROD_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 description: "Right tensor.",
                 ..A
             },
-            BuiltinParamDescriptor {
-                name: "dimensions",
-                ty: BuiltinParamType::Any,
-                arity: BuiltinParamArity::Variadic,
-                description: "Shared axes, two lists of paired axes or all. NumDimensionsA retains trailing singleton axes.",
-                ..A
-            },
+            BuiltinParamDescriptor::optional("dimA", "Shared axes, left axes or all."),
+            BuiltinParamDescriptor::optional("dimB", "Paired right axes."),
+            BuiltinParamDescriptor::options(1, "NumDimensionsA retains trailing singleton axes."),
         ],
         outputs: &[BuiltinParamDescriptor {
             name: "C",
@@ -151,7 +147,7 @@ fn infer(
         {
             output.shape = ShapeFact::Scalar
         }
-        3..=6 => {}
+        n if entry.descriptor.accepts_input_count(n) => {}
         _ => errors.push(argument_error(
             "RM.TENSORPROD.INVALID_INPUT",
             "Expected two tensors and optional contraction dimensions",

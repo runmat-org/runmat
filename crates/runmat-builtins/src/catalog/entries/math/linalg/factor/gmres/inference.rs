@@ -19,7 +19,10 @@ fn dimensions(value: &ValueFact) -> Option<(Option<usize>, Option<usize>)> {
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !(2..=8).contains(&request.arguments.len()) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM.GMRES.INVALID_INPUT",
             "gmres requires A and b and accepts at most six optional arguments",

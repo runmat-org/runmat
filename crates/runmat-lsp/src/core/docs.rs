@@ -145,7 +145,9 @@ fn format_param_for_completion(param: &runmat_builtins::BuiltinParamDescriptor) 
         BuiltinParamType::StyleSpec => "style",
         BuiltinParamType::PropertyName => "property",
         BuiltinParamType::KeyValuePairs => "key, value, ...",
-        BuiltinParamType::NonEmptyNameValuePairs => "name, value [, name, value, ...]",
+        BuiltinParamType::BoundedNameValuePairs(_) | BuiltinParamType::NonEmptyNameValuePairs => {
+            "name, value [, name, value, ...]"
+        }
         BuiltinParamType::NameValuePairs => "name, value, ...",
         BuiltinParamType::PropertyValue => "value",
         BuiltinParamType::Callable => "function",

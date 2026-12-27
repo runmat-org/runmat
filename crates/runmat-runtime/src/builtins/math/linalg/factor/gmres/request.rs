@@ -25,7 +25,7 @@ pub(super) fn parse(
     rhs: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<GmresRequest> {
-    if rest.len() > 6 {
+    if !runmat_builtins::GMRES_DESCRIPTOR.accepts_input_count(2 + rest.len()) {
         return Err(invalid("gmres accepts at most eight inputs"));
     }
     let (n, cols, dtype) = if is_callable(&coefficient) {

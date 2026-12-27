@@ -2,7 +2,7 @@ use crate::*;
 use runmat_types::{CallInference, CallRequest, ShapeFact, ValueKindFact};
 
 use super::super::shared::{
-    arity, descriptor, double_fact, graph_operand, node_list_fact, node_selector, param, signature,
+    descriptor, double_fact, graph_operand, node_list_fact, node_selector, param, signature,
 };
 
 const GRAPH: BuiltinParamDescriptor = param("G", BuiltinParamType::Any, "Graph or digraph object.");
@@ -25,7 +25,7 @@ const OPTIONS: &[BuiltinParamDescriptor] = &[
         arity: BuiltinParamArity::Variadic,
         ..param(
             "options",
-            BuiltinParamType::Any,
+            BuiltinParamType::BoundedNameValuePairs(2),
             "Method or Direction name-value pairs.",
         )
     },
@@ -65,7 +65,16 @@ pub const NEAREST_DESCRIPTOR: BuiltinDescriptor = descriptor(
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    arity(request, &mut diagnostics, 3, 7);
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(crate::catalog::inference::argument_error(
+            "RM-CATALOG-GRAPH-ARITY",
+            "nearest expects a graph, source, radius and up to two name-value pairs",
+            request.arguments.len().saturating_sub(1),
+        ));
+    }
     graph_operand(request, &mut diagnostics, false);
     node_selector(request, &mut diagnostics, 1);
     let column = ShapeFact::from(vec![None, Some(1)]);

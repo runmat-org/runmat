@@ -1079,6 +1079,48 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         CallRequest, DynamicReason, InferenceSeverity, LiteralContext, OutputSelection,
         RequestedOutputCount, ValueFact,
     };
+    // Short variadic declarations can hide finite runtime limits. Exercise
+    // longer tails as well as the boundaries of every declared signature.
+    for entry in crate::builtin_catalog_entries() {
+        let forms = entry.descriptor.signatures;
+        let inputs = forms
+            .iter()
+            .map(|f| f.inputs.len() + 2)
+            .max()
+            .unwrap_or(0)
+            .max(16);
+        let outputs = forms
+            .iter()
+            .map(|f| f.outputs.len() + 1)
+            .max()
+            .unwrap_or(0)
+            .max(8);
+        for n in 0..=inputs {
+            let mut request = CallRequest {
+                arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); n],
+                literals: LiteralContext::default(),
+                outputs: OutputSelection::default(),
+            };
+            for m in 0..=outputs {
+                request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(m));
+                let result = infer_catalog_call(entry, &request);
+                let accepted = !result
+                    .diagnostics
+                    .iter()
+                    .any(|d| matches!(d.severity, InferenceSeverity::Error));
+                assert_eq!(
+                    accepted,
+                    entry.descriptor.accepts_counts(n, m),
+                    "{}({n}) -> {m}",
+                    entry.identity.name
+                );
+                if accepted {
+                    assert_eq!(result.outputs.len(), m, "{}({n})", entry.identity.name);
+                }
+            }
+        }
+    }
+
     for name in [
         "datenum",
         "calendarDuration",
