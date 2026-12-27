@@ -13,12 +13,13 @@ use crate::{
     planning::resource::ThermalObservationResourceFacts,
     results::{
         field::{
-            canonical_field_partition_descriptors, select_canonical_field_partitions,
-            RecoveredField, RecoveredFieldArtifactEntry, RecoveredFieldCatalog,
-            RecoveredFieldSample,
+            canonical_field_partition_descriptors, canonical_field_partitions,
+            select_canonical_field_partitions, RecoveredField, RecoveredFieldArtifactEntry,
+            RecoveredFieldCatalog, RecoveredFieldPartitionSet, RecoveredFieldSample,
         },
         observation::{
-            evaluate_observations, resolve_observation_plan, ObservationExecutionPolicy,
+            evaluate_observations, evaluate_solid_observation_partition,
+            reduce_observation_partitions, resolve_observation_plan, ObservationExecutionPolicy,
             ObservationLimits, ObservationPartitionPlan, ObservationResult,
             ResolvedObservationPlan, SolidObservationSourceSelection,
         },
@@ -205,6 +206,47 @@ fn assert_stored_blocks_cover(
             select_canonical_field_partitions(&entry, &nodes).unwrap();
         }
     }
+}
+
+/// Evaluates an output as the workers of a study do, from the stored blocks of its fields. The
+/// history names these blocks as its evidence.
+fn read_stored_blocks(
+    plan: &ResolvedObservationPlan,
+    id: &ObservationId,
+    projection: &AnalysisProjection,
+    fields: &[RecoveredField],
+) -> ObservationResult {
+    let observation = plan
+        .observations
+        .iter()
+        .find(|observation| &observation.spec.observation_id == id)
+        .unwrap();
+    let partitions =
+        ObservationPartitionPlan::derive(plan, id, ObservationExecutionPolicy::serial()).unwrap();
+    let contributions = partitions
+        .partitions
+        .iter()
+        .map(|partition| {
+            let definition = observation.partition_source_definition(&partition.target);
+            let field = fields
+                .iter()
+                .find(|field| field.definition().identity() == definition)
+                .unwrap();
+            let blocks =
+                RecoveredFieldPartitionSet::new(canonical_field_partitions(field).unwrap())
+                    .unwrap();
+            evaluate_solid_observation_partition(
+                plan,
+                &partitions,
+                partition,
+                projection,
+                &blocks,
+                None,
+            )
+            .unwrap()
+        })
+        .collect();
+    reduce_observation_partitions(plan, &partitions, contributions).unwrap()
 }
 
 pub(crate) fn close(result: &ObservationResult, expected: f64, tolerance: f64) {
@@ -410,7 +452,8 @@ fn a_path_history_through_the_joint_is_published_from_both_fields() {
         step.independent_domain = IndependentDomain::TimeSeconds {
             origin: 0.0,
             start: 0.0,
-            end: 200.0,
+            // Long enough for the heat to reach the joint 0.4 m away in both materials.
+            end: 2000.0,
             interval_count: 2,
         };
         step.accuracy.resources.maximum_samples = 3;
@@ -506,6 +549,9 @@ fn a_path_history_through_the_joint_is_published_from_both_fields() {
             for (sample, fields) in &samples {
                 let result =
                     evaluate_observation_sample(&plan, id, &projection, fields, *sample).unwrap();
+                let stored = read_stored_blocks(&plan, id, &projection, fields.fields());
+                assert_eq!(stored.field, result.field);
+                let result = stored;
                 assert_eq!(
                     result.partition_evidence.second_source_field.is_some(),
                     id.0 == "path"
@@ -554,8 +600,9 @@ fn a_path_history_through_the_joint_is_published_from_both_fields() {
                 .collect::<Vec<_>>();
             assert_eq!(path, &alone);
         }
-        // Heated from below: the body beside the joint's hot side leads the other one.
-        assert!(path[2][2] - path[2][0] > 1.0);
+        // Heated from below: the body beside the joint's hot side leads the other one. A slab
+        // calculated by hand gives 8.0 K and, with the materials exchanged, 7.6 K.
+        assert!(path[2][2] - path[2][0] > 5.0);
         // What was read for each point is checked again from the mesh when the study is opened.
         let catalog =
             ObservationPublicationCatalog::new(producer, plan, source, step, entries, context)
