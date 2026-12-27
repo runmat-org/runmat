@@ -155,6 +155,19 @@ impl PlannedFamilyStudy {
     }
 }
 
+/// Lower the memory ceiling of each step to the memory of the worker that plans it. The sender
+/// does the same to its own compilation before it compares the two.
+pub(crate) fn limit_to_worker_memory(
+    steps: &mut [runmat_analysis_core::ProcedureStep],
+    worker_memory_bytes: u64,
+) {
+    for step in steps {
+        let resources = &mut step.accuracy.resources;
+        let budget = resources.resident_byte_budget().min(worker_memory_bytes);
+        resources.set_resident_byte_budget(budget);
+    }
+}
+
 /// Compile and plan one family study over its exact mesh.
 ///
 /// `apply_inputs` seals generated signals or spectra into the compiled model; it is invoked only
@@ -188,11 +201,7 @@ pub(crate) fn plan_family_study(
     // the memory it needs and the memory admitted. The worker envelope uses the same value, so
     // no planned task can ask the pool for more than it holds.
     let admit = |steps: &mut [runmat_analysis_core::ProcedureStep]| -> Result<(), String> {
-        let machine = worker_memory()?;
-        for step in steps {
-            let budget = step.accuracy.resources.resident_byte_budget().min(machine);
-            step.accuracy.resources.set_resident_byte_budget(budget);
-        }
+        limit_to_worker_memory(steps, worker_memory()?);
         Ok(())
     };
     // Families whose product builder compiles the study itself plan from an admitted copy.

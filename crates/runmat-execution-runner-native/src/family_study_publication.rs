@@ -281,7 +281,7 @@ pub fn import_family_study_result(
         .iter()
         .map(|entry| (entry.reference.clone(), entry.material.clone()))
         .collect::<BTreeMap<_, _>>();
-    let recompiled = runmat_analysis_fea::study::compile_analysis_study(
+    let mut recompiled = runmat_analysis_fea::study::compile_analysis_study(
         runmat_analysis_fea::study::AnalysisStudyCompilationInput {
             study: &expected.study,
             geometry: &publication.compiled_geometry_output.document,
@@ -314,6 +314,20 @@ pub fn import_family_study_result(
     let compiled = result
         .family_compiled_study()
         .ok_or_else(|| protocol("imported family result has no compiled study"))?;
+    // Only the worker knows its memory: it is the largest ceiling that its steps have.
+    if let Some(worker_memory_bytes) = compiled
+        .model
+        .sequence
+        .steps
+        .iter()
+        .map(|step| step.accuracy.resources.resident_byte_budget())
+        .max()
+    {
+        crate::study_family::limit_to_worker_memory(
+            &mut recompiled.model.sequence.steps,
+            worker_memory_bytes,
+        );
+    }
     // Generated inputs rewrite execution signals only; every other compiled authority must
     // equal the client's own compilation over the admitted geometry and mesh.
     let admitted = if expected.input_materializations.is_empty() {

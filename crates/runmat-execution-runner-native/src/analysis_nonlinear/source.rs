@@ -340,6 +340,10 @@ pub fn nonlinear_solid_study_completion_from_source(
             )
         })
         .map_err(string)?;
+    // The replay of a block counts its memory against the ceiling that the study ran with.
+    let ceiling = &completed.workload.model.sequence.steps[0].accuracy;
+    let maximum_resident_bytes =
+        maximum_resident_bytes.min(ceiling.resources.resident_byte_budget());
     let expected = prepare_nonlinear_solid_study_root(&completed).map_err(string)?;
     if expected.root != root {
         return Err("nonlinear imported root is noncanonical".into());

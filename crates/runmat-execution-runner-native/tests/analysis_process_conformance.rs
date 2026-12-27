@@ -75,6 +75,12 @@ mod assessment;
 #[path = "support/box_fixture.rs"]
 mod box_fixture;
 #[cfg(feature = "occt-native")]
+#[path = "support/family_studies.rs"]
+mod family_studies;
+#[cfg(feature = "occt-native")]
+#[path = "support/same_result.rs"]
+mod same_result;
+#[cfg(feature = "occt-native")]
 #[path = "support/loopback_cluster.rs"]
 mod loopback_cluster_support;
 #[cfg(feature = "occt-native")]

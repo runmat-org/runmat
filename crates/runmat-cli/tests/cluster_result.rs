@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use runmat::commands::fea::cluster_round_trip::{send, SavedStudy, SentSimulation};
 use runmat_analysis_core::{AssessmentStatus, AuthoredStudyInputBinding};
 use runmat_execution_runner_native::{
@@ -18,46 +19,43 @@ use runmat_runtime::analysis::{FeaRootSelector, ResolvedFeaRoot};
 
 #[path = "../../runmat-execution-runner-native/tests/support/box_fixture.rs"]
 mod box_fixture;
+#[path = "../../runmat-execution-runner-native/tests/support/family_studies.rs"]
+mod family_studies;
 #[path = "../../runmat-execution-runner-native/tests/support/fea_admission.rs"]
 mod fea_admission;
 #[path = "../../runmat-execution-runner-native/tests/support/loopback_cluster.rs"]
 mod loopback_cluster;
 #[path = "../../runmat-execution-runner-native/tests/support/native_host.rs"]
 mod native_host;
+#[path = "../../runmat-execution-runner-native/tests/support/same_result.rs"]
+mod same_result;
 
 const MATERIALS: &str = r#"
 material steel = {
  mass_density = 7850 kg/m^3
  elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 }
 }
-material conductor = {
- mass_density = 2 kg/m^3
- thermal = { reference_temperature = 300 K, modulus_temperature_coefficient = 0 K^-1
-  conductivity = 3 W/m/K, specific_heat = 4 J/kg/K, expansion_coefficient = 0 K^-1 }
-}
 "#;
 
-/// Where a run had its memory and which way it solved. A run on a cluster does not know them.
-const PLACEMENT_ENTRIES: [&str; 2] = ["effective_memory_ceiling_bytes", "static_solve_path"];
-
-/// Identities of a structural solve and of what it produced. They cover the resource plan of the
-/// solve, with the CPU, memory and time of its worker, so the place of the run changes them. The
-/// solved values have a digest of their own, `source_payload_digest`, and the inputs of the study
-/// have the definition digest: both are compared.
-const SOLVE_IDENTITIES: [&str; 6] = [
-    "states/N/identity",
-    "states/N/source_result",
-    "steps/N/numerical_receipt/identity",
-    "steps/N/numerical_receipt/source_result",
-    "steps/N/numerical_receipt/source_workload",
-    "steps/N/solver_result_identity",
+/// The physics that have a file of their own. The structural study is in `STUDIES`. An ordinary run
+/// takes the first two. With `--all-physics` it takes all of them, which is about ten minutes more.
+const FAMILIES: [&str; 7] = [
+    "thermal",
+    "electrical",
+    "magnetic",
+    "maxwell",
+    "acoustic",
+    "fluid",
+    "nonlinear",
 ];
 
-/// A structural study, two sweeps over it and a thermal study of the same box. The cases of each
-/// sweep have the same mesh.
+/// Memory of a worker that has less than any machine that runs this test, and of one that has more.
+const LESS_MEMORY: u64 = GIB;
+const MORE_MEMORY: u64 = 1_024 * GIB;
+
+/// A structural study and two sweeps over it. The cases of each sweep have the same mesh.
 const STUDIES: &str = r#"
 import { steel } from "./materials.module"
-import { conductor } from "./materials.module"
 
 geometry part {
  file = "./box.brep"; units = m
@@ -73,12 +71,6 @@ model bar {
  load pull { force on geometry.part.region.hot = [input.load, 0, 0] }
  load_case service { include load.pull }
 }
-model heat {
- thermal { reference_temperature = 300 K }
- assign material.conductor to geometry.part.region.body
- constraint cold { thermal.temperature { target = geometry.part.region.cold; value = 300 K } }
- constraint hot { thermal.temperature { target = geometry.part.region.hot; value = 350 K } }
-}
 study pull {
  input load : force { default = 1 kN }
  geometry = geometry.part; mesh = mesh.volume; model = model.bar(load = input.load)
@@ -92,11 +84,6 @@ sweep loads over study.pull {
 }
 sweep four_loads over study.pull {
  axis load { a = 0.5 kN; b = 0.75 kN; c = 1.25 kN; d = 1.5 kN }
-}
-study warm {
- geometry = geometry.part; mesh = mesh.volume; model = model.heat
- analysis solve { thermal steady {} }
- output temperature = analysis.solve.field.node.temperature
 }
 "#;
 
@@ -140,26 +127,53 @@ fn run() {
         .block_on(fea_admission::context().run_future(round_trips()));
 }
 
+const GIB: u64 = 1 << 30;
+
+/// The workers of a run and the memory that each of them has.
+#[derive(Clone, Copy)]
+struct Workers {
+    count: u32,
+    memory_bytes: u64,
+}
+
 async fn round_trips() {
     let directory = tempfile::tempdir().unwrap();
     let path = write_project(directory.path());
     runmat_runtime::analysis::configure_fea_runtime(Default::default()).unwrap();
-    // Every case runs, so that one report names all that fail.
+    let study = |id: &str| FeaRootSelector::Study { id: id.into() };
+    let sweep = |id: &str| FeaRootSelector::Sweep { id: id.into() };
+    let workers = |count, memory_bytes| Workers {
+        count,
+        memory_bytes,
+    };
+    let mut roots = vec![
+        (path.clone(), study("pull"), workers(1, 4 * GIB)),
+        (path.clone(), sweep("loads"), workers(1, 4 * GIB)),
+        (path.clone(), sweep("four_loads"), workers(2, 4 * GIB)),
+    ];
+    let all = std::env::args().any(|argument| argument == "--all-physics");
+    let families = if all { &FAMILIES[..] } else { &FAMILIES[..2] };
+    for family in families {
+        let path = path.with_file_name(format!("{family}.fea"));
+        roots.push((path, study("response"), workers(1, 4 * GIB)));
+    }
+    // A worker with less memory than this machine and one with more.
+    let electrical = path.with_file_name("electrical.fea");
+    for memory_bytes in [LESS_MEMORY, MORE_MEMORY] {
+        let workers = workers(1, memory_bytes);
+        roots.push((electrical.clone(), study("response"), workers));
+    }
+    // Every root runs, so that one report names all that fail.
     let mut failures = Vec::new();
-    for (selector, nodes) in [
-        (FeaRootSelector::Study { id: "pull".into() }, 1),
-        (FeaRootSelector::Study { id: "warm".into() }, 1),
-        (FeaRootSelector::Sweep { id: "loads".into() }, 1),
-        (
-            FeaRootSelector::Sweep {
-                id: "four_loads".into(),
-            },
-            2,
-        ),
-    ] {
-        match round_trip(&path, &selector, nodes).await {
-            Ok(cases) => println!("{selector:?}: {cases} result(s) equal the local run"),
-            Err(error) => failures.push(format!("{selector:?}: {error:#}")),
+    for (path, selector, workers) in roots {
+        let name = run_id(&path, &selector, workers);
+        let started = std::time::Instant::now();
+        match round_trip(&path, &selector, workers).await {
+            Ok(cases) => println!(
+                "{name}: {cases} result(s) equal the local run, {:.1} s",
+                started.elapsed().as_secs_f64()
+            ),
+            Err(error) => failures.push(format!("{name}: {error:#}")),
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
@@ -184,6 +198,22 @@ fn write_project(root: &Path) -> PathBuf {
     std::fs::write(source.join("materials.module"), MATERIALS).unwrap();
     let path = source.join("main.fea");
     std::fs::write(&path, box_fixture::box_selectors(STUDIES)).unwrap();
+    for (name, text) in family_studies::MODULES {
+        std::fs::write(source.join(name), text).unwrap();
+    }
+    for family in FAMILIES {
+        let study = match family {
+            "thermal" => family_studies::THERMAL.to_string(),
+            "electrical" => family_studies::ELECTRICAL.to_string(),
+            "magnetic" => family_studies::MAGNETIC.to_string(),
+            "maxwell" => family_studies::MAXWELL.to_string(),
+            "acoustic" => family_studies::ACOUSTIC.to_string(),
+            "fluid" => family_studies::FLUID.to_string(),
+            _ => family_studies::nonlinear_source(),
+        };
+        let study = box_fixture::box_selectors(&study);
+        std::fs::write(source.join(format!("{family}.fea")), study).unwrap();
+    }
     path
 }
 
@@ -191,15 +221,15 @@ fn write_project(root: &Path) -> PathBuf {
 async fn cluster_results(
     path: &Path,
     selector: &FeaRootSelector,
-    nodes: u32,
+    workers: Workers,
 ) -> anyhow::Result<Vec<Result<SavedStudy, String>>> {
-    let run_id = run_id(selector);
+    let run_id = run_id(path, selector, workers);
     let cli = <runmat::Cli as clap::Parser>::try_parse_from(["runmat", "main.fea"])?;
     let (sent, saved) = send(path, selector, &cli, &run_id).await?;
     assert_eq!(sent.worker_cpu_millicores, 1_000);
     let sent_revision = sent.checked_revision;
     let is_sweep = matches!(selector, FeaRootSelector::Sweep { .. });
-    let outcome = run_on_cluster(sent, &run_id, is_sweep, nodes).await;
+    let outcome = run_on_cluster(sent, &run_id, is_sweep, workers).await;
     let RemoteStudyRootOutcome::Completed { response, objects } = outcome else {
         anyhow::bail!("the run did not complete: {outcome:?}")
     };
@@ -213,20 +243,25 @@ async fn cluster_results(
     Ok(results)
 }
 
-fn run_id(selector: &FeaRootSelector) -> String {
-    match selector {
-        FeaRootSelector::Study { id } | FeaRootSelector::Sweep { id } => format!("run-{id}"),
-    }
+/// Every run has a name of its own, because it names the saved result.
+fn run_id(path: &Path, selector: &FeaRootSelector, workers: Workers) -> String {
+    let (FeaRootSelector::Study { id } | FeaRootSelector::Sweep { id }) = selector;
+    let file = path.file_stem().unwrap().to_string_lossy();
+    format!("run-{file}-{id}-{}gib", workers.memory_bytes / GIB)
 }
 
 /// Compare each result of a root with a local run. Returns the number of results read.
-async fn round_trip(path: &Path, selector: &FeaRootSelector, nodes: u32) -> anyhow::Result<usize> {
-    let results = cluster_results(path, selector, nodes)
+async fn round_trip(
+    path: &Path,
+    selector: &FeaRootSelector,
+    workers: Workers,
+) -> anyhow::Result<usize> {
+    let results = cluster_results(path, selector, workers)
         .await?
         .into_iter()
         .collect::<Result<Vec<_>, _>>()
         .map_err(anyhow::Error::msg)?;
-    let run_id = run_id(selector);
+    let run_id = run_id(path, selector, workers);
     let local = local_results(path, selector, &run_id).await?;
     anyhow::ensure!(
         results.len() == local.len(),
@@ -235,50 +270,96 @@ async fn round_trip(path: &Path, selector: &FeaRootSelector, nodes: u32) -> anyh
         local.len()
     );
     for (index, ((read, _), local)) in results.iter().zip(&local).enumerate() {
-        let mut differences = Vec::new();
-        differing_entries("", &values(read)?, &values(local)?, &mut differences);
+        let differences = same_result::differences(read, local);
         anyhow::ensure!(
             differences.is_empty(),
             "result {index} differs from the local run: {differences:#?}"
         );
-        if let (
-            CompletedFeaStudyResult::Structural(read),
-            CompletedFeaStudyResult::Structural(local),
-        ) = (read, local)
-        {
-            let definition = |result: &runmat_runtime::analysis::StructuralStudyResult| {
-                result.definition_digest().map_err(anyhow::Error::msg)
-            };
+        if let CompletedFeaStudyResult::Structural(_) = read {
             anyhow::ensure!(definition(read)? == definition(local)?, "another study");
         }
+        memory_ceilings(read, local, workers.memory_bytes)?;
     }
-    if let [(CompletedFeaStudyResult::Structural(study), publication)] = results.as_slice() {
-        reassess(path, selector, study, publication).await?;
+    if let [(study, publication)] = results.as_slice() {
+        if !publication.assessments.is_empty() {
+            reassess(path, selector, study, publication).await?;
+            println!("the saved result was judged by two criteria");
+        }
     }
     Ok(results.len())
+}
+
+/// Each step of a result has the memory ceiling that its run planned with: the memory of the
+/// worker, here and on the cluster. A thermal study keeps the authored one.
+fn memory_ceilings(
+    cluster: &CompletedFeaStudyResult,
+    local: &CompletedFeaStudyResult,
+    worker_memory_bytes: u64,
+) -> anyhow::Result<()> {
+    if matches!(cluster, CompletedFeaStudyResult::Thermal(_)) {
+        return Ok(());
+    }
+    let ceilings = |result: &CompletedFeaStudyResult| {
+        let steps = result
+            .family_compiled_study()
+            .map(|study| study.model.sequence.steps.as_slice());
+        steps
+            .unwrap_or_default()
+            .iter()
+            .map(|step| step.accuracy.resources.resident_byte_budget())
+            .collect::<Vec<_>>()
+    };
+    let (cluster, local) = (ceilings(cluster), ceilings(local));
+    anyhow::ensure!(
+        cluster.iter().all(|bytes| *bytes == worker_memory_bytes)
+            && local
+                .iter()
+                .all(|bytes| (LESS_MEMORY + 1..MORE_MEMORY).contains(bytes)),
+        "ceilings of the cluster run: {cluster:?}, of the local run: {local:?}"
+    );
+    Ok(())
+}
+
+fn definition(result: &CompletedFeaStudyResult) -> anyhow::Result<runmat_execution::Digest> {
+    match result {
+        CompletedFeaStudyResult::Structural(result) => {
+            result.definition_digest().map_err(anyhow::Error::msg)
+        }
+        result => {
+            let compiled = result
+                .family_compiled_study()
+                .context("no compiled study")?;
+            Ok(compiled.definition_digest()?)
+        }
+    }
 }
 
 /// The sender judges the saved cluster result by a changed criterion, without a new run.
 async fn reassess(
     path: &Path,
     selector: &FeaRootSelector,
-    study: &runmat_runtime::analysis::StructuralStudyResult,
+    study: &CompletedFeaStudyResult,
     publication: &runmat_runtime::analysis::AnalysisStudyRunData,
 ) -> anyhow::Result<()> {
     let original = std::fs::read_to_string(path)?;
     let manifest = publication.result_manifest_artifact_path.as_ref().unwrap();
+    let (passes, fails) = if original.contains("maximum = 3 V") {
+        ("maximum = 3 V", "maximum = 1 V")
+    } else {
+        ("maximum = 1 mm", "maximum = 1e-15 mm")
+    };
     for (maximum, expected) in [
-        ("maximum = 1 mm", AssessmentStatus::Passed),
-        ("maximum = 1e-15 mm", AssessmentStatus::Failed),
+        (passes, AssessmentStatus::Passed),
+        (fails, AssessmentStatus::Failed),
     ] {
-        std::fs::write(path, original.replace("maximum = 1 mm", maximum))?;
+        std::fs::write(path, original.replace(passes, maximum))?;
         let checked = check(path).await?;
         let ResolvedFeaRoot::Study(root) = checked.resolve_root(Some(selector))? else {
             anyhow::bail!("not a study")
         };
         let judged = reassess_saved_fea_locally(
             &checked,
-            study.definition_digest().map_err(anyhow::Error::msg)?,
+            definition(study)?,
             Path::new(manifest),
             &root.study,
             Default::default(),
@@ -292,72 +373,11 @@ async fn reassess(
     Ok(())
 }
 
-/// All entries of a structural result, and the digest of the values for any other physics.
-fn values(result: &CompletedFeaStudyResult) -> anyhow::Result<serde_json::Value> {
-    Ok(match result {
-        CompletedFeaStudyResult::Structural(result) => serde_json::to_value(result.numerical())?,
-        result => serde_json::to_value(result.numerical_digest().map_err(anyhow::Error::msg)?)?,
-    })
-}
-
-/// The path and both values of every entry that differs, except the placement entries that the
-/// cluster run leaves empty and the identities that the place of the run changes.
-fn differing_entries(
-    path: &str,
-    cluster: &serde_json::Value,
-    local: &serde_json::Value,
-    differences: &mut Vec<String>,
-) {
-    use serde_json::Value;
-    match (cluster, local) {
-        (Value::Object(cluster), Value::Object(local)) => {
-            for name in cluster.keys().chain(local.keys()).collect::<BTreeSet<_>>() {
-                let [cluster, local] =
-                    [cluster, local].map(|entries| entries.get(name).unwrap_or(&Value::Null));
-                if cluster.is_null() && PLACEMENT_ENTRIES.contains(&name.as_str()) {
-                    continue;
-                }
-                differing_entries(&format!("{path}/{name}"), cluster, local, differences);
-            }
-        }
-        (Value::Array(cluster), Value::Array(local)) if cluster.len() == local.len() => {
-            for (index, (cluster, local)) in cluster.iter().zip(local).enumerate() {
-                differing_entries(&format!("{path}/{index}"), cluster, local, differences);
-            }
-        }
-        _ if cluster == local => {}
-        _ if SOLVE_IDENTITIES.contains(&&*without_positions(path)) => {}
-        _ => {
-            let short = |value: &Value| value.to_string().chars().take(80).collect::<String>();
-            differences.push(format!(
-                "{path}: {} instead of {}",
-                short(cluster),
-                short(local)
-            ));
-        }
-    }
-}
-
-/// The entry's path below the kind of the result, with `N` for each position in a list.
-fn without_positions(path: &str) -> String {
-    path.split('/')
-        .skip(2)
-        .map(|name| {
-            if name.parse::<usize>().is_ok() {
-                "N"
-            } else {
-                name
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 async fn run_on_cluster(
     sent: SentSimulation,
     run_id: &str,
     is_sweep: bool,
-    nodes: u32,
+    workers: Workers,
 ) -> RemoteStudyRootOutcome {
     let SentSimulation {
         bundle_archive,
@@ -368,13 +388,13 @@ async fn run_on_cluster(
     } = sent;
     let resources = ResourceRequest {
         cpu_millicores: worker_cpu_millicores.into(),
-        memory_bytes: 4 << 30,
-        scratch_bytes: 4 << 30,
+        memory_bytes: workers.memory_bytes,
+        scratch_bytes: workers.memory_bytes,
         accelerators: Vec::new(),
         maximum_wall_millis: 1_800_000,
     };
     loopback_cluster::loopback_cluster(
-        nodes,
+        workers.count,
         run_id,
         bundle_archive,
         worker_cpu_millicores,
