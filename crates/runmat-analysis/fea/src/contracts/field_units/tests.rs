@@ -197,7 +197,6 @@ fn the_unit_of_every_reduction_has_the_dimension_of_its_result() {
                     (SeriesReduction::Envelope, ".series.maximum"),
                 ] {
                     let output = output("total", quantity, spatial, region, series);
-                    let expected = output.result_dimension().unwrap();
                     let unit = unit_of(&output, &format!("total{stored}"));
                     let summed = matches!(
                         spatial,
@@ -209,6 +208,13 @@ fn the_unit_of_every_reduction_has_the_dimension_of_its_result() {
                         checked += 1;
                         continue;
                     }
+                    let Some(expected) = output.result_dimension() else {
+                        // A balance and a constraint violation mix quantities.
+                        assert!(matches!(quantity, Q::Balance | Q::ConstraintViolation));
+                        assert!(!summed || unit.is_none(), "{quantity:?} {spatial:?}");
+                        checked += 1;
+                        continue;
+                    };
                     let unit =
                         unit.unwrap_or_else(|| panic!("{quantity:?} {spatial:?} {region:?}"));
                     assert_eq!(
