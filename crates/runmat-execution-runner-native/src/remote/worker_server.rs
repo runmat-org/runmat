@@ -1131,6 +1131,8 @@ pub(super) async fn run_worker_loop(
                                 fea_admission.run_future(super::worker_execution::execute(
                                     super::worker_execution::WorkerExecutionInput {
                                         attempt_id,
+                                        main_program: scheduling_for_execution.task_id
+                                            == super::pool_tasks::root_task_id(&graph_run_identity),
                                         program,
                                         graph_attempt: graph_attempt.then_some(
                                             super::worker_execution::GraphAttemptContext {

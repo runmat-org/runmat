@@ -302,6 +302,31 @@ fn interleaved_invocations_retain_only_their_original_console_writes() {
 }
 
 #[test]
+fn a_program_goes_on_after_the_console_limit_only_with_a_shortening_host() {
+    let limits = ConsoleLimits::CLUSTER_RUN;
+    for shortens in [true, false] {
+        let host = if shortens {
+            PortableConsoleHost::shortening(limits, None).unwrap()
+        } else {
+            PortableConsoleHost::new(limits).unwrap()
+        };
+        for _ in 0..5000 {
+            host.console(ConsoleStream::Stdout, "step\n".into());
+        }
+        assert_eq!(host.check_execution().is_ok(), shortens);
+        assert_eq!(host.console_limits(), Some(limits));
+        let transcript = host.finish(true).unwrap();
+        assert_eq!(
+            transcript.completion() == ConsoleCompletion::Complete,
+            shortens
+        );
+        assert_eq!(transcript.records().len(), 4096);
+        let last = transcript.records().last().unwrap().text.as_ref();
+        assert_eq!(last.contains("printed more than a cluster run"), shortens);
+    }
+}
+
+#[test]
 fn source_sink_failure_is_sticky_and_cannot_claim_complete_delivery() {
     struct FailedSink;
     impl PortableConsoleSink for FailedSink {

@@ -97,6 +97,8 @@ pub(crate) struct HostProgramContext<'a> {
     pub resources: Option<&'a runmat_execution::resource::ResourceRequest>,
     pub console_owner: Option<HostConsoleOwner>,
     pub console_sink: Option<Rc<dyn runmat_runtime::context::PortableConsoleSink>>,
+    /// The main program of a cluster run keeps its results when it prints more than the run keeps.
+    pub shortens_console: bool,
     pub attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
     /// The account vault a cluster run answers getSecret from. Without it the
     /// run's session has no secret store.
@@ -156,10 +158,12 @@ pub(crate) async fn execute_host_program_request_with_console(
     let host = match request
         .console
         .map(|limits| {
-            runmat_runtime::context::PortableConsoleHost::with_sink(
-                limits,
-                context.console_sink.clone(),
-            )
+            let sink = context.console_sink.clone();
+            if context.shortens_console {
+                runmat_runtime::context::PortableConsoleHost::shortening(limits, sink)
+            } else {
+                runmat_runtime::context::PortableConsoleHost::with_sink(limits, sink)
+            }
         })
         .transpose()
     {
@@ -272,6 +276,7 @@ async fn execute_host_program_request_inner(
         console_sink: _,
         attachments,
         secret_vault,
+        shortens_console: _,
     } = context;
     let project = materialized.and_then(|materialized| materialized.handoff());
     if let Err(error) = request.validate_for_portable_host() {

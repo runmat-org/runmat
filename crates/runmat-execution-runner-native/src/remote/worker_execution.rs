@@ -62,6 +62,8 @@ pub(super) struct WorkerExecutionInput {
     /// Scheduler reservation this attempt executes under.
     pub resources: ResourceRequest,
     pub console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    /// Whether this is the program of the run itself, not a task that it started.
+    pub main_program: bool,
 }
 
 /// Request-local effect ports and cancellation, separate from program proof.
@@ -148,6 +150,7 @@ pub(super) async fn execute(
         environment,
         resources,
         console_budget,
+        main_program,
     } = input;
     let WorkerExecutionPorts {
         collective,
@@ -276,6 +279,7 @@ pub(super) async fn execute(
                 resources: Some(&resources),
                 console_owner,
                 console_sink: None,
+                shortens_console: main_program,
                 attachments: None,
                 secret_vault: Some(crate::run_secret_vault::RunSecretVault::Relayed(
                     secret_vault.clone(),
@@ -466,6 +470,7 @@ async fn execute_direct(
             resources: Some(&resources),
             console_owner: None,
             console_sink: None,
+            shortens_console: false,
             attachments: None,
             secret_vault: Some(crate::run_secret_vault::RunSecretVault::Relayed(
                 secret_vault,

@@ -756,6 +756,7 @@ async fn execute_local_direct(
                             resources: Some(&resources),
                             console_owner,
                             console_sink: None,
+                            shortens_console: true,
                             attachments: None,
                             secret_vault: Some(secret_vault),
                         },

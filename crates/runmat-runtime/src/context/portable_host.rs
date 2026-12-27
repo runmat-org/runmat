@@ -57,15 +57,34 @@ impl PortableConsoleHost {
         limits: ConsoleLimits,
         sink: Option<std::rc::Rc<dyn PortableConsoleSink>>,
     ) -> Result<Self, runmat_execution::ContractError> {
-        Ok(Self {
+        Ok(Self::with_capture(ConsoleCapture::new(limits)?, sink))
+    }
+
+    /// For the main program of a cluster run: what it prints beyond the limits is left out, and
+    /// one line says so.
+    pub fn shortening(
+        limits: ConsoleLimits,
+        sink: Option<std::rc::Rc<dyn PortableConsoleSink>>,
+    ) -> Result<Self, runmat_execution::ContractError> {
+        Ok(Self::with_capture(
+            ConsoleCapture::shortening(limits)?,
             sink,
-            limits,
-            capture: RefCell::new(Some(ConsoleCapture::new(limits)?)),
+        ))
+    }
+
+    fn with_capture(
+        capture: ConsoleCapture,
+        sink: Option<std::rc::Rc<dyn PortableConsoleSink>>,
+    ) -> Self {
+        Self {
+            sink,
+            limits: capture.limits(),
+            capture: RefCell::new(Some(capture)),
             failure: RefCell::new(None),
             admission: RefCell::new(None),
             admission_identity: RefCell::new(None),
             sources: std::sync::Arc::default(),
-        })
+        }
     }
 
     /// Install the existing authenticated root owner before nested admission.
@@ -134,21 +153,25 @@ impl RuntimeHostService for PortableConsoleHost {
             .as_mut()
             .ok_or_else(|| "console capture already sealed".to_string())
             .and_then(|capture| {
+                let Some((stream, text)) = capture.to_retain(stream, text.as_str()) else {
+                    return Ok(false);
+                };
                 capture
-                    .check_borrowed_record(stream, text.as_str())
+                    .check_borrowed_record(stream, text)
                     .map_err(|error| error.to_string())?;
                 if let (Some(owner), Some(identity)) = (
                     self.admission.borrow().as_ref(),
                     *self.admission_identity.borrow(),
                 ) {
-                    owner.admit_record(identity, stream, text.as_str())?;
+                    owner.admit_record(identity, stream, text)?;
                 }
                 capture
-                    .push_borrowed(stream, text.as_str())
-                    .map_err(|error| error.to_string())
+                    .push_borrowed(stream, text)
+                    .map_err(|error| error.to_string())?;
+                Ok(true)
             });
-        let result = result.and_then(|()| {
-            if let Some(sink) = &self.sink {
+        let result = result.and_then(|retained| {
+            if let Some(sink) = self.sink.as_ref().filter(|_| retained) {
                 let record = capture
                     .as_ref()
                     .and_then(|capture| capture.records().last())
