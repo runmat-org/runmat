@@ -168,6 +168,7 @@ fn encode_parameters(hash: &mut Sha256, parameters: &[crate::BuiltinParamDescrip
                 BuiltinParamType::NumericScalar => b"numeric-scalar",
                 BuiltinParamType::IntegerScalar => b"integer-scalar",
                 BuiltinParamType::StringScalar => b"string-scalar",
+                BuiltinParamType::NumericOrCategoricalArray => b"numeric-or-categorical-array",
                 BuiltinParamType::NumericArray => b"numeric-array",
                 BuiltinParamType::LogicalArray => b"logical-array",
                 BuiltinParamType::SizeArg => b"size-arg",

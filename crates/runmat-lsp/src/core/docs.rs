@@ -137,6 +137,7 @@ fn format_param_for_completion(param: &runmat_builtins::BuiltinParamDescriptor) 
         BuiltinParamType::NumericScalar => "num",
         BuiltinParamType::IntegerScalar => "int",
         BuiltinParamType::StringScalar => "string",
+        BuiltinParamType::NumericOrCategoricalArray => "numeric or categorical array",
         BuiltinParamType::NumericArray => "numeric array",
         BuiltinParamType::LogicalArray => "logical array",
         BuiltinParamType::SizeArg => "size",
