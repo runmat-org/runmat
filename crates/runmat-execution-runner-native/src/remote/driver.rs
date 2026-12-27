@@ -414,6 +414,7 @@ async fn run_with_lease(
                 &bootstrap.worker_resources,
                 execution_resources.maximum_wall_millis,
                 original_clock,
+                config.run_end_unix_millis,
                 runmat_execution::cancellation::CancellationToken::from_shared(Arc::clone(
                     &direct_cancellation,
                 )),

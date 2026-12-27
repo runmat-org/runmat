@@ -92,6 +92,7 @@ pub(super) fn for_workers_of_driver(
     worker: &runmat_execution_transport_native::control::ResourceRequest,
     maximum_wall_millis: u64,
     clock: AllocationClock,
+    run_end_unix_millis: Option<u64>,
     cancellation: CancellationToken,
     renewals: runmat_fea_admission_native::DriverRenewals,
 ) -> crate::fea_proxy::Provider {
@@ -99,8 +100,15 @@ pub(super) fn for_workers_of_driver(
         maximum_wall_millis,
         ..worker.clone()
     };
-    for_verified_driver(authority, &allocation, clock, cancellation, renewals)?
-        .run_sync(crate::fea_proxy::capture)
+    for_verified_driver(
+        authority,
+        &allocation,
+        clock,
+        run_end_unix_millis,
+        cancellation,
+        renewals,
+    )?
+    .run_sync(crate::fea_proxy::capture)
 }
 
 pub(super) fn for_verified_attempt(

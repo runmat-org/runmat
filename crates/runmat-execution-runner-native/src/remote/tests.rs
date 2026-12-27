@@ -432,6 +432,7 @@ async fn a_simulation_sees_when_the_lease_is_renewed_after_an_outage() {
             desired_worker_count: 0,
             worker_resources: resource_request(),
         },
+        worker: None,
         state: Mutex::new(FakeState {
             server: FakeServer {
                 away: Some(Duration::ZERO..Duration::from_secs(3)),

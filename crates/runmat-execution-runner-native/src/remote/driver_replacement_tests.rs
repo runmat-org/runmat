@@ -13,7 +13,7 @@ use runmat_analysis_fea::solve::transient::StructuralTimeStepPolicy;
 use runmat_analysis_fea::ComputeBackend;
 use runmat_execution::resource::ResourceInventory;
 use runmat_execution::security::{
-    EndpointIdentityEvidence, EndpointRecipientKey, ExecutionTrustTier,
+    EndpointIdentityEvidence, EndpointIdentitySigner, EndpointRecipientKey, ExecutionTrustTier,
     WorkerTreeRetirementEvidenceV1,
 };
 use runmat_execution::{Digest, ProgramRevision};

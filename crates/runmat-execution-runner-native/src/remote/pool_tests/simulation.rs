@@ -431,6 +431,7 @@ fn permission(server: &str, end: &CancellationSource) -> crate::fea_proxy::Provi
         },
         60_000,
         super::super::fea_admission::AllocationClock::begin(),
+        None,
         end.token(),
         tokio::sync::watch::channel(0).1,
     )
