@@ -122,7 +122,7 @@ mesh bar on geometry.bar {
 
 ### Material
 
-A thermal stress analysis needs the elastic constants and the expansion coefficient. The `reference_temperature` is the stress-free temperature, and `modulus_temperature_coefficient = 0 K^-1` keeps E constant over the 80 K rise. A coefficient of `-0.0005 K^-1` lowers E by 4% at 80 K above the reference temperature ([not yet in the current release](pending:thermomechanical.modulus-temperature)). The solver stops, naming the material and the temperature, if E would reach zero. The conductivity and specific heat serve heat-conduction steps and are unused when the temperature is prescribed.
+A thermal stress analysis needs the elastic constants and the expansion coefficient. The `reference_temperature` is the stress-free temperature, and `modulus_temperature_coefficient = 0 K^-1` keeps E constant over the 80 K rise. A coefficient of `-0.0005 K^-1` lowers E by 4% at 80 K above the reference temperature. The solver stops, naming the material and the temperature, if E would reach zero. The conductivity and specific heat serve heat-conduction steps and are unused when the temperature is prescribed.
 
 The material is declared in `thermal-stress-static.materials.module`, beside the study, and the study imports it with `import { steel } from "./thermal-stress-static.materials.module"`:
 

@@ -28,7 +28,7 @@ A field reference has four parts, `analysis.<step>.field.<location>.<quantity>`:
 | `face`, `edge` | Mesh faces and edges, such as tractions on a boundary. |
 | `interface` | Contact and coupled interfaces. |
 | `connector`, `constraint`, `reference_point` | Connector forces, constraint reactions and reference-point results. |
-| `mode` | One value per mode, from a structural `modal` or `prestressed_modal` step: natural frequencies (`modal_frequency`) and each mode's backward error (`backward_error`). Eigenvalues (`eigenvalue`), participation factors (`modal_participation`) and residual norms (`residual`) per mode are [not yet in the current release](pending:output.mode-eigenvalue-participation-residual). |
+| `mode` | One value per mode, from a structural `modal` or `prestressed_modal` step: natural frequencies (`modal_frequency`) and each mode's backward error (`backward_error`), eigenvalue (`eigenvalue`), participation factors (`modal_participation`) and residual norm (`residual`). |
 | `global` | One value for the whole step: residuals, balances. |
 
 **Quantities, by family:**
@@ -184,6 +184,8 @@ Each solved body is a solid region the model assigns a material to, named by its
 Without a `unit`, the legend uses the unit the study already writes that quantity in. The checker looks, in order, at the study's assessment bounds, its analysis blocks, and the loads, constraints, interfaces, excitations and initial conditions of its model. The first value of the field's quantity sets the unit. A thermal study whose model sets `reference_temperature = 20 degC` shows temperatures in °C, with or without a `display` statement. A study that writes no value of that quantity shows SI units. Without a `range`, the colour scale runs from the field's lowest to its highest value.
 
 When the study assesses the shown quantity, the legend states the run's result first, then the limit, then the factor between them: "Peak 17.7 MPa · limit 184 MPa · factor 10.4". A minimum criterion reads "Lowest …". A temperature states its margin instead of a factor: "Peak 63.4 °C · limit 85 °C · margin 21.6 K".
+
+A viewer can show one component of a vector or a stress, such as a displacement along an axis or a principal stress. The colors, the legend's name and its range then follow that component. A component with a sign uses a scale that is gray at zero, blue below it and red above it. The study's `range` holds for a scalar field, a vector's magnitude and a stress's von Mises value, and the assessment line for the quantity the assessment reads. Any other component is drawn over the range of its own values, with no limit.
 
 The view of an assessed quantity colours the field the assessment reads, at the location the assessment reads it. A peak stress over element von Mises values is drawn element by element, so the top of the bar and the result on the assessment line are the same number when the view draws the assessed region. The line names the location: "Peak 76.3 MPa (element) · limit 184 MPa · factor 2.41". A view of the same quantity at another location names its location on the legend, such as "Von Mises stress, nodal average".
 

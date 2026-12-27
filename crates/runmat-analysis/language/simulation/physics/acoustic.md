@@ -54,7 +54,9 @@ diagnostics; it is not a general solver for arbitrary CAD acoustics.
 | `acoustic nonlinear` | Load-factor domain | Typed contract only |
 
 No unsupported procedure is approximated by silently selecting the reduced harmonic component.
-Standalone cavity-mode studies do not admit authored observations. Standalone pressure transients
+A cavity-mode study admits the pressure field over the whole model as an output and gives one mode
+shape per mode for it, `acoustic.mode_shape.<mode>`. `runmat check` refuses an output that reduces,
+probes or samples the modes. Standalone pressure transients
 admit history outputs of scalar `acoustic_pressure` at native nodes with every-accepted-step,
 explicit-time, or time-interval sampling. Final-only history and other observation kinds,
 locations, recoveries, and sampling domains are rejected. Explicit times must uniquely resolve
@@ -78,6 +80,7 @@ study cavity_modes {
     mesh = mesh.cavity
     model = model.cavity_model
     analysis modes { acoustic modal { modes = 20 } }
+    output mode_shapes = analysis.modes.field.node.acoustic_pressure
 }
 ```
 

@@ -35,8 +35,7 @@ $$
 \boldsymbol\varepsilon_{th}\,d\Omega.
 $$
 
-A material with a nonzero `modulus_temperature_coefficient` $c$
-([not yet in the current release](pending:thermomechanical.modulus-temperature)) has
+A material with a nonzero `modulus_temperature_coefficient` $c$ has
 
 $$
 E(T)=E\,[1+c\,(T-T_{ref})],

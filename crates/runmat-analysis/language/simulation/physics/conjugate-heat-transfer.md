@@ -96,8 +96,9 @@ usually `fluid.no_slip_wall`.
 ## What does a conjugate run publish?
 
 - `field.node.temperature`: the solved nodal temperature over fluid and solid. Where an
-  interface carries a jump, the node value is the solid side; the fluid side is retained with
-  the result.
+  interface carries a jump, the node value is the solid side. An output over the fluid reads the
+  fluid's own side; see
+  [temperature on each side of a joint](../constraints/interfaces#how-do-i-read-the-temperature-on-each-side-of-a-thermal-joint).
 - `field.cell.fluid_velocity`, `field.cell.fluid_pressure` and the face volume flux of the fluid.
 - Evidence for every interface: the heat entering the fluid and the solid through it (equal and
   opposite), its relative imbalance and, for a finite conductance, the largest temperature jump

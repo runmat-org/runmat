@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "0.7.8",
+  "release": "0.7.9",
   "about": "The one capability ledger for RunMat simulation. Status, requirement ids, verification cases and docs pages live here; ANALYSIS_IDENTITIES, the docs' pending flags, Validation → Status and the per-family Validation pages (from its reference checks) are generated from it. See docs/schema/ledger.schema.json.",
   "capabilities": [
     {
@@ -1159,7 +1159,8 @@
       "title": "Elastic modulus that changes with temperature in thermal stress",
       "kind": "material",
       "area": "thermomechanical",
-      "status": "pending",
+      "status": "release",
+      "landed_in": "0.7.9",
       "acceptance": "A 1 m steel bar (200 GPa, 12e-6 /K) heated 80 K with `modulus_temperature_coefficient = -0.00625 K^-1`, which halves the modulus, matches the same bar at 100 GPa: pulled at 100 MPa from one fixed end it moves 1.96 mm, clamped at both ends its wall force halves, and heated as a preload its first vibration frequency falls by 1/sqrt(2).",
       "owner": "fea",
       "requirements": [
@@ -3042,7 +3043,8 @@
       "title": "Per-mode eigenvalues, participation factors and residual norms as study outputs (`field.mode.eigenvalue`, `field.mode.modal_participation`, `field.mode.residual`)",
       "kind": "language",
       "area": "results",
-      "status": "pending",
+      "status": "release",
+      "landed_in": "0.7.9",
       "acceptance": "`output eigenvalues = analysis.modes.field.mode.eigenvalue`, `analysis.modes.field.mode.modal_participation` and `analysis.modes.field.mode.residual` check and run on a `modal` or `prestressed_modal` step, each with the unit of the modal run field it reads (rad^2/s^2 for a modal eigenvalue; the participation factor in the basis's mass normalization; the relative residual norm).",
       "owner": "q-structural-linear",
       "gaps": [
@@ -3081,11 +3083,12 @@
     },
     {
       "id": "defect.buckling-eigensolver-convergence",
-      "title": "Buckling eigensolve reports non-convergence with residuals at round-off",
+      "title": "Buckling solve rejected a correct result when rounding kept its error bound above the limit",
       "kind": "defect",
       "area": "structural",
-      "status": "pending",
-      "acceptance": "The buckling example (cantilever.step, 100 MPa axial traction, preload then buckling with two modes, Tet10 at 150 mm) completes on every mesh the mesher produces, and the eigensolver's convergence flag agrees with its residual test.",
+      "status": "release",
+      "landed_in": "0.7.5",
+      "acceptance": "A buckling mode is accepted when its load-factor error bound meets 1e-8, or when its backward error is at the rounding level of double precision. The cantilever study (100 MPa axial compression, two modes, quadratic tetrahedra) completes at 150, 120, 100, 80, 60, 50 and 40 mm (3,663 to 8,043 nodes) with a first load factor of 4.100 to 4.106; Euler's formula gives 4.112, and 4.086 with shear flexibility.",
       "owner": "q-structural-linear",
       "gaps": [
         "DEF-BUCKLING-CONVERGENCE"
@@ -3103,9 +3106,10 @@
     {
       "id": "output.point-sample-assessment",
       "title": "Assessments on a value sampled at a point, such as `interpolate(field, at = point)`",
-      "kind": "output",
+      "kind": "language",
       "area": "results",
-      "status": "pending",
+      "status": "release",
+      "landed_in": "0.7.9",
       "acceptance": "`assessment stress_allowable { value = output.top_stress; maximum = 167 MPa; evidence = authored_samples }` with `output top_stress = interpolate(analysis.static.field.node.von_mises_stress, at = [100 mm, 50 mm, 100 mm])` checks and runs on cantilever-static.fea and publishes a verdict.",
       "owner": "q-structural-linear",
       "gaps": [

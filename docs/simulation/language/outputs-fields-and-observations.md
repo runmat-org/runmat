@@ -28,7 +28,7 @@ A field reference has four parts, `analysis.<step>.field.<location>.<quantity>`:
 | `face`, `edge` | Mesh faces and edges, such as tractions on a boundary. |
 | `interface` | Contact and coupled interfaces. |
 | `connector`, `constraint`, `reference_point` | Connector forces, constraint reactions and reference-point results. |
-| `mode` | One value per mode, from a structural `modal` or `prestressed_modal` step: natural frequencies (`modal_frequency`) and each mode's backward error (`backward_error`). Eigenvalues (`eigenvalue`), participation factors (`modal_participation`) and residual norms (`residual`) per mode are [not yet in the current release](pending:output.mode-eigenvalue-participation-residual). |
+| `mode` | One value per mode, from a structural `modal` or `prestressed_modal` step: natural frequencies (`modal_frequency`) and each mode's backward error (`backward_error`), eigenvalue (`eigenvalue`), participation factors (`modal_participation`) and residual norm (`residual`). |
 | `global` | One value for the whole step: residuals, balances. |
 
 **Quantities, by family:**

@@ -37,7 +37,8 @@ model released_part {
 }
 ```
 
-The consuming procedure selects one or more unique `model.initial.<name>` references:
+A step without `initial_conditions` starts from every initial condition that the study declares. To
+start from some of them only, list one or more unique `model.initial.<name>` references in the step:
 
 ```fea
 study release_test {
@@ -57,7 +58,20 @@ study release_test {
 ```
 
 The compiler checks that the procedure's physics family can consume every selected state kind and
-rejects duplicate references. Write `initial_conditions` after the procedure's closing brace.
+rejects duplicate references. Write `initial_conditions` once per step, after the procedure's
+closing brace or inside its braces. The step then starts only from the conditions it lists; the
+others have no effect on it. Without the line, a declared condition that the step cannot use stops
+the run: a structural transient, for example, refuses an initial temperature.
+
+Structural static, modal, buckling and frequency-response steps have no start. They give the same
+result with and without `initial_conditions`. `structural nonlinear` always starts unloaded and
+undeformed, so it refuses the line, and its model must not declare an initial condition.
+
+A procedure without an `initial_conditions` field takes every declared condition it can start from.
+In a study of several analyses, only the analysis that starts from the declared state takes it. In a
+warm-up followed by a stress analysis, a declared temperature starts the warm-up, and the stress
+analysis reads the temperatures the warm-up leaves. The study is refused when none of its analyses
+starts from the declared state, or when one declaration would start several of them.
 
 ## What exact value sources can an initial condition use?
 
@@ -100,18 +114,26 @@ initial mapped_temperature {
     thermal.temperature {
         target = geometry.part.region.body
         field_artifact {
-            artifact_id = "thermal-preload-042"
-            content_digest = "sha256:..."
-            topology_digest = "sha256:..."
-            field_id = "temperature"
+            artifact_id = "run_remote_3576505beb112b08debbb1ffd687f5266a0796bdb009c65029236148ed8665b9_a18f46dfe7730e7fcf3b94000"
+            content_digest = "sha256:f36dc050e569231fe78998bd183601626a8d26d3a06a4d9aafda15ff68b67301"
+            topology_digest = "sha256:82dfd9b6ac2d4d0c3a4422e324e096192879fb0d9c825185e2e84902b9c80fa8"
+            field_id = "thermal.temperature.0"
         }
     }
 }
 ```
 
+`runmat run` prints the run id under `result runs`; for the two checksums, write any text in quotes,
+run the study once, and copy both values from the error message.
+
 All four artifact strings are required and nonempty. The declaration binds identity; realization
 must still verify field quantity, units, topology compatibility, coverage, and interpolation before
 the procedure consumes it.
+
+A run whose bodies meet at a contact conductance or resistance saves the temperature on both sides of
+the joint. A heat analysis that starts from its saved temperature starts each side from its own
+values. The declaration names the temperature field and its `content_digest`; the second side comes
+with it.
 
 ## How do I start a structural transient analysis from a displaced shape?
 
