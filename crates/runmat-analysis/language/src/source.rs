@@ -77,7 +77,7 @@ pub struct GeometryInspection {
     pub closing_line_notice: Option<String>,
 }
 
-/// The diagnostic that carries [`GeometryInspection::closing_line_notice`].
+/// A STEP file that ends without its closing line.
 pub const GEOMETRY_CLOSING_LINE_MISSING: &str = "fea.host.geometry_closing_line_missing";
 
 /// One face shared by two solids of the exact model, with the authored names of the face and of
