@@ -39,7 +39,9 @@ fn notices(payload: &Value) -> Vec<(String, String)> {
             [ADDS_STEPS, PEAK_MISSED].contains(&entry["code"].as_str().unwrap_or_default())
         })
         .map(|entry| {
-            assert_eq!(entry["severity"], "Warning", "{entry:#}");
+            // The check writes `Warning` and a result `warning`.
+            let severity = entry["severity"].as_str().unwrap();
+            assert!(severity.eq_ignore_ascii_case("warning"), "{entry:#}");
             let text = |key: &str| entry[key].as_str().unwrap().to_owned();
             (text("code"), text("message"))
         })
@@ -238,12 +240,13 @@ fn only_jumps_that_add_steps_count() {
 
 #[test]
 fn a_force_pulse_is_named_in_the_units_of_the_study() {
+    // The first time in the study, its start, is in seconds.
     let pulsed = bar(&force_pulse(AT_REST), &push("", ""));
     assert_eq!(
         said(&pulsed),
         missed(
-            "Load `hammer` reaches 500 N at 0.3 ms, but the chosen time steps miss it: the \
-             largest value they use is 0 N. Use a time step of 0.02 ms or less to include it."
+            "Load `hammer` reaches 500 N at 0.0003 s, but the chosen time steps miss it: the \
+             largest value they use is 0 N. Use a time step of 2e-5 s or less to include it."
         )
     );
 }

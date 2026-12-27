@@ -161,14 +161,19 @@ struct LoadFinding {
 
 impl LoadFinding {
     fn notices(self) -> impl Iterator<Item = LoadTimeNotice> {
+        // The study writes `heater`; its identifier is `excitation.heater` or `load.heater`.
+        let load = match self.load.split_once('.') {
+            Some((_, name)) => name.to_owned(),
+            None => self.load,
+        };
         let adds = (self.changes > UNREPORTED_STEPS).then(|| LoadTimeNotice::AddsSteps {
-            load: self.load.clone(),
+            load: load.clone(),
             changes: self.changes,
         });
         let missed = self
             .missed
             .map(|(dimension, missed)| LoadTimeNotice::PeakMissed {
-                load: self.load,
+                load,
                 dimension,
                 peak: missed.peak,
                 time_s: missed.time_s,

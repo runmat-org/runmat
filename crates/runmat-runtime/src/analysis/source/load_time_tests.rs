@@ -25,6 +25,7 @@ mesh block on geometry.block {
 }
 model block {
     assign material.steel to geometry.block.region.body
+    thermal { reference_temperature = 293.15 K }
     signal source : heat_generation_density over time {
         samples = [SAMPLES]
         interpolation = left_endpoint
@@ -71,7 +72,7 @@ fn a_load_of_several_steps_has_one_notice_with_all_its_jumps() {
     fs::write(&path, SOURCE.replace("SAMPLES", &samples)).unwrap();
     fs::write(
         folder.path().join("materials.module"),
-        "material steel = {\n    mass_density = 7850 kg/m^3\n    thermal = { reference_temperature = 293.15 K, conductivity = 45 W/m/K, specific_heat = 500 J/kg/K }\n}\n",
+        "material steel = {\n    mass_density = 7850 kg/m^3\n    thermal = { reference_temperature = 293.15 K, modulus_temperature_coefficient = 0 K^-1, conductivity = 45 W/m/K, specific_heat = 500 J/kg/K, expansion_coefficient = 0 K^-1 }\n}\n",
     )
     .unwrap();
     let program = check_fea_path_in_root(folder.path(), &path).unwrap();
