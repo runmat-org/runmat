@@ -85761,6 +85761,50 @@
       }
     },
     {
+      "name": "fea.ObservationQuantity.beamNormalStress",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "quantity = fea.ObservationQuantity.beamNormalStress()",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "quantity",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Typed fea.ObservationQuantity value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.FEA.BUILTIN.INVALID_INPUT",
+          "identifier": "RunMat:fea:InvalidInput",
+          "when": "A builtin receives an unsupported argument pattern or object type.",
+          "message": "fea: invalid input"
+        },
+        {
+          "code": "RM.FEA.BUILTIN.OPERATION_FAILED",
+          "identifier": "RunMat:fea:OperationFailed",
+          "when": "A validation, planning, run, result-query, comparison, or trend operation fails.",
+          "message": "fea: operation failed"
+        },
+        {
+          "code": "RM.FEA.BUILTIN.INTERNAL",
+          "identifier": "RunMat:fea:Internal",
+          "when": "An FEA object or operation result cannot be converted to a RunMat value.",
+          "message": "fea: internal error"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "This constructor takes no arguments and returns one fixed typed value."
+      }
+    },
+    {
       "name": "fea.ObservationQuantity.beamShearForce",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -89693,7 +89737,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "A linear fea.StructuralField quantity."
+              "description": "A fea.StructuralField quantity that the step combines."
             }
           ],
           "outputs": [
@@ -89745,7 +89789,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "A linear fea.StructuralField quantity."
+              "description": "A fea.StructuralField quantity that the step combines."
             }
           ],
           "outputs": [
@@ -91094,7 +91138,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "A linear fea.StructuralField quantity."
+              "description": "A fea.StructuralField quantity that the step combines."
             }
           ],
           "outputs": [
@@ -101608,6 +101652,50 @@
       "signatures": [
         {
           "label": "field = fea.StructuralField.beamBendingStress()",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "field",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Immutable typed field selector for fea.field."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.FEA.BUILTIN.INVALID_INPUT",
+          "identifier": "RunMat:fea:InvalidInput",
+          "when": "A builtin receives an unsupported argument pattern or object type.",
+          "message": "fea: invalid input"
+        },
+        {
+          "code": "RM.FEA.BUILTIN.OPERATION_FAILED",
+          "identifier": "RunMat:fea:OperationFailed",
+          "when": "A validation, planning, run, result-query, comparison, or trend operation fails.",
+          "message": "fea: operation failed"
+        },
+        {
+          "code": "RM.FEA.BUILTIN.INTERNAL",
+          "identifier": "RunMat:fea:Internal",
+          "when": "An FEA object or operation result cannot be converted to a RunMat value.",
+          "message": "fea: internal error"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "Structural field selectors have no integer inputs."
+      }
+    },
+    {
+      "name": "fea.StructuralField.beamNormalStress",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "field = fea.StructuralField.beamNormalStress()",
           "inputs": [],
           "outputs": [
             {
