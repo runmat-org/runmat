@@ -37,7 +37,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &[],
     sections: &[
         BuiltinDocumentationSection { heading: "Arguments and result", paragraphs: &[
-            "Recipients may be a text scalar, string array, or cell array of text addresses. Subject is scalar text; the optional message defaults to an empty body. The fourth attachment argument is recognized but rejected because the current transports do not support attachments.",
+            "Recipients may be a text scalar, string array, or cell array of text addresses. Subject is scalar text; the optional message defaults to an empty body. Pass a file path, string array or cell array of paths as the fourth argument. RunMat reads all files before delivery and includes only their file names in the message.",
             "A successful local delivery or outbox capture returns numeric zero. Direct integer, numeric-array, nested integer, and resident numeric mail arguments reject before provider access or transport effects; numeric character codes already in a character vector remain text.",
         ] },
         BuiltinDocumentationSection { heading: "Transport selection", paragraphs: &[

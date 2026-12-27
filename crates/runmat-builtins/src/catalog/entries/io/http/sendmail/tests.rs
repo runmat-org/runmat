@@ -33,14 +33,17 @@ fn known_invalid_forms_reject_and_unknown_remains_possible() {
         class: NumericClass::UInt64,
         domain: NumericDomain::Real,
     }));
-    assert!(!call(vec![integer, text.clone()]).diagnostics.is_empty());
+    assert!(!call(vec![integer.clone(), text.clone()])
+        .diagnostics
+        .is_empty());
     assert!(call(vec![
         ValueFact::unknown(DynamicReason::RuntimeValue),
         text.clone()
     ])
     .diagnostics
     .is_empty());
-    assert!(call(vec![text.clone(), text.clone(), text.clone(), text])
+    assert!(call(vec![text.clone(); 4]).diagnostics.is_empty());
+    assert!(call(vec![text.clone(), text.clone(), text, integer])
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code == "RM-CATALOG-SENDMAIL-ATTACHMENTS"));

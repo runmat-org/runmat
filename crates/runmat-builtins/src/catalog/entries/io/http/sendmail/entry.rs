@@ -21,6 +21,7 @@ pub const SENDMAIL_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         environment_effect: None,
         effects: &[
             EffectKind::EnvironmentRead,
+            EffectKind::FilesystemRead,
             EffectKind::FilesystemWrite,
             EffectKind::Network,
             EffectKind::Clock,

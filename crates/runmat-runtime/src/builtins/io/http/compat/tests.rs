@@ -406,6 +406,9 @@ fn sendmail_two_argument_form_uses_an_empty_message() {
     assert_eq!(recipients, ["recipient@example.test"]);
     assert_eq!(subject, "subject");
     assert!(message.is_empty());
+    let mut encoded = String::new();
+    encode_part(&mut encoded, &[0; 58]);
+    assert_eq!(encoded, format!("{}\r\nAA==\r\n\r\n", "A".repeat(76)));
 }
 
 #[path = "tests/sendmail_preferences.rs"]

@@ -234,9 +234,9 @@ fn all_known_invalid_mail_forms_have_stable_identifiers_before_preferences() {
                 Value::String("a".into()),
                 Value::String("s".into()),
                 Value::String("b".into()),
-                Value::String("file".into()),
+                Value::String("bad\nname".into()),
             ],
-            "RunMat:sendmail:UnsupportedAttachments",
+            "RunMat:sendmail:InvalidAttachment",
         ),
     ];
     for (args, expected) in inputs {

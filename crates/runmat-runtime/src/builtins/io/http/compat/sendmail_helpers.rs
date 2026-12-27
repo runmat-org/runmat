@@ -109,10 +109,13 @@ pub(super) fn parse_sendmail_args(
             "sendmail: recipient must not be empty",
         ));
     }
-    if args.len() == 4 {
+    if recipients
+        .iter()
+        .any(|address| address.contains(['\r', '\n', '\0']))
+    {
         return Err(sendmail_error(
-            SendmailFailure::Attachments,
-            "sendmail: attachments are not supported by the current mail transport",
+            SendmailFailure::InvalidMailInput,
+            "sendmail: invalid recipient header",
         ));
     }
     Ok((recipients, subject, body))
@@ -172,12 +175,86 @@ pub(super) fn recipients_from_value(value: &Value) -> BuiltinResult<Vec<String>>
     }
 }
 
-pub(super) fn format_mail_message(recipients: &[String], subject: &str, body: &str) -> String {
+fn attachment_paths(value: &Value) -> BuiltinResult<Vec<PathBuf>> {
+    let invalid = || {
+        sendmail_error(
+            SendmailFailure::Attachments,
+            "sendmail: expected nonempty attachment paths",
+        )
+    };
+    let path = |name: &str| {
+        let p = PathBuf::from(name);
+        if p.file_name().is_none() || name.contains(['\r', '\n', '\0']) {
+            return Err(invalid());
+        }
+        Ok(p)
+    };
+    let scalar = |v: &Value| path(&value_text_scalar_string(v).ok_or_else(invalid)?);
+    match value {
+        Value::Cell(c) => c.data().iter().map(scalar).collect(),
+        Value::StringArray(a) => a
+            .data()
+            .iter()
+            .map(|s| path(s.as_str().ok_or_else(invalid)?))
+            .collect(),
+        v => Ok(vec![scalar(v)?]),
+    }
+}
+
+// Both the text and file parts use base64, whose alphabet excludes the MIME delimiter.
+pub(super) fn encode_part(out: &mut String, bytes: &[u8]) {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    for line in bytes.chunks(57) {
+        STANDARD.encode_string(line, out);
+        out.push_str("\r\n");
+    }
+    out.push_str("\r\n");
+}
+
+pub(super) async fn format_mail_message(
+    recipients: &[String],
+    subject: &str,
+    body: &str,
+    attachments: Option<&Value>,
+) -> BuiltinResult<String> {
+    use std::fmt::Write;
     let subject = subject.replace(['\r', '\n'], " ");
-    format!(
-        "To: {}\nSubject: {subject}\nContent-Type: text/plain; charset=utf-8\n\n{body}\n",
-        recipients.join(", ")
-    )
+    let paths = attachments
+        .map(attachment_paths)
+        .transpose()?
+        .unwrap_or_default();
+    if paths.is_empty() {
+        return Ok(format!(
+            "To: {}\nSubject: {subject}\nContent-Type: text/plain; charset=utf-8\n\n{body}\n",
+            recipients.join(", ")
+        ));
+    }
+    let mut out=format!("To: {}\r\nSubject: {subject}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"runmat-mixed\"\r\n\r\n--runmat-mixed\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n",recipients.join(", "));
+    encode_part(&mut out, body.as_bytes());
+    for file in paths {
+        let name = file.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+            sendmail_error(SendmailFailure::Attachments, "sendmail: invalid file name")
+        })?;
+        let data = vfs::read_async(&file).await.map_err(|err| {
+            sendmail_error_with_source(
+                SendmailFailure::Attachments,
+                format!("sendmail: cannot read {name}: {err}"),
+                err,
+            )
+        })?;
+        out.push_str("--runmat-mixed\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment;\r\n filename*=UTF-8''");
+        for byte in name.bytes() {
+            if byte.is_ascii_alphanumeric() || b".-_".contains(&byte) {
+                out.push(char::from(byte));
+            } else {
+                write!(out, "%{byte:02X}").expect("writing to String");
+            }
+        }
+        out.push_str("\r\nContent-Transfer-Encoding: base64\r\n\r\n");
+        encode_part(&mut out, &data);
+    }
+    out.push_str("--runmat-mixed--\r\n");
+    Ok(out)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

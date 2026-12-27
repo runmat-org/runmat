@@ -13,12 +13,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     }
     if let Some(recipient) = args.first() {
-        let admissible = match &recipient.kind {
-            ValueKindFact::Cell(cell) => text(&cell.element) && cell.elements.iter().all(text),
-            ValueKindFact::String => true,
-            ValueKindFact::Character | ValueKindFact::Unknown => text(recipient),
-            _ => false,
-        };
+        let admissible = text_list(recipient);
         if !admissible {
             diagnostics.push(argument_error(
                 "RM-CATALOG-SENDMAIL-RECIPIENT",
@@ -36,10 +31,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    if args.len() == 4 {
+    if args.get(3).is_some_and(|value| !text_list(value)) {
         diagnostics.push(argument_error(
             "RM-CATALOG-SENDMAIL-ATTACHMENTS",
-            "the current mail transports do not support attachments",
+            "attachments must be file paths",
             3,
         ));
     }
@@ -53,4 +48,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 
 fn text(value: &ValueFact) -> bool {
     super::super::super::repl_fs::text_input::scalar(value)
+}
+
+fn text_list(value: &ValueFact) -> bool {
+    match &value.kind {
+        ValueKindFact::Cell(cell) => text(&cell.element) && cell.elements.iter().all(text),
+        ValueKindFact::String => true,
+        ValueKindFact::Character | ValueKindFact::Unknown => text(value),
+        _ => false,
+    }
 }

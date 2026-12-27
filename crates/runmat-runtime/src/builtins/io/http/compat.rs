@@ -339,7 +339,7 @@ async fn sendmail_builtin(
         ));
     }
     let (recipients, subject, body) = parse_sendmail_args(args.view())?;
-    let message = format_mail_message(&recipients, &subject, &body);
+    let message = format_mail_message(&recipients, &subject, &body, args.get(3)).await?;
 
     let outbox = crate::builtins::common::env::optional_var("RUNMAT_SENDMAIL_OUTBOX")?;
     if let Some(outbox) = outbox {

@@ -23,7 +23,7 @@ impl SendmailFailure {
             Self::InvalidMailInput => "RunMat:sendmail:InvalidMailInput",
             Self::InvalidText => "RunMat:sendmail:InvalidText",
             Self::EmptyRecipient => "RunMat:sendmail:EmptyRecipient",
-            Self::Attachments => "RunMat:sendmail:UnsupportedAttachments",
+            Self::Attachments => "RunMat:sendmail:InvalidAttachment",
             Self::Outbox => "RunMat:sendmail:OutboxFailure",
             Self::Command => "RunMat:sendmail:CommandFailure",
             Self::Preferences => "RunMat:sendmail:PreferenceFailure",
@@ -67,7 +67,7 @@ const INPUTS: [BuiltinParamDescriptor; 4] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Optional,
         default: None,
-        description: "Accepted argument position; attachment transport is not implemented.",
+        description: "File path, string array or cell array of file paths.",
     },
 ];
 
@@ -101,8 +101,8 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
     BuiltinErrorDescriptor {
         code: "RM.SENDMAIL.ATTACHMENTS",
         identifier: Some(SendmailFailure::Attachments.identifier()),
-        when: "A fourth attachment argument is supplied.",
-        message: "sendmail: attachments are not supported by the current mail transport",
+        when: "An attachment path is invalid or the file cannot be read.",
+        message: "sendmail: invalid or unreadable attachment",
     },
     BuiltinErrorDescriptor {
         code: "RM.SENDMAIL.OUTBOX",
