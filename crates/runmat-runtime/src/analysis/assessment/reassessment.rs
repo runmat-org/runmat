@@ -2,6 +2,7 @@
 use super::*;
 use runmat_analysis_fea::{
     diagnostics::{FeaDiagnosticSeverity, THERMAL_JOINT_SIDE_CODE},
+    properties::BEAM_STRESS_UNDETERMINED_CODE,
     results::observation::POINT_ON_PART_BORDER_CODE,
 };
 
@@ -220,9 +221,14 @@ pub struct PreparedStudyReassessment {
     diagnostics: Vec<ReassessmentDiagnostic>,
 }
 
-/// The warnings of a saved study on where an output was read, which a reassessment repeats.
+/// The warnings of a saved study on where an output was read and on what its value can't tell,
+/// which a reassessment repeats.
 /// Movement warnings reach it through its reports.
-const REPEATED_CODES: [&str; 2] = [POINT_ON_PART_BORDER_CODE, THERMAL_JOINT_SIDE_CODE];
+const REPEATED_CODES: [&str; 3] = [
+    BEAM_STRESS_UNDETERMINED_CODE,
+    POINT_ON_PART_BORDER_CODE,
+    THERMAL_JOINT_SIDE_CODE,
+];
 
 fn repeated_warnings(published: &AnalysisStudyRunData) -> Vec<ReassessmentDiagnostic> {
     published

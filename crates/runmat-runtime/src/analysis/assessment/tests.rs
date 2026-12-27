@@ -297,6 +297,7 @@ fn a_reassessment_repeats_where_an_output_was_read_and_saves_the_same_record() {
         ("FEA_POINT_ON_PART_BORDER", Warning, "Read from `steel`."),
         ("FEA_THERMAL_JOINT_SIDE", Warning, "Gives `copper`."),
         ("FEA_THERMAL_JOINT_SIDE", Info, "Mean of `copper`."),
+        ("FEA_BEAM_STRESS_UNDETERMINED", Warning, "Output `s`: no."),
     ] {
         stated
             .diagnostics
@@ -312,6 +313,7 @@ fn a_reassessment_repeats_where_an_output_was_read_and_saves_the_same_record() {
         [
             ("FEA_POINT_ON_PART_BORDER", "Read from `steel`."),
             ("FEA_THERMAL_JOINT_SIDE", "Gives `copper`."),
+            ("FEA_BEAM_STRESS_UNDETERMINED", "Output `s`: no."),
         ]
         .map(|(code, message)| ReassessmentDiagnostic {
             code: code.into(),
