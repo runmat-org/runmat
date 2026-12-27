@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use async_trait::async_trait;
 use runmat_execution_transport_native::control::{
     DriverArtifactDownload, DriverBootstrap, DriverHeartbeat, DriverRunTransition,
-    StoreDriverArtifact, StoredDriverArtifact,
+    DriverWorkerAllocation, StoreDriverArtifact, StoredDriverArtifact,
 };
 
 use super::*;
@@ -13,7 +13,17 @@ struct Cluster {
     begin: tokio::time::Instant,
     free_after: Option<Duration>,
     too_large: bool,
+    /// The workers it has placed although it refuses the request.
+    placed: Vec<DriverWorkerAllocation>,
+    list: List,
+    lists: AtomicUsize,
     requests: AtomicUsize,
+}
+
+enum List {
+    Answers,
+    Fails,
+    Hangs,
 }
 
 impl Cluster {
@@ -22,6 +32,9 @@ impl Cluster {
             begin: tokio::time::Instant::now(),
             free_after,
             too_large: false,
+            placed: Vec::new(),
+            list: List::Answers,
+            lists: AtomicUsize::new(0),
             requests: AtomicUsize::new(0),
         }
     }
@@ -75,6 +88,18 @@ impl DriverControlPlane for Cluster {
             _ => Err(TransportError::NoFreeMachine),
         }
     }
+
+    async fn list_workers(&self, _: &DriverAuthority) -> TransportResult<DriverWorkerPool> {
+        self.lists.fetch_add(1, Ordering::Relaxed);
+        match self.list {
+            List::Answers => {}
+            List::Fails => return Err(TransportError::Unavailable("the network is down".into())),
+            List::Hangs => std::future::pending().await,
+        }
+        let mut pool = workers(1, 1, resources());
+        pool.workers = self.placed.clone();
+        Ok(pool)
+    }
 }
 
 fn workers(generation: u64, desired: u32, resources: ResourceRequest) -> DriverWorkerPool {
@@ -98,7 +123,19 @@ fn resources() -> ResourceRequest {
 
 async fn ask(cluster: &Cluster, patience: Duration) -> TransportResult<DriverWorkerPool> {
     let (_cancel, cancellation) = watch::channel(false);
-    let authority = DriverAuthority {
+    first_workers(
+        cluster,
+        &authority(),
+        1,
+        &resources(),
+        cancellation,
+        patience,
+    )
+    .await
+}
+
+fn authority() -> DriverAuthority {
+    DriverAuthority {
         server_url: "https://control.invalid".into(),
         run_id: "run".into(),
         org_id: crate::remote::test_ids::test_org_id(),
@@ -107,8 +144,7 @@ async fn ask(cluster: &Cluster, patience: Duration) -> TransportResult<DriverWor
         driver_lease_id: crate::remote::test_ids::test_driver_lease_id(1),
         fencing_token: 1,
         credential: "credential".into(),
-    };
-    first_workers(cluster, &authority, 1, &resources(), cancellation, patience).await
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -132,6 +168,74 @@ async fn a_run_without_a_free_machine_ends_after_its_patience() {
         "The cluster had no free machine for this run's worker for about 10 minutes, so nothing was computed. Send the run again later."
     );
     assert!((9 * 60..=11 * 60).contains(&patience().as_secs()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_takes_the_worker_it_got_when_another_finds_no_machine() {
+    let mut cluster = Cluster::new(None);
+    let mut placed = crate::remote::test_ids::worker_allocation("run", "first", 1, &resources());
+    placed.state = "offered".into();
+    cluster.placed = vec![placed.clone()];
+    let pool = ask(&cluster, patience()).await.unwrap();
+    assert_eq!(pool.workers.len(), 1);
+    assert_eq!(cluster.begin.elapsed(), Duration::ZERO);
+
+    // One that has ended is no worker of the run.
+    placed.state = "released".into();
+    cluster.placed = vec![placed];
+    let error = ask(&cluster, Duration::from_secs(40)).await.unwrap_err();
+    assert!(matches!(error, TransportError::NoFreeMachine));
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_list_the_refusal_stands() {
+    for (list, longest) in [(List::Fails, 41), (List::Hangs, 51)] {
+        let mut cluster = Cluster::new(None);
+        cluster.list = list;
+        let error = ask(&cluster, Duration::from_secs(40)).await.unwrap_err();
+        assert!(matches!(error, TransportError::NoFreeMachine));
+        let waited = cluster.begin.elapsed().as_secs();
+        assert!((40..longest).contains(&waited), "{waited}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_run_does_not_wait_for_the_list() {
+    let mut cluster = Cluster::new(None);
+    cluster.list = List::Hangs;
+    let (cancel, cancellation) = watch::channel(false);
+    let authority = authority();
+    let resources = resources();
+    let asked = first_workers(
+        &cluster,
+        &authority,
+        1,
+        &resources,
+        cancellation,
+        patience(),
+    );
+    let cancelled = async {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        cancel.send(true).unwrap();
+    };
+    let (answer, ()) = tokio::join!(asked, cancelled);
+    assert!(matches!(answer, Err(TransportError::NoFreeMachine)));
+    assert_eq!(cluster.begin.elapsed(), Duration::from_secs(2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_reads_the_list_of_a_full_cluster_every_few_seconds() {
+    let cluster = Cluster::new(None);
+    let (_cancel, cancellation) = watch::channel(false);
+    let mut last_list = LastList::new(cancellation);
+    for _ in 0..60 {
+        request_workers(&cluster, &authority(), 0, 1, &resources(), &mut last_list)
+            .await
+            .unwrap_err();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    assert_eq!(cluster.requests.load(Ordering::Relaxed), 60);
+    assert_eq!(cluster.lists.load(Ordering::Relaxed), 12);
 }
 
 #[tokio::test(start_paused = true)]

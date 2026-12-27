@@ -122,6 +122,26 @@ pub(super) async fn resolve_failed_initial(
     }
 }
 
+/// Give back the workers that the server placed although it refused the request. The run ends with
+/// the refusal in any case.
+pub(super) async fn give_back(control: &dyn DriverControlPlane, authority: &DriverAuthority) {
+    let given_back = tokio::time::timeout(WORKER_RELEASE_TIMEOUT, async {
+        let pool = control.list_workers(authority).await?;
+        if super::worker_wait::any_placed(&pool) {
+            control
+                .resize_workers(authority, pool.generation, 0, pool.resources)
+                .await?;
+        }
+        Ok::<_, runmat_execution_transport_native::TransportError>(())
+    })
+    .await;
+    match given_back {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => eprintln!("a cluster worker couldn't be given back: {error}"),
+        Err(_) => eprintln!("a cluster worker couldn't be given back in time"),
+    }
+}
+
 pub(super) async fn finalize(
     control: &dyn DriverControlPlane,
     authority: &DriverAuthority,
@@ -393,5 +413,34 @@ mod tests {
             Err(crate::remote::pool_execution::RemoteExecutionStop::Cancelled)
         ));
         assert_eq!(releases.lock().unwrap().as_slice(), &[9]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_run_gives_back_the_worker_it_got() {
+        for (state, expected) in [
+            ("offered", vec![1]),
+            ("active", vec![1]),
+            ("released", vec![]),
+        ] {
+            let resources = resources();
+            let run = authority().run_id;
+            let mut worker =
+                crate::remote::test_ids::worker_allocation(&run, "first", 1, &resources);
+            worker.state = state.into();
+            let releases = Arc::new(Mutex::new(Vec::new()));
+            let control = ReleaseControl {
+                fail_release: false,
+                expected_release_generation: 1,
+                listed: Some(DriverWorkerPool {
+                    generation: 1,
+                    desired_workers: 2,
+                    resources,
+                    workers: vec![worker],
+                }),
+                releases: Arc::clone(&releases),
+            };
+            give_back(&control, &authority()).await;
+            assert_eq!(*releases.lock().unwrap(), expected, "{state}");
+        }
     }
 }

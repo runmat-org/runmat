@@ -396,8 +396,8 @@ pub(super) async fn execute(
             .await;
         }
         StartupWait::Completed(Err(primary), cancelled) => {
-            // The server started nothing, so there is nothing to give back.
             if let Some(refusal) = super::worker_wait::refusal(&primary) {
+                super::pool_allocation::give_back(control, authority).await;
                 return if cancelled {
                     Ok(Err(
                         crate::remote::pool_execution::RemoteExecutionStop::Cancelled,
@@ -512,6 +512,7 @@ pub(super) async fn execute_with_allocated_workers(
     let authority = authorization.authority;
     let run_key = authorization.run_key;
     let mut registered = HashMap::new();
+    let mut last_list = super::worker_wait::LastList::new(cancellation.clone());
     while registered.len() < desired_workers as usize {
         if *cancellation.borrow() {
             pool.cancel(CancellationReason::User)?;
@@ -578,16 +579,34 @@ pub(super) async fn execute_with_allocated_workers(
                 break;
             }
         }
+        let previous_generation = worker_pool
+            .generation
+            .checked_sub(1)
+            .ok_or_else(|| protocol("Server returned an invalid worker pool generation"))?;
         match await_startup_operation(
-            control.resize_workers(
-                authority,
-                worker_pool
-                    .generation
-                    .checked_sub(1)
-                    .ok_or_else(|| protocol("Server returned an invalid worker pool generation"))?,
-                desired_workers,
-                resources.clone(),
-            ),
+            async {
+                if registered.is_empty() {
+                    super::worker_wait::request_workers(
+                        control,
+                        authority,
+                        previous_generation,
+                        desired_workers,
+                        &resources,
+                        &mut last_list,
+                    )
+                    .await
+                } else {
+                    // Without a machine for another worker, the run starts with those that joined.
+                    control
+                        .resize_workers(
+                            authority,
+                            previous_generation,
+                            desired_workers,
+                            resources.clone(),
+                        )
+                        .await
+                }
+            },
             &mut driver_ticks,
             &pool,
             &mut cancellation,
@@ -937,13 +956,15 @@ pub(super) async fn execute_with_allocated_workers(
             }
             _ = reconcile_ticks.tick(), if !cancellation_requested => {
                 let resize = async {
-                    let resized = control.resize_workers(
+                    let resized = super::worker_wait::request_workers(
+                        control,
                         authority,
                         worker_pool.generation.checked_sub(1).ok_or_else(|| {
                             protocol("Server returned an invalid worker pool generation")
                         })?,
                         desired_workers,
-                        resources.clone(),
+                        &resources,
+                        &mut last_list,
                     )
                     .await;
                     super::worker_wait::or_present(resized, &worker_pool)
@@ -1122,6 +1143,7 @@ async fn await_graph_capability(wait: GraphCapabilityWait<'_, '_>) -> NativeExec
         registered,
         deadline,
     } = wait;
+    let mut last_list = super::worker_wait::LastList::new(cancellation.clone());
     loop {
         pool.refresh_worker_software_capabilities().await?;
         let supported = pool
@@ -1148,17 +1170,18 @@ async fn await_graph_capability(wait: GraphCapabilityWait<'_, '_>) -> NativeExec
             }
             _ = tokio::time::sleep(RECONCILE_INTERVAL) => {}
         }
-        let resized = control
-            .resize_workers(
-                authorization.authority,
-                worker_pool
-                    .generation
-                    .checked_sub(1)
-                    .ok_or_else(|| protocol("Server returned an invalid worker pool generation"))?,
-                desired_workers,
-                resources.clone(),
-            )
-            .await;
+        let resized = super::worker_wait::request_workers(
+            control,
+            authorization.authority,
+            worker_pool
+                .generation
+                .checked_sub(1)
+                .ok_or_else(|| protocol("Server returned an invalid worker pool generation"))?,
+            desired_workers,
+            resources,
+            &mut last_list,
+        )
+        .await;
         *worker_pool = super::worker_wait::or_present(resized, worker_pool)?;
         generation.store(worker_pool.generation, std::sync::atomic::Ordering::Release);
         validate_pool_intent(worker_pool, desired_workers, resources)?;

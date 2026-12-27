@@ -30,6 +30,8 @@ struct Server {
     pool: DriverWorkerPool,
     /// The workers as they are now; a test may change them during the run.
     workers: Workers,
+    /// Whether it has no machine for more workers than those.
+    full: bool,
     requests: Mutex<Vec<&'static str>>,
 }
 
@@ -77,10 +79,23 @@ impl DriverControlPlane for Server {
         &self,
         _: &DriverAuthority,
         _: u64,
-        _: u32,
+        desired_workers: u32,
         _: AllocationResources,
     ) -> TransportResult<DriverWorkerPool> {
         self.requests.lock().unwrap().push("resize");
+        if self.full && self.workers.lock().unwrap().len() < desired_workers as usize {
+            return Err(TransportError::NoFreeMachine);
+        }
+        self.list()
+    }
+    async fn list_workers(&self, _: &DriverAuthority) -> TransportResult<DriverWorkerPool> {
+        self.requests.lock().unwrap().push("list");
+        self.list()
+    }
+}
+
+impl Server {
+    fn list(&self) -> TransportResult<DriverWorkerPool> {
         let mut pool = self.pool.clone();
         pool.workers = self.workers.lock().unwrap().clone();
         Ok(pool)
@@ -125,18 +140,21 @@ pub(super) async fn drive(
         pool,
         workers,
         count,
+        false,
         Duration::from_secs(30),
         resources,
     )
     .await
 }
 
-/// As [`drive`], for a run that asks for `count` workers and gives them `ready` to join.
+/// As [`drive`], for a run that asks for `count` workers and gives them `ready` to join. A `full`
+/// cluster refuses the request as long as it has fewer.
 pub(super) async fn drive_for(
     root: ProgramExecutionRequest,
     pool: &Arc<RemotePoolDriver>,
     workers: Workers,
     count: u32,
+    full: bool,
     ready: Duration,
     resources: AllocationResources,
 ) -> (
@@ -162,6 +180,7 @@ pub(super) async fn drive_for(
             workers: present,
         },
         workers,
+        full,
         requests: Mutex::default(),
     };
     let run_key = RunKeyMaterial::from_entropy([43; 32]).unwrap();

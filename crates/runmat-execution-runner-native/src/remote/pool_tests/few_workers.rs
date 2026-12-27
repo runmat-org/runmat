@@ -130,10 +130,38 @@ async fn a_run_with_one_of_two_workers_goes_on_with_it() {
         &run.pool,
         workers(&["allocation-0"]),
         2,
+        false,
         Duration::from_secs(1),
         allocation_resources(),
     )
     .await;
+    assert_succeeds(outcome);
+    assert_eq!(used.lock().unwrap().len(), 1);
+}
+
+/// The server refuses the request for two workers after it has placed one, which is still starting.
+#[tokio::test]
+async fn a_run_on_a_full_cluster_goes_on_with_the_worker_it_got() {
+    // The script allocates in the process-wide GC heap.
+    let _gc = runmat_gc::gc_test_guard();
+    let run = Run::new().await;
+    let used = run.join("allocation-0").await;
+    let present = workers(&["allocation-0"]);
+    present.lock().unwrap()[0].state = "offered".into();
+    let driven = drive_for(
+        run.root.clone(),
+        &run.pool,
+        Arc::clone(&present),
+        2,
+        true,
+        Duration::from_secs(30),
+        allocation_resources(),
+    );
+    let started = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        present.lock().unwrap()[0].state = "active".into();
+    };
+    let ((outcome, _), ()) = tokio::join!(driven, started);
     assert_succeeds(outcome);
     assert_eq!(used.lock().unwrap().len(), 1);
 }
@@ -146,6 +174,7 @@ async fn a_run_without_a_ready_worker_ends_with_a_sentence() {
         &run.pool,
         workers(&[]),
         2,
+        false,
         Duration::from_secs(1),
         allocation_resources(),
     )
@@ -168,6 +197,7 @@ async fn a_worker_that_comes_late_joins_and_gets_work() {
         &run.pool,
         Arc::clone(&present),
         2,
+        false,
         Duration::from_secs(1),
         allocation_resources(),
     );
@@ -204,6 +234,7 @@ async fn a_run_that_loses_its_only_worker_later_says_so() {
         &run.pool,
         workers(&["allocation-0"]),
         2,
+        false,
         Duration::from_secs(90),
         allocation_resources(),
     );
