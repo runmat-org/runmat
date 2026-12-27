@@ -290,6 +290,18 @@ impl RemotePoolDriver {
         }
     }
 
+    pub(in crate::remote) fn failed_by_itself(&self) -> bool {
+        self.failed_before_a_loss
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Why all work of the run was cancelled, if it was.
+    pub(in crate::remote) fn cancelled_for(&self) -> Option<runmat_execution::CancellationReason> {
+        let driver = self.driver.lock().expect("remote driver poisoned");
+        let cancelled = driver.snapshot_ref().cancellation.state(self.scope_id);
+        cancelled.map(|state| state.reason)
+    }
+
     /// Work waits, every worker that could do it is gone, and at least one of them was lost.
     pub(in crate::remote) fn waits_for_a_replacement(&self) -> bool {
         use runmat_execution::state::TaskState;

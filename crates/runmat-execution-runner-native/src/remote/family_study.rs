@@ -122,8 +122,7 @@ pub(super) async fn execute(
             Ok(family) => family,
             Err(error) => {
                 return Ok(super::exact_structural_study::sequence_error_composition(
-                    &pool,
-                    error.to_string(),
+                    &pool, error,
                 ))
             }
         };

@@ -581,6 +581,8 @@ pub(crate) fn print_fea_sweep_result(
 /// The most unsuccessful cases whose reasons are printed; `--json` holds them all.
 const PRINTED_CASE_REASONS: usize = 10;
 
+const CANCELLED_CASE: &str = "cancelled";
+
 /// The study a sweep runs, which its identifier names as `<study>.cases`.
 fn swept_study(sweep_id: &str) -> &str {
     sweep_id.strip_suffix(".cases").unwrap_or(sweep_id)
@@ -609,7 +611,7 @@ fn sweep_outcome(
             Terminal::Failed(message) => message.as_str(),
             Terminal::Cancelled => {
                 only_failed = false;
-                "cancelled"
+                CANCELLED_CASE
             }
             Terminal::Indeterminate(message) => {
                 only_failed = false;
@@ -618,6 +620,8 @@ fn sweep_outcome(
         };
         reasons.push((case_id, reason));
     }
+    // Only the first reasons are printed, and a cancelled case explains nothing.
+    reasons.sort_by_key(|(_, reason)| *reason == CANCELLED_CASE);
     let study = swept_study(sweep_id);
     match reasons.as_slice() {
         [] => return Ok(()),
@@ -717,7 +721,7 @@ mod tests {
                 .expect_err("cancelled and lost cases fail the command");
             assert_eq!(
                 error.to_string(),
-                "2 of 2 cases of `s` did not succeed.\n  a: cancelled\n  b: lost worker"
+                "2 of 2 cases of `s` did not succeed.\n  b: lost worker\n  a: cancelled"
             );
         }
         assert!(super::sweep_outcome("s.cases", &[], &sweep(Vec::new())).is_ok());
@@ -740,6 +744,20 @@ mod tests {
                 "1 of 1 cases of `q` failed.\n  pulse: the reason"
             );
         }
+    }
+
+    #[test]
+    fn a_failed_case_is_named_before_the_cancelled_ones() {
+        let case_ids = (1..=12).map(|n| format!("c{n}")).collect::<Vec<_>>();
+        let mut terminals = (0..12)
+            .map(|_| MaterializedFeaSweepTerminal::Cancelled)
+            .collect::<Vec<_>>();
+        terminals[11] = MaterializedFeaSweepTerminal::Failed("the reason".into());
+        let error = super::sweep_outcome("q.cases", &case_ids, &sweep(terminals))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(error.lines().nth(1), Some("  c12: the reason"), "{error}");
+        assert_eq!(error.lines().nth(2), Some("  c1: cancelled"), "{error}");
     }
 
     #[test]

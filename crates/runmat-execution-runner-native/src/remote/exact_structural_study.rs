@@ -8,7 +8,6 @@ use runmat_analysis_execution::{
     StructuralTransientSequencePreparationInput,
 };
 use runmat_analysis_fea::execution::{StructuralFrequencySolverPlan, DEFAULT_ANALYSIS_CHUNK_BYTES};
-use runmat_execution::state::TaskState;
 use runmat_execution::task::RetryPolicy;
 use runmat_execution::Digest;
 use runmat_execution_artifact::object::ObjectInventoryLimits;
@@ -100,7 +99,9 @@ pub(super) async fn execute_for_composition(
     let (meshing, input_outcomes) = tokio::join!(meshing, inputs);
     let completed = match meshing? {
         RemoteExactMeshingComposition::Completed(completed) => completed,
-        RemoteExactMeshingComposition::Terminal(outcome) => return Ok(composition(*outcome)),
+        RemoteExactMeshingComposition::Terminal(outcome) => {
+            return Ok(composition(&pool, *outcome))
+        }
     };
     let mut input_outcomes = input_outcomes?;
     input_outcomes.extend(
@@ -352,25 +353,28 @@ pub(crate) fn admit_analysis_task_resources(
     Ok(task_resources)
 }
 
+/// How a study ends whose analysis stopped with `error`. The error decides, because the failure of
+/// one case of a sweep cancels the tasks of the others.
 pub(super) fn sequence_error_composition(
     pool: &RemotePoolDriver,
-    message: String,
+    error: NativeExecutionError,
 ) -> RemoteExactStructuralStudyComposition {
-    let snapshot = pool.snapshot();
-    if snapshot
-        .tasks
-        .values()
-        .any(|task| task.state == TaskState::Indeterminate)
-    {
-        RemoteExactStructuralStudyComposition::Indeterminate(message)
-    } else if snapshot
-        .tasks
-        .values()
-        .any(|task| task.state == TaskState::Cancelled)
-    {
-        RemoteExactStructuralStudyComposition::Cancelled
-    } else {
-        RemoteExactStructuralStudyComposition::Failed(message)
+    use runmat_execution::{state::TaskState, CancellationReason::ParentScope};
+    match error {
+        NativeExecutionError::Cancelled | NativeExecutionError::TaskCancelled { .. } => {
+            RemoteExactStructuralStudyComposition::Cancelled
+        }
+        // A person or a limit ended the run, and every error after that can be a consequence.
+        _ if pool
+            .cancelled_for()
+            .is_some_and(|reason| reason != ParentScope) =>
+        {
+            RemoteExactStructuralStudyComposition::Cancelled
+        }
+        error if pool.has_task_state(TaskState::Indeterminate) && !pool.failed_by_itself() => {
+            RemoteExactStructuralStudyComposition::Indeterminate(error.to_string())
+        }
+        error => RemoteExactStructuralStudyComposition::Failed(error.to_string()),
     }
 }
 
@@ -395,9 +399,14 @@ pub(super) fn signal_composition(
     }
 }
 
+/// A mesh that fails cancels nothing, so in a cancelled run it was stopped with the rest.
 pub(super) fn composition(
+    pool: &RemotePoolDriver,
     outcome: RemotePoolExecutionOutcome,
 ) -> RemoteExactStructuralStudyComposition {
+    if pool.cancelled_for().is_some() {
+        return RemoteExactStructuralStudyComposition::Cancelled;
+    }
     match outcome {
         Ok(result) => match result.response {
             ProgramExecutionResponse::Failure { message } => {

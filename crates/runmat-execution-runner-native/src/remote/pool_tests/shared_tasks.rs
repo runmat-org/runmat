@@ -17,17 +17,45 @@ use crate::remote::clock_observer::ClockCommand;
 use crate::remote::RemoteObservedWave;
 use crate::NativeExecutionError;
 
-const LIMIT: Duration = Duration::from_secs(20);
+pub(super) const LIMIT: Duration = Duration::from_secs(20);
 /// The cases of a sweep start at the same moment. Many repeats hit every order of events.
 const REPEATS: usize = 40;
-const DIAGNOSTIC: &str = "the solver found no solution";
+pub(super) const DIAGNOSTIC: &str = "the solver found no solution";
 
 #[derive(Clone, Copy, PartialEq)]
-enum Behavior {
+pub(super) enum Behavior {
     Succeed,
     Fail,
     /// The attempt runs until the pool cancels it.
     UntilCancelled,
+    /// The end of the attempt is uncertain.
+    Lose,
+    /// The attempt runs until the pool cancels it, and its end is then uncertain.
+    LoseWhenCancelled,
+    /// The task `fails`, `is lost` or `is lost when cancelled`, or else runs until a cancel.
+    ByName,
+}
+
+impl Behavior {
+    fn of(self, id: TaskId) -> Self {
+        if self != Self::ByName {
+            self
+        } else if id == task("fails") {
+            Self::Fail
+        } else if id == task("is lost") {
+            Self::Lose
+        } else if id == task("is lost when cancelled") {
+            Self::LoseWhenCancelled
+        } else {
+            Self::UntilCancelled
+        }
+    }
+}
+
+fn lost() -> AttemptReport {
+    AttemptReport::RetirementUnverified {
+        message: "the worker does not answer".into(),
+    }
 }
 
 /// Counts the runs of each task.
@@ -107,7 +135,7 @@ impl RemoteWorkerChannel for CountingWorker {
             .entry(request.task_id)
             .or_default() += 1;
         tokio::time::sleep(Duration::from_millis(3)).await;
-        let report = match self.behavior {
+        let report = match self.behavior.of(request.task_id) {
             Behavior::Succeed => AttemptReport::Succeeded {
                 result: AttemptSuccess::new(
                     request,
@@ -129,6 +157,12 @@ impl RemoteWorkerChannel for CountingWorker {
                 self.cancelled.notified().await;
                 AttemptReport::Cancelled
             }
+            Behavior::Lose => lost(),
+            Behavior::LoseWhenCancelled => {
+                self.cancelled.notified().await;
+                lost()
+            }
+            Behavior::ByName => unreachable!("the name gives the behavior"),
         };
         Ok(runmat_execution_runner::port::BackendReport::for_request(
             request, report,
@@ -149,16 +183,16 @@ impl RemoteWorkerChannel for CountingWorker {
     }
 }
 
-struct Run {
-    pool: Arc<RemotePoolDriver>,
-    program: ProgramExecutionRequest,
-    artifact: ArtifactId,
-    runs: Arc<Mutex<BTreeMap<TaskId, usize>>>,
+pub(super) struct Run {
+    pub(super) pool: Arc<RemotePoolDriver>,
+    pub(super) program: ProgramExecutionRequest,
+    pub(super) artifact: ArtifactId,
+    pub(super) runs: Arc<Mutex<BTreeMap<TaskId, usize>>>,
     clocks: Arc<Mutex<usize>>,
 }
 
 impl Run {
-    async fn new(
+    pub(super) async fn new(
         workers: u32,
         behavior: Behavior,
         (program, artifact, bundle): &(ProgramExecutionRequest, ArtifactId, Vec<u8>),
@@ -347,7 +381,7 @@ async fn clock_node(
     }
 }
 
-fn task(name: &str) -> TaskId {
+pub(super) fn task(name: &str) -> TaskId {
     TaskId::derive(&[name.as_bytes()])
 }
 

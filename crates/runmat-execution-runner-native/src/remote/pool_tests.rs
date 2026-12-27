@@ -87,6 +87,7 @@ macro_rules! no_worker_requests {
 #[path = "pool_tests/source_lifetime.rs"]
 mod source_lifetime;
 
+mod case_ends;
 mod environment;
 mod few_workers;
 mod input_inventory;

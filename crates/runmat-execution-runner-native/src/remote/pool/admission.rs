@@ -228,9 +228,14 @@ impl RemotePoolDriver {
             .iter()
             .map(|(_, submission)| submission.request.id)
             .collect::<Vec<_>>();
-        self.admit_graph(tasks).inspect_err(|error| {
+        self.admit_graph(tasks).map_err(|error| {
             self.disarm_refused_tasks(&task_ids);
-            self.note_refusal(error);
+            self.note_refusal(&error);
+            // A cancelled run takes no tasks, whatever they are.
+            match self.cancelled_for() {
+                Some(_) => NativeExecutionError::Cancelled,
+                None => error,
+            }
         })
     }
 

@@ -394,6 +394,7 @@ impl RemotePoolDriver {
         planned: &[runmat_execution::TaskId],
         inventory: &[runmat_execution::TaskId],
     ) -> NativeExecutionResult<()> {
+        let cancelled = self.cancelled_for().is_some();
         let driver = self.driver.lock().expect("remote driver poisoned");
         let shared = planned
             .iter()
@@ -403,6 +404,10 @@ impl RemotePoolDriver {
         // A wave that ended before it submitted anything leaves its tasks free.
         if shared.is_empty() {
             return Ok(());
+        }
+        // In a cancelled run only the failure of a shared task is also one of this wave.
+        if cancelled && shared.iter().all(|task| task.state != TaskState::Failed) {
+            return Err(NativeExecutionError::Cancelled);
         }
         let others = inventory
             .iter()

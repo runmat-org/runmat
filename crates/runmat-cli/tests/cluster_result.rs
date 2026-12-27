@@ -35,6 +35,11 @@ material steel = {
  mass_density = 7850 kg/m^3
  elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 }
 }
+material soft = {
+ mass_density = 7850 kg/m^3
+ elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 }
+ plastic = { law = j2_isotropic_linear_hardening, yield_stress = 250 MPa, isotropic_hardening_modulus = 1 Pa }
+}
 "#;
 
 /// The physics that have a file of their own. The structural study is in `STUDIES`. An ordinary run
@@ -53,9 +58,12 @@ const FAMILIES: [&str; 7] = [
 const LESS_MEMORY: u64 = GIB;
 const MORE_MEMORY: u64 = 1_024 * GIB;
 
-/// A structural study and two sweeps over it. The cases of each sweep have the same mesh.
+/// Structural studies and sweeps over them. The cases of each sweep have the same mesh. One case of
+/// `one_fails` ends within seconds, because its load overflows the balance check. One case of
+/// `one_collapses` ends after all load steps that converge.
 const STUDIES: &str = r#"
 import { steel } from "./materials.module"
+import { soft } from "./materials.module"
 
 geometry part {
  file = "./box.brep"; units = m
@@ -67,6 +75,13 @@ mesh volume on geometry.part { tetrahedra { order = linear; target_size = 1.5 m;
 model bar {
  input load : force { default = 1 kN }
  assign material.steel to geometry.part.region.body
+ constraint support { structural.fixed { target = geometry.part.region.cold } }
+ load pull { force on geometry.part.region.hot = [input.load, 0, 0] }
+ load_case service { include load.pull }
+}
+model yielding {
+ input load : force { default = 1 kN }
+ assign material.soft to geometry.part.region.body
  constraint support { structural.fixed { target = geometry.part.region.cold } }
  load pull { force on geometry.part.region.hot = [input.load, 0, 0] }
  load_case service { include load.pull }
@@ -84,6 +99,21 @@ sweep loads over study.pull {
 }
 sweep four_loads over study.pull {
  axis load { a = 0.5 kN; b = 0.75 kN; c = 1.25 kN; d = 1.5 kN }
+}
+sweep one_fails over study.pull {
+ axis load { low = 0.5 kN; endless = 1e300 kN; high = 1.5 kN }
+}
+study collapse {
+ input load : force { default = 1 kN }
+ geometry = geometry.part; mesh = mesh.volume; model = model.yielding(load = input.load)
+ analysis solve {
+  structural nonlinear { start_load_factor = 0; end_load_factor = 1 }
+  accuracy { algebraic_relative_tolerance = 1e-8 }
+ }
+ output displacement = analysis.solve.field.node.displacement
+}
+sweep one_collapses over study.collapse {
+ axis load { low = 0.5 kN; endless = 1e9 kN; high = 1.5 kN }
 }
 "#;
 
@@ -176,7 +206,43 @@ async fn round_trips() {
             Err(error) => failures.push(format!("{name}: {error:#}")),
         }
     }
+    for (sweep, reason) in [
+        ("one_fails", "InvalidBalance"),
+        ("one_collapses", "FEA_SOLVE_FAILED"),
+    ] {
+        if let Err(error) = a_failing_case(&path, sweep, reason).await {
+            failures.push(format!("{sweep}: {error:#}"));
+        }
+    }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The case that fails says why. The others have their results or are cancelled.
+async fn a_failing_case(path: &Path, sweep: &str, reason: &str) -> anyhow::Result<()> {
+    let selector = FeaRootSelector::Sweep { id: sweep.into() };
+    let workers = Workers {
+        count: 1,
+        memory_bytes: 4 * GIB,
+    };
+    let cases = cluster_results(path, &selector, workers).await?;
+    let ends = cases
+        .iter()
+        .map(|case| case.as_ref().map_or_else(String::as_str, |_| "a result"))
+        .collect::<Vec<_>>();
+    // The cases come back in the order of their names.
+    let [endless, others @ ..] = ends.as_slice() else {
+        anyhow::bail!("the sweep has no cases")
+    };
+    anyhow::ensure!(
+        endless.contains(reason)
+            && others.len() == 2
+            && others
+                .iter()
+                .all(|end| ["a result", "cancelled"].contains(end)),
+        "{ends:#?}"
+    );
+    println!("{sweep}: {ends:#?}");
+    Ok(())
 }
 
 fn write_project(root: &Path) -> PathBuf {

@@ -37,7 +37,7 @@ pub(super) async fn modal_frequency(
     .await
     {
         Ok(completion) => completion,
-        Err(error) => return Ok(sequence_error_composition(&pool, error.to_string())),
+        Err(error) => return Ok(sequence_error_composition(&pool, error)),
     };
     let (response, objects) =
     crate::exact_structural_study_root::package_exact_structural_study_result(
@@ -94,7 +94,7 @@ pub(super) async fn frequency(
     .await
     {
         Ok(completion) => completion,
-        Err(error) => return Ok(sequence_error_composition(&pool, error.to_string())),
+        Err(error) => return Ok(sequence_error_composition(&pool, error)),
     };
     let (response, objects) =
     crate::exact_structural_study_root::package_exact_structural_study_result(
@@ -149,7 +149,7 @@ pub(super) async fn modal(
     .await
     {
         Ok(completion) => completion,
-        Err(error) => return Ok(sequence_error_composition(&pool, error.to_string())),
+        Err(error) => return Ok(sequence_error_composition(&pool, error)),
     };
     let (response, objects) =
     crate::exact_structural_study_root::package_exact_structural_study_result(
@@ -204,7 +204,7 @@ pub(super) async fn buckling(
     .await
     {
         Ok(completion) => completion,
-        Err(error) => return Ok(sequence_error_composition(&pool, error.to_string())),
+        Err(error) => return Ok(sequence_error_composition(&pool, error)),
     };
     let (response, objects) =
     crate::exact_structural_study_root::package_exact_structural_study_result(
@@ -259,7 +259,7 @@ pub(super) async fn spectrum(
     .await
     {
         Ok(completion) => completion,
-        Err(error) => return Ok(sequence_error_composition(&pool, error.to_string())),
+        Err(error) => return Ok(sequence_error_composition(&pool, error)),
     };
     let (response, objects) =
     crate::exact_structural_study_root::package_exact_structural_study_result(
@@ -314,7 +314,7 @@ pub(super) async fn random(
     .await
     {
         Ok(completion) => completion,
-        Err(error) => return Ok(sequence_error_composition(&pool, error.to_string())),
+        Err(error) => return Ok(sequence_error_composition(&pool, error)),
     };
     let (response, objects) =
     crate::exact_structural_study_root::package_exact_structural_study_result(
@@ -392,7 +392,7 @@ pub(super) async fn transient(
     .await
     {
         Ok(completion) => completion,
-        Err(error) => return Ok(sequence_error_composition(&pool, error.to_string())),
+        Err(error) => return Ok(sequence_error_composition(&pool, error)),
     };
     let (response, objects) = crate::exact_structural_study_root::package_exact_structural_study_result(
         request,

@@ -210,15 +210,16 @@ async fn execute_structural_studies(
         let task_scope = format!("{run_id}/study/{study_index}");
         tasks.spawn(async move {
             let mut recovery = crate::RetainedStructuralTransientRecovery::default();
-            let outcome = super::structural_study::execute_for_composition(
-                pool,
+            let ended = super::structural_study::execute_for_composition(
+                Arc::clone(&pool),
                 &study,
                 &task_scope,
                 &resources,
                 None,
                 &mut recovery,
             )
-            .await?;
+            .await;
+            let outcome = end_of_case(&pool, ended)?;
             Ok::<_, NativeExecutionError>((study_index, outcome))
         });
     }
@@ -265,6 +266,24 @@ async fn execute_structural_studies(
     )
 }
 
+/// What the result says about one case. A lost worker is named in place of the error it caused.
+pub(super) fn end_of_case(
+    pool: &RemotePoolDriver,
+    ended: NativeExecutionResult<RemoteExactStructuralStudyComposition>,
+) -> NativeExecutionResult<RemoteExactStructuralStudyComposition> {
+    use RemoteExactStructuralStudyComposition::{Cancelled, Failed, Indeterminate};
+    match ended {
+        Err(NativeExecutionError::Cancelled | NativeExecutionError::TaskCancelled { .. }) => {
+            Ok(Cancelled)
+        }
+        Ok(Failed(error) | Indeterminate(error)) if pool.lost_work_with_a_worker() => {
+            eprintln!("a case ends because a worker was lost: {error}");
+            Ok(Indeterminate(super::worker_loss::WORKER_LOST.into()))
+        }
+        ended => ended,
+    }
+}
+
 async fn execute_shared_meshing(
     pool: Arc<RemotePoolDriver>,
     meshing_requests: Vec<ProgramExecutionRequest>,
@@ -278,7 +297,7 @@ async fn execute_shared_meshing(
         let task_scope = format!("{run_id}/mesh/{meshing_index}");
         meshing_tasks.spawn(async move {
             let outcome = super::exact_meshing::execute_for_composition(
-                pool,
+                Arc::clone(&pool),
                 &meshing_request,
                 &task_scope,
                 &resources,
@@ -290,7 +309,7 @@ async fn execute_shared_meshing(
                 }
                 super::exact_meshing::RemoteExactMeshingComposition::Terminal(terminal) => {
                     SharedMeshingOutcome::Terminal(super::exact_structural_study::composition(
-                        *terminal,
+                        &pool, *terminal,
                     ))
                 }
             };

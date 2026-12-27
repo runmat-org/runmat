@@ -48,7 +48,7 @@ pub(super) async fn execute(
     .await
     {
         Ok(completed) => completed,
-        Err(error) => return Ok(sequence_error_composition(&input.pool, error.to_string())),
+        Err(error) => return Ok(sequence_error_composition(&input.pool, error)),
     };
     let (response, objects) = crate::exact_structural_study_root::package_exact_structural_study_result(
         input.request,
