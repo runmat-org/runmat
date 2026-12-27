@@ -168,7 +168,7 @@ fn errors_leave_for_and_while_loop_handlers() {
         ("k=0; while k<3, try, k=k+1; catch, error('stale:handler','late'); end, end, error('after:loop','stop');", "after:loop"),
         ("n = 0; for k = 1:400, try, error('a:b', 'x %d', k); catch e, n = n + 1; if k == 300, error('c:d', 'stop'); end, end, end, n = -1;", "c:d"),
         ("n = 0; k = 0; while k < 400, k = k + 1; try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, rethrow(e); end, end, end, n = -1;", "a:b"),
-        ("n = 0; for k = 1:400, try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, fprintf('%s %d\\n'); end, end, end, n = -1;", "RunMat:fprintf:InvalidFormat"),
+        ("n = 0; for k = 1:400, try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, fprintf('%q', k); end, end, end, n = -1;", "RunMat:fprintf:InvalidFormat"),
         ("n = 0; for k = 1:400, try, v = [1 2 3]; w = v(5); catch e, n = n + 1; if k == 300, w = v(7); end, end, end, n = -1;", "RunMat:IndexOutOfBounds"),
     ] {
         let Err(error) = execute_source(source) else {
