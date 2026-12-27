@@ -411,9 +411,10 @@ const NORMAL_DIRECTION_COSINE: f64 = 1.0e-9;
 ///
 /// The signs belong to the section and not to the element, whose node order the mesh chooses. The
 /// member runs toward increasing global x, or y where it is normal to x, or z where it is normal to
-/// both; within 1e-9 of a right angle (as a direction cosine) counts as normal. Local y follows the assigned orientation and local z completes the right-handed frame. A
-/// bending moment is positive where it pulls the +z side (about y) or the +y side (about z); shear
-/// and torsion are positive as the part further along the member acts on the part before it.
+/// both; within 1e-9 of a right angle (as a direction cosine) counts as normal. Local y follows the
+/// assigned orientation and local z completes the right-handed frame. A bending moment is positive
+/// where it pulls the +z side (about y) or the +y side (about z); shear and torsion are positive as
+/// the part further along the member acts on the part before it.
 fn section_actions(
     beam: &BeamRecoveryElementSummary,
     f_local: &[f64; BEAM_ELEMENT_DOF_COUNT],
