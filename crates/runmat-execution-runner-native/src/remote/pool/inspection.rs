@@ -264,6 +264,63 @@ impl RemotePoolDriver {
                 })
     }
 
+    /// Remember that work was refused while every worker of the run was lost. A replacement can
+    /// join before the run ends, and the refusal still is why it ends.
+    pub(super) fn note_refusal(&self, error: &NativeExecutionError) {
+        let NativeExecutionError::Driver(runmat_execution_runner::RunnerError::PoolCapacity(_)) =
+            error
+        else {
+            return;
+        };
+        let driver = self.driver.lock().expect("remote driver poisoned");
+        if driver.pool_record(self.pool_id).is_ok_and(|pool| {
+            has_lost_worker(pool) && !pool.workers.values().any(|worker| worker.accepts_work())
+        }) {
+            self.refused_without_workers
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    /// Work waits, every worker that could do it is gone, and at least one of them was lost.
+    pub(in crate::remote) fn waits_for_a_replacement(&self) -> bool {
+        use runmat_execution::state::TaskState;
+        let held = self
+            .awaiting_retirement
+            .lock()
+            .expect("late retirement registry poisoned");
+        let driver = self.driver.lock().expect("remote driver poisoned");
+        let snapshot = driver.snapshot_ref();
+        let waits = snapshot.tasks.values().any(|task| {
+            matches!(
+                task.state,
+                TaskState::Deferred | TaskState::Ready | TaskState::Assigned | TaskState::Running
+            )
+        });
+        waits
+            && snapshot.pools.get(&self.pool_id).is_some_and(|pool| {
+                has_lost_worker(pool)
+                    && !pool.workers.values().any(|worker| {
+                        worker.accepts_work()
+                            || held
+                                .get(&worker.spec.id)
+                                .is_some_and(|held| held.is_awaited())
+                    })
+            })
+    }
+
+    /// The run lost work with a worker, or had no worker left for its next work.
+    pub(in crate::remote) fn lost_work_with_a_worker(&self) -> bool {
+        self.refused_without_workers
+            .load(std::sync::atomic::Ordering::Acquire)
+            || (self.has_task_state(runmat_execution::state::TaskState::Indeterminate)
+                && self
+                    .driver
+                    .lock()
+                    .expect("remote driver poisoned")
+                    .pool_record(self.pool_id)
+                    .is_ok_and(has_lost_worker))
+    }
+
     /// True for the first fault since the worker's last admission.
     pub(in crate::remote) fn remember_admission_fault(
         &self,
@@ -310,4 +367,10 @@ impl RemotePoolDriver {
             || (self.awaits_retirement(worker_id)
                 && self.channels.read().await.contains_key(&worker_id))
     }
+}
+
+fn has_lost_worker(pool: &runmat_execution_runner::pool::PoolRecord) -> bool {
+    pool.workers
+        .values()
+        .any(|worker| worker.lifecycle == runmat_execution_runner::pool::WorkerLifecycle::Lost)
 }

@@ -95,6 +95,7 @@ mod other_build;
 mod program;
 mod release_placement;
 pub(super) mod simulation;
+mod worker_loss;
 
 struct FakeWorker {
     node: String,

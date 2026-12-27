@@ -20,7 +20,8 @@ use crate::remote::pool_execution::{
 use crate::remote::pool_reconcile::WorkerAuthorizationContext;
 use crate::remote::test_ids::{test_driver_lease_id, test_org_id, worker_allocation};
 
-const RUN_ID: &str = "run-other-build";
+pub(super) const RUN_ID: &str = "run-other-build";
+pub(super) const FENCE: u64 = 1;
 
 /// A server that keeps the workers of the run and notes every request.
 struct Server {
@@ -101,20 +102,17 @@ fn older_host() -> (runmat_execution::host::ExecutionHostInventory, String) {
     (host, text)
 }
 
-/// Run `root` on workers with these hosts, which have already joined the run.
-async fn run_on(
+/// Drive `root` on a pool whose workers have joined. The server hands out no others.
+pub(super) async fn drive(
     root: ProgramExecutionRequest,
-    bundle: Vec<u8>,
-    hosts: Vec<runmat_execution::host::ExecutionHostInventory>,
-) -> Ended {
-    let count = u32::try_from(hosts.len()).unwrap();
-    let resources = AllocationResources {
-        cpu_millicores: 1_000,
-        memory_bytes: 1024 * 1024,
-        scratch_bytes: 1024 * 1024,
-        accelerators: Vec::new(),
-        maximum_wall_millis: 60_000,
-    };
+    pool: &Arc<RemotePoolDriver>,
+    workers: Vec<DriverWorkerAllocation>,
+    resources: AllocationResources,
+) -> (
+    NativeExecutionResult<crate::remote::pool_execution::RemotePoolExecutionOutcome>,
+    Vec<&'static str>,
+) {
+    let count = u32::try_from(workers.len()).unwrap();
     let authority = DriverAuthority {
         server_url: "https://control.invalid".into(),
         run_id: RUN_ID.into(),
@@ -122,9 +120,79 @@ async fn run_on(
         project_id: "project-1".into(),
         allocation_lease_id: "allocation-driver".into(),
         driver_lease_id: test_driver_lease_id(1),
-        fencing_token: 1,
+        fencing_token: FENCE,
         credential: "credential".into(),
     };
+    let server = Server {
+        pool: DriverWorkerPool {
+            generation: 1,
+            desired_workers: count,
+            resources: resources.clone(),
+            workers,
+        },
+        requests: Mutex::default(),
+    };
+    let run_key = RunKeyMaterial::from_entropy([43; 32]).unwrap();
+    let authorization = WorkerAuthorizationContext {
+        authority: &authority,
+        run_key: &run_key,
+        ready_v1: false,
+    };
+    let clocks = tempfile::tempdir().unwrap();
+    let (_cancel, cancellation) = tokio::sync::watch::channel(false);
+    let mut driver_ticks = tokio::time::interval(Duration::from_millis(250));
+    driver_ticks.tick().await;
+    let outcome = execute_with_allocated_workers(AllocatedExecution {
+        control: &server,
+        authorization: &authorization,
+        pool: Arc::clone(pool),
+        pool_id: pool.pool_id(),
+        root: RootProgram::Direct(Box::new(root)),
+        recovered: None,
+        pool_catalog: None,
+        pool_locations: Default::default(),
+        project_revision: "project-revision".into(),
+        checkpoint_sequence: 1,
+        desired_workers: count,
+        resources,
+        cancellation,
+        worker_pool: server.pool.clone(),
+        generation: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+        deadline: tokio::time::Instant::now() + Duration::from_secs(30),
+        driver_ticks,
+        clock_parent: Some(DriverClockParent {
+            allocation_fence: 1,
+            process_launch_nonce: [1; 16],
+            clock_domain_nonce: [2; 16],
+            node_fingerprint: "node".into(),
+            request_directory: clocks.path().into(),
+            receipt_directory: clocks.path().into(),
+            signal_directory: None,
+        }),
+    })
+    .await;
+    let requests = server.requests.lock().unwrap().clone();
+    (outcome, requests)
+}
+
+pub(super) fn allocation_resources() -> AllocationResources {
+    AllocationResources {
+        cpu_millicores: 1_000,
+        memory_bytes: 1024 * 1024,
+        scratch_bytes: 1024 * 1024,
+        accelerators: Vec::new(),
+        maximum_wall_millis: 60_000,
+    }
+}
+
+/// Run `root` on workers with these hosts, which have already joined the run.
+async fn run_on(
+    root: ProgramExecutionRequest,
+    bundle: Vec<u8>,
+    hosts: Vec<runmat_execution::host::ExecutionHostInventory>,
+) -> Ended {
+    let count = u32::try_from(hosts.len()).unwrap();
+    let resources = allocation_resources();
     let pool_id = PoolId::derive(&[b"other-build-pool"]);
     let pool = RemotePoolDriver::new_with_value_scope(
         ExecutionScopeId::derive(&[b"other-build-scope"]),
@@ -135,7 +203,7 @@ async fn run_on(
             max_in_flight: count,
             resource_limit: inventory(1_000 * count),
         },
-        authority.fencing_token,
+        FENCE,
         bundle.clone(),
         RUN_ID,
     )
@@ -171,55 +239,7 @@ async fn run_on(
         .unwrap();
     }
 
-    let server = Server {
-        pool: DriverWorkerPool {
-            generation: 1,
-            desired_workers: count,
-            resources: resources.clone(),
-            workers,
-        },
-        requests: Mutex::default(),
-    };
-    let run_key = RunKeyMaterial::from_entropy([43; 32]).unwrap();
-    let authorization = WorkerAuthorizationContext {
-        authority: &authority,
-        run_key: &run_key,
-        ready_v1: false,
-    };
-    let clocks = tempfile::tempdir().unwrap();
-    let (_cancel, cancellation) = tokio::sync::watch::channel(false);
-    let mut driver_ticks = tokio::time::interval(Duration::from_millis(250));
-    driver_ticks.tick().await;
-    let outcome = execute_with_allocated_workers(AllocatedExecution {
-        control: &server,
-        authorization: &authorization,
-        pool: Arc::clone(&pool),
-        pool_id,
-        root: RootProgram::Direct(Box::new(root)),
-        recovered: None,
-        pool_catalog: None,
-        pool_locations: Default::default(),
-        project_revision: "project-revision".into(),
-        checkpoint_sequence: 1,
-        desired_workers: count,
-        resources,
-        cancellation,
-        worker_pool: server.pool.clone(),
-        generation: Arc::new(std::sync::atomic::AtomicU64::new(1)),
-        deadline: tokio::time::Instant::now() + Duration::from_secs(30),
-        driver_ticks,
-        clock_parent: Some(DriverClockParent {
-            allocation_fence: 1,
-            process_launch_nonce: [1; 16],
-            clock_domain_nonce: [2; 16],
-            node_fingerprint: "node".into(),
-            request_directory: clocks.path().into(),
-            receipt_directory: clocks.path().into(),
-            signal_directory: None,
-        }),
-    })
-    .await;
-    let requests = server.requests.lock().unwrap().clone();
+    let (outcome, requests) = drive(root, &pool, workers, resources).await;
     let used = assignments
         .iter()
         .map(|assigned| !assigned.lock().unwrap().is_empty())

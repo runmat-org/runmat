@@ -24,6 +24,12 @@ pub(super) struct HeldWorker {
     given_up: Option<String>,
 }
 
+impl HeldWorker {
+    pub(super) fn is_awaited(&self) -> bool {
+        self.given_up.is_none()
+    }
+}
+
 /// A finished result or the program's own error. Losses and cancellations answer nothing.
 pub(super) fn is_answer(report: &AttemptReport) -> bool {
     matches!(
@@ -101,7 +107,7 @@ impl RemotePoolDriver {
             .lock()
             .expect("late retirement registry poisoned")
             .get(&worker_id)
-            .is_some_and(|held| held.given_up.is_none())
+            .is_some_and(HeldWorker::is_awaited)
     }
 
     /// Whether a lost worker may connect again: not yet while its proof is awaited, and never

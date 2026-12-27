@@ -30,10 +30,10 @@ use crate::{
     EXACT_STRUCTURAL_STUDY_ROOT_EXECUTION_MODE, EXACT_STRUCTURAL_SWEEP_ROOT_EXECUTION_MODE,
 };
 
-const WORKER_READY_TIMEOUT: Duration = Duration::from_secs(90);
+pub(super) const WORKER_READY_TIMEOUT: Duration = Duration::from_secs(90);
 /// Requests to the server outlast an outage while the workers compute. The run ends before this.
 const SERVER_PATIENCE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-const RECONCILE_INTERVAL: Duration = Duration::from_secs(1);
+pub(super) const RECONCILE_INTERVAL: Duration = Duration::from_secs(1);
 const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(2);
 const DRIVER_TICK_INTERVAL: Duration = Duration::from_millis(250);
 const CANCELLATION_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -796,7 +796,7 @@ pub(super) async fn execute_with_allocated_workers(
     let terminal_publisher = periodic_publisher.clone();
     let terminal_pool = Arc::clone(&pool);
     let mut execution = Box::pin(async move {
-        let outcome = execution.await;
+        let outcome = super::worker_loss::name_lost_worker(&terminal_pool, execution.await);
         // A task waiter can resolve as soon as cancellation is requested, while
         // the worker is still executing. The final checkpoint must include the
         // original scheduler disposition, not just the control delivery ACK.
@@ -834,6 +834,8 @@ pub(super) async fn execute_with_allocated_workers(
     let mut cancellation_requested = false;
     let mut cancellation_open = true;
     let mut checkpointed_event_watermark = 0;
+    let mut replacement_wait =
+        super::worker_loss::ReplacementWait::new(super::worker_wait::patience());
     let clock_service = super::clock_service::ClockService {
         control,
         authority,
@@ -1024,6 +1026,11 @@ pub(super) async fn execute_with_allocated_workers(
                         if let Some(result) = completed {
                             return super::pool_tasks::observed_execution(&pool, result, cancellation_requested);
                         }
+                        if !cancellation_requested && replacement_wait.is_over(&pool) {
+                            return Ok(Err(crate::remote::pool_execution::RemoteExecutionStop::Indeterminate(
+                                super::worker_loss::WORKER_LOST.into(),
+                            )));
+                        }
                     }
                     RunningWait::Deadline(completed) => {
                         if let Err(outcome) = super::pool_allocation::reconcile_or_indeterminate(
@@ -1190,7 +1197,9 @@ async fn run_graph_root(
             });
         }
         tokio::select! {
-            result = &mut execution => return result,
+            result = &mut execution => {
+                return super::worker_loss::name_lost_worker(pool, result);
+            }
             changed = cancellation.changed(), if cancellation_open => {
                 if changed.is_err() {
                     cancellation_open = false;

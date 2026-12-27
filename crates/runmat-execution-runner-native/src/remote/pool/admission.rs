@@ -228,8 +228,10 @@ impl RemotePoolDriver {
             .iter()
             .map(|(_, submission)| submission.request.id)
             .collect::<Vec<_>>();
-        self.admit_graph(tasks)
-            .inspect_err(|_| self.disarm_refused_tasks(&task_ids))
+        self.admit_graph(tasks).inspect_err(|error| {
+            self.disarm_refused_tasks(&task_ids);
+            self.note_refusal(error);
+        })
     }
 
     fn admit_graph(

@@ -53,6 +53,7 @@ mod worker_entry;
 mod worker_env;
 mod worker_execution;
 mod worker_graph_stage;
+mod worker_loss;
 mod worker_protocol;
 mod worker_server;
 mod worker_ticket;
