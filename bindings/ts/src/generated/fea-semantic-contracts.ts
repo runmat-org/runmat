@@ -2417,6 +2417,12 @@ export interface JointPoint {
   other: string[];
 }
 
+export interface JudgedSamples {
+  count: WireU32;
+  at_start?: boolean;
+  message: string;
+}
+
 export interface Length {
   meters: number;
 }
@@ -2776,6 +2782,7 @@ export type ObservationQuantity = "displacement"
   | "beam_bending_moment"
   | "beam_bending_stress"
   | "beam_torsion_stress"
+  | "beam_normal_stress"
   | "shell_membrane_force"
   | "shell_bending_moment"
   | "shell_transverse_shear"
