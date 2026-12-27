@@ -206,13 +206,16 @@ pub(crate) fn outputs_on_joint<'a>(
     Ok(outputs)
 }
 
+/// A temperature output with the nodes that each of its points on a joint depends on.
+type OutputJointPoints<'p> = (&'p ObservationId, Vec<Vec<usize>>);
+
 /// For each temperature output of `plan` with a point on a joint, the nodes such points depend
 /// on. `side` is the field with the second side's temperature.
 pub(crate) fn joint_points<'p>(
     plan: &'p ResolvedObservationPlan,
     projection: &AnalysisProjection,
     side: &RecoveredFieldSupport,
-) -> Result<Vec<(&'p ObservationId, Vec<Vec<usize>>)>, ObservationError> {
+) -> Result<Vec<OutputJointPoints<'p>>, ObservationError> {
     let RecoveredFieldSupport::InterfaceSide { interfaces, .. } = side else {
         return Ok(Vec::new());
     };

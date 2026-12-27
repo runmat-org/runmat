@@ -98,13 +98,13 @@ fn a_required_mesh_proof_marks_the_result_indeterminate_and_keeps_its_values() {
         assert_eq!(step.run_status, RunStatus::Degraded);
         assert_eq!(step.result_quality, QualityGate::Warn);
         assert!(!step.numerically_acceptable);
-        assert_eq!(step.quality_reasons, [reason.clone()]);
+        assert_eq!(step.quality_reasons, std::slice::from_ref(&reason));
 
         let record = &marked.record;
         assert_eq!(record.run_status, RunStatus::Degraded);
         assert_eq!(record.result_quality, QualityGate::Warn);
         assert!(!record.numerically_acceptable);
-        assert_eq!(record.quality_reasons, [reason.clone()]);
+        assert_eq!(record.quality_reasons, std::slice::from_ref(&reason));
         assert_eq!(marked.results.run_status, RunStatus::Degraded);
 
         assert_eq!(values(&marked), values(&plain));

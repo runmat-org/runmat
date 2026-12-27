@@ -347,7 +347,7 @@ fn the_warning_changes_no_value_of_the_run() {
     let named = |run: &FeaRunResult| {
         run.diagnostics
             .iter()
-            .map(|diagnostic| (diagnostic.code.clone(), diagnostic.severity.clone()))
+            .map(|diagnostic| (diagnostic.code.clone(), diagnostic.severity))
             .collect::<Vec<_>>()
     };
     assert_eq!(named(&run), named(&plain));

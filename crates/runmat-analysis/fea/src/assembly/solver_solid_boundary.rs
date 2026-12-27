@@ -118,14 +118,7 @@ pub(super) fn apply_solver_mesh_structural_loads_on_projection(
                     if let Some(nodal) = entity_nodal_weights(mesh, target) {
                         record_spatial_evidence(
                             &mut evidence,
-                            apply_entity_moment(
-                                &projection,
-                                layout,
-                                rhs,
-                                load,
-                                &nodal,
-                                value.real,
-                            )?,
+                            apply_entity_moment(projection, layout, rhs, load, &nodal, value.real)?,
                         )?;
                         direct_rotational_moment_count += 1;
                         continue;

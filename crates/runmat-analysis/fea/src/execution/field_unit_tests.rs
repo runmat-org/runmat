@@ -280,7 +280,8 @@ fn inline() -> Vec<(String, AnalysisFieldLayout)> {
             L::Node,
         ),
     ]);
-    let steps: [(fn(usize) -> String, Q, L); 57] = [
+    type FieldOfStep = (fn(usize) -> String, Q, L);
+    let steps: [FieldOfStep; 57] = [
         (fea_cht_fluid_temperature_field_id, Q::Temperature, L::Node),
         (fea_cht_solid_temperature_field_id, Q::Temperature, L::Node),
         (
