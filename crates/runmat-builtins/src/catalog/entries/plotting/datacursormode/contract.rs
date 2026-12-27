@@ -80,9 +80,8 @@ pub const DATACURSORMODE_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDe
     message: "datacursormode: internal operation failed",
 };
 
-pub const DATACURSORMODE_EXTENSIONS: [BuiltinExtensionDescriptor; 3] = [
+pub const DATACURSORMODE_EXTENSIONS: [BuiltinExtensionDescriptor; 2] = [
     DATACURSORMODE_DATACURSOR_NUMERIC_HANDLE_EXTENSION,
-    DATACURSORMODE_DATACURSOR_STATUS_OUTPUT_EXTENSION,
     DATACURSORMODE_DATACURSOR_ONOFF_ALIASES_EXTENSION,
 ];
 
@@ -95,14 +94,6 @@ pub const DATACURSORMODE_DATACURSOR_NUMERIC_HANDLE_EXTENSION: BuiltinExtensionDe
         error_identifier: Some("RunMat:compatibility:DatacursormodeNumericHandleExtension"),
     };
 
-pub const DATACURSORMODE_DATACURSOR_STATUS_OUTPUT_EXTENSION: BuiltinExtensionDescriptor =
-    BuiltinExtensionDescriptor {
-        id: "datacursormode-status-output",
-        mode: BuiltinExtensionMode::RunMatOnly,
-        description: "status output from a datacursormode command form is a RunMat extension",
-        error_identifier: Some("RunMat:compatibility:DatacursormodeStatusOutputExtension"),
-    };
-
 pub const DATACURSORMODE_DATACURSOR_ONOFF_ALIASES_EXTENSION: BuiltinExtensionDescriptor =
     BuiltinExtensionDescriptor {
         id: "datacursormode-onoff-aliases",
@@ -113,7 +104,7 @@ pub const DATACURSORMODE_DATACURSOR_ONOFF_ALIASES_EXTENSION: BuiltinExtensionDes
     };
 
 pub const DATACURSORMODE_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 3] = [
-    BuiltinIntegerCapabilityDescriptor { form: "dcm = datacursormode(integer_fig)", inputs: &DATACURSORMODE_DATACURSOR_INTEGER_HANDLE, computation_domain: BuiltinIntegerComputationDomain::Structural, output_class: BuiltinIntegerOutputClassRule::NotApplicable, overflow: BuiltinIntegerOverflowRule::Error, backend: BuiltinIntegerBackendRule::HostOnly, overload: BuiltinIntegerOverloadKind::ScalarOnly, notes: "RunMat-only exact numeric handle alias for the current numeric graphics registry; native Figure-object admission is not implemented." },
+    BuiltinIntegerCapabilityDescriptor { form: "dcm = datacursormode(integer_fig)", inputs: &DATACURSORMODE_DATACURSOR_INTEGER_HANDLE, computation_domain: BuiltinIntegerComputationDomain::Structural, output_class: BuiltinIntegerOutputClassRule::NotApplicable, overflow: BuiltinIntegerOverflowRule::Error, backend: BuiltinIntegerBackendRule::HostOnly, overload: BuiltinIntegerOverloadKind::ScalarOnly, notes: "RunMat-only exact numeric handle alias for the current numeric graphics registry." },
     BuiltinIntegerCapabilityDescriptor { form: "set(dcm, 'Enable', integer_state)", inputs: &DATACURSORMODE_DATACURSOR_INTEGER_ENABLE, computation_domain: BuiltinIntegerComputationDomain::Predicate, output_class: BuiltinIntegerOutputClassRule::NotApplicable, overflow: BuiltinIntegerOverflowRule::Error, backend: BuiltinIntegerBackendRule::HostOnly, overload: BuiltinIntegerOverloadKind::ScalarOnly, notes: "All eight classes are admitted only for authoritative scalar zero or one." },
     BuiltinIntegerCapabilityDescriptor { form: "datacursormode(resident_integer, ...)", inputs: &DATACURSORMODE_DATACURSOR_RESIDENT_INTEGER, computation_domain: BuiltinIntegerComputationDomain::Structural, output_class: BuiltinIntegerOutputClassRule::NotApplicable, overflow: BuiltinIntegerOverflowRule::NotApplicable, backend: BuiltinIntegerBackendRule::GpuRestricted, overload: BuiltinIntegerOverloadKind::Multiple, notes: "Interaction metadata never gathers a resident array to reinterpret it as a handle or switch." },
 ];

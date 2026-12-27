@@ -749,7 +749,6 @@ mod tests {
             ("dataTipTextRow", "data-tip-text-row-resident-value"),
             ("datacursormode", "datacursormode-numeric-handle-alias"),
             ("datacursormode", "datacursormode-onoff-aliases"),
-            ("datacursormode", "datacursormode-status-output"),
             ("datasample", "datasample-integer-data"),
             ("datasample", "datasample-integer-dim"),
             ("datasample", "datasample-integer-k"),

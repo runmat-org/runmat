@@ -25,7 +25,6 @@ use runmat_builtins::DATACURSORMODE_DESCRIPTOR;
 
 pub use runmat_builtins::DATACURSORMODE_DATACURSOR_NUMERIC_HANDLE_EXTENSION as DATACURSOR_NUMERIC_HANDLE_EXTENSION;
 use runmat_builtins::DATACURSORMODE_DATACURSOR_ONOFF_ALIASES_EXTENSION as DATACURSOR_ONOFF_ALIASES_EXTENSION;
-pub use runmat_builtins::DATACURSORMODE_DATACURSOR_STATUS_OUTPUT_EXTENSION as DATACURSOR_STATUS_OUTPUT_EXTENSION;
 
 #[cfg(test)]
 use runmat_builtins::DATACURSORMODE_INTEGER_CAPABILITIES;
@@ -71,13 +70,15 @@ pub fn datacursormode_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    if requested_outputs() > 1 {
+        return Err(invalid("expected at most one output"));
+    }
     match (args.len(), args.first(), args.get(1)) {
         (0, _, _) => {
             let figure = ensure_current_figure();
             if requested_outputs() == 0 {
-                ensure_command_status_allowed()?;
                 toggle_figure(figure)?;
-                command_status()
+                Ok(Value::Tensor(Tensor::zeros(vec![0, 0])))
             } else {
                 object_from_snapshot(
                     runtime.as_ref(),
@@ -93,9 +94,9 @@ pub fn datacursormode_builtin(
                     source,
                 )
             })? {
-                ensure_command_status_allowed()?;
+                require_statement()?;
                 apply_option(ensure_current_figure(), &option)?;
-                return command_status();
+                return Ok(Value::Tensor(Tensor::zeros(vec![0, 0])));
             }
             let figure = existing_figure_handle(single)?;
             object_from_snapshot(
@@ -114,10 +115,10 @@ pub fn datacursormode_builtin(
                     )
                 })?
                 .ok_or_else(|| invalid("expected option string"))?;
-            ensure_command_status_allowed()?;
+            require_statement()?;
             apply_option(target, &option)?;
             super::zoom::stage_selected_target(runtime.as_ref(), figure, BUILTIN_NAME)?;
-            command_status()
+            Ok(Value::Tensor(Tensor::zeros(vec![0, 0])))
         }
         _ => Err(invalid(
             "expected datacursormode(), datacursormode(option), or datacursormode(fig, option)",
@@ -125,16 +126,9 @@ pub fn datacursormode_builtin(
     }
 }
 
-fn command_status() -> BuiltinResult<Value> {
-    Ok(Value::String("ok".into()))
-}
-
-fn ensure_command_status_allowed() -> BuiltinResult<()> {
+fn require_statement() -> BuiltinResult<()> {
     if requested_outputs() > 0 {
-        crate::compatibility::ensure_builtin_extension_enabled(
-            &DATACURSOR_STATUS_OUTPUT_EXTENSION,
-            BUILTIN_NAME,
-        )?;
+        return Err(invalid("data cursor commands do not return a value"));
     }
     Ok(())
 }
@@ -773,7 +767,10 @@ mod tests {
     fn datacursormode_option_and_object_track_live_state() {
         let _guard = setup_plot_tests();
         let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
-        datacursormode_builtin(None, vec![Value::String("on".into())]).unwrap();
+        {
+            let _statement = crate::output_count::push_output_count(Some(0)).unwrap();
+            datacursormode_builtin(None, vec![Value::String("on".into())]).unwrap();
+        }
         let dcm = datacursormode_builtin(None, Vec::new()).unwrap();
         assert_eq!(
             get_builtin(vec![dcm.clone(), Value::String("Enable".into())]).unwrap(),
@@ -825,7 +822,10 @@ mod tests {
     fn datacursormode_figure_handle_returns_object() {
         let _guard = setup_plot_tests();
         let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
-        datacursormode_builtin(None, vec![Value::String("off".into())]).unwrap();
+        {
+            let _statement = crate::output_count::push_output_count(Some(0)).unwrap();
+            datacursormode_builtin(None, vec![Value::String("off".into())]).unwrap();
+        }
         let figure = current_figure_handle().as_u32() as f64;
         let dcm = datacursormode_builtin(None, vec![Value::Num(figure)]).unwrap();
         assert!(matches!(dcm, Value::HandleObject(_)));
@@ -849,10 +849,7 @@ mod tests {
         let _output = crate::output_count::push_output_count(Some(1)).expect("output-count scope");
         let error = datacursormode_builtin(None, vec![Value::String("on".into())])
             .expect_err("status output gate");
-        assert_eq!(
-            error.identifier(),
-            DATACURSOR_STATUS_OUTPUT_EXTENSION.error_identifier
-        );
+        assert_eq!(error.identifier(), ERROR_INVALID_ARGUMENT.identifier);
         drop(_output);
 
         let error = datacursormode_builtin(None, vec![Value::Int(IntValue::U32(figure))])

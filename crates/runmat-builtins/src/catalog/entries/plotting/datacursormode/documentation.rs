@@ -45,7 +45,6 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Statement-form `datacursormode()` toggles data cursor mode. Output-form `dcm = datacursormode()` returns a data cursor manager object.",
                 "The data cursor manager object supports `Enable`, `SnapToDataVertex`, `DisplayStyle`, `Interpreter`, `UpdateFcn`, and read-only `Figure` properties. `UpdateFcn` accepts an empty value or a function handle.",
                 "RunMat numeric and typed-integer figure aliases require `datacursormode-numeric-handle-alias`. The manager’s read-only `Figure` property returns the figure object.",
-                "The undocumented `ok` result from command forms requires `datacursormode-status-output`.",
                 "Broad numeric truthiness and yes/no aliases require `datacursormode-onoff-aliases`; strict Enable accepts on/off or scalar numeric/logical zero and one, while strict SnapToDataVertex accepts on/off text.",
             ],
         },

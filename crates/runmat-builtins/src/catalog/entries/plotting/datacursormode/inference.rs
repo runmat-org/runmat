@@ -13,11 +13,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    // Command forms and option-dependent output remain runtime-selected.
+    let command = count == 2
+        || (count == 1
+            && (request.literals.literal_string_at(0).is_some()
+                || matches!(
+                    request.arguments[0].kind,
+                    ValueKindFact::Character | ValueKindFact::String
+                )));
     finish_fixed_outputs(
         entry,
         request,
-        vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+        if command {
+            vec![]
+        } else {
+            vec![ValueFact::unknown(DynamicReason::RuntimeValue)]
+        },
         diagnostics,
     )
 }
