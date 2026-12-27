@@ -52,6 +52,46 @@ fn gmres_public_route_preserves_solution_and_claimed_multioutput_owner() {
     assert!((x.as_f64_slice().unwrap()[0] - 0.3).abs() < 1e-12);
     assert!((x.as_f64_slice().unwrap()[1] + 0.2).abs() < 1e-12);
 
+    crate::builtins::common::test_support::with_test_provider(|provider| {
+        let (a, b) = system();
+        let zeros = Tensor::new(vec![0.0; 2], vec![2, 1]).unwrap();
+        let handle = crate::builtins::common::gpu_helpers::upload_tensor(provider, &zeros).unwrap();
+        let make_args = |handle| {
+            let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).unwrap());
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                Value::Num(2.0),
+                Value::Num(1e-6),
+                Value::Num(5.0),
+                empty.clone(),
+                empty,
+                Value::GpuTensor(handle),
+            ])
+        };
+        let automatic = handle
+            .clone()
+            .with_provenance(runmat_accelerate_api::GpuHandleProvenance::Automatic)
+            .unwrap();
+        let _outputs = crate::output_count::push_output_count(Some(1)).unwrap();
+        let result = futures::executor::block_on(super::gmres_builtin(
+            None,
+            a.clone(),
+            b.clone(),
+            make_args(automatic),
+        ))
+        .unwrap();
+        let Value::Tensor(actual) = result else {
+            panic!("expected a host solution")
+        };
+        assert_eq!(actual.as_f64_slice(), x.as_f64_slice());
+        let explicit = handle
+            .with_provenance(runmat_accelerate_api::GpuHandleProvenance::Explicit)
+            .unwrap();
+        assert!(
+            futures::executor::block_on(super::gmres_builtin(None, a, b, make_args(explicit)))
+                .is_err()
+        );
+    });
+
     // A nonsymmetric system with a general (not triangular) matrix inverse
     // action exercises the reusable factor/solve owner on the public route.
     let (a, b) = system();

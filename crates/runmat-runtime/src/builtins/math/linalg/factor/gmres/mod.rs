@@ -27,6 +27,9 @@ async fn gmres_builtin(
     rhs: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    request::validate_count(rest.len())?;
+    let (coefficient, rhs, rest) =
+        super::iterative::controls::host_operands(runtime.as_ref(), coefficient, rhs, rest).await?;
     let request = request::parse(coefficient, rhs, rest)?;
     execution::execute(
         request,

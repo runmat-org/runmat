@@ -133,3 +133,42 @@ pub(in crate::builtins::math::linalg::factor) fn positive_count(value: &Value) -
     }
     Some(value as usize)
 }
+
+// A constructor can put an ordinary array on a device automatically. Only
+// materialize those top-level numeric operands. Callback captures keep their
+// owners, and explicit gpuArray inputs retain their device semantics.
+pub(in crate::builtins::math::linalg::factor) async fn host_operands(
+    runtime: Option<&crate::context::RuntimeContext>,
+    coefficient: Value,
+    rhs: Value,
+    rest: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<(Value, Value, crate::call::BuiltinArguments)> {
+    fn automatic(value: &Value) -> bool {
+        matches!(value,Value::GpuTensor(handle) if !runmat_accelerate_api::handle_is_explicit(handle))
+    }
+    async fn host(
+        value: Value,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> crate::BuiltinResult<Value> {
+        if automatic(&value) {
+            crate::dispatcher::gather_if_needed_in_context_async(&value, runtime).await
+        } else {
+            Ok(value)
+        }
+    }
+    let coefficient = host(coefficient, runtime).await?;
+    let rhs = host(rhs, runtime).await?;
+    let rest = if rest.iter().any(automatic) {
+        rest.try_map_preserving_roots_async(rest.len(), runtime, async |i| {
+            if automatic(&rest[i]) {
+                crate::dispatcher::gather_if_needed_in_context_async(&rest[i], runtime).await
+            } else {
+                Ok(rest[i].clone())
+            }
+        })
+        .await?
+    } else {
+        rest
+    };
+    Ok((coefficient, rhs, rest))
+}

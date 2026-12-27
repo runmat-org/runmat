@@ -20,14 +20,19 @@ pub(super) struct GmresRequest {
     pub initial: Option<Value>,
 }
 
+pub(super) fn validate_count(tail: usize) -> BuiltinResult<()> {
+    if !runmat_builtins::GMRES_DESCRIPTOR.accepts_input_count(2 + tail) {
+        return Err(invalid("gmres accepts at most eight inputs"));
+    }
+    Ok(())
+}
+
 pub(super) fn parse(
     coefficient: Value,
     rhs: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<GmresRequest> {
-    if !runmat_builtins::GMRES_DESCRIPTOR.accepts_input_count(2 + rest.len()) {
-        return Err(invalid("gmres accepts at most eight inputs"));
-    }
+    validate_count(rest.len())?;
     let (n, cols, dtype) = if is_callable(&coefficient) {
         let (n, dtype) = rhs_geometry(&rhs).map_err(map_geometry)?;
         (n, n, dtype)

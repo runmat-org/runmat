@@ -15,14 +15,19 @@ pub(super) struct PcgRequest {
     pub(super) initial: Option<Value>,
 }
 
+pub(super) fn validate_count(tail: usize) -> BuiltinResult<()> {
+    if !runmat_builtins::PCG_DESCRIPTOR.accepts_input_count(2 + tail) {
+        return Err(invalid("pcg accepts at most seven inputs"));
+    }
+    Ok(())
+}
+
 pub(super) fn parse(
     coefficient: Value,
     rhs: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<PcgRequest> {
-    if !runmat_builtins::PCG_DESCRIPTOR.accepts_input_count(2 + rest.len()) {
-        return Err(invalid("pcg accepts at most seven inputs"));
-    }
+    validate_count(rest.len())?;
     let (rows, cols, dtype) = if is_callable(&coefficient) {
         let (rows, dtype) = rhs_geometry(&rhs).map_err(map_geometry)?;
         (rows, rows, dtype)
