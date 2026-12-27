@@ -41,13 +41,14 @@ fn build_of(version: &str) -> RunMatBuild {
 
 /// A cluster with an older release than this program, and the sentence its driver must send.
 pub(in crate::remote) fn an_older_cluster() -> (RunMatBuild, String) {
-    let older = "0.0.1";
+    // The first development version of this line, which is older than every release in it.
+    let older = format!("{}-dev", version(0));
     let text = format!(
         "This run was sent with RunMat {}, but the cluster has {older}. \
          Update RunMat on the cluster, then send the run again.",
         env!("CARGO_PKG_VERSION")
     );
-    (build_of(older), text)
+    (build_of(&older), text)
 }
 
 fn refused_by(hosts: impl IntoIterator<Item = RunMatBuild>) -> Option<String> {
