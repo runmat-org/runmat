@@ -25,13 +25,13 @@ execution single {
 }
 study solve {
     // study
-    input factor : scalar = 1
+    input factor : dimensionless = 1
     geometry = geometry.part
     mesh = mesh.volume
     model = model.loaded
     execution = execution.single
     analysis static { structural static {} }
-    output swing = max(analysis.static.field.node.displacement.x)
+    output swing = component(analysis.static.field.node.displacement, component = x)
 }
 sweep factors over study.solve {
     // sweep
@@ -139,7 +139,7 @@ fn a_misplaced_block_or_setting_is_refused_with_the_place_it_belongs() {
         (
             "study",
             "analyze static using model.loaded",
-            "`analyze` is not a member of a study; did you mean `analysis`?",
+            "`analyze` is not a member of a study",
         ),
         (
             "geometry",

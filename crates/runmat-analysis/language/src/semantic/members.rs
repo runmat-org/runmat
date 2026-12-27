@@ -327,7 +327,10 @@ mod tests {
             };
             for code in cell.split('`').skip(1).step_by(2) {
                 // `geometry <name> from geometry.<source> { derive { … } }` documents `derive`.
-                let code = code.split_once("> { ").map_or(code, |(_, block)| block);
+                let code = match code.split_once("> { ") {
+                    Some((head, block)) if head.starts_with("geometry ") => block,
+                    _ => code,
+                };
                 members.push(first_word(code));
             }
         }
