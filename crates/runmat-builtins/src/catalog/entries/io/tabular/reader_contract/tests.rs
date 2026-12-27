@@ -4,7 +4,7 @@ use crate::*;
 fn promoted_runtime_leaves_keep_focused_contracts_and_catalog_documentation_authority() {
     for (name, signatures, extensions, integer_forms) in [
         ("dataTipTextRow", 2, 2, 3),
-        ("datacursormode", 3, 3, 3),
+        ("datacursormode", 5, 2, 3),
         ("pan", 5, 1, 2),
         ("zoom", 6, 1, 2),
         ("readtable", 2, 1, 3),
