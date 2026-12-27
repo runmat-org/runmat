@@ -278,44 +278,38 @@ struct TfAdmittedOptions<'a> {
 impl<'a> TfAdmittedOptions<'a> {
     fn parse(rest: crate::call::FunctionArgumentView<'a>) -> BuiltinResult<Self> {
         let mut options = Vec::new();
-        match (rest.len(), rest.first()) {
-            (0, _) => {}
-            (1, Some(sample_time)) => options.push(TfOption::SampleTime(sample_time)),
-            _ => {
-                if !rest.len().is_multiple_of(2) {
+        let rest = if rest.len().is_multiple_of(2) {
+            rest
+        } else {
+            let (sample_time, pairs) = rest.split_first().expect("odd argument count");
+            options.push(TfOption::SampleTime(sample_time));
+            pairs
+        };
+        for pair in rest.chunks_exact(2) {
+            let name = scalar_text(&pair[0], "option name", "tf")
+                .map_err(|error| tf_error_with_detail(&TF_ERROR_INVALID_OPTION, error.message()))?;
+            let lowered = name.trim().to_ascii_lowercase();
+            options.push(match lowered.as_str() {
+                "variable" => {
+                    let variable = parse_variable(&pair[1])?;
+                    if !matches!(variable.as_str(), "s" | "z") {
+                        crate::compatibility::ensure_builtin_extension_enabled(
+                            &VARIABLE_SHORTHAND_EXTENSION,
+                            BUILTIN_NAME,
+                        )?;
+                    }
+                    TfOption::Variable(variable)
+                }
+                "ts" | "sampletime" => {
+                    TfOption::SampleTime(pair.get(1).expect("paired sample time"))
+                }
+                _ => {
                     return Err(tf_error_with_detail(
-                        &TF_ERROR_INVALID_ARGUMENT,
-                        "optional arguments must be name-value pairs or a scalar sample time",
+                        &TF_ERROR_INVALID_OPTION,
+                        format!("unsupported option '{name}'"),
                     ));
                 }
-                for pair in rest.chunks_exact(2) {
-                    let name = scalar_text(&pair[0], "option name", "tf").map_err(|error| {
-                        tf_error_with_detail(&TF_ERROR_INVALID_OPTION, error.message())
-                    })?;
-                    let lowered = name.trim().to_ascii_lowercase();
-                    options.push(match lowered.as_str() {
-                        "variable" => {
-                            let variable = parse_variable(&pair[1])?;
-                            if !matches!(variable.as_str(), "s" | "z") {
-                                crate::compatibility::ensure_builtin_extension_enabled(
-                                    &VARIABLE_SHORTHAND_EXTENSION,
-                                    BUILTIN_NAME,
-                                )?;
-                            }
-                            TfOption::Variable(variable)
-                        }
-                        "ts" | "sampletime" => {
-                            TfOption::SampleTime(pair.get(1).expect("paired sample time"))
-                        }
-                        _ => {
-                            return Err(tf_error_with_detail(
-                                &TF_ERROR_INVALID_OPTION,
-                                format!("unsupported option '{name}'"),
-                            ));
-                        }
-                    });
-                }
-            }
+            });
         }
         Ok(Self { options })
     }
@@ -907,6 +901,13 @@ mod tests {
             &Value::CharArray(CharArray::new_row("z"))
         );
         assert_eq!(property(&sys, "Ts"), &Value::Num(1.0));
+        let sampled = run_tf(
+            Value::Num(1.0),
+            Value::Tensor(Tensor::new(vec![1.0, 1.0], vec![1, 2]).unwrap()),
+            vec![Value::Num(0.25), Value::from("Variable"), Value::from("z")],
+        )
+        .expect("sample time followed by options");
+        assert_eq!(property(&sampled, "Ts"), &Value::Num(0.25));
     }
 
     #[test]

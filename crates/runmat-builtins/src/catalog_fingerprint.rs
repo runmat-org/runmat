@@ -122,6 +122,8 @@ fn compute_builtin_catalog_fingerprint() -> [u8; 32] {
                     match descriptor.output_mode {
                         BuiltinOutputMode::Fixed => b"fixed",
                         BuiltinOutputMode::MatchInputsOrDiscard => b"match-inputs-or-discard",
+                        BuiltinOutputMode::ExactResults => b"exact-results",
+                        BuiltinOutputMode::DimensionSelectors => b"dimension-selectors",
                         BuiltinOutputMode::NamedOutputs => b"named-outputs",
                         BuiltinOutputMode::UpToTrailingInputs => b"up-to-trailing-inputs",
                         BuiltinOutputMode::UpToInputsOrReplicate => b"up-to-inputs-or-replicate",

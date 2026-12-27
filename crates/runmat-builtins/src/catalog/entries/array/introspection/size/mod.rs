@@ -164,7 +164,7 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
 ];
 pub const SIZE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::DimensionSelectors,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: ERRORS,
 };

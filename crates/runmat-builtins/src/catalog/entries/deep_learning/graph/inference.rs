@@ -218,10 +218,20 @@ pub(super) fn find_placeholder_layers(
             request.arguments.len().saturating_sub(1),
         ));
     }
-    finish_fixed(
+    crate::catalog::inference::finish_fixed_outputs(
         entry,
         request,
-        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        vec![
+            layer_column(None, None),
+            ValueFact::proven(
+                ValueKindFact::Numeric(runmat_types::NumericFact {
+                    class: runmat_types::NumericClass::Double,
+                    domain: runmat_types::NumericDomain::Real,
+                }),
+                column(None),
+                StorageFact::Dense,
+            ),
+        ],
         diagnostics,
     )
 }

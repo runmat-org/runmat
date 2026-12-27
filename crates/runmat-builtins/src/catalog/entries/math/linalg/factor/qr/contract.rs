@@ -342,7 +342,7 @@ pub const QR_ERRORS: [BuiltinErrorDescriptor; 3] = [
 
 pub const QR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &QR_SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::ExactResults,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &QR_ERRORS,
 };

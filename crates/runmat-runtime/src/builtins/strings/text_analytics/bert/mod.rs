@@ -820,6 +820,14 @@ async fn bert_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     const F: &str = "bert";
+    let outputs = requested_outputs(runtime.as_ref());
+    if outputs > 2 {
+        return Err(error(
+            F,
+            "InvalidInput",
+            "bert returns at most a network and tokenizer",
+        ));
+    }
     let values = gathered(&args).await?;
     let arguments = bert_arguments(&values)?;
     let name = arguments.model.clone();
@@ -851,7 +859,7 @@ async fn bert_builtin(
         classifier,
     };
     let net = network_from_installed(model, &installed, &options)?;
-    if requested_outputs(runtime.as_ref()) <= 1 {
+    if outputs <= 1 {
         return Ok(net);
     }
     let tokenizer = tokenizer_object(runtime.as_ref(), &installed.tokenizer)?;

@@ -1184,11 +1184,43 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "std",
         "var",
         "gauspuls",
+        "bert",
+        "findPlaceholderLayers",
+        "export",
+        "ss",
+        "tf",
+        "qr",
+        "pade",
+        "size",
+        "importTensorFlowNetwork",
+        "wblinv",
+        "dropoutLayer",
+        "inputLayer",
     ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "bert" => inputs.is_multiple_of(2) && outputs <= 2,
+                    "findPlaceholderLayers" => inputs == 1 && outputs <= 2,
+                    "export" => inputs >= 1 && outputs == 0,
+                    "ss" => {
+                        (inputs == 5 || (inputs >= 4 && inputs.is_multiple_of(2))) && outputs <= 1
+                    }
+                    "tf" => inputs >= 1 && outputs <= 1,
+                    "qr" => match inputs {
+                        1..=3 => outputs <= 3,
+                        4 => (2..=3).contains(&outputs),
+                        _ => false,
+                    },
+                    "pade" => inputs == 2 && outputs == 2,
+                    "size" => inputs > 0 && (inputs <= 2 || outputs <= 1 || outputs == inputs - 1),
+                    "importTensorFlowNetwork" => {
+                        inputs >= 3 && !inputs.is_multiple_of(2) && outputs <= 1
+                    }
+                    "wblinv" => matches!(inputs, 1 | 3) && outputs <= 1,
+                    "dropoutLayer" => inputs <= 3 && outputs <= 1,
+                    "inputLayer" => (1..=4).contains(&inputs) && outputs <= 1,
                     "datenum" => inputs <= 6 && outputs <= 1,
                     "calendarDuration" => matches!(inputs, 0 | 1 | 3..=6) && outputs <= 1,
                     "fixed.interp1" => (2..=5).contains(&inputs) && outputs <= 1,

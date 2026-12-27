@@ -1,6 +1,10 @@
 use runmat_types::{DimensionFact, ShapeFact, ValueFact, ValueKindFact};
 
 pub(super) fn known_expanded_count(input: &ValueFact) -> Option<usize> {
+    // An unresolved input may expand into several grouping columns.
+    if matches!(input.kind, ValueKindFact::Unknown) {
+        return None;
+    }
     if !splits_matrix_columns(&input.kind) {
         return Some(1);
     }

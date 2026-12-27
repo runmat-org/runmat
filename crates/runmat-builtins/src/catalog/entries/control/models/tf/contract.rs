@@ -153,25 +153,18 @@ const TF_INPUTS_VARIABLE_TS: [BuiltinParamDescriptor; 2] = [TF_PARAM_VARIABLE_SY
 const TF_INPUTS_NUM_DEN: [BuiltinParamDescriptor; 2] = [TF_PARAM_NUMERATOR, TF_PARAM_DENOMINATOR];
 const TF_INPUTS_NUM_DEN_TS: [BuiltinParamDescriptor; 3] =
     [TF_PARAM_NUMERATOR, TF_PARAM_DENOMINATOR, TF_PARAM_TS];
-const TF_INPUTS_NUM_DEN_NAMEVALUE: [BuiltinParamDescriptor; 4] = [
+const TF_INPUTS_NUM_DEN_NAMEVALUE: [BuiltinParamDescriptor; 3] = [
     TF_PARAM_NUMERATOR,
     TF_PARAM_DENOMINATOR,
     BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::StringScalar,
+        name: "Name,Value",
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Option name ('Variable' or 'Ts').",
-    },
-    BuiltinParamDescriptor {
-        name: "value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Option value.",
+        description: "Variable or Ts pairs.",
     },
 ];
-const TF_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
+const TF_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
     BuiltinSignatureDescriptor {
         label: "s = tf('s')",
         inputs: &TF_INPUTS_VARIABLE,
@@ -195,6 +188,20 @@ const TF_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
         label: "sys = tf(numerator, denominator, \"Variable\", variableName)",
         inputs: &TF_INPUTS_NUM_DEN_NAMEVALUE,
+        outputs: &TF_OUTPUT_SYS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "sys = tf(numerator, denominator, Ts, name, value, ...)",
+        inputs: &[
+            TF_PARAM_NUMERATOR,
+            TF_PARAM_DENOMINATOR,
+            BuiltinParamDescriptor {
+                arity: BuiltinParamArity::Required,
+                default: None,
+                ..TF_PARAM_TS
+            },
+            TF_INPUTS_NUM_DEN_NAMEVALUE[2],
+        ],
         outputs: &TF_OUTPUT_SYS,
     },
     BuiltinSignatureDescriptor {

@@ -166,25 +166,17 @@ fn coefficient_fact(known: Option<(Option<usize>, Option<NumericDomain>)>) -> Va
 
 fn validate_options(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) {
     let rest = request.arguments.get(2..).unwrap_or(&[]);
-    if rest.len() == 1 {
+    let offset = usize::from(!rest.len().is_multiple_of(2));
+    if offset == 1 {
         validate_sample_time(
             &rest[0],
             request.literals.literal_args.get(2),
             2,
             diagnostics,
         );
-        return;
     }
-    if !rest.len().is_multiple_of(2) {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-TF-OPTIONS",
-            "options require a scalar sample time or name/value pairs",
-            2,
-        ));
-        return;
-    }
-    for (pair_index, pair) in rest.chunks_exact(2).enumerate() {
-        let index = 2 + pair_index * 2;
+    for (pair_index, pair) in rest[offset..].chunks_exact(2).enumerate() {
+        let index = 2 + offset + pair_index * 2;
         if !is_text_scalar_fact(&pair[0], true) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-TF-OPTION",

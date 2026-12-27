@@ -14,6 +14,12 @@ pub enum BuiltinOutputMode {
     UpToTrailingInputs,
     /// Statement and value forms differ by an explicit output-name argument.
     NamedOutputs,
+    /// Each signature declares the exact number of results. A single
+    /// result may also be evaluated as a statement.
+    ExactResults,
+    /// Several scalar dimension selectors require one result per selector
+    /// when the caller asks for more than one result.
+    DimensionSelectors,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -169,6 +175,11 @@ impl BuiltinDescriptor {
     /// specific argument types, literal options or dimensions.
     pub fn accepts_counts(&self, inputs: usize, outputs: usize) -> bool {
         match self.output_mode {
+            BuiltinOutputMode::DimensionSelectors
+                if inputs > 2 && outputs > 1 && outputs != inputs - 1 =>
+            {
+                return false
+            }
             BuiltinOutputMode::UpToTrailingInputs if outputs > inputs.saturating_sub(1) => {
                 return false
             }
@@ -185,6 +196,9 @@ impl BuiltinDescriptor {
         }
         self.signatures.iter().any(|form| {
             form.accepts_input_count(inputs)
+                && (self.output_mode != BuiltinOutputMode::ExactResults
+                    || outputs == form.outputs.len()
+                    || (outputs == 0 && form.outputs.len() == 1))
                 && (self.output_mode != BuiltinOutputMode::NamedOutputs
                     || form.outputs.is_empty() == (outputs == 0))
                 && (outputs <= form.outputs.len()

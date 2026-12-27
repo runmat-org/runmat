@@ -59,18 +59,63 @@ descriptor!(
         "tokenizer = bertTokenizer(vocabulary, Name=Value)" => [output!("tokenizer", "bertTokenizer object.")]
     ]
 );
-descriptor!(
-    BERT_DESCRIPTOR,
-    BERT_ERROR_INVALID_INPUT,
-    "RM.BERT.INVALID_INPUT",
-    "RunMat:bert:InvalidInput",
-    "bert: invalid input",
-    BuiltinOutputMode::ByRequestedOutputCount,
-    [
-        "[net, tokenizer] = bert" => [output!("net", "Pretrained BERT dlnetwork."), output!("tokenizer", "bertTokenizer for the model.")],
-        "[net, tokenizer] = bert(Model=name)" => [output!("net", "Pretrained BERT dlnetwork."), output!("tokenizer", "bertTokenizer for the model.")]
-    ]
-);
+pub const BERT_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.BERT.INVALID_INPUT",
+    identifier: Some("RunMat:bert:InvalidInput"),
+    when: "Inputs do not match a documented call form.",
+    message: "bert: invalid input",
+};
+const BERT_OUTPUTS: &[BuiltinParamDescriptor] = &[
+    output!("net", "Pretrained BERT dlnetwork."),
+    output!("tokenizer", "bertTokenizer for the model."),
+];
+pub const BERT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "[net, tokenizer] = bert",
+            inputs: &[],
+            outputs: BERT_OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[net, tokenizer] = bert(Model=name)",
+            inputs: &[BuiltinParamDescriptor {
+                name: "Name,Value",
+                ty: BuiltinParamType::NameValuePairs,
+                arity: BuiltinParamArity::Variadic,
+                default: None,
+                description: "Model, classifier and dropout options.",
+            }],
+            outputs: BERT_OUTPUTS,
+        },
+    ],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BERT_ERROR_INVALID_INPUT],
+};
+
+fn infer_bert(
+    request: &runmat_types::CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> runmat_types::CallInference {
+    let mut diagnostics = Vec::new();
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(crate::catalog::inference::argument_error(
+            "RM.BERT.INVALID_INPUT",
+            "bert requires paired options",
+            request.arguments.len().saturating_sub(1),
+        ));
+    }
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![runmat_types::ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue); 2],
+        diagnostics,
+    )
+}
+
 descriptor!(
     DECODE_DESCRIPTOR,
     DECODE_ERROR_INVALID_INPUT,
@@ -219,7 +264,7 @@ entry!(
     "bert",
     documentation::BERT,
     &BERT_DESCRIPTOR,
-    infer_one,
+    infer_bert,
     BERT_EFFECTS
 );
 entry!(

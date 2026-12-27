@@ -50,24 +50,17 @@ const SS_INPUTS_ABCD_TS: [BuiltinParamDescriptor; 5] = [
         description: "Sample time (0 for continuous-time model).",
     },
 ];
-const SS_INPUTS_ABCD_NAMEVALUE: [BuiltinParamDescriptor; 6] = [
+const SS_INPUTS_ABCD_NAMEVALUE: [BuiltinParamDescriptor; 5] = [
     SS_PARAM_A,
     SS_PARAM_B,
     SS_PARAM_C,
     SS_PARAM_D,
     BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::StringScalar,
+        name: "Name,Value",
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Option name ('Ts' or 'SampleTime').",
-    },
-    BuiltinParamDescriptor {
-        name: "value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Option value.",
+        description: "Ts or SampleTime pairs.",
     },
 ];
 const SS_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [

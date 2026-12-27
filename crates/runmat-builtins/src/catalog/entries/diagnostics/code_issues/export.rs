@@ -29,7 +29,17 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut contract = runmat_types::CallContract::fixed(vec![]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
-    infer_call(&contract, request)
+    let mut result = infer_call(&contract, request);
+    if request.arguments.is_empty() {
+        result
+            .diagnostics
+            .push(crate::catalog::inference::argument_error(
+                "RM-REPORT-EXPORT-INPUT",
+                "export requires a codeIssues report",
+                0,
+            ));
+    }
+    result
 }
 
 pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {

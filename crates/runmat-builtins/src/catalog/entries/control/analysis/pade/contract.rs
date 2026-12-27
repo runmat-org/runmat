@@ -63,7 +63,7 @@ const ERRORS: [BuiltinErrorDescriptor; 3] = [
 
 pub const PADE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
-    output_mode: BuiltinOutputMode::Fixed,
+    output_mode: BuiltinOutputMode::ExactResults,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &ERRORS,
 };
