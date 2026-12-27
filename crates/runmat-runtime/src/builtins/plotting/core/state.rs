@@ -4024,18 +4024,24 @@ pub fn register_pie_handle(figure: FigureHandle, axes_index: usize, plot_index: 
 }
 
 pub(crate) fn add_canvas_shape(
+    authority: &PropertyMutationTarget,
     figure: FigureHandle,
     mut shape: runmat_plot::plots::figure::FigureAnnotation,
-) -> Result<f64, FigureError> {
+) -> Result<(f64, runmat_types::StaticClassIdentity), FigureError> {
     let id = next_chart_alias();
     shape.id = id;
-    let kind = shape.kind;
-    let (_, snapshot) = with_figure_mut(figure, |state| state.figure.annotations.push(shape))?;
-    registry()
-        .plot_children
-        .insert(id, PlotChildHandleState::Canvas { figure, id, kind });
-    notify_with_figure(figure, &snapshot, FigureEventKind::Updated);
-    Ok(id as f64)
+    let child = PlotChildHandleState::Canvas {
+        figure,
+        id,
+        kind: shape.kind,
+    };
+    let class = child.class_identity();
+    let (_, snapshot) = with_figure_mut_for_property(authority, figure, |state| {
+        state.figure.annotations.push(shape)
+    })?;
+    registry().plot_children.insert(id, child);
+    authority.notify(figure, &snapshot, FigureEventKind::Updated)?;
+    Ok((id as f64, class))
 }
 
 pub(crate) fn update_canvas_shape(

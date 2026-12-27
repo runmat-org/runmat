@@ -1,7 +1,8 @@
 //! Normalized figure annotations live above the axes, including after cla.
 use super::{
+    op_common::axes_target::{prepare_graphics_target, PreparedGraphicsTarget},
     plotting_error,
-    properties::{resolve_plot_handle, PlotHandle},
+    properties::PlotHandle,
     state::{self, FigureHandle},
     style::{
         parse_color_value, value_as_bool, value_as_f64, value_as_string, LineStyleParseOptions,
@@ -40,7 +41,7 @@ fn vector<const N: usize>(value: &Value) -> Option<[f64; N]> {
 pub fn annotation_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> BuiltinResult<f64> {
+) -> BuiltinResult<Value> {
     let bad = || {
         plotting_error(
             NAME,
@@ -56,11 +57,12 @@ pub fn annotation_builtin(
     let target = if matches!(first, Value::CharArray(_) | Value::String(_)) {
         None
     } else {
-        let PlotHandle::Figure(f) = resolve_plot_handle(first, NAME)? else {
+        let prepared = prepare_graphics_target(runtime.as_ref(), NAME, first)?.ok_or_else(bad)?;
+        if !matches!(prepared.handle(), PlotHandle::Figure(_)) {
             return Err(bad());
         };
         i += 1;
-        Some(f)
+        Some(prepared)
     };
     let name = text(args.get(i).ok_or_else(bad)?).ok_or_else(bad)?;
     let kind = [
@@ -114,8 +116,18 @@ pub fn annotation_builtin(
         i += 2;
     }
     work.check()?;
-    let figure = target.unwrap_or_else(|| state::current_axes_state().handle);
-    work.finish(state::add_canvas_shape(figure, a).map_err(|e| plotting_error(NAME, e.to_string())))
+    let target = target.unwrap_or_else(|| {
+        PreparedGraphicsTarget::figure_alias(runtime.as_ref(), state::current_axes_state().handle)
+    });
+    let PlotHandle::Figure(figure) = target.handle() else {
+        return Err(bad());
+    };
+    work.finish((|| {
+        let (id, class) = state::add_canvas_shape(target.authority(), *figure, a)
+            .map_err(|e| plotting_error(NAME, e.to_string()))?;
+        state::chart_objects(class, NAME, &[id], runtime.as_ref(), true)?
+            .ok_or_else(|| plotting_error(NAME, "missing annotation receiver"))
+    })())
 }
 
 pub(super) fn update(
@@ -220,7 +232,16 @@ pub(super) fn read(
             Value::Struct(fields.finish())
         }
         Some("type") => Value::string(a.kind),
-        Some("parent") => Value::Num(f.as_u32() as f64),
+        Some("parent") => {
+            let receiver = state::figure_graphics_receiver(f)
+                .map_err(|e| plotting_error(builtin, e.to_string()))?
+                .ok_or_else(|| plotting_error(builtin, "invalid figure"))?;
+            state::retain_figure_object(
+                receiver,
+                crate::context::legacy::active().as_ref(),
+                builtin,
+            )?
+        }
         Some("children") => row(vec![]),
         Some("units") => Value::string("normalized"),
         Some("visible") => Value::string(if a.visible { "on" } else { "off" }),

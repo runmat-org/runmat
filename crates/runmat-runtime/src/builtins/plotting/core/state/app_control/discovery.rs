@@ -90,6 +90,7 @@ fn require_app_figure(
 }
 
 struct FigureChildren<'a> {
+    annotations: Vec<(&'static str, callbacks::GraphicsValueToken)>,
     controls: Vec<HierarchyControl<'a>>,
     tables: Vec<callbacks::GraphicsValueToken>,
     // Axes use retained tokens or exact receivers; only the controls borrow
@@ -190,7 +191,19 @@ fn direct_figure_children<'a>(
             tables.push(entry.receiver_value.clone());
         }
     }
+    // Canvas shapes belong directly to the figure, above the axes.
+    let mut annotations = Vec::new();
+    for shape in state.figure.annotations.iter().rev() {
+        work.check()?;
+        let value = guard.plot_children.entries.get(&shape.id)
+            .filter(|entry| matches!(entry.state.as_ref(), PlotChildHandleState::Canvas {figure:owner,id,..} if *owner==figure && *id==shape.id))
+            .and_then(|entry| entry.value.as_ref())
+            .filter(|token| token.is_visible_to(Some(runtime)))
+            .ok_or_else(|| failure(name, "annotation has no live owner in this Runtime"))?;
+        annotations.push((shape.kind, value.clone()));
+    }
     Ok(Some(FigureChildren {
+        annotations,
         controls: direct_children(state, None, runtime.local_identity(), visibility, name)?,
         tables,
         axes,
@@ -527,6 +540,12 @@ pub(crate) fn read_figure_children(
         menus
             .into_iter()
             .chain(controls)
+            .chain(
+                children
+                    .annotations
+                    .into_iter()
+                    .map(|(_, value)| DiscoveryHandle::Retained(value)),
+            )
             .chain(children.axes.into_iter().map(|(_, value)| value))
             .collect()
     };
@@ -781,6 +800,7 @@ pub(crate) fn find_subtree(
         let mut stack = Vec::new();
         let mut candidates: Vec<DiscoveryCandidate<'_>> = Vec::new();
         let mut axes = Vec::new();
+        let mut annotations = Vec::new();
         let mut tables = Vec::new();
         let app_limit = if figure {
             if !state.has_menu_discovery() && !menus_only {
@@ -808,6 +828,7 @@ pub(crate) fn find_subtree(
                     })?;
                     axes = children.axes;
                     tables = children.tables;
+                    annotations = children.annotations;
                     children.controls
                 };
                 for child in controls.into_iter().rev() {
@@ -952,6 +973,11 @@ pub(crate) fn find_subtree(
             tables
                 .into_iter()
                 .map(|value| (DiscoveryHandle::Retained(value), "uitable", None)),
+        );
+        candidates.extend(
+            annotations
+                .into_iter()
+                .map(|(kind, value)| (DiscoveryHandle::Retained(value), kind, None)),
         );
         for (index, value) in axes {
             candidates.push((value, "axes", None));
