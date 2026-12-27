@@ -489,15 +489,17 @@ fn lost_original_parent_cannot_supply_a_replacement_clock_end() {
         .block_on(async {
             let owner = clock.spawn_owner();
             let authority = driver_authority(1, "http://fixture.invalid".into());
-            let start = clock
-                .parent(1)
-                .begin(&authority, control.as_ref())
-                .await
-                .unwrap();
+            let parent = clock.parent(1);
+            let start = parent.begin(&authority, control.as_ref()).await.unwrap();
             drop(owner);
             let missing = tokio::time::timeout(
                 std::time::Duration::from_millis(150),
-                super::super::clock_observer::observe_end(control.as_ref(), &authority, &start),
+                super::super::clock_observer::observe_end(
+                    control.as_ref(),
+                    &authority,
+                    &parent,
+                    &start,
+                ),
             )
             .await;
             assert!(

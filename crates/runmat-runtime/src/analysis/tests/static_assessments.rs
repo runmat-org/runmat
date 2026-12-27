@@ -41,8 +41,11 @@ pub(super) fn displacement_peak(step_id: &str, geometry_id: &str) -> AuthoredOut
 }
 
 /// A solved static study with one displacement limit: the study, its limit and its run.
-pub(in crate::analysis) fn solved_displacement_limit(
-) -> (CompiledAnalysisStudy, AuthoredAssessment, AnalysisRunResult) {
+pub(in crate::analysis) fn solved_displacement_limit() -> (
+    runmat_analysis_fea::study::CompiledAnalysisStudy,
+    AuthoredAssessment,
+    AnalysisRunResult,
+) {
     let (_mesh_root, mesh_path) =
         write_ready_minimal_analysis_mesh_artifact("static-displacement-limit");
     let mesh = SolverMeshArtifact::canonical_decode(&fs::read(&mesh_path).unwrap()).unwrap();

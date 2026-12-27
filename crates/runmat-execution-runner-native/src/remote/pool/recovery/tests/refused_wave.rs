@@ -38,7 +38,7 @@ fn install_clock_owner(pool: &RemotePoolDriver) {
                     signer.sign_node_clock_start(&mut start).unwrap();
                     reply.send(Ok(start)).unwrap();
                 }
-                ClockCommand::Checkpoint(reply) | ClockCommand::Close(reply) => {
+                ClockCommand::Checkpoint(reply) | ClockCommand::Close(_, reply) => {
                     reply.send(Ok(())).unwrap();
                 }
                 ClockCommand::End { .. } => panic!("no wave ends in this test"),

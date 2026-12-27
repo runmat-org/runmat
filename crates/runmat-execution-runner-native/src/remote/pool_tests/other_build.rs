@@ -215,6 +215,7 @@ async fn run_on(
             node_fingerprint: "node".into(),
             request_directory: clocks.path().into(),
             receipt_directory: clocks.path().into(),
+            signal_directory: None,
         }),
     })
     .await;

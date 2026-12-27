@@ -21,6 +21,11 @@ const INCLUDE_HEAT: &str = "\nTo include the heat: ";
 const KNOWN_TEMPERATURE: &str = "\nIf you know the temperature: ";
 const WITHOUT_HEAT: &str = "\nTo leave the heat out: ";
 
+/// The warning of a static structural step whose model has thermal inputs.
+fn without_heat(unused: &str) -> String {
+    format!("Analysis `stress` is purely structural, so it doesn't use {unused}, and the stresses contain no thermal stress. To include it, solve the temperature in a `thermal steady` analysis and read it in a `thermomechanical preload` analysis.")
+}
+
 const HOT_WALLS: &str = "
     constraint hot_a { thermal.temperature { target = geometry.bar.region.end_a; value = 373.15 K } }
     constraint hot_b { thermal.temperature { target = geometry.bar.region.end_b; value = 373.15 K } }";
@@ -564,11 +569,6 @@ fn the_refusal_names_what_else_the_study_needs() {
         study
             .following(&message, INCLUDE_HEAT, "")
             .pushes_like(80.0);
-    }
-
-    /// The warning of a static structural step whose model has thermal inputs.
-    fn without_heat(unused: &str) -> String {
-        format!("Analysis `stress` is purely structural, so it doesn't use {unused}, and the stresses contain no thermal stress. To include it, solve the temperature in a `thermal steady` analysis and read it in a `thermomechanical preload` analysis.")
     }
 }
 
