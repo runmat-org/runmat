@@ -211,7 +211,7 @@ impl DriverControlPlane for FakeControl {
                 return Err(TransportError::DataTooLarge(21_400_000));
             }
             return Err(TransportError::Unavailable(
-                "injected artifact store failure".into(),
+                "injected artifact store failure at https://files.example.com/a?token=b".into(),
             ));
         }
         let artifact_id = format!("stored-{store_index}");
@@ -556,7 +556,7 @@ async fn failure_of_the_driver(refused: usize, server: FakeServer) -> (Option<St
 async fn a_driver_that_fails_itself_tells_the_person_why() {
     let (reason, text) = failure_of_the_driver(1, FakeServer::default()).await;
     assert_eq!(reason.as_deref(), Some("driver-failed"));
-    assert!(text.contains("store failure"), "{text}");
+    assert!(text.ends_with("store failure at [address]"), "{text}");
 }
 
 #[tokio::test]

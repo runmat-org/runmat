@@ -21,6 +21,7 @@ use super::crypto::{ciphertext_digest, open_object, seal_object};
 use crate::limit_text::CLUSTER_TIME;
 use crate::{NativeExecutionError, NativeExecutionResult};
 
+mod failure_reason;
 pub(super) mod lease;
 pub(super) mod program;
 pub(super) use program::AdmittedRemoteProgram;
@@ -97,9 +98,9 @@ async fn report_failure(
     let text = error.to_string();
     let too_large = text.find(runmat_execution_transport_native::OBJECT_TOO_LARGE);
     let (reason, error) = match (error, too_large) {
-        (_, Some(begin)) => ("data-too-large", &text[begin..]),
-        (NativeExecutionError::NoWorker { reason, .. }, None) => (*reason, text.as_str()),
-        (_, None) => ("driver-failed", text.as_str()),
+        (_, Some(begin)) => ("data-too-large", text[begin..].to_owned()),
+        (NativeExecutionError::NoWorker { reason, .. }, None) => (*reason, text),
+        (_, None) => ("driver-failed", failure_reason::one_line(&text)),
     };
     let artifact = match progress.run_key.get() {
         Some(run_key) => store_encrypted(

@@ -413,12 +413,23 @@ async fn error_of(
     };
     match diagnostic(client, saved, &run.id, artifact_id).await {
         Ok(text) if runmat_execution_runner_native::reached_cluster_time(&text) => over(),
-        Ok(text) => text,
+        Ok(text) => {
+            reported_text(run.reason_code.as_deref(), text).unwrap_or_else(|| end_text(run))
+        }
         Err(error) => {
             eprintln!("The error text of the run could not be read: {error:#}");
             end_text(run)
         }
     }
+}
+
+/// The text that a run stored, if there is one. The main program of a run that failed stores only
+/// its own reason.
+fn reported_text(reason_code: Option<&str>, text: String) -> Option<String> {
+    if reason_code != Some("driver-failed") {
+        return Some(text);
+    }
+    (!text.trim().is_empty()).then(|| format!("The run failed on the cluster: {text}"))
 }
 
 async fn diagnostic(
@@ -529,7 +540,7 @@ fn reason_text(code: &str) -> Option<&'static str> {
             "The cluster machine stopped answering before the run started, so nothing was computed. Send the run again.",
         ),
         "program-ended" | "driver-failed" => Some(
-            "The run's program ended before it reported a result. The log of the node agent on that machine says more.",
+            "The run failed on the cluster, and it didn't report why. The log is on the cluster machine that ran it.",
         ),
         "driver-unresponsive" => Some(
             "The run's program stopped responding, so the cluster machine ended it. The log of the node agent on that machine says more.",
@@ -640,7 +651,31 @@ fn print_run(run: &runmat_server_client::execution::RunResponse) {
 
 #[cfg(test)]
 mod reason_tests {
-    use super::ended_for_memory;
+    use super::{ended_for_memory, reason_text, reported_text};
+
+    #[test]
+    fn a_failed_main_program_names_its_reason_or_says_that_there_is_none() {
+        let text = |text: &str| reported_text(Some("driver-failed"), text.into());
+        assert_eq!(
+            text("closed wave has no signed node clock end").unwrap(),
+            "The run failed on the cluster: closed wave has no signed node clock end"
+        );
+        assert_eq!(text(" \n"), None);
+        // An earlier main program reports nothing, and the server closes its run.
+        for code in ["driver-failed", "program-ended"] {
+            assert_eq!(
+                reason_text(code),
+                Some("The run failed on the cluster, and it didn't report why. The log is on the cluster machine that ran it.")
+            );
+        }
+        // The error of a script stays as the script raised it.
+        for code in [Some("execution-failed"), None] {
+            assert_eq!(
+                reported_text(code, "Index exceeds the array".into()).unwrap(),
+                "Index exceeds the array"
+            );
+        }
+    }
 
     #[test]
     fn a_run_ended_for_memory_names_both_numbers() {
