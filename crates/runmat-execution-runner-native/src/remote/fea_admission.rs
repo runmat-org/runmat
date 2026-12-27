@@ -50,6 +50,7 @@ pub(super) fn for_verified_driver(
     authority: &runmat_execution_transport_native::control::DriverAuthority,
     allocation: &runmat_execution_transport_native::control::ResourceRequest,
     clock: AllocationClock,
+    run_end_unix_millis: Option<u64>,
     cancellation: CancellationToken,
     renewals: runmat_fea_admission_native::DriverRenewals,
 ) -> Result<FeaRunAdmissionContext, FeaRunDenied> {
@@ -69,7 +70,7 @@ pub(super) fn for_verified_driver(
             cpu_millicores: allocation.cpu_millicores,
             maximum_wall_millis: allocation.maximum_wall_millis,
             clock,
-            original_deadline: None,
+            original_deadline: run_end_unix_millis,
         },
         cancellation,
         Some(Arc::new(lease)),

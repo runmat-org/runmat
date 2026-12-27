@@ -28,6 +28,7 @@ pub(in crate::remote) struct LeaseKeeper {
     /// Why the server gave up this driver, once it has.
     lost: watch::Receiver<Option<String>>,
     renewals: runmat_fea_admission_native::DriverRenewals,
+    time_over: Arc<AtomicBool>,
     /// Its end tells the thread to stop.
     _running: tokio::sync::oneshot::Sender<()>,
 }
@@ -39,6 +40,7 @@ impl LeaseKeeper {
         authority: DriverAuthority,
         cancelled: Arc<AtomicBool>,
         cancellation: watch::Sender<bool>,
+        run_end_unix_millis: Option<u64>,
     ) -> NativeExecutionResult<Self> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -46,6 +48,8 @@ impl LeaseKeeper {
             .map_err(unavailable)?;
         let (lost_sender, lost) = watch::channel(None);
         let (renewed, renewals) = watch::channel(0);
+        let time_over = Arc::new(AtomicBool::new(false));
+        let over = Arc::clone(&time_over);
         let (running, stopped) = tokio::sync::oneshot::channel::<()>();
         std::thread::Builder::new()
             .name("runmat-lease".into())
@@ -53,6 +57,12 @@ impl LeaseKeeper {
                 runtime.block_on(async {
                     tokio::select! {
                         _ = stopped => {}
+                        () = async {
+                            wait_until(run_end_unix_millis).await;
+                            over.store(true, Ordering::Release);
+                            stop(&cancelled, &cancellation);
+                            std::future::pending().await
+                        } => {}
                         () = renew(control.as_ref(), &authority, &cancelled, &cancellation, &lost_sender, &renewed) => {}
                     }
                 });
@@ -63,6 +73,7 @@ impl LeaseKeeper {
         Ok(Self {
             lost,
             renewals,
+            time_over,
             _running: running,
         })
     }
@@ -70,6 +81,11 @@ impl LeaseKeeper {
     /// Counts the renewals. A simulation waits for the next one after an outage.
     pub(in crate::remote) fn renewals(&self) -> runmat_fea_admission_native::DriverRenewals {
         self.renewals.clone()
+    }
+
+    /// Whether the program was stopped because the cluster time is over.
+    pub(in crate::remote) fn time_over(&self) -> bool {
+        self.time_over.load(Ordering::Acquire)
     }
 
     pub(in crate::remote) fn lost(&self) -> Option<String> {
@@ -125,6 +141,17 @@ async fn renew(
             }
         }
         tokio::time::sleep(pause(failures)).await;
+    }
+}
+
+/// Returns at that time, or never.
+pub(in crate::remote) async fn wait_until(unix_millis: Option<u64>) {
+    match unix_millis {
+        Some(end) => {
+            let remaining = end.saturating_sub(crate::remote::fea_admission::now());
+            tokio::time::sleep(Duration::from_millis(remaining)).await
+        }
+        None => std::future::pending().await,
     }
 }
 

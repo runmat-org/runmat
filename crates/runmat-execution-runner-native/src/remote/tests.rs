@@ -411,6 +411,7 @@ async fn a_simulation_sees_when_the_lease_is_renewed_after_an_outage() {
         authority,
         Arc::default(),
         cancellation,
+        None,
     )
     .unwrap();
     let mut renewals = keeper.renewals();
@@ -434,6 +435,18 @@ async fn use_that_cannot_be_reported_does_not_end_the_run() {
         ..RunEnd::default()
     };
     assert_eq!(busy_run(6, end).await, (DriverRunTarget::Succeeded, true));
+}
+
+/// The script holds the thread of the driver when the time is over.
+#[tokio::test]
+async fn the_end_of_the_cluster_time_reaches_a_script_that_computes() {
+    let end = RunEnd {
+        millis: Some(super::fea_admission::now() + 5_000),
+        ..RunEnd::default()
+    };
+    let begin = Instant::now();
+    assert_eq!(busy_run(120, end).await, (DriverRunTarget::Failed, false));
+    assert!(begin.elapsed() < Duration::from_secs(60));
 }
 
 /// The script stops long before its end, and nothing is published.

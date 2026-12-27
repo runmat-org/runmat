@@ -127,9 +127,31 @@ pub(super) fn task_resources(
     })
 }
 
+/// When the cluster time of the run in this process is over.
+static RUN_END_UNIX_MILLIS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+/// The time of a run counts once. Without this end each task would get the whole time again.
+pub(super) fn limit_tasks_to_run_end(run_end_unix_millis: Option<u64>) {
+    if let Some(end) = run_end_unix_millis {
+        let _ = RUN_END_UNIX_MILLIS.set(end);
+    }
+}
+
 pub(super) fn task_deadline_unix_millis(
     resources: &AllocationResources,
 ) -> NativeExecutionResult<u64> {
+    let deadline = own_deadline_unix_millis(resources)?;
+    Ok(deadline_within(
+        deadline,
+        RUN_END_UNIX_MILLIS.get().copied(),
+    ))
+}
+
+fn deadline_within(deadline: u64, run_end: Option<u64>) -> u64 {
+    run_end.map_or(deadline, |end| deadline.min(end))
+}
+
+fn own_deadline_unix_millis(resources: &AllocationResources) -> NativeExecutionResult<u64> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| protocol("system clock predates the Unix epoch"))?;
@@ -148,7 +170,14 @@ mod tests {
     use runmat_execution::resource::Capability;
     use runmat_execution_transport_native::control::ResourceRequest;
 
-    use super::{inventory, native_worker_capabilities, task_resources};
+    use super::{deadline_within, inventory, native_worker_capabilities, task_resources};
+
+    #[test]
+    fn a_task_ends_with_its_run() {
+        assert_eq!(deadline_within(60, None), 60);
+        assert_eq!(deadline_within(60, Some(40)), 40);
+        assert_eq!(deadline_within(60, Some(80)), 60);
+    }
 
     fn allocated_cpu() -> ResourceRequest {
         ResourceRequest {

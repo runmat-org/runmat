@@ -36,6 +36,7 @@ const RETAIN_FOR_SECONDS: u64 = 7 * 24 * 60 * 60;
 
 pub async fn run_remote_driver_from_env() -> NativeExecutionResult<()> {
     let config = RemoteDriverConfig::from_env()?;
+    super::pool_resources::limit_tasks_to_run_end(config.run_end_unix_millis);
     let control = Arc::new(
         HttpDriverControlPlane::new(config.authority.server_url.clone()).map_err(protocol)?,
     );
@@ -163,6 +164,7 @@ async fn run_with_lease(
         config.authority.clone(),
         Arc::clone(&direct_cancellation),
         cancellation_sender,
+        config.run_end_unix_millis,
     )?;
     if bootstrap.endpoint_fingerprint != material.evidence.recipient.fingerprint {
         return Err(protocol("driver endpoint fingerprint was substituted"));
@@ -382,7 +384,7 @@ async fn run_with_lease(
                         input_objects,
                         &execution_resources,
                         Some(Arc::clone(&direct_cancellation)),
-                        &config.authority,
+                        config,
                         original_clock,
                         lease.renewals(),
                     )
@@ -425,15 +427,7 @@ async fn run_with_lease(
             .await
         }
     };
-    let run_end = async {
-        match config.run_end_unix_millis {
-            Some(end) => {
-                let remaining = end.saturating_sub(super::fea_admission::now());
-                tokio::time::sleep(Duration::from_millis(remaining)).await
-            }
-            None => std::future::pending().await,
-        }
-    };
+    let run_end = lease::wait_until(config.run_end_unix_millis);
     tokio::pin!(execution);
     tokio::pin!(run_end);
     let response = loop {
@@ -449,6 +443,16 @@ async fn run_with_lease(
                 .await;
             }
             response = &mut execution => {
+                // A program that holds this thread returns only once it was stopped.
+                if lease.time_over() {
+                    return end_with_cluster_time(
+                        control.as_ref(),
+                        config,
+                        &run_key,
+                        &mut usage_sequence,
+                    )
+                    .await;
+                }
                 match response? {
                     Ok(response) => {
                         break completion_grant.retain(response)?;
@@ -613,10 +617,11 @@ async fn execute_local_direct(
     input_objects: Vec<ProgramExecutionObject>,
     allocation: &runmat_execution_transport_native::control::ResourceRequest,
     cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
-    authority: &DriverAuthority,
+    driver: &RemoteDriverConfig,
     original_clock: super::fea_admission::AllocationClock,
     renewals: runmat_fea_admission_native::DriverRenewals,
 ) -> NativeExecutionResult<super::pool_execution::RemotePoolExecutionResult> {
+    let authority = &driver.authority;
     let program::AdmittedDirectProgram {
         mut request,
         materialized,
@@ -644,6 +649,7 @@ async fn execute_local_direct(
         authority,
         allocation,
         original_clock,
+        driver.run_end_unix_millis,
         runmat_execution::cancellation::CancellationToken::from_shared(
             cancellation.clone().ok_or_else(|| {
                 protocol("verified driver FEA authority lacks physical cancellation")
