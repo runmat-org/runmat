@@ -144,14 +144,19 @@ fn check(
         panic!("a publication above the admitted memory must be refused at planning");
     };
     // The person who runs the study reads which memory is short and what to change.
+    // Both sizes have as many decimals as it takes to tell them apart.
     let message = refusal.to_string();
-    assert!(
-        message.starts_with("Saving the result of this study needs about 0.")
-            && message.ends_with(
-                " GB of memory, and this run can use 0.00 GB. Try a coarser mesh (a larger `target_size` or `maximum_deviation`) or, in a transient study, fewer time steps, or run it on a computer with more memory. This is an estimate, so the real need can be lower."
-            ),
-        "{message}"
-    );
+    let (needed, available) = message
+        .strip_prefix("Saving the result of this study needs about ")
+        .and_then(|rest| rest.split_once(" GB of memory, and this run can use "))
+        .and_then(|(needed, rest)| {
+            let available = rest.strip_suffix(
+                " GB. Try a coarser mesh (a larger `target_size` or `maximum_deviation`) or, in a transient study, fewer time steps, or run it on a computer with more memory. This is an estimate, so the real need can be lower."
+            )?;
+            Some((needed.parse::<f64>().ok()?, available.parse::<f64>().ok()?))
+        })
+        .unwrap_or_else(|| panic!("{message}"));
+    assert!(needed > 0.0 && available == 0.0, "{message}");
     let crate::NativeExecutionError::Resource(ResourcePlanningError::AccuracyCeiling {
         resource,
         required,
