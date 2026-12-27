@@ -104,16 +104,29 @@ impl From<runmat_canonical_codec::CanonicalCodecError> for ResourcePlanningError
 /// The accuracy-ceiling resource name for resident memory.
 pub const RESIDENT_MEMORY_RESOURCE: &str = "resident memory bytes";
 
+/// The accuracy-ceiling resource name for the memory that saving a thermal result takes.
+pub const THERMAL_PUBLICATION_RESOURCE: &str = "thermal result publication";
+
 /// Memory is stated in gigabytes with what to change; the variant keeps the exact bytes.
 fn accuracy_ceiling(resource: &str, required: u64, maximum: u64) -> String {
-    if resource != RESIDENT_MEMORY_RESOURCE {
-        return format!(
-            "accuracy resource ceiling exceeded for {resource}: requires {required}, maximum {maximum}"
-        );
-    }
+    let (need, change) = match resource {
+        RESIDENT_MEMORY_RESOURCE => (
+            "This study needs",
+            "Try a coarser mesh (a larger `target_size` or `maximum_deviation`), or run it on a computer with more memory.",
+        ),
+        THERMAL_PUBLICATION_RESOURCE => (
+            "Saving the result of this study needs",
+            "Try a coarser mesh (a larger `target_size` or `maximum_deviation`) or, in a transient study, fewer time steps, or run it on a computer with more memory.",
+        ),
+        _ => {
+            return format!(
+                "accuracy resource ceiling exceeded for {resource}: requires {required}, maximum {maximum}"
+            )
+        }
+    };
     let (required, maximum) = distinct_gigabytes(required, maximum);
     format!(
-        "This study needs about {required} GB of memory, and this run can use {maximum} GB. Try a coarser mesh (a larger `target_size` or `maximum_deviation`), or run it on a computer with more memory. This is an estimate, so the real need can be lower."
+        "{need} about {required} GB of memory, and this run can use {maximum} GB. {change} This is an estimate, so the real need can be lower."
     )
 }
 

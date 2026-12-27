@@ -92,11 +92,11 @@ fn resource_failure(
     error: &runmat_analysis_fea::planning::resource::ResourcePlanningError,
 ) -> String {
     use runmat_analysis_fea::planning::resource::{
-        ResourcePlanningError, RESIDENT_MEMORY_RESOURCE,
+        ResourcePlanningError, RESIDENT_MEMORY_RESOURCE, THERMAL_PUBLICATION_RESOURCE,
     };
     match error {
         ResourcePlanningError::AccuracyCeiling {
-            resource: RESIDENT_MEMORY_RESOURCE,
+            resource: RESIDENT_MEMORY_RESOURCE | THERMAL_PUBLICATION_RESOURCE,
             ..
         } => error.to_string(),
         error => format!("FEA resource planning failed: {error}"),

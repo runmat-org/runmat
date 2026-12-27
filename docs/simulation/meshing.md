@@ -687,7 +687,7 @@ Investigate the reported failure category as follows:
 | Healing limit exceeded | Repair or re-export the CAD model; increasing a global tolerance is not a substitute for repair |
 | Unsatisfiable constraints | Inspect acute features, thin gaps, intersections, and model tolerance |
 | Element or memory budget exceeded | Increase the relevant operational budget or make the requested size/deviation less demanding |
-| Result publication exceeds its memory (`accuracy resource ceiling exceeded for … result publication`) | The mesh is too fine for its results to fit the run's admitted memory. Increase `target_size` or `maximum_deviation`, or refine only where the results need it with a local control |
+| `Saving the result of this study needs about … GB of memory` | The results do not fit the memory the run can use. Increase `target_size` or `maximum_deviation`, refine only where the results need it with a local control, or use fewer time steps in a transient study |
 | Quality target unreachable | Inspect the reported entities and geometric witnesses; repair geometry or revise an explicit quality target |
 | Capability mismatch | Use a native worker with the required OCCT ABI and element-order support |
 | Cancelled | Re-run the same request; no partial result is admitted to the production cache |

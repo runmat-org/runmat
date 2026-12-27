@@ -220,6 +220,7 @@ pub use contract::{
     SubspaceSolvePath, ThermalFieldSourceResourceFacts, ThermalSolveResourceDemand,
     TopologyResourceFacts, WorkerResourcePolicy, RESIDENT_MEMORY_RESOURCE,
     RESOURCE_ESTIMATION_MODEL_REVISION, RESOURCE_PLAN_MAX_ENCODED_BYTES, STATIC_SOLVE_PATH_ENV,
+    THERMAL_PUBLICATION_RESOURCE,
 };
 pub use estimate::build_resource_plan;
 pub use frequency::{

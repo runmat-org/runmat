@@ -323,7 +323,7 @@ impl ThermalStudyCoordinator {
         if required > maximum {
             return Err(
                 runmat_analysis_fea::planning::resource::ResourcePlanningError::AccuracyCeiling {
-                    resource: "thermal result publication",
+                    resource: runmat_analysis_fea::planning::resource::THERMAL_PUBLICATION_RESOURCE,
                     required,
                     maximum,
                 }

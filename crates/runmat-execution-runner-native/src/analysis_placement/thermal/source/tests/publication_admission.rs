@@ -140,13 +140,25 @@ fn check(
     // (a) A publication that cannot fit is refused at planning, with the typed resource error
     // naming its requirement, and no task (no solve) runs.
     let mut refused_pool = RecordingPool::new(directory.path());
-    let Err(crate::NativeExecutionError::Resource(ResourcePlanningError::AccuracyCeiling {
+    let Err(refusal) = execute(1, &mut refused_pool) else {
+        panic!("a publication above the admitted memory must be refused at planning");
+    };
+    // The person who runs the study reads which memory is short and what to change.
+    let message = refusal.to_string();
+    assert!(
+        message.starts_with("Saving the result of this study needs about 0.")
+            && message.ends_with(
+                " GB of memory, and this run can use 0.0 GB. Try a coarser mesh (a larger `target_size` or `maximum_deviation`) or, in a transient study, fewer time steps, or run it on a computer with more memory. This is an estimate, so the real need can be lower."
+            ),
+        "{message}"
+    );
+    let crate::NativeExecutionError::Resource(ResourcePlanningError::AccuracyCeiling {
         resource,
         required,
         maximum,
-    })) = execute(1, &mut refused_pool)
+    }) = refusal
     else {
-        panic!("a publication above the admitted memory must be refused at planning");
+        panic!("the refusal must keep its type: {message}");
     };
     assert_eq!(resource, "thermal result publication");
     assert_eq!(maximum, 1);
