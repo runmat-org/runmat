@@ -23,9 +23,13 @@ use crate::remote::test_ids::{test_driver_lease_id, test_org_id, worker_allocati
 pub(super) const RUN_ID: &str = "run-other-build";
 pub(super) const FENCE: u64 = 1;
 
+pub(super) type Workers = Arc<Mutex<Vec<DriverWorkerAllocation>>>;
+
 /// A server that keeps the workers of the run and notes every request.
 struct Server {
     pool: DriverWorkerPool,
+    /// The workers as they are now; a test may change them during the run.
+    workers: Workers,
     requests: Mutex<Vec<&'static str>>,
 }
 
@@ -77,7 +81,9 @@ impl DriverControlPlane for Server {
         _: AllocationResources,
     ) -> TransportResult<DriverWorkerPool> {
         self.requests.lock().unwrap().push("resize");
-        Ok(self.pool.clone())
+        let mut pool = self.pool.clone();
+        pool.workers = self.workers.lock().unwrap().clone();
+        Ok(pool)
     }
 }
 
@@ -113,6 +119,30 @@ pub(super) async fn drive(
     Vec<&'static str>,
 ) {
     let count = u32::try_from(workers.len()).unwrap();
+    let workers = Arc::new(Mutex::new(workers));
+    drive_for(
+        root,
+        pool,
+        workers,
+        count,
+        Duration::from_secs(30),
+        resources,
+    )
+    .await
+}
+
+/// As [`drive`], for a run that asks for `count` workers and gives them `ready` to join.
+pub(super) async fn drive_for(
+    root: ProgramExecutionRequest,
+    pool: &Arc<RemotePoolDriver>,
+    workers: Workers,
+    count: u32,
+    ready: Duration,
+    resources: AllocationResources,
+) -> (
+    NativeExecutionResult<crate::remote::pool_execution::RemotePoolExecutionOutcome>,
+    Vec<&'static str>,
+) {
     let authority = DriverAuthority {
         server_url: "https://control.invalid".into(),
         run_id: RUN_ID.into(),
@@ -123,13 +153,15 @@ pub(super) async fn drive(
         fencing_token: FENCE,
         credential: "credential".into(),
     };
+    let present = workers.lock().unwrap().clone();
     let server = Server {
         pool: DriverWorkerPool {
             generation: 1,
             desired_workers: count,
             resources: resources.clone(),
-            workers,
+            workers: present,
         },
+        workers,
         requests: Mutex::default(),
     };
     let run_key = RunKeyMaterial::from_entropy([43; 32]).unwrap();
@@ -158,7 +190,7 @@ pub(super) async fn drive(
         cancellation,
         worker_pool: server.pool.clone(),
         generation: Arc::new(std::sync::atomic::AtomicU64::new(1)),
-        deadline: tokio::time::Instant::now() + Duration::from_secs(30),
+        deadline: tokio::time::Instant::now() + ready,
         driver_ticks,
         clock_parent: Some(DriverClockParent {
             allocation_fence: 1,

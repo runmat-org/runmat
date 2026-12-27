@@ -549,6 +549,9 @@ fn reason_text(code: &str) -> Option<&'static str> {
             "A worker of the run stopped answering, so the run was ended. Send the run again.",
         ),
         "no-free-machine" => Some(super::submit::NO_FREE_MACHINE),
+        "no-worker-ready" => Some(
+            "No worker of this run got ready in time, so nothing was computed. Send the run again.",
+        ),
         "request-exceeds-nodes" => {
             Some("No machine of this cluster is large enough for this run.")
         }

@@ -505,7 +505,7 @@ pub(super) async fn execute_with_allocated_workers(
         mut cancellation,
         mut worker_pool,
         generation,
-        deadline,
+        mut deadline,
         mut driver_ticks,
         clock_parent,
     } = execution;
@@ -549,7 +549,9 @@ pub(super) async fn execute_with_allocated_workers(
                         crate::remote::pool_execution::RemoteExecutionStop::Cancelled,
                     ));
                 }
-                return Err(workers_not_ready(&pool));
+                enough_workers(&pool, registered.len(), desired_workers)?;
+                deadline = tokio::time::Instant::now() + WORKER_READY_TIMEOUT;
+                break;
             }
         }
         if registered.len() == desired_workers as usize {
@@ -571,7 +573,9 @@ pub(super) async fn execute_with_allocated_workers(
             }
             StartupWait::Completed((), false) => {}
             StartupWait::Deadline(false) => {
-                return Err(workers_not_ready(&pool));
+                enough_workers(&pool, registered.len(), desired_workers)?;
+                deadline = tokio::time::Instant::now() + WORKER_READY_TIMEOUT;
+                break;
             }
         }
         match await_startup_operation(
@@ -613,7 +617,9 @@ pub(super) async fn execute_with_allocated_workers(
                 ));
             }
             StartupWait::Deadline(false) => {
-                return Err(workers_not_ready(&pool));
+                enough_workers(&pool, registered.len(), desired_workers)?;
+                deadline = tokio::time::Instant::now() + WORKER_READY_TIMEOUT;
+                break;
             }
         }
     }
@@ -1059,10 +1065,28 @@ pub(super) async fn execute_with_allocated_workers(
     }
 }
 
-fn workers_not_ready(pool: &RemotePoolDriver) -> NativeExecutionError {
-    protocol(match pool.last_admission_fault() {
-        Some(reason) => format!("A worker couldn't join the run: {reason}"),
-        None => "remote workers did not become ready before the deadline".into(),
+/// When the time to get ready is over, a run goes on with the workers it has. It keeps asking for
+/// the others, so one that comes later still joins.
+fn enough_workers(
+    pool: &RemotePoolDriver,
+    ready: usize,
+    desired: u32,
+) -> NativeExecutionResult<()> {
+    let limit = WORKER_READY_TIMEOUT.as_secs();
+    if ready > 0 {
+        eprintln!(
+            "The run goes on with {ready} of {desired} workers, because no others got ready within {limit} seconds."
+        );
+        return Ok(());
+    }
+    Err(match pool.last_admission_fault() {
+        Some(reason) => protocol(format!("A worker couldn't join the run: {reason}")),
+        None => NativeExecutionError::NoWorker {
+            reason: "no-worker-ready",
+            text: format!(
+                "No worker of this run got ready within {limit} seconds, so nothing was computed. Send the run again."
+            ),
+        },
     })
 }
 

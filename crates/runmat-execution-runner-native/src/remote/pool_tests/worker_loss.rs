@@ -227,7 +227,7 @@ async fn a_lost_worker_without_waiting_work_ends_nothing() {
 }
 
 /// Computes until its connection is gone.
-struct BusyWorker(FailingRouteWorker);
+pub(super) struct BusyWorker(pub(super) FailingRouteWorker);
 
 #[async_trait]
 impl RemoteWorkerChannel for BusyWorker {

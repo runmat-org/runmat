@@ -88,6 +88,7 @@ macro_rules! no_worker_requests {
 mod source_lifetime;
 
 mod environment;
+mod few_workers;
 mod input_inventory;
 mod large_result;
 mod large_results;
