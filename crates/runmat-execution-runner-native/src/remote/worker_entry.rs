@@ -111,7 +111,15 @@ pub(crate) async fn run_remote_worker_relay_cached(
     request: RemoteWorkerRelayRequest<'_>,
     bundle_cache: Option<std::path::PathBuf>,
 ) -> NativeExecutionResult<()> {
-    run_remote_worker_relay_cached_with_meshing(request, bundle_cache, None, None, None).await
+    run_remote_worker_relay_cached_with_meshing(
+        request,
+        bundle_cache,
+        None,
+        None,
+        None,
+        RouteLimits::default(),
+    )
+    .await
 }
 
 pub(crate) async fn run_remote_meshing_worker_relay_cached_with_journal(
@@ -131,6 +139,7 @@ pub(crate) async fn run_remote_meshing_worker_relay_cached_with_journal(
         )),
         Some(journal),
         connector,
+        RouteLimits::default(),
     )
     .await
 }
@@ -151,6 +160,7 @@ pub(crate) async fn run_remote_meshing_worker_relay_with_held_attempt(
         Some(super::worker_execution::RemoteMeshingHost::new(kernel, limits).hold_attempt(attempt)),
         Some(journal),
         connector,
+        RouteLimits::default(),
     )
     .await
 }
@@ -161,6 +171,7 @@ pub(super) async fn run_remote_worker_relay_cached_with_meshing(
     meshing_host: Option<super::worker_execution::RemoteMeshingHost>,
     journal: Option<WorkerAttemptJournalOwner>,
     connector: WorkerConnector,
+    route_limits: RouteLimits,
 ) -> NativeExecutionResult<()> {
     let RemoteWorkerRelayRequest {
         url,
@@ -185,7 +196,7 @@ pub(super) async fn run_remote_worker_relay_cached_with_meshing(
     )
     .map_err(protocol)?;
     let resumes = connector.is_some();
-    let route = ResumableRoute::start(link, connector, session, RouteLimits::default());
+    let route = ResumableRoute::start(link, connector, session, route_limits);
     tokio::task::LocalSet::new()
         .run_until(run_worker_loop(
             Arc::new(route),

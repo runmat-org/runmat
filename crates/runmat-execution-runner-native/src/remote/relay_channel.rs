@@ -1,10 +1,12 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use runmat_execution::Digest;
 use runmat_execution_runner::{AttemptRequest, WorkerSpec};
 use runmat_execution_transport_native::frame::FrameLimits;
 
+use super::quic_channel::RESPONSE_TIMEOUT;
 use super::resumable_route::{
     connect_failure, connect_relay, ConnectFailure, FrameLink, PositionSession, ResumableRoute,
     RouteConnector, RouteLimits, RouteSide,
@@ -29,6 +31,24 @@ impl RelayRemoteWorkerChannel {
         headers: &[(String, String)],
         config: RemoteWorkerChannelConfig,
     ) -> NativeExecutionResult<Arc<Self>> {
+        Self::connect_within(
+            url,
+            headers,
+            config,
+            RouteLimits::default(),
+            RESPONSE_TIMEOUT,
+        )
+        .await
+    }
+
+    /// Tests shorten the times.
+    pub(super) async fn connect_within(
+        url: &str,
+        headers: &[(String, String)],
+        config: RemoteWorkerChannelConfig,
+        route_limits: RouteLimits,
+        response_timeout: Duration,
+    ) -> NativeExecutionResult<Arc<Self>> {
         let connector = DriverConnector {
             url: url.into(),
             headers: headers.to_vec(),
@@ -46,13 +66,13 @@ impl RelayRemoteWorkerChannel {
             config.limits,
         )
         .map_err(protocol_error)?;
-        let route = ResumableRoute::start(
-            link,
-            Some(Box::new(connector)),
-            session,
-            RouteLimits::default(),
-        );
-        let protocol = QuicRemoteWorkerChannel::connect_route(config, Arc::new(route)).await?;
+        let route = ResumableRoute::start(link, Some(Box::new(connector)), session, route_limits);
+        let protocol = QuicRemoteWorkerChannel::connect_route_within(
+            config,
+            Arc::new(route),
+            response_timeout,
+        )
+        .await?;
         Ok(Arc::new(Self { protocol }))
     }
 }

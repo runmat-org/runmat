@@ -125,6 +125,7 @@ async fn channel_closure_delivers_one_original_failure_to_every_registered_reque
                     attempt_id: None,
                     sender,
                     activity,
+                    cancelled: false,
                 },
             )
             .unwrap();
@@ -187,6 +188,7 @@ async fn foreign_or_late_progress_cannot_allocate_history_or_refresh_a_live_requ
                     ])),
                     sender: reply_sender,
                     activity,
+                    cancelled: false,
                 },
             )
             .unwrap();
@@ -311,6 +313,7 @@ async fn an_announcement_belongs_to_no_request() {
                 attempt_id: None,
                 sender: reply_sender,
                 activity,
+                cancelled: false,
             },
         )
         .unwrap();
@@ -375,19 +378,8 @@ impl RemoteFrameRoute for SilentRoute {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn an_interruption_does_not_count_as_silence_of_the_worker() {
-    let start = tokio::time::Instant::now();
-    let route = Arc::new(SilentRoute(
-        watch::channel(RouteHealth {
-            open: true,
-            opened_at: start,
-            proves_life: false,
-            heard_at: start,
-        })
-        .0,
-    ));
-    let channel = QuicRemoteWorkerChannel::connect_route(
+async fn silent_channel(route: Arc<SilentRoute>) -> Arc<QuicRemoteWorkerChannel> {
+    QuicRemoteWorkerChannel::connect_route(
         RemoteWorkerChannelConfig {
             run_identity: "silence".into(),
             node_identity: "silent-node".into(),
@@ -402,10 +394,25 @@ async fn an_interruption_does_not_count_as_silence_of_the_worker() {
             run_key: RunKeyMaterial::from_entropy([41; 32]).unwrap(),
             limits: FrameLimits::default(),
         },
-        route.clone(),
+        route,
     )
     .await
-    .unwrap();
+    .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interruption_does_not_count_as_silence_of_the_worker() {
+    let start = tokio::time::Instant::now();
+    let route = Arc::new(SilentRoute(
+        watch::channel(RouteHealth {
+            open: true,
+            opened_at: start,
+            proves_life: false,
+            heard_at: start,
+        })
+        .0,
+    ));
+    let channel = silent_channel(route.clone()).await;
     let interruption = Duration::from_secs(270);
     let timeline = async {
         tokio::time::sleep(Duration::from_secs(10)).await;
@@ -430,6 +437,66 @@ async fn an_interruption_does_not_count_as_silence_of_the_worker() {
     let expected = Duration::from_secs(10) + interruption + RESPONSE_TIMEOUT;
     assert!(
         waited >= expected && waited < expected + Duration::from_secs(1),
+        "{waited:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_task_may_compute_silently_until_it_is_cancelled() {
+    let start = tokio::time::Instant::now();
+    let route = Arc::new(SilentRoute(
+        watch::channel(RouteHealth {
+            open: true,
+            opened_at: start,
+            proves_life: true,
+            heard_at: start,
+        })
+        .0,
+    ));
+    let channel = silent_channel(route.clone()).await;
+    let attempt = runmat_execution::identity::AttemptId::derive(&[b"silent-attempt"]);
+    let signs_of_life = async {
+        loop {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            route
+                .0
+                .send_modify(|health| health.heard_at = tokio::time::Instant::now());
+        }
+    };
+    let requests = async {
+        // Any other request is answered at once by a living worker.
+        let error = channel.describe_worker().await.unwrap_err();
+        assert!(
+            error.to_string().contains("timed out after inactivity"),
+            "{error}"
+        );
+        let begun = tokio::time::Instant::now();
+        let computing = channel.exchange(
+            FrameKind::Control,
+            RemoteWorkerCommand::Drain,
+            Some(attempt),
+        );
+        let cancellation = async {
+            tokio::time::sleep(Duration::from_secs(3 * 60 * 60)).await;
+            channel.pending.lock().unwrap().cancel(attempt);
+        };
+        let (error, ()) = tokio::join!(computing, cancellation);
+        let error = error.unwrap_err();
+        assert!(
+            error.to_string().contains("timed out after inactivity"),
+            "{error}"
+        );
+        begun.elapsed()
+    };
+    let waited = tokio::select! {
+        waited = tokio::time::timeout(Duration::from_secs(4 * 60 * 60), requests) => {
+            waited.expect("a cancelled task is not waited for")
+        }
+        () = signs_of_life => unreachable!(),
+    };
+    let expected = Duration::from_secs(3 * 60 * 60) + RESPONSE_TIMEOUT;
+    assert!(
+        waited >= expected && waited <= expected + Duration::from_secs(21),
         "{waited:?}"
     );
 }

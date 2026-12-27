@@ -21,16 +21,20 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::Message;
 
+use super::pool_execution::RemoteExecutionStop;
 use super::pool_reconcile::{reconcile_workers, WorkerAuthorizationContext};
 use super::pool_tests::{executable_bundle_of, inventory, object_reference, submission};
+use super::quic_channel::RESPONSE_TIMEOUT;
 use super::resumable_route::{
-    connect_failure, connect_relay, ConnectFailure, FrameLink, RouteConnector,
+    connect_failure, connect_relay, ConnectFailure, FrameLink, RouteConnector, RouteLimits,
 };
 use super::test_ids::worker_allocation;
 use super::worker_entry::{run_remote_worker_relay_cached_with_meshing, RemoteWorkerRelayRequest};
+use super::worker_loss::{name_lost_worker, WORKER_LOST};
 use super::{
     RelayRemoteWorkerChannel, RemotePoolDriver, RemoteWorkerChannel as _, RemoteWorkerChannelConfig,
 };
+use crate::NativeExecutionError;
 
 const RUN: &str = "relay-cut";
 const FENCE: u64 = 3;
@@ -211,6 +215,8 @@ struct Fixture {
     pool_id: PoolId,
     key: RunKeyMaterial,
     resources: ResourceInventory,
+    route_limits: RouteLimits,
+    response_timeout: Duration,
 }
 
 impl Fixture {
@@ -221,6 +227,24 @@ impl Fixture {
             pool_id: PoolId::derive(&[b"relay-cut-pool"]),
             key: RunKeyMaterial::from_entropy([47; 32]).unwrap(),
             resources: inventory(1_000),
+            route_limits: RouteLimits::default(),
+            response_timeout: RESPONSE_TIMEOUT,
+        }
+    }
+
+    /// Every time of the connection is a twentieth of its real length.
+    async fn hurried() -> Self {
+        let real = RouteLimits::default();
+        Self {
+            route_limits: RouteLimits {
+                sign_of_life: real.sign_of_life / 20,
+                silence: real.silence / 20,
+                restore_within: real.restore_within / 20,
+                retry_pauses: vec![Duration::from_millis(200)],
+                ..real
+            },
+            response_timeout: RESPONSE_TIMEOUT / 20,
+            ..Self::new().await
         }
     }
 
@@ -271,6 +295,7 @@ impl Fixture {
             None,
             None,
             resumes.then(|| Box::new(WorkerConnector(url.clone())) as Box<dyn RouteConnector>),
+            self.route_limits.clone(),
         )
         .await
     }
@@ -280,7 +305,7 @@ impl Fixture {
         while self.relay.accepted(&format!("{name}/worker")) == 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        RelayRemoteWorkerChannel::connect(
+        RelayRemoteWorkerChannel::connect_within(
             &self.relay.url(&format!("{name}/driver")),
             &[],
             RemoteWorkerChannelConfig {
@@ -292,6 +317,8 @@ impl Fixture {
                 run_key: self.key.clone(),
                 limits: FrameLimits::default(),
             },
+            self.route_limits.clone(),
+            self.response_timeout,
         )
         .await
         .unwrap()
@@ -481,6 +508,125 @@ async fn a_worker_ends_at_once_when_its_run_is_over() {
         .await
         .expect("neither side waits for the other");
     assert!(worker.is_err());
+}
+
+/// A task that computes for longer than a worker may take to answer finishes: the worker's own
+/// process keeps saying that it is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_that_says_nothing_while_it_computes_finishes() {
+    let fixture = Fixture::hurried().await;
+    let (program, artifact, bundle) = executable_bundle_of(&busy(12)).await;
+    let pool = fixture.pool(1, bundle);
+    let client = async {
+        let channel = fixture.connect("silent").await;
+        pool.add_worker(channel.clone()).await.unwrap();
+        let task = TaskId::derive(&[b"relay-silent-task"]);
+        let submission = submission(fixture.scope_id, fixture.pool_id, task, artifact);
+        let begun = tokio::time::Instant::now();
+        let success = pool
+            .submit(submission, program)
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+        assert!(success.values().is_some());
+        assert!(begun.elapsed() > 3 * fixture.response_timeout);
+        assert_eq!(pool.snapshot().tasks[&task].attempt_count, 1);
+        channel.drain().await.unwrap();
+    };
+    let (worker, ()) = tokio::join!(fixture.run_worker("silent", true), client);
+    worker.unwrap();
+}
+
+/// The same kind of task, and its worker is gone without a word. The machine and the relay are
+/// still there, and the run does not wait for the end of the task or for a time limit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_killed_worker_ends_its_silent_task() {
+    let fixture = Fixture::hurried().await;
+    let (program, artifact, bundle) = executable_bundle_of(&busy(10)).await;
+    let pool = fixture.pool(1, bundle);
+    let (kill, killed) = tokio::sync::oneshot::channel::<()>();
+    let worker = async {
+        tokio::select! {
+            ended = fixture.run_worker("killed", true) => panic!("{ended:?}"),
+            _ = killed => fixture.relay.cut("killed/worker", Duration::ZERO),
+        }
+    };
+    let client = async {
+        let channel = fixture.connect("killed").await;
+        pool.add_worker(channel).await.unwrap();
+        let task = TaskId::derive(&[b"relay-killed-task"]);
+        let submission = submission(fixture.scope_id, fixture.pool_id, task, artifact);
+        let completion = pool.submit(submission, program).unwrap();
+        // The task has outlasted the time for an answer when its worker goes.
+        tokio::time::sleep(2 * fixture.response_timeout).await;
+        assert!(!pool.worker_was_lost(fixture.worker("killed").id));
+        kill.send(()).unwrap();
+        let bound = fixture.route_limits.restore_within + 2 * fixture.response_timeout;
+        let outcome = tokio::time::timeout(bound, completion.wait())
+            .await
+            .expect("the run does not wait for a worker that is gone");
+        assert!(outcome.is_err());
+        // The run names the lost worker as its reason.
+        assert!(pool.worker_was_lost(fixture.worker("killed").id));
+        assert_eq!(
+            pool.snapshot().tasks[&task].state,
+            runmat_execution::state::TaskState::Indeterminate
+        );
+        let error = NativeExecutionError::Protocol(outcome.unwrap_err().to_string());
+        assert!(matches!(
+            name_lost_worker(&pool, Err(error)),
+            Ok(Err(RemoteExecutionStop::Indeterminate(message))) if message == WORKER_LOST
+        ));
+    };
+    tokio::join!(worker, client);
+}
+
+/// A task that would never end stops at the end of the run, and the limit is the reason given.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_that_never_ends_stops_at_the_time_limit() {
+    let fixture = Fixture::hurried().await;
+    let (program, artifact, bundle) = executable_bundle_of(&busy(600)).await;
+    let pool = fixture.pool(1, bundle);
+    let client = async {
+        let channel = fixture.connect("endless").await;
+        pool.add_worker(channel.clone()).await.unwrap();
+        let task = TaskId::derive(&[b"relay-endless-task"]);
+        let mut submission = submission(fixture.scope_id, fixture.pool_id, task, artifact);
+        let limit = 3 * fixture.response_timeout;
+        submission.request.deadline_unix_millis =
+            Some(super::fea_admission::now() + limit.as_millis() as u64);
+        let completion = pool.submit(submission, program).unwrap();
+        let begun = tokio::time::Instant::now();
+        // The main program's loop drives the clock of the pool in the same way.
+        let clock = async {
+            loop {
+                pool.tick().unwrap();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let outcome = tokio::select! {
+            outcome = completion.wait() => outcome,
+            () = clock => unreachable!(),
+        };
+        let result = outcome.map_err(|error| error.to_string());
+        assert!(result.is_err());
+        let elapsed = begun.elapsed();
+        assert!(
+            elapsed >= limit && elapsed < limit + 5 * fixture.response_timeout,
+            "{elapsed:?}"
+        );
+        let evidence = pool.task_execution_evidence(task).unwrap();
+        let failure =
+            crate::task_outcome::NativeTaskFailure::from_scheduler(&evidence, &result).unwrap();
+        assert_eq!(
+            failure.error().to_string(),
+            crate::limit_text::cluster_time()
+        );
+        channel.drain().await.unwrap();
+    };
+    let (worker, ()) = tokio::join!(fixture.run_worker("endless", true), client);
+    worker.unwrap();
 }
 
 /// The passes of the main program over its allocations: one that can't join is

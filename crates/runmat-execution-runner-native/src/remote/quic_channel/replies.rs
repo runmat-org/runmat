@@ -12,6 +12,14 @@ pub(super) struct PendingReply {
     pub attempt_id: Option<AttemptId>,
     pub sender: oneshot::Sender<Result<RemoteWorkerReply, Arc<NativeExecutionError>>>,
     pub activity: watch::Sender<tokio::time::Instant>,
+    /// The attempt was told to stop, so its answer is due.
+    pub cancelled: bool,
+}
+
+impl PendingReply {
+    pub fn may_compute(&self) -> bool {
+        self.attempt_id.is_some() && !self.cancelled
+    }
 }
 
 #[derive(Default)]
@@ -39,6 +47,15 @@ impl ReplyRegistry {
 
     pub fn remove(&mut self, correlation: &str) -> Option<PendingReply> {
         self.entries.remove(correlation)
+    }
+
+    pub fn cancel(&mut self, attempt: AttemptId) {
+        for pending in self.entries.values_mut() {
+            if pending.attempt_id == Some(attempt) && !pending.cancelled {
+                pending.cancelled = true;
+                pending.activity.send_replace(tokio::time::Instant::now());
+            }
+        }
     }
 
     pub fn fail(&mut self, error: NativeExecutionError) -> Arc<NativeExecutionError> {

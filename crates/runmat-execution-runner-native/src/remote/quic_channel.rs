@@ -26,7 +26,7 @@ use super::{
 };
 use crate::{NativeExecutionError, NativeExecutionResult};
 
-const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_OBJECT_CHUNK_BYTES: usize = 256 * 1024;
 const MAX_BUFFERED_PROGRESS: usize = 256;
 mod receive;
@@ -41,6 +41,7 @@ pub struct QuicRemoteWorkerChannel {
     driver_fence: u64,
     limits: FrameLimits,
     route: Arc<dyn RemoteFrameRoute>,
+    response_timeout: Duration,
     sender: AsyncMutex<EncryptedFrameSession>,
     pending: Arc<Mutex<ReplyRegistry>>,
     progress: Arc<
@@ -93,6 +94,15 @@ impl QuicRemoteWorkerChannel {
         config: RemoteWorkerChannelConfig,
         route: Arc<dyn RemoteFrameRoute>,
     ) -> NativeExecutionResult<Arc<Self>> {
+        Self::connect_route_within(config, route, RESPONSE_TIMEOUT).await
+    }
+
+    /// Tests shorten the time in which a worker must answer.
+    pub(crate) async fn connect_route_within(
+        config: RemoteWorkerChannelConfig,
+        route: Arc<dyn RemoteFrameRoute>,
+        response_timeout: Duration,
+    ) -> NativeExecutionResult<Arc<Self>> {
         let RemoteWorkerChannelConfig {
             run_identity,
             node_identity,
@@ -142,6 +152,7 @@ impl QuicRemoteWorkerChannel {
             driver_fence,
             limits,
             route: Arc::clone(&route),
+            response_timeout,
             sender: AsyncMutex::new(
                 EncryptedFrameSession::new(
                     run_identity.clone(),
@@ -209,11 +220,22 @@ impl QuicRemoteWorkerChannel {
         kind: FrameKind,
         command: RemoteWorkerCommand,
     ) -> NativeExecutionResult<RemoteWorkerOutcome> {
-        let correlation_id = Uuid::new_v4().to_string();
         let attempt_id = match &command {
             RemoteWorkerCommand::Execute { attempt, .. } => Some(attempt.scheduling.id),
             _ => None,
         };
+        self.exchange(kind, command, attempt_id).await
+    }
+
+    /// `attempt_id` names the attempt that the worker answers for. Its answer may take as long
+    /// as the attempt.
+    async fn exchange(
+        &self,
+        kind: FrameKind,
+        command: RemoteWorkerCommand,
+        attempt_id: Option<runmat_execution::identity::AttemptId>,
+    ) -> NativeExecutionResult<RemoteWorkerOutcome> {
+        let correlation_id = Uuid::new_v4().to_string();
         let request = RemoteWorkerRequest {
             schema_version: REMOTE_WORKER_PROTOCOL_VERSION,
             correlation_id: correlation_id.clone(),
@@ -234,6 +256,7 @@ impl QuicRemoteWorkerChannel {
                     attempt_id,
                     sender,
                     activity,
+                    cancelled: false,
                 },
             )
             .map_err(|source| NativeExecutionError::RemoteChannel { source })?;
@@ -268,7 +291,7 @@ impl QuicRemoteWorkerChannel {
         // Waiting for room in the route's buffer doesn't count.
         let sent_at = tokio::time::Instant::now();
         let mut inactivity_deadline =
-            sent_at.max(*activity_receiver.borrow_and_update()) + RESPONSE_TIMEOUT;
+            sent_at.max(*activity_receiver.borrow_and_update()) + self.response_timeout;
         let mut health = self.route.health();
         let reply = loop {
             tokio::select! {
@@ -278,7 +301,7 @@ impl QuicRemoteWorkerChannel {
                 }
                 activity = activity_receiver.changed(), if activity_open => {
                     if activity.is_ok() {
-                        inactivity_deadline = *activity_receiver.borrow_and_update() + RESPONSE_TIMEOUT;
+                        inactivity_deadline = *activity_receiver.borrow_and_update() + self.response_timeout;
                     } else {
                         activity_open = false;
                     }
@@ -287,16 +310,24 @@ impl QuicRemoteWorkerChannel {
                 _ = tokio::time::sleep_until(inactivity_deadline), if may_expire(&health, inactivity_deadline) => {
                     let opened_at = health.as_ref().map(|health| health.borrow().opened_at);
                     if let Some(after) = opened_at
-                        .map(|opened| opened + RESPONSE_TIMEOUT)
+                        .map(|opened| opened + self.response_timeout)
                         .filter(|after| *after > tokio::time::Instant::now())
                     {
                         inactivity_deadline = after;
                         continue;
                     }
                     let mut pending = self.pending.lock().expect("remote reply registry poisoned");
-                    let refreshed = *activity_receiver.borrow_and_update() + RESPONSE_TIMEOUT;
+                    let refreshed = *activity_receiver.borrow_and_update() + self.response_timeout;
                     if refreshed > tokio::time::Instant::now() {
                         inactivity_deadline = refreshed;
+                        continue;
+                    }
+                    // A task that computes says nothing for as long as it takes. The signs of
+                    // life prove its worker, and the scheduler ends it at its time limit.
+                    if health.as_ref().is_some_and(|health| health.borrow().proves_life)
+                        && pending.get(&correlation_id).is_some_and(PendingReply::may_compute)
+                    {
+                        inactivity_deadline = tokio::time::Instant::now() + self.response_timeout;
                         continue;
                     }
                     pending.remove(&correlation_id);
@@ -545,7 +576,7 @@ impl RemoteWorkerChannel for QuicRemoteWorkerChannel {
                 "remote console invocation omits its bounded subtree grant",
             ));
         }
-        let deadline = tokio::time::Instant::now() + RESPONSE_TIMEOUT;
+        let deadline = tokio::time::Instant::now() + self.response_timeout;
         loop {
             match self
                 .request(
@@ -894,6 +925,10 @@ impl RemoteWorkerChannel for QuicRemoteWorkerChannel {
         request: &AttemptRequest,
         reason: runmat_execution::CancellationReason,
     ) -> NativeExecutionResult<()> {
+        self.pending
+            .lock()
+            .expect("remote reply registry poisoned")
+            .cancel(request.id);
         self.ack(RemoteWorkerCommand::Cancel {
             attempt_id: request.id,
             reason,
