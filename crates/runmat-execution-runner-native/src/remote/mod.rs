@@ -3,6 +3,7 @@ mod bundle_cache;
 mod channel;
 mod checkpoint;
 mod clock_observer;
+mod clock_service;
 pub(crate) use clock_observer::RemoteObservedWave;
 mod collective;
 mod completion;

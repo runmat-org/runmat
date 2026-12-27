@@ -834,6 +834,13 @@ pub(super) async fn execute_with_allocated_workers(
     let mut cancellation_requested = false;
     let mut cancellation_open = true;
     let mut checkpointed_event_watermark = 0;
+    let clock_service = super::clock_service::ClockService {
+        control,
+        authority,
+        parent: clock_parent.as_ref(),
+        publisher: periodic_publisher.as_ref(),
+        patience: SERVER_PATIENCE,
+    };
     loop {
         if *cancellation.borrow() && !cancellation_requested {
             pool.cancel(CancellationReason::User)?;
@@ -848,36 +855,24 @@ pub(super) async fn execute_with_allocated_workers(
         };
         tokio::select! {
             command = clock_receiver.recv(), if clock_parent.is_some() => {
-                if let Some(command) = command {
-                    match command {
-                        super::clock_observer::ClockCommand::Begin(reply) => {
-                            let result = clock_parent.as_ref().expect("clock branch is enabled")
-                                .begin(authority, control).await;
-                            let _ = reply.send(result);
-                        }
-                        super::clock_observer::ClockCommand::Checkpoint(reply) => {
-                            let result = match periodic_publisher.as_ref() {
-                                Some(publisher) => publisher.publish_pool().await.map(|_| ()),
-                                None => Err(protocol("wave clock requires a recovery publisher")),
-                            };
-                            let _ = reply.send(result);
-                        }
-                        super::clock_observer::ClockCommand::Close(tasks, reply) => {
-                            let result = match periodic_publisher.as_ref() {
-                                Some(publisher) => publisher.publish_closed_wave(&tasks).await,
-                                None => Err(protocol("closed wave requires a recovery publisher")),
-                            };
-                            let _ = reply.send(result);
-                        }
-                        super::clock_observer::ClockCommand::End { start, respond } => {
-                            let result = super::clock_observer::observe_end(
-                                control,
-                                authority,
-                                clock_parent.as_ref().expect("clock branch is enabled"),
-                                &start,
-                            ).await;
-                            let _ = respond.send(result);
-                        }
+                let Some(command) = command else { continue };
+                let served = clock_service.serve(
+                    command,
+                    &mut execution,
+                    &mut driver_ticks,
+                    &pool,
+                    &mut cancellation,
+                    &mut cancellation_requested,
+                ).await?;
+                match served {
+                    RunningWait::Execution(result)
+                    | RunningWait::Operation((), Some(result))
+                    | RunningWait::Deadline(Some(result)) => {
+                        return super::pool_tasks::observed_execution(&pool, result, cancellation_requested);
+                    }
+                    RunningWait::Operation((), None) => {}
+                    RunningWait::Deadline(None) => {
+                        return Err(protocol("a wave clock was not answered before the deadline"));
                     }
                 }
             }

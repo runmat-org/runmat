@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use runmat_execution::identity::{PoolId, WorkerId};
@@ -23,8 +24,10 @@ use runmat_execution_transport_native::{TransportError, TransportResult};
 
 use super::*;
 use crate::remote::checkpoint::RemoteDriverCheckpoint;
+use crate::remote::clock_service::ClockService;
 use crate::remote::crypto::{ciphertext_digest, open_object};
 use crate::remote::pool_tests::{executable_bundle, inventory, submission};
+use crate::remote::pool_wait::RunningWait;
 use crate::remote::recovery::RemoteRecoveryPublisher;
 use crate::remote::test_ids::{test_driver_lease_id, test_org_id, TEST_ORG_ID};
 use crate::remote::{RemoteObservedWave, RemotePoolRestoreAuthority};
@@ -538,4 +541,112 @@ async fn a_replacement_driver_releases_all_waves_that_ended_together() {
         )
         .unwrap();
     run.assert_all_released(&tasks);
+}
+
+type Execution<'a> = crate::remote::pool_wait::ExecutionFuture<'a>;
+
+/// Serve one command the way the driver does. A driver that is stuck fails the test.
+async fn serve(
+    run: &Run,
+    publisher: &RemoteRecoveryPublisher<'_>,
+    command: ClockCommand,
+    execution: &mut Execution<'_>,
+    cancellation: &mut tokio::sync::watch::Receiver<bool>,
+) -> RunningWait<()> {
+    let service = ClockService {
+        control: &run.server,
+        authority: &run.authority,
+        parent: None,
+        publisher: Some(publisher),
+        patience: Duration::from_secs(3600),
+    };
+    let mut ticks = tokio::time::interval(Duration::from_millis(5));
+    let mut cancelled = false;
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        service.serve(
+            command,
+            execution,
+            &mut ticks,
+            &run.pool,
+            cancellation,
+            &mut cancelled,
+        ),
+    )
+    .await
+    .expect("the driver goes on while it answers a clock command")
+    .unwrap()
+}
+
+/// One case of a sweep fails. The driver writes its final checkpoint while another case still
+/// asks for one.
+#[tokio::test]
+async fn a_run_that_ends_while_a_wave_asks_for_a_checkpoint_does_not_hang() {
+    let run = Run::new(1).await;
+    let publisher = run.publisher();
+    let last = publisher.clone();
+    let mut execution: Execution<'_> = Box::pin(async move {
+        last.publish_pool().await?;
+        Err(protocol("a case failed"))
+    });
+    // The final checkpoint is on its way to the server and holds the publication.
+    assert!(futures::poll!(execution.as_mut()).is_pending());
+    let (_cancel, mut cancellation) = tokio::sync::watch::channel(false);
+    let (reply, answered) = oneshot::channel();
+    let served = serve(
+        &run,
+        &publisher,
+        ClockCommand::Checkpoint(reply),
+        &mut execution,
+        &mut cancellation,
+    )
+    .await;
+    assert!(matches!(served, RunningWait::Operation((), Some(Err(_)))));
+    answered.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_cancellation_ends_a_run_whose_wave_still_waits_for_its_checkpoint() {
+    let run = Run::new(1).await;
+    let publisher = run.publisher();
+    // A publication that never ends.
+    let mut stuck = Box::pin(publisher.publish_pool());
+    assert!(futures::poll!(stuck.as_mut()).is_pending());
+    let (cancel, mut cancellation) = tokio::sync::watch::channel(false);
+    let mut seen = cancellation.clone();
+    let mut execution: Execution<'_> = Box::pin(async move {
+        seen.changed().await.unwrap();
+        Err(NativeExecutionError::Cancelled)
+    });
+    let (reply, _answered) = oneshot::channel();
+    let (served, ()) = tokio::join!(
+        serve(
+            &run,
+            &publisher,
+            ClockCommand::Checkpoint(reply),
+            &mut execution,
+            &mut cancellation,
+        ),
+        async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            cancel.send(true).unwrap();
+        }
+    );
+    assert!(matches!(
+        served,
+        RunningWait::Execution(Err(NativeExecutionError::Cancelled))
+    ));
+}
+
+#[tokio::test]
+async fn a_wave_that_is_gone_gets_no_checkpoint() {
+    let run = Run::new(1).await;
+    let publisher = run.publisher();
+    let mut execution: Execution<'_> = Box::pin(std::future::pending());
+    let (_cancel, mut cancellation) = tokio::sync::watch::channel(false);
+    let (reply, _) = oneshot::channel();
+    let command = ClockCommand::Checkpoint(reply);
+    let served = serve(&run, &publisher, command, &mut execution, &mut cancellation).await;
+    assert!(matches!(served, RunningWait::Operation((), None)));
+    assert_eq!(publisher.checkpoint_sequence(), 3);
 }
