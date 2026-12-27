@@ -102,6 +102,19 @@ fn filter_from_config(config: &runmat_config::runtime::LoggingConfig) -> &'stati
     }
 }
 
+/// Where the graphics library reports what it does not find while it looks for a GPU: missing
+/// extensions, no screen, a driver that does not load.
+const GPU_SEARCH_TARGETS: [&str; 2] = ["wgpu_hal::vulkan::instance", "wgpu_hal::gles::egl"];
+
+/// Keeps the messages of the search for a GPU off the terminal. A computer without a screen gives
+/// several at every start, and a run that finds no GPU goes on without one. What a GPU reports
+/// later comes from other targets and is still shown.
+pub(crate) fn leave_out_gpu_search(terminal: &mut env_logger::Builder) {
+    for target in GPU_SEARCH_TARGETS {
+        terminal.filter_module(target, log::LevelFilter::Off);
+    }
+}
+
 /// One log owner preserves env_logger's terminal formatting and independently forwards
 /// original records into the tracing subscriber. Machine-readable stdout is untouched.
 struct CliLogger {
@@ -269,6 +282,27 @@ fn init_worker_log_file() -> Option<OtelGuard> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_terminal_leaves_out_the_search_for_a_gpu_and_nothing_else() {
+        let mut builder = env_logger::Builder::new();
+        builder.filter_level(log::LevelFilter::Warn);
+        leave_out_gpu_search(&mut builder);
+        let terminal = builder.build();
+        let shows = |target: &str| {
+            let metadata = log::Metadata::builder()
+                .target(target)
+                .level(log::Level::Error)
+                .build();
+            log::Log::enabled(&terminal, &metadata)
+        };
+        for target in GPU_SEARCH_TARGETS {
+            assert!(!shows(target), "{target}");
+        }
+        for target in ["wgpu_hal::vulkan::device", "wgpu_hal::gles", "wgpu_core"] {
+            assert!(shows(target), "{target}");
+        }
+    }
+
     #[test]
     fn typed_filter_and_secondary_file_error_keep_original_cause() {
         use runmat_config::runtime::LogLevel;

@@ -108,6 +108,9 @@ async fn run_cli_inner(
         env_logger::Builder::from_env(Env::default().default_filter_or("info"));
     if std::env::var_os("RUST_LOG").is_none() || config.logging.debug || cli.debug {
         terminal_builder.filter_level(log_level);
+        if log_level <= log::LevelFilter::Info {
+            crate::observability::leave_out_gpu_search(&mut terminal_builder);
+        }
     }
     let terminal_logger = terminal_builder.format(format_log_record).build();
     let logging = crate::observability::init_with_terminal(&config.logging, terminal_logger)
