@@ -137,6 +137,14 @@ pub(super) struct RemotePoolExecution<'a> {
     pub(super) cancellation: tokio::sync::watch::Receiver<bool>,
     pub(super) ready_v1: bool,
     pub(super) clock_parent: Option<super::config::DriverClockParent>,
+    /// Answers the simulations that a script starts on workers. A refusal here leaves other
+    /// programs unaffected.
+    pub(super) fea_provider: crate::fea_proxy::Provider,
+}
+
+/// Whether a main program of this form is a script, and not a single simulation or mesh.
+pub(super) fn is_script(form: runmat_execution_artifact::ExecutableForm) -> bool {
+    form == runmat_execution_artifact::ExecutableForm::ExecutableUnitV4
 }
 
 /// The admitted root program: Direct V7 runs against the installed bundle;
@@ -173,6 +181,7 @@ pub(super) async fn execute(
         mut cancellation,
         ready_v1,
         clock_parent,
+        fea_provider,
     } = execution;
     let authorization = WorkerAuthorizationContext {
         authority,
@@ -246,6 +255,13 @@ pub(super) async fn execute(
         }
     };
     pool.configure_console_retention(&driver_resources)?;
+    let runs_a_script = match &root {
+        RootProgram::Direct(request) => is_script(request.artifact.form),
+        RootProgram::Graph(_) => true,
+    };
+    if runs_a_script {
+        pool.set_script_fea_provider(fea_provider);
+    }
     // Workers read the run owner's vault through this driver's credential and
     // fencing token; a route that cannot be built leaves them without a vault.
     pool.set_secret_relay(

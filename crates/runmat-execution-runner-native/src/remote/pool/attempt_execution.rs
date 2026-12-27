@@ -118,7 +118,7 @@ impl RemotePoolDriver {
                                 progress.as_deref(),
                                 collective_context,
                                 console_budget,
-                                &this.fea_provider,
+                                this.fea_provider(),
                                 secret_relay,
                             )
                             .await;

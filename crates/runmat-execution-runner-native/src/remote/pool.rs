@@ -134,7 +134,10 @@ pub struct RemotePoolDriver {
     completion_sequence: AtomicU64,
     pub(super) progress: Mutex<HashMap<TaskId, Arc<super::pool_progress::RemoteProgressBuffer>>>,
     pub(super) collectives: Arc<crate::driver::collective::ProcessCollectiveBroker>,
-    pub(super) fea_provider: crate::fea_proxy::Provider,
+    /// The rule of the process that made the pool.
+    fea_provider: crate::fea_proxy::Provider,
+    /// The run's own permission, for the simulations that a script starts on a worker.
+    script_fea_provider: std::sync::OnceLock<crate::fea_proxy::Provider>,
     /// The run owner's vault, reached through the driver's credential, that
     /// answers worker getSecret requests. A pool has none until its driver
     /// installs one; workers then see an unavailable vault.
@@ -204,6 +207,16 @@ impl RemotePoolDriver {
             .secret_relay
             .lock()
             .expect("remote secret relay poisoned") = relay;
+    }
+
+    /// Answer the simulations that a script starts on workers from `provider`. Call it once,
+    /// before the first task. Later calls change nothing.
+    pub(super) fn set_script_fea_provider(&self, provider: crate::fea_proxy::Provider) {
+        let _ = self.script_fea_provider.set(provider);
+    }
+
+    fn fea_provider(&self) -> &crate::fea_proxy::Provider {
+        self.script_fea_provider.get().unwrap_or(&self.fea_provider)
     }
 
     pub fn new(
@@ -303,6 +316,7 @@ impl RemotePoolDriver {
             progress: Mutex::new(HashMap::new()),
             collectives: Arc::new(crate::driver::collective::ProcessCollectiveBroker::default()),
             fea_provider: crate::fea_proxy::capture(),
+            script_fea_provider: std::sync::OnceLock::new(),
             secret_relay: Mutex::new(None),
             admission: Mutex::new(()),
             restored_completions: Mutex::new(HashMap::new()),

@@ -84,6 +84,25 @@ pub(super) fn for_verified_driver(
     )
 }
 
+/// The rule that answers the simulations of workers: the driver asks the Server with its own
+/// credential, one permit per simulation, and a worker gets only the reply. `worker` bounds
+/// the cores of one simulation. The time limit is that of the run.
+pub(super) fn for_workers_of_driver(
+    authority: &runmat_execution_transport_native::control::DriverAuthority,
+    worker: &runmat_execution_transport_native::control::ResourceRequest,
+    maximum_wall_millis: u64,
+    clock: AllocationClock,
+    cancellation: CancellationToken,
+    renewals: runmat_fea_admission_native::DriverRenewals,
+) -> crate::fea_proxy::Provider {
+    let allocation = runmat_execution_transport_native::control::ResourceRequest {
+        maximum_wall_millis,
+        ..worker.clone()
+    };
+    for_verified_driver(authority, &allocation, clock, cancellation, renewals)?
+        .run_sync(crate::fea_proxy::capture)
+}
+
 pub(super) fn for_verified_attempt(
     run_id: &str,
     attempt: &runmat_execution_runner::AttemptRequest,

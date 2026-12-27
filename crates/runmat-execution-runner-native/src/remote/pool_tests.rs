@@ -94,6 +94,7 @@ mod large_results;
 mod other_build;
 mod program;
 mod release_placement;
+pub(super) mod simulation;
 
 struct FakeWorker {
     node: String,

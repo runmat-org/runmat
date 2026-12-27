@@ -409,6 +409,16 @@ async fn run_with_lease(
                 }
             }
         } else {
+            let fea_provider = super::fea_admission::for_workers_of_driver(
+                &config.authority,
+                &bootstrap.worker_resources,
+                execution_resources.maximum_wall_millis,
+                original_clock,
+                runmat_execution::cancellation::CancellationToken::from_shared(Arc::clone(
+                    &direct_cancellation,
+                )),
+                lease.renewals(),
+            );
             super::pool_execution::execute(super::pool_execution::RemotePoolExecution {
                 control: control.as_ref(),
                 authority: &config.authority,
@@ -425,6 +435,7 @@ async fn run_with_lease(
                 cancellation: cancellation_receiver,
                 ready_v1: config.ready_v1,
                 clock_parent: config.clock_parent.clone(),
+                fea_provider,
             })
             .await
         }
