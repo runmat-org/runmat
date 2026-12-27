@@ -18,6 +18,12 @@ fn repository() -> PathBuf {
 }
 
 fn runmat(temp: &TempDir, cwd: &Path, args: &[&str]) -> Output {
+    runmat_command(temp, cwd, args)
+        .output()
+        .expect("run runmat")
+}
+
+fn runmat_command(temp: &TempDir, cwd: &Path, args: &[&str]) -> Command {
     let config = temp.path().join("runmat.toml");
     let artifact_root =
         toml::Value::String(temp.path().join("artifacts").to_string_lossy().into_owned());
@@ -28,7 +34,8 @@ fn runmat(temp: &TempDir, cwd: &Path, args: &[&str]) -> Output {
         ),
     )
     .unwrap();
-    Command::new(env!("CARGO_BIN_EXE_runmat"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
+    command
         .current_dir(cwd)
         .arg("--offline")
         .args(args)
@@ -40,9 +47,8 @@ fn runmat(temp: &TempDir, cwd: &Path, args: &[&str]) -> Output {
         .env(
             "RUNMAT_EXECUTION_STATE_DIR",
             temp.path().join("execution-state"),
-        )
-        .output()
-        .expect("run runmat")
+        );
+    command
 }
 
 /// A constant conductivity, so the Joule heat of a bar is known by hand.
@@ -1028,72 +1034,18 @@ fn the_step_decides_between_two_initial_conditions_on_one_body() {
     }
 }
 
-/// The text between the backticks of `message`, in order.
-fn quoted(message: &str) -> Vec<&str> {
-    message.split('`').skip(1).step_by(2).collect()
-}
-
-/// The reason a refused run gives, from the step it names to the end of the line.
-fn stop_message(source: &str) -> String {
-    let (success, stdout, stderr) = command("run", source);
-    assert!(!success, "{stdout}");
-    let text = format!("{stdout}\n{stderr}");
-    let start = text
-        .find("The step `heat` can't use the load `pull`.")
-        .unwrap_or_else(|| panic!("{text}"));
-    text[start..].lines().next().unwrap().to_string()
-}
-
-/// Each refusal of a load that a heat step can't use ends in lines to copy. Written into the
-/// refused study, they let it run to the hand value.
+/// A load that a heat step can't use stops the check and the run. Left out as the message says,
+/// the study runs to the hand value.
 #[test]
-fn the_message_about_a_load_a_heat_step_cannot_use_gives_lines_that_work() {
+fn a_load_a_heat_step_cannot_use_is_left_out_with_its_load_cases() {
     let held = "
     constraint held { thermal.temperature { target = geometry.bar.region.end_a; value = 400 K } }
     load film { thermal.convection { target = geometry.bar.region.end_b; ambient_temperature = 373.15 K; coefficient = 1000 W/m^2/K } }";
     let gen = "
     load gen { heat_generation on geometry.bar.region.body = 1e5 W/m^3 }";
-    let pull = "
+    let load = "
     load pull { force on geometry.bar.region.end_b = [1000, 0, 0] N }";
-    let step = |line: &str| {
-        steady_step("thermal steady", "").replacen(
-            "    analysis heat {\n",
-            &format!("    analysis heat {{\n        {line}\n"),
-            1,
-        )
-    };
-    let runs = |model: &str, line: &str, heat: f64| {
-        let payload = solved(&bar(model, &step(line)));
-        assert_close(
-            measured(&payload),
-            held_and_cooled_mean_k(heat),
-            LINEAR_SOLVE_K,
-        );
-    };
-
-    // Another load case holds loads the step can use.
-    let model = format!(
-        "{held}{gen}{pull}
-    load_case heater {{ include load.gen }}
-    load_case mech {{ include load.pull }}"
-    );
-    let message = stop_message(&bar(&model, &step("")));
-    let line = quoted(&message)[2];
-    assert_eq!(line, "load_cases = [load_case.heater]", "{message}");
-    runs(&model, line, 1.0e5);
-
-    // No load case does.
-    let model = format!(
-        "{held}{pull}
-    load_case mech {{ include load.pull }}"
-    );
-    let message = stop_message(&bar(&model, &step("")));
-    let line = quoted(&message)[2];
-    assert_eq!(line, "load_cases = []", "{message}");
-    runs(&model, line, 0.0);
-
-    // One load case mixes both kinds, one of them written as an `excitation`.
-    let pull = "
+    let excitation = "
     signal pulling : force over constant { value = 1000 N }
     excitation pull {
         force {
@@ -1102,25 +1054,77 @@ fn the_message_about_a_load_a_heat_step_cannot_use_gives_lines_that_work() {
             direction = global([1, 0, 0])
         }
     }";
-    let mixed = "
-    load_case all { include load.gen; include excitation.pull }";
-    let model = format!("{held}{gen}{pull}{mixed}");
-    let message = stop_message(&bar(&model, &step("")));
-    let [_, _, "all", heat, other, line] = quoted(&message)[..] else {
-        panic!("{message}")
+    let step = |line: &str| {
+        steady_step("thermal steady", "").replacen(
+            "    analysis heat {\n",
+            &format!("    analysis heat {{\n        {line}\n"),
+            1,
+        )
     };
-    let split = format!("{held}{gen}{pull}\n    {heat}\n    {other}");
-    runs(&split, line, 1.0e5);
-
-    // The model has no load case.
-    let pull = "
-    load pull { force on geometry.bar.region.end_b = [1000, 0, 0] N }";
-    let model = format!("{held}{gen}{pull}");
-    let message = stop_message(&bar(&model, &step("")));
-    let [_, _, heat, other, line] = quoted(&message)[..] else {
-        panic!("{message}")
+    let separate = |pull: &str| {
+        format!(
+            "
+    load_case heater {{ include load.gen }}
+    load_case mech {{ include {pull} }}"
+        )
     };
-    runs(&format!("{model}\n    {heat}\n    {other}"), line, 1.0e5);
+    let heater = "load_cases = [load_case.heater]";
+    for (loads, pull, cases, separated, line, heat) in [
+        // Another load case holds loads the step can use.
+        (
+            format!("{gen}{load}"),
+            "load.pull",
+            separate("load.pull"),
+            separate("load.pull"),
+            heater,
+            1.0e5,
+        ),
+        // No load case does.
+        (
+            load.to_string(),
+            "load.pull",
+            "\n    load_case mech { include load.pull }".to_string(),
+            "\n    load_case mech { include load.pull }".to_string(),
+            "load_cases = []",
+            0.0,
+        ),
+        // One load case mixes both kinds, one of them written as an `excitation`.
+        (
+            format!("{gen}{excitation}"),
+            "excitation.pull",
+            "\n    load_case all { include load.gen; include excitation.pull }".to_string(),
+            separate("excitation.pull"),
+            heater,
+            1.0e5,
+        ),
+        // The model has no load case.
+        (
+            format!("{gen}{load}"),
+            "load.pull",
+            String::new(),
+            separate("load.pull"),
+            heater,
+            1.0e5,
+        ),
+    ] {
+        let refused = bar(&format!("{held}{loads}{cases}"), &step(""));
+        for verb in ["check", "run"] {
+            let (success, stdout, _) = command(verb, &refused);
+            assert!(!success, "{stdout}");
+            assert!(
+                stdout.contains(&format!(
+                    "no analysis of this study can use `{pull}` (force), which is applied in `heat`. Add an analysis that uses it, or leave it out with `load_cases` in `heat`"
+                )),
+                "{stdout}"
+            );
+        }
+        let payload = solved(&bar(&format!("{held}{loads}{separated}"), &step(line)));
+        assert_close(
+            measured(&payload),
+            held_and_cooled_mean_k(heat),
+            LINEAR_SOLVE_K,
+        );
+    }
 }
 
 #[test]

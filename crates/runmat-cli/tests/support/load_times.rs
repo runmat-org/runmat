@@ -1,6 +1,8 @@
 //! What `runmat check` and `runmat run` say about loads that jump often, or that rise far between
 //! two time steps.
 use super::*;
+use std::io::{BufRead, BufReader};
+use std::process::Stdio;
 
 const ADDS_STEPS: &str = "fea.admission.load_adds_time_steps";
 const PEAK_MISSED: &str = "fea.admission.load_peak_missed";
@@ -37,7 +39,7 @@ fn notices(payload: &Value) -> Vec<(String, String)> {
             [ADDS_STEPS, PEAK_MISSED].contains(&entry["code"].as_str().unwrap_or_default())
         })
         .map(|entry| {
-            assert_eq!(entry["severity"], "warning", "{entry:#}");
+            assert_eq!(entry["severity"], "Warning", "{entry:#}");
             let text = |key: &str| entry[key].as_str().unwrap().to_owned();
             (text("code"), text("message"))
         })
@@ -283,22 +285,26 @@ fn a_current_pulse_is_named() {
 
 #[test]
 fn a_run_names_the_jumps_before_it_solves() {
-    // The held face contradicts the start at 400 K, which the run only finds when it solves.
     let times = (0..51)
         .map(|index| f64::from(10 + 16 * index) / 100.0)
         .collect::<Vec<_>>();
-    let source = heated(&switching(&times), "1 s").replace(
-        "load insulated",
-        "constraint held { thermal.temperature { target = geometry.bar.region.end_a; value = 500 K } }
-    load insulated",
-    );
-    let (success, stdout, stderr) = in_project(&source, "", &["run", "study.fea"]);
-    assert!(!success, "{stdout}");
-    let notice = stderr.find("changes suddenly 51 times").expect(&stderr);
-    let failure = stderr
-        .find("conflicts with prescribed temperature")
-        .expect(&stderr);
-    assert!(notice < failure, "{stderr}");
+    let (temp, project) = project(&heated(&switching(&times), "1 s"), "");
+    let mut run = runmat_command(&temp, &project, &["run", "study.fea"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run runmat");
+    let mut lines = BufReader::new(run.stderr.take().unwrap()).lines();
+    let named = lines
+        .by_ref()
+        .map(Result::unwrap)
+        .any(|line| line.contains("changes suddenly 51 times"));
+    assert!(named);
+    assert!(run.try_wait().unwrap().is_none());
+    assert!(!temp.path().join("artifacts/publications").exists());
+    // Read to the end, so that the run never waits for its reader.
+    lines.for_each(drop);
+    assert!(run.wait().unwrap().success());
 }
 
 #[test]
