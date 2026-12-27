@@ -195,7 +195,6 @@ pub(super) async fn run() {
             .face_volume_flux_m3_per_s
             .canonical_values()
             .is_empty());
-        assert_eq!(result.completion.fields.fields.len(), 3);
         assert_eq!(
             result.completion.fields.entity_counts.volume_elements,
             original.velocity_m_per_s.canonical_values().len()
@@ -204,16 +203,22 @@ pub(super) async fn run() {
             result.completion.fields.entity_counts.oriented_faces,
             original.face_volume_flux_m3_per_s.canonical_values().len()
         );
+        // Velocity, pressure, face flux, vorticity, shear stress on faces and face pressure.
+        use runmat_analysis_fea::results::field::RecoveredFieldEntityDomain::{
+            OrientedFaces, VolumeElements,
+        };
         let domains = [
-            runmat_analysis_fea::results::field::RecoveredFieldEntityDomain::VolumeElements,
-            runmat_analysis_fea::results::field::RecoveredFieldEntityDomain::VolumeElements,
-            runmat_analysis_fea::results::field::RecoveredFieldEntityDomain::OrientedFaces,
+            VolumeElements,
+            VolumeElements,
+            OrientedFaces,
+            VolumeElements,
+            OrientedFaces,
+            OrientedFaces,
         ];
+        assert_eq!(result.completion.fields.fields.len(), domains.len());
         for (entry, domain) in result.completion.fields.fields.iter().zip(domains) {
             assert_eq!(entry.definition.entity_domain(), domain);
-            let expected = if domain
-                == runmat_analysis_fea::results::field::RecoveredFieldEntityDomain::OrientedFaces
-            {
+            let expected = if domain == OrientedFaces {
                 original.face_volume_flux_m3_per_s.canonical_values().len()
             } else {
                 original.velocity_m_per_s.canonical_values().len()
