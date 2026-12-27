@@ -420,13 +420,72 @@ pub(super) async fn submit_prepared_selected(
     .await
 }
 
+/// A run that exists on the server while its content is still on the way.
+struct CreatedRun {
+    client: runmat_server_client::execution::ExecutionClient,
+    project_id: String,
+    run_id: String,
+}
+
+/// How long a command that has failed waits for the server to end its run.
+const END_LIMIT: Duration = Duration::from_secs(5);
+
+/// Every way out of a submission goes through here. A run without its content computes nothing
+/// and keeps a machine from others, so it ends together with a submission that fails.
+async fn or_end_run<T>(
+    submission: impl std::future::Future<Output = Result<T>>,
+    created: &std::sync::OnceLock<CreatedRun>,
+    ends_with_ctrl_c: bool,
+) -> Result<T> {
+    let submitted = tokio::select! {
+        submitted = submission => submitted,
+        Ok(()) = tokio::signal::ctrl_c(), if ends_with_ctrl_c => {
+            Err(anyhow::anyhow!("The run was cancelled."))
+        }
+    };
+    if let (Err(_), Some(run)) = (&submitted, created.get()) {
+        let ended = run.client.api().cancel_run(&run.project_id, &run.run_id);
+        if !matches!(tokio::time::timeout(END_LIMIT, ended).await, Ok(Ok(_))) {
+            eprintln!("The server didn't confirm the end of the run, so its machine may stay reserved for a while.");
+        }
+    }
+    submitted
+}
+
 async fn submit_scoped_with_accelerators<F>(
+    revision: ProgramRevision,
+    bundle_archive_size: usize,
+    prepare: F,
+    options: RemoteSubmissionOptions,
+    accelerators: Vec<runmat_execution::resource::AcceleratorRequest>,
+    selected: Option<&SelectedRemoteSubmission>,
+) -> Result<types::RunResponse>
+where
+    F: FnOnce(&str) -> Result<PreparedRemoteExecution>,
+{
+    let created = std::sync::OnceLock::new();
+    // A program that started this run has its own cancellation.
+    let ends_with_ctrl_c = selected.is_none();
+    let submission = submit_run(
+        revision,
+        bundle_archive_size,
+        prepare,
+        options,
+        accelerators,
+        selected,
+        &created,
+    );
+    or_end_run(submission, &created, ends_with_ctrl_c).await
+}
+
+async fn submit_run<F>(
     revision: ProgramRevision,
     bundle_archive_size: usize,
     prepare: F,
     mut options: RemoteSubmissionOptions,
     accelerators: Vec<runmat_execution::resource::AcceleratorRequest>,
     selected: Option<&SelectedRemoteSubmission>,
+    created: &std::sync::OnceLock<CreatedRun>,
 ) -> Result<types::RunResponse>
 where
     F: FnOnce(&str) -> Result<PreparedRemoteExecution>,
@@ -532,6 +591,18 @@ where
         .await
         .map_err(public_error)?
         .into_inner();
+    // With the same idempotency key the server returns the run of an earlier submission, which
+    // may be computing already.
+    if matches!(
+        run.state.as_str(),
+        "submitted" | "admitted" | "allocated" | "awaiting-identity-verification"
+    ) {
+        let _ = created.set(CreatedRun {
+            client: client.clone(),
+            project_id: project_id.to_string(),
+            run_id: run.id.clone(),
+        });
+    }
     if let Some(observer) = &options.on_run_created {
         observer(run.id.clone());
     }
@@ -560,7 +631,8 @@ where
     {
         bail!("run-scoped execution content changed its admitted revision or bundle size class");
     }
-    let admission = wait_for_admission(client, project_id.as_str(), &run.id).await?;
+    let admission =
+        wait_for_admission(client, project_id.as_str(), &run.id, NO_MACHINE_LIMIT).await?;
     let identity = admission
         .endpoint_identity
         .context("allocation did not publish endpoint identity")?;
@@ -739,45 +811,46 @@ pub(crate) fn worker_resources(
     }
 }
 
+/// The server ends a run that has had no machine for 10 minutes. This limit is for a server that
+/// keeps such a run open.
+const NO_MACHINE_LIMIT: Duration = Duration::from_secs(12 * 60);
+pub(super) const NO_FREE_MACHINE: &str = "The cluster had no free machine for this run for about 10 minutes, so nothing was computed. Send the run again later.";
+
+/// Wait until a machine has taken the run, or the run has ended.
 async fn wait_for_admission(
     client: &runmat_server_client::execution::ExecutionClient,
     project_id: &str,
     run_id: &str,
+    limit: Duration,
 ) -> Result<types::RunAdmissionResponse> {
-    let mut last_error = None;
-    for _ in 0..120 {
-        match client.api().get_run_admission(project_id, run_id).await {
-            Ok(response) => {
-                let admission = response.into_inner();
-                if admission.endpoint_identity.is_some() {
-                    return Ok(admission);
-                }
-            }
-            Err(error) => {
-                last_error = Some(public_error(error));
-                // A run that has ended gets no machine any more.
-                if let Ok(run) = client.api().get_run(project_id, run_id).await {
-                    if let Some(end) = super::attach::end_without_result(&run) {
-                        bail!("{end}");
-                    }
-                }
+    /// A free machine takes a run within this time.
+    const USUAL: Duration = Duration::from_secs(5);
+    let begin = tokio::time::Instant::now();
+    let mut told = false;
+    loop {
+        // The server refuses this until the run has a machine.
+        if let Ok(response) = client.api().get_run_admission(project_id, run_id).await {
+            let admission = response.into_inner();
+            if admission.endpoint_identity.is_some() {
+                return Ok(admission);
             }
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let run =
+            super::attach::follow(client, project_id, run_id, super::attach::PATIENCE).await?;
+        if let Some(end) = super::attach::end_without_result(&run) {
+            bail!("{end}");
+        }
+        let waited = begin.elapsed();
+        if waited >= limit {
+            bail!("{NO_FREE_MACHINE}");
+        }
+        if waited >= USUAL && !told {
+            eprintln!("Waiting for a free machine.");
+            told = true;
+        }
+        let pause = if told { 2_000 } else { 500 };
+        tokio::time::sleep(Duration::from_millis(pause).min(limit - waited)).await;
     }
-    let run = client.api().get_run(project_id, run_id).await;
-    if let Some(end) = run
-        .ok()
-        .and_then(|run| super::attach::end_without_result(&run))
-    {
-        bail!("{end}");
-    }
-    bail!(
-        "timed out waiting for an execution endpoint{}",
-        last_error
-            .map(|error| format!(": {error}"))
-            .unwrap_or_default()
-    )
 }
 
 #[cfg(test)]
@@ -832,14 +905,84 @@ mod admission_tests {
         address
     }
 
+    /// A server that knows no run. It passes on the first line of each request and answers
+    /// `answer`, or nothing at all.
+    fn listen(answer: Option<&'static str>) -> (String, std::sync::mpsc::Receiver<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let (sender, requests) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut silent = Vec::new();
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                let request = lines.next().unwrap().unwrap();
+                while !lines.next().unwrap().unwrap().is_empty() {}
+                let _ = sender.send(request);
+                match answer {
+                    Some(status) => write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                    )
+                    .unwrap(),
+                    None => silent.push(stream),
+                }
+            }
+        });
+        (address, requests)
+    }
+
+    /// The error of a submission that fails with `error` while `server` holds its run.
+    async fn failed_with(server: &str, error: anyhow::Error) -> String {
+        let created = std::sync::OnceLock::new();
+        let _ = created.set(super::CreatedRun {
+            client: ExecutionClient::new(server, "token").unwrap(),
+            project_id: "project".into(),
+            run_id: "run".into(),
+        });
+        let submission = async { Err::<(), _>(error) };
+        let failed = super::or_end_run(submission, &created, false).await;
+        failed.unwrap_err().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_submission_that_fails_ends_its_run_and_keeps_its_own_error() {
+        // The server ends the run, fails to, or does not answer.
+        for answer in [Some("200 OK"), Some("500 Internal Server Error"), None] {
+            let (server, requests) = listen(answer);
+            let begin = Instant::now();
+            let text = failed_with(&server, anyhow::anyhow!("its own error")).await;
+            assert_eq!(text, "its own error");
+            assert!(begin.elapsed() < super::END_LIMIT + Duration::from_secs(3));
+            let request = requests.recv_timeout(Duration::from_secs(1)).unwrap();
+            assert!(request.contains("/runs/run/cancel "), "{request}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_submission_that_fails_before_there_is_a_run_ends_nothing() {
+        let created = std::sync::OnceLock::new();
+        let submission = async { Err::<(), _>(anyhow::anyhow!("its own error")) };
+        let failed = super::or_end_run(submission, &created, false).await;
+        assert_eq!(failed.unwrap_err().to_string(), "its own error");
+    }
+
     async fn refusal(reason: serde_json::Value) -> String {
         let client = ExecutionClient::new(&serve(reason), "token").unwrap();
         let begin = Instant::now();
-        let error = super::wait_for_admission(&client, "project", "run")
+        let error = super::wait_for_admission(&client, "project", "run", Duration::from_secs(1))
             .await
             .unwrap_err();
         assert!(begin.elapsed() < Duration::from_secs(5));
         error.to_string()
+    }
+
+    #[tokio::test]
+    async fn a_run_waits_for_a_machine_and_ends_after_the_limit() {
+        let begin = Instant::now();
+        let text = refusal(serde_json::json!({"state": "admitted"})).await;
+        assert!(begin.elapsed() >= Duration::from_secs(1));
+        assert_eq!(text, super::NO_FREE_MACHINE);
     }
 
     #[tokio::test]

@@ -143,8 +143,15 @@ pub(super) async fn execute(
         return Ok(());
     }
 
-    let (outputs, objects) =
-        crate::commands::job::attach::await_downloaded_outputs(&committed.id).await?;
+    let (outputs, objects) = tokio::select! {
+        downloaded = crate::commands::job::attach::await_downloaded_outputs(&committed.id) => {
+            downloaded?
+        }
+        Ok(()) = tokio::signal::ctrl_c() => {
+            eprintln!("Detached; the remote job is still running.");
+            return Ok(());
+        }
+    };
     let result = materialize_outputs(
         outputs.response,
         objects,

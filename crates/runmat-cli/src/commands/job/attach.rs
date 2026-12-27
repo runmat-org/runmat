@@ -15,7 +15,7 @@ use super::large_result::{summary, ResultJson, RunObjects};
 use super::secret;
 
 /// How long a command that follows a run waits for a server that does not answer.
-const PATIENCE: Duration = Duration::from_secs(15 * 60);
+pub(super) const PATIENCE: Duration = Duration::from_secs(15 * 60);
 
 pub async fn list(
     project: Option<uuid::Uuid>,
@@ -522,6 +522,7 @@ fn reason_text(code: &str) -> Option<&'static str> {
         "worker-lost" => Some(
             "A worker of the run stopped answering, so the run was ended. Send the run again.",
         ),
+        "no-free-machine" => Some(super::submit::NO_FREE_MACHINE),
         "request-exceeds-nodes" => {
             Some("No machine of this cluster is large enough for this run.")
         }
