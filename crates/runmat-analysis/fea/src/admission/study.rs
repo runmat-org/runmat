@@ -182,9 +182,20 @@ pub fn admit_study(
     realized: &RealizedStudy,
     materials: &BTreeMap<AuthoredMaterialRef, MaterialModel>,
 ) -> Result<AdmittedFamily, Vec<AdmissionIssue>> {
-    let family = select_family(&realized.sequence, realized.model.electromagnetic.as_ref())
-        .map_err(|issue| vec![issue])?;
     let mut issues = Vec::new();
+    let family = match select_family(&realized.sequence, realized.model.electromagnetic.as_ref()) {
+        Ok(family) => family,
+        Err(issue) => {
+            // Its advice links the heat step to the stress step, so one study runs both.
+            super::thermal_stress::admit_thermal_stress(realized, materials, &mut issues);
+            issues.retain(|issue| issue.code == super::UNREAD_THERMAL_INPUT_CODE);
+            return Err(if issues.is_empty() {
+                vec![issue]
+            } else {
+                issues
+            });
+        }
+    };
     admit_materials(realized, materials, &mut issues);
     if family == AdmittedFamily::Impact {
         super::impact::admit_impact(realized, materials, &mut issues);
