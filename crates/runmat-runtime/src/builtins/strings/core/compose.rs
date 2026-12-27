@@ -364,13 +364,31 @@ pub(crate) mod tests {
             (IntegerStorage::U64(vec![u64::MAX]), u64::MAX.to_string()),
         ];
         for (storage, expected) in cases {
+            let wide_unsigned = matches!(&storage, IntegerStorage::U64(_));
             let tensor = Tensor::new_integer(storage, vec![1, 1]).expect("integer tensor");
-            let Value::StringArray(result) =
-                compose_builtin(Value::from("%d"), vec![Value::Tensor(tensor)]).expect("compose")
-            else {
-                panic!("expected strings");
-            };
-            assert_eq!(result.data(), vec![expected]);
+            for extensions in [false, true] {
+                let _compat = crate::compatibility::push_runmat_extensions_enabled(extensions);
+                let check = |fmt: &str, want: &str| {
+                    let Value::StringArray(result) =
+                        compose_builtin(Value::from(fmt), vec![Value::Tensor(tensor.clone())])
+                            .expect("compose")
+                    else {
+                        panic!("expected strings")
+                    };
+                    assert_eq!(result.data(), vec![want.to_owned()]);
+                };
+                if wide_unsigned {
+                    check("%u", &expected);
+                }
+                check(
+                    "%d",
+                    if wide_unsigned && !extensions {
+                        "1.844674e+19"
+                    } else {
+                        &expected
+                    },
+                );
+            }
         }
     }
 

@@ -86,3 +86,33 @@ pub const HOLD_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDesc
     when: "Any output is explicitly requested.",
     message: "hold: too many output arguments",
 };
+
+pub const ISHOLD_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.ISHOLD.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:ishold:TooManyOutputs"),
+    when: "More than one output is requested.",
+    message: "ishold: too many output arguments",
+};
+const HELD: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "tf",
+    ty: BuiltinParamType::LogicalArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "True when the axes retain existing plots.",
+}];
+pub const ISHOLD_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "tf = ishold()",
+            inputs: &[],
+            outputs: HELD,
+        },
+        BuiltinSignatureDescriptor {
+            label: "tf = ishold(ax)",
+            inputs: &HOLD_INPUTS_AX,
+            outputs: HELD,
+        },
+    ],
+    errors: &[ISHOLD_OUTPUT_ERROR],
+    ..HOLD_DESCRIPTOR
+};

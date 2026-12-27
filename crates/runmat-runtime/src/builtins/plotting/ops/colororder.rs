@@ -516,6 +516,10 @@ mod tests {
             .find(|signature| signature.label == "C = colororder()")
             .unwrap();
         assert_eq!(query.outputs.len(), 1);
+        assert_eq!(
+            query.outputs[0].arity,
+            runmat_builtins::BuiltinParamArity::Required
+        );
         for label in [
             "colororder(colors)",
             "colororder(palettename)",
@@ -526,7 +530,11 @@ mod tests {
                 .iter()
                 .find(|signature| signature.label == label)
                 .unwrap();
-            assert!(setter.outputs.is_empty());
+            assert_eq!(setter.outputs.len(), 1);
+            assert_eq!(
+                setter.outputs[0].arity,
+                runmat_builtins::BuiltinParamArity::Optional
+            );
         }
         assert_eq!(COLORORDER_INTEGER_INPUTS[0].classes.len(), 8);
         assert_eq!(

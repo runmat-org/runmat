@@ -68,3 +68,32 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     // Handle existence and per-axes policy are runtime state; no value is returned.
     finish_fixed_outputs(entry, request, vec![], diagnostics)
 }
+
+pub(super) fn query(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use crate::catalog::inference::{finish_fixed, possible_axes_target};
+    let mut errors = vec![];
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+        || request
+            .arguments
+            .first()
+            .is_some_and(|a| !possible_axes_target(a))
+    {
+        errors.push(argument_error(
+            "RM-CATALOG-ISHOLD-AXES",
+            "ishold accepts one optional axes handle",
+            0,
+        ));
+    }
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::proven(
+            ValueKindFact::Logical,
+            ShapeFact::Scalar,
+            StorageFact::Scalar,
+        ),
+        errors,
+    )
+}

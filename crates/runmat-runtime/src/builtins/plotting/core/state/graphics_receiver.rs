@@ -1415,6 +1415,16 @@ mod tests {
                 assert!(matches!(refused, Err(error)
                     if error.failure == runmat_value::GraphicsCallbackIngressFailure::MismatchedScope));
             }
+            // Without native app mounting the fixture must present the
+            // selected figure before asking its host to open a popup.
+            #[cfg(not(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32"))))]
+            {
+                use crate::context::{RuntimeGraphicsPresentationService, RuntimeGraphicsScene};
+                let scene =
+                    RuntimeGraphicsScene::capture_visible_figure(select(app.value()).receiver())
+                        .unwrap();
+                futures::executor::block_on(host.present_scene_update(scene).unwrap()).unwrap();
+            }
             let app_context = create(
                 &runtime,
                 Role::Context,

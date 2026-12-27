@@ -351,12 +351,21 @@ fn standard_class_missing_masks_preserve_shape_and_shared_classification() {
                 if output.shares_generation_with(original)));
         }
     }
-    let malformed = crate::builtins::datetime::calendar_duration_object_from_tensors(
-        None,
-        Tensor::new(vec![0., 1.], vec![1, 2]).unwrap(),
-        Tensor::new(vec![0., 1.], vec![2, 1]).unwrap(),
-    )
-    .unwrap();
+    let months = Tensor::new(vec![0., 1.], vec![1, 2]).unwrap();
+    let days = Tensor::new(vec![0., 1.], vec![2, 1]).unwrap();
+    let build = crate::builtins::datetime::calendar_duration_object_from_tensors;
+    assert!(build(None, months.clone(), days.clone()).is_err());
+    // Exercise the reader independently of the constructor's shape check.
+    let mut malformed = build(None, months.clone(), months).unwrap();
+    let Value::Object(object) = &mut malformed else {
+        panic!("expected calendarDuration")
+    };
+    assert!(object
+        .replace_property_unbounded(
+            runmat_builtins::CALENDAR_DAYS_PROPERTY.to_owned(),
+            Value::Tensor(days)
+        )
+        .is_some());
     assert!(ismissing_value(&malformed).is_err());
 }
 

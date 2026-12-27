@@ -5,6 +5,35 @@ use super::state::{set_hold_for_axes_target, HoldMode};
 use runmat_builtins::{HOLD_DESCRIPTOR, HOLD_ERROR_TOO_MANY_OUTPUTS};
 use runmat_value::Value;
 #[runmat_macros::runtime_builtin(
+    name = "ishold",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::hold"
+)]
+pub fn ishold_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    use runmat_builtins::{ISHOLD_DESCRIPTOR, ISHOLD_OUTPUT_ERROR};
+    crate::output_count::validate_fixed_outputs(
+        &ISHOLD_DESCRIPTOR,
+        &ISHOLD_OUTPUT_ERROR,
+        "ishold",
+    )?;
+    let (target, rest) = prepare_axes_call(runtime.as_ref(), "ishold", args.view())?;
+    if !rest.is_empty() || !ISHOLD_DESCRIPTOR.accepts_input_count(args.len()) {
+        return Err(super::plotting_error(
+            "ishold",
+            "expected one optional axes handle",
+        ));
+    }
+    let target = target.resolve("ishold")?;
+    super::state::hold_for_axes_target(&target)
+        .map(Value::Bool)
+        .map_err(|source| super::plotting_error_with_source("ishold", source.to_string(), source))
+}
+
+#[runmat_macros::runtime_builtin(
     name = "hold",
     binding_variant = "default",
     context = true,
@@ -144,7 +173,12 @@ mod tests {
         let _lock = crate::builtins::plotting::tests::lock_plot_registry();
         state::reset_plot_state();
         let first = state::current_axes_state();
+        // An unclaimed, empty first axes is reused by the next creation.
+        let _receiver = state::axes_graphics_receiver(first.handle, first.active_index)
+            .unwrap()
+            .expect("first axes");
         let (_, second) = state::create_axes_for_figure(Some(first.handle)).unwrap();
+        assert_ne!(first.active_index, second);
         state::select_axes_for_figure(first.handle, second).unwrap();
         hold_builtin_source(vec![
             Value::Num(state::encode_axes_handle(first.handle, first.active_index)),
@@ -153,6 +187,17 @@ mod tests {
         .unwrap();
         assert_eq!(state::current_axes_state().active_index, second);
         assert!(!state::current_hold_enabled());
+        let query = |args: &[Value]| {
+            ishold_builtin(
+                None,
+                crate::call::BuiltinArguments::from_borrowed(args, None).unwrap(),
+            )
+        };
+        assert!(matches!(query(&[]), Ok(Value::Bool(false))));
+        let handle = Value::Num(state::encode_axes_handle(first.handle, first.active_index));
+        assert!(matches!(query(&[handle]), Ok(Value::Bool(true))));
+        assert!(query(&[Value::from("on")]).is_err());
+        assert_eq!(state::current_axes_state().active_index, second);
         hold_builtin_source(vec![Value::Bool(true)]).unwrap();
         state::select_axes_for_figure(first.handle, first.active_index).unwrap();
         assert!(state::current_hold_enabled());

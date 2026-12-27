@@ -135,12 +135,13 @@ mod tests {
     }
 
     #[test]
-    fn xscale_descriptor_only_advertises_query_output() {
-        let signatures = XSCALE_DESCRIPTOR.signatures;
-        assert_eq!(
-            signatures.iter().map(|signature| signature.outputs.len()).collect::<Vec<_>>(),
-            [1, 1, 0, 0],
-            "both current/explicit-axes queries return a value; neither setter advertises an output",
-        );
+    fn xscale_descriptor_distinguishes_required_and_optional_outputs() {
+        use runmat_builtins::BuiltinParamArity::{Optional, Required};
+        let forms = XSCALE_DESCRIPTOR.signatures;
+        assert_eq!(forms.len(), 4);
+        for (form, arity) in forms.iter().zip([Required, Required, Optional, Optional]) {
+            assert_eq!(form.outputs.len(), 1, "{}", form.label);
+            assert_eq!(form.outputs[0].arity, arity, "{}", form.label);
+        }
     }
 }

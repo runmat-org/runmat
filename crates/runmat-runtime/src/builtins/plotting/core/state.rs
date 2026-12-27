@@ -5656,6 +5656,15 @@ pub fn set_hold(mode: HoldMode) -> bool {
     new_value
 }
 
+pub(crate) fn hold_for_axes_target(target: &ResolvedAxesTarget) -> Result<bool, FigureError> {
+    let (handle, index) = target.coordinates();
+    let mut registry = target
+        .authority()
+        .registry(PropertyLocation::Axes(handle, index))?;
+    let state = existing_axes_state_mut(&mut registry, handle, index)?;
+    Ok(state.axes_next_plot(index) == Some(AxesNextPlot::Add))
+}
+
 pub(crate) fn set_hold_for_axes_target(
     target: &ResolvedAxesTarget,
     mode: HoldMode,

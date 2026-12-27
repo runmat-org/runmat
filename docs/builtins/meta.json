@@ -171048,6 +171048,59 @@
       ]
     },
     {
+      "name": "ishold",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "tf = ishold()",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "tf",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "True when the axes retain existing plots."
+            }
+          ]
+        },
+        {
+          "label": "tf = ishold(ax)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tf",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "True when the axes retain existing plots."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.ISHOLD.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:ishold:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "ishold: too many output arguments"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "The axes handle selects graphics state without integer arithmetic."
+      }
+    },
+    {
       "name": "isinf",
       "output_mode": "Fixed",
       "completion_policy": "Public",
