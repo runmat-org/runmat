@@ -156,20 +156,28 @@ impl AnalysisTaskPool for RemoteAnalysisTaskPool {
             if cancellation_started
                 .is_some_and(|at: Instant| at.elapsed() >= Duration::from_secs(5))
             {
-                return Err(protocol(
+                return Err(unfinished_wave(
+                    &responses,
                     "remote analysis terminal collection exceeded its cancellation cleanup bound",
                 ));
             }
             tokio::select! {
                 terminal = waiting.next() => {
                     let (index, task_id, original_graph_wall_millis, result) = terminal.ok_or_else(|| protocol("remote completion stream ended early"))?;
-                    if result.is_err() && cancellation_started.is_none() {
+                    // Cancelling the pool also marks a task whose end is uncertain, so its own
+                    // evidence is read before.
+                    let evidence = self.pool.task_execution_evidence(task_id).map_err(protocol)?;
+                    let ends_the_wave = result.is_err() && cancellation_started.is_none();
+                    if ends_the_wave {
+                        if evidence.task.state == runmat_execution::state::TaskState::Failed {
+                            self.pool.note_own_failure();
+                        }
                         self.pool.cancel(CancellationReason::ParentScope)?;
                         cancellation_started = Some(Instant::now());
                     }
-                    let evidence = self.pool.task_execution_evidence(task_id).map_err(protocol)?;
                     let mut completion = AnalysisTaskCompletion::new(evidence, result)?;
                     completion.original_graph_wall_millis = original_graph_wall_millis;
+                    completion.ended_the_wave = ends_the_wave;
                     responses[index] = Some(completion);
                 }
                 _ = tokio::time::sleep(Duration::from_millis(10)) => {}

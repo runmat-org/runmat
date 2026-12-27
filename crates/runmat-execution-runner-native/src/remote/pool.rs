@@ -159,6 +159,8 @@ pub struct RemotePoolDriver {
     uncheckpointed_tasks: Mutex<HashSet<TaskId>>,
     /// Work was refused because every worker of the run was lost.
     refused_without_workers: std::sync::atomic::AtomicBool,
+    /// Work failed by itself before a worker was lost.
+    failed_before_a_loss: std::sync::atomic::AtomicBool,
     held_launches: Mutex<Vec<AttemptRequest>>,
     committed_task: tokio::sync::Notify,
     committed_event_watermark: AtomicU64,
@@ -335,6 +337,7 @@ impl RemotePoolDriver {
             task_clocks: Mutex::new(HashMap::new()),
             uncheckpointed_tasks: Mutex::new(HashSet::new()),
             refused_without_workers: Default::default(),
+            failed_before_a_loss: Default::default(),
             held_launches: Mutex::new(Vec::new()),
             committed_task: tokio::sync::Notify::new(),
             committed_event_watermark: AtomicU64::new(0),

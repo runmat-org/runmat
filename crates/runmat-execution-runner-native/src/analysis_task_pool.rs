@@ -28,7 +28,9 @@ mod completion;
 mod local;
 mod phase;
 mod remote;
-pub(crate) use completion::{delivered_attempt, AnalysisTaskCompletion};
+pub(crate) use completion::{
+    delivered_attempt, name_the_first_failure, unfinished_wave, AnalysisTaskCompletion,
+};
 pub(crate) use local::LocalAnalysisTaskPool;
 pub(crate) use remote::RemoteAnalysisTaskPool;
 #[cfg(test)]
@@ -380,7 +382,8 @@ pub(crate) async fn execute_analysis_task_batch(
         admitted.push((identity, task_id));
         submissions.push((task.program.request.clone(), submission));
     }
-    let responses = pool.execute_batch(admission.admit(submissions)?).await?;
+    let mut responses = pool.execute_batch(admission.admit(submissions)?).await?;
+    name_the_first_failure(&mut responses);
     if responses.len() != admitted.len() {
         return Err(NativeExecutionError::Protocol(
             "analysis task response inventory differs from its submitted wave".into(),

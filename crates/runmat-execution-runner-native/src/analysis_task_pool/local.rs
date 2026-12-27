@@ -110,11 +110,15 @@ impl AnalysisTaskPool for LocalAnalysisTaskPool {
                     task.drain_progress(),
                 );
                 if let Some(completion) = task.try_completion() {
-                    if completion.delivery_result().is_err() && cancellation_started.is_none() {
+                    let ends_the_wave =
+                        completion.delivery_result().is_err() && cancellation_started.is_none();
+                    if ends_the_wave {
                         self.session.cancel(CancellationReason::ParentScope);
                         cancellation_started = Some(Instant::now());
                     }
-                    responses[index] = Some(AnalysisTaskCompletion::from_native(completion)?);
+                    let mut completion = AnalysisTaskCompletion::from_native(completion)?;
+                    completion.ended_the_wave = ends_the_wave;
+                    responses[index] = Some(completion);
                 }
             }
             if responses.iter().any(Option::is_none) {
@@ -123,7 +127,8 @@ impl AnalysisTaskPool for LocalAnalysisTaskPool {
                 if cancellation_started
                     .is_some_and(|at: Instant| at.elapsed() >= Duration::from_secs(5))
                 {
-                    return Err(protocol(
+                    return Err(unfinished_wave(
+                        &responses,
                         "local analysis terminal collection exceeded its cancellation cleanup bound",
                     ));
                 }

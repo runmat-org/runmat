@@ -165,6 +165,22 @@ async fn a_failure_without_a_lost_worker_keeps_its_error() {
 }
 
 #[tokio::test]
+async fn a_worker_that_is_lost_after_a_failure_does_not_explain_it() {
+    let run = Run::new().await;
+    run.pool.note_own_failure();
+    let lost = run.submit(b"running", 1_000).unwrap().wait().await;
+    lost.unwrap_err();
+    assert!(run.reason("no solution").ends_with("no solution"));
+
+    // A failure that follows the loss may come from it.
+    let run = Run::new().await;
+    let lost = run.submit(b"running", 1_000).unwrap().wait().await;
+    lost.unwrap_err();
+    run.pool.note_own_failure();
+    assert_eq!(run.reason("no solution"), WORKER_LOST);
+}
+
+#[tokio::test]
 async fn a_cancelled_run_stays_cancelled_after_the_loss_of_its_worker() {
     let run = Run::new().await;
     run.pool.remove_worker(run.worker, true).await.unwrap();

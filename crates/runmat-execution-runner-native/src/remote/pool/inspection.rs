@@ -281,6 +281,15 @@ impl RemotePoolDriver {
         }
     }
 
+    /// Remember that work failed by itself. A worker that is lost while the run ends does not
+    /// explain that failure.
+    pub(crate) fn note_own_failure(&self) {
+        if !self.lost_work_with_a_worker() {
+            self.failed_before_a_loss
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
     /// Work waits, every worker that could do it is gone, and at least one of them was lost.
     pub(in crate::remote) fn waits_for_a_replacement(&self) -> bool {
         use runmat_execution::state::TaskState;
@@ -310,6 +319,12 @@ impl RemotePoolDriver {
 
     /// The run lost work with a worker, or had no worker left for its next work.
     pub(in crate::remote) fn lost_work_with_a_worker(&self) -> bool {
+        if self
+            .failed_before_a_loss
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return false;
+        }
         self.refused_without_workers
             .load(std::sync::atomic::Ordering::Acquire)
             || (self.has_task_state(runmat_execution::state::TaskState::Indeterminate)

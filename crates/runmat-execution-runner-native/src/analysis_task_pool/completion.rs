@@ -8,6 +8,8 @@ pub(crate) struct AnalysisTaskCompletion {
     pub evidence: TaskExecutionEvidence,
     pub failure: Option<crate::task_outcome::NativeTaskFailure>,
     pub original_graph_wall_millis: Option<u64>,
+    /// This task's failure made the pool cancel the rest of its wave.
+    pub ended_the_wave: bool,
 }
 
 impl AnalysisTaskCompletion {
@@ -82,8 +84,42 @@ impl AnalysisTaskCompletion {
             evidence,
             failure,
             original_graph_wall_millis: None,
+            ended_the_wave: false,
         })
     }
+}
+
+/// Callers report the first failure they read, which may belong to a task that was cancelled or
+/// failed later. Every failed task of a wave therefore carries the failure that ended the wave.
+pub(crate) fn name_the_first_failure(wave: &mut [AnalysisTaskCompletion]) {
+    let Some(cause) = wave
+        .iter()
+        .find(|completion| completion.ended_the_wave)
+        .and_then(|completion| completion.failure.clone())
+    else {
+        return;
+    };
+    for completion in wave {
+        if completion.failure.is_some() && !completion.ended_the_wave {
+            completion.response = ProgramExecutionResponse::Failure {
+                message: cause.error().to_string(),
+            };
+            completion.failure = Some(cause.clone());
+        }
+    }
+}
+
+/// Some tasks have not ended in the time that a cancelled wave has. The failure that ended the
+/// wave stays the reason; without one the reason is `overdue`.
+pub(crate) fn unfinished_wave(
+    wave: &[Option<AnalysisTaskCompletion>],
+    overdue: &str,
+) -> NativeExecutionError {
+    wave.iter()
+        .flatten()
+        .find(|completion| completion.ended_the_wave)
+        .and_then(|completion| completion.failure.as_ref())
+        .map_or_else(|| protocol(overdue), |failure| failure.error())
 }
 
 /// Surface the original delivery failure before asking for successful accounting.
