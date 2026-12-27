@@ -195,7 +195,7 @@ mod tests {
     }
 
     fn without(from: &str, end: &str) -> Vec<u8> {
-        from[..from.rfind(end).unwrap()].as_bytes().to_vec()
+        from.as_bytes()[..from.rfind(end).unwrap()].to_vec()
     }
 
     #[test]

@@ -73,9 +73,11 @@ pub(super) fn advise(
 
 type Region<'a> = &'a runmat_geometry_core::GeometryRegionDefinition;
 
+type TurnedMember<'a> = (Region<'a>, Turned);
+
 /// The members whose turn matters, and the edges that have an orientation. `None` when an
 /// assignment targets a model input, whose region the study binds elsewhere.
-fn members<'a>(study: &MeshedStudy<'a>) -> Option<(Vec<(Region<'a>, Turned)>, Vec<Region<'a>>)> {
+fn members<'a>(study: &MeshedStudy<'a>) -> Option<(Vec<TurnedMember<'a>>, Vec<Region<'a>>)> {
     let mut members = Vec::new();
     let mut oriented = Vec::new();
     for model in study.models {
