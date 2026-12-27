@@ -148,7 +148,7 @@ fn check(
     assert!(
         message.starts_with("Saving the result of this study needs about 0.")
             && message.ends_with(
-                " GB of memory, and this run can use 0.0 GB. Try a coarser mesh (a larger `target_size` or `maximum_deviation`) or, in a transient study, fewer time steps, or run it on a computer with more memory. This is an estimate, so the real need can be lower."
+                " GB of memory, and this run can use 0.00 GB. Try a coarser mesh (a larger `target_size` or `maximum_deviation`) or, in a transient study, fewer time steps, or run it on a computer with more memory. This is an estimate, so the real need can be lower."
             ),
         "{message}"
     );
