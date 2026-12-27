@@ -1959,10 +1959,14 @@ fn a_transient_thermal_run_names_the_last_time_step_in_its_heat_balance() {
     let steady = "docs/simulation/examples/steady-conduction.fea";
     let source = fs::read_to_string(examples.join("steady-conduction.fea")).unwrap();
     let analysis = "analysis heat { thermal steady {} }";
+    let held = "    constraint cold_end {";
     assert_eq!(source.matches(analysis).count(), 1);
+    assert_eq!(source.matches(held).count(), 1);
     fs::write(
         examples.join("warming-bar.fea"),
-        source.replace(analysis, "initial start { thermal.temperature { target = whole_model; uniform = 300 K } }\n    analysis heat { thermal transient { start_time = 0 s; end_time = 30 s; time_step = 10 s } }"),
+        source
+            .replace(held, &format!("    initial start {{ thermal.temperature {{ target = whole_model; uniform = 300 K }} }}\n{held}"))
+            .replace(analysis, "analysis heat { thermal transient { start_time = 0 s; end_time = 30 s; time_step = 10 s } }"),
     )
     .unwrap();
     let transient = "docs/simulation/examples/warming-bar.fea";
