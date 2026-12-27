@@ -92,7 +92,7 @@ fn with_study(change: Change, check: impl FnOnce(&Path, &str)) {
 
 fn redraw(root: &Path) -> Result<AnalysisStudyRunData, String> {
     let (definition, path, _) = manifests(root).remove(0);
-    read_saved_study_publication(definition, &path, 1 << 30)
+    read_saved_study_publication(definition, &path)
 }
 
 fn reassess(root: &Path) -> String {
@@ -102,7 +102,6 @@ fn reassess(root: &Path) -> String {
         &path,
         &[],
         AssessmentEvaluationLimits::default(),
-        1 << 30,
         || false,
     )
     .err()

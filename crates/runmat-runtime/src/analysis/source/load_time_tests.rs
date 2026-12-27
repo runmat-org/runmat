@@ -84,7 +84,7 @@ fn a_load_of_several_steps_has_one_notice_with_all_its_jumps() {
     assert_eq!(load_time_notices(&realized), [], "30 jumps are not many");
 
     let mut second = realized.sequence.steps[0].clone();
-    second.step_id = "second".into();
+    second.step_id = runmat_analysis_core::ProcedureStepId("second".into());
     realized.sequence.steps.push(second);
     let expected = LoadTimeNotice::AddsSteps {
         load: "heater".into(),
