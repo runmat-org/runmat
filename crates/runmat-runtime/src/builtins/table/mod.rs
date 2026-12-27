@@ -26,6 +26,7 @@ pub(crate) use self::containers::{
     categorical_levels_for_observations, categorical_max_evaluate, categorical_min_evaluate,
     categorical_observation_labels, categorical_values_equal, is_categorical_operand,
     select_categorical_vector, timetable_row_times, CategoricalComparison, CategoricalLabelView,
+    CategoricalSnapshot,
 };
 pub(crate) use self::containers::{
     dictionaries_equal, dictionary_column_in_context, dictionary_entries, dictionary_from_args,

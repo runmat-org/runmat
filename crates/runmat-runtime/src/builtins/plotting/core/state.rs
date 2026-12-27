@@ -1262,9 +1262,15 @@ pub struct BoxChartHandleState {
 }
 
 #[derive(Clone, Debug)]
+pub enum BoxChartGroups {
+    Numeric(Tensor),
+    Categories(crate::builtins::table::CategoricalSnapshot),
+}
+
+#[derive(Clone, Debug)]
 pub struct BoxChartData {
     pub samples: Tensor,
-    pub groups: Option<runmat_value::Value>,
+    pub groups: Option<BoxChartGroups>,
     pub width: f64,
     pub horizontal: bool,
     pub face: glam::Vec4,

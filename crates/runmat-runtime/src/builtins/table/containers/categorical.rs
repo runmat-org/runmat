@@ -1399,6 +1399,43 @@ pub(in crate::builtins::table) fn select_categorical_rows(
     select_codes(runtime, original, rows, row_codes(original)?)
 }
 
+/// Shared graphics state cannot retain interpreter-local object handles.
+#[derive(Clone, Debug)]
+pub struct CategoricalSnapshot {
+    codes: Tensor,
+    categories: StringArray,
+    ordinal: bool,
+    protected: bool,
+}
+
+impl CategoricalSnapshot {
+    pub(crate) fn capture(obj: &ObjectInstance) -> BuiltinResult<Self> {
+        let Some(Value::StringArray(categories)) = obj.properties().get("Categories") else {
+            return Err(invalid_variable("categorical: missing Categories property"));
+        };
+        Ok(Self {
+            codes: row_codes(obj)?.clone(),
+            categories: categories.clone(),
+            ordinal: categorical_is_ordinal(obj),
+            protected: matches!(obj.properties().get("Protected"), Some(Value::Bool(true))),
+        })
+    }
+
+    pub(crate) fn value(&self) -> Value {
+        let mut object =
+            runmat_value::UnboundedObjectBuilder::with_property_capacity(CATEGORICAL_CLASS, 4);
+        for (name, value) in categorical_code_fields(
+            self.codes.clone(),
+            self.categories.clone(),
+            self.ordinal,
+            self.protected,
+        ) {
+            object.insert(name.to_owned(), value);
+        }
+        Value::Object(object.finish())
+    }
+}
+
 /// Chart partitions use observation indices regardless of vector orientation.
 pub(crate) fn select_categorical_vector(
     runtime: Option<&crate::context::RuntimeContext>,

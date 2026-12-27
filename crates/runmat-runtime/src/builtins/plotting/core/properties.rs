@@ -2683,7 +2683,11 @@ fn get_plot_child_property(
                 (
                     "XData",
                     data.groups
-                        .clone()
+                        .as_ref()
+                        .map(|x| match x {
+                            super::state::BoxChartGroups::Numeric(x) => Value::Tensor(x.clone()),
+                            super::state::BoxChartGroups::Categories(x) => x.value(),
+                        })
                         .unwrap_or_else(|| handles_value(Vec::new())),
                 ),
                 ("BoxWidth", Value::Num(data.width)),

@@ -1,7 +1,7 @@
 use super::*;
 use crate::builtins::plotting::{
     plotting_error,
-    state::{chart_objects, BoxChartData},
+    state::{chart_objects, BoxChartData, BoxChartGroups},
     style::{parse_color_value, LineStyleParseOptions},
 };
 
@@ -247,6 +247,14 @@ pub(super) async fn create(
                 }
             }
             let prepared = plot::prepare_box_layout_cooperative(&layout, &style, &mut work).await?;
+            let groups = match groups {
+                None => None,
+                Some(Value::Tensor(t)) => Some(BoxChartGroups::Numeric(t)),
+                Some(Value::Object(obj)) => Some(BoxChartGroups::Categories(
+                    table::CategoricalSnapshot::capture(&obj)?,
+                )),
+                _ => return Err(error("expected numeric or categorical coordinates")),
+            };
             let data = BoxChartData {
                 samples,
                 groups,
