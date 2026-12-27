@@ -31,6 +31,10 @@ impl RemotePoolDriver {
             .clone()
     }
 
+    pub(in crate::remote) fn open_waves(&self) -> &Arc<super::super::clock_observer::OpenWaves> {
+        &self.open_waves
+    }
+
     pub(in crate::remote) async fn begin_clock_wave(
         &self,
         wave: RemoteWaveIdentity,

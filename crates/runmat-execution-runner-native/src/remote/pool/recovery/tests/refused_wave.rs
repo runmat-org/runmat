@@ -74,6 +74,8 @@ async fn a_refused_first_wave_can_be_checkpointed_and_submitted_again() {
     )
     .unwrap();
     install_clock_owner(&restored);
+    // The case whose wave was refused has ended. Until then its tasks are taken.
+    drop(wave);
     // A restored pool takes its capabilities from the workers that register.
     register_worker(&restored);
     for pool in [pool, restored] {

@@ -94,6 +94,7 @@ mod large_results;
 mod other_build;
 mod program;
 mod release_placement;
+mod shared_tasks;
 pub(super) mod simulation;
 mod worker_loss;
 

@@ -147,6 +147,7 @@ pub struct RemotePoolDriver {
     task_wall_intervals: Mutex<HashMap<TaskId, timing::TaskWallInterval>>,
     clock_state: Mutex<()>,
     wave_admission: AsyncMutex<()>,
+    open_waves: Arc<super::clock_observer::OpenWaves>,
     clock_commands: Mutex<Option<mpsc::Sender<super::clock_observer::ClockCommand>>>,
     wave_clocks: Mutex<HashMap<super::clock_observer::RemoteWaveIdentity, [u8; 16]>>,
     certified_waves: Mutex<
@@ -326,6 +327,7 @@ impl RemotePoolDriver {
             clock_state: Mutex::new(()),
             clock_commands: Mutex::new(None),
             wave_admission: AsyncMutex::new(()),
+            open_waves: Arc::default(),
             wave_clocks: Mutex::new(HashMap::new()),
             certified_waves: Mutex::new(HashMap::new()),
             clock_starts: Mutex::new(HashMap::new()),

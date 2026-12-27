@@ -10,7 +10,7 @@ use runmat_execution_runner::{
 };
 
 use super::RemotePoolDriver;
-use crate::NativeProgramFailure;
+use crate::{NativeExecutionError, NativeExecutionResult, NativeProgramFailure};
 
 type PendingTaskResolution = (
     tokio::sync::oneshot::Sender<(u64, super::CompletionResult)>,
@@ -383,6 +383,43 @@ impl RemotePoolDriver {
                     })
             });
         terminal_failure(driver, task, has_original_owner)
+    }
+
+    /// Refuse a wave that shares an admitted task with a wave that ended without a close.
+    ///
+    /// `inventory` holds all tasks of the ended wave. The error carries the failure of the shared
+    /// task, or else the failure in that wave that ended it.
+    pub(in crate::remote) fn refuse_unfinished_tasks(
+        &self,
+        planned: &[runmat_execution::TaskId],
+        inventory: &[runmat_execution::TaskId],
+    ) -> NativeExecutionResult<()> {
+        let driver = self.driver.lock().expect("remote driver poisoned");
+        let shared = planned
+            .iter()
+            .filter(|task| inventory.contains(task))
+            .filter_map(|task| driver.task_record(*task).ok())
+            .collect::<Vec<_>>();
+        // A wave that ended before it submitted anything leaves its tasks free.
+        if shared.is_empty() {
+            return Ok(());
+        }
+        let others = inventory
+            .iter()
+            .filter_map(|task| driver.task_record(*task).ok());
+        let failure = shared.into_iter().chain(others).find_map(|task| {
+            self.terminal_failure(&driver, task)
+                .map(|message| state_failure(task.state, message))
+        });
+        Err(match failure {
+            Some(NativeProgramFailure::Cancelled) => NativeExecutionError::Cancelled,
+            Some(failure) => NativeExecutionError::Protocol(format!(
+                "a task shared with another case failed: {failure}"
+            )),
+            None => NativeExecutionError::Protocol(
+                "the case that ran a shared task ended before the task did".into(),
+            ),
+        })
     }
 
     pub(super) fn resolve_non_success_terminals(&self) {
