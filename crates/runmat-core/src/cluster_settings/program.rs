@@ -231,7 +231,7 @@ impl CompiledClusterProgram {
             .build()
             .map_err(display)?;
         let descriptor = ProgramExecutionDescriptor {
-            console: None,
+            console: Some(runmat_execution::console::ConsoleLimits::CLUSTER_RUN),
             environment: Default::default(),
             schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe: bundle.manifest.recipes[0].clone(),
@@ -351,6 +351,10 @@ mod tests {
                 serde_json::from_slice(&artifacts.descriptor).unwrap();
             descriptor.validate().unwrap();
             assert_eq!(descriptor.requested_outputs, 0);
+            assert_eq!(
+                descriptor.console,
+                Some(runmat_execution::console::ConsoleLimits::CLUSTER_RUN)
+            );
             let bundle = runmat_execution_artifact::archive::read_bundle(
                 artifacts.bundle_archive.as_slice(),
                 Default::default(),

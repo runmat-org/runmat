@@ -8,10 +8,7 @@ use runmat_execution_artifact::ProgramExecutionOutputs;
 
 // Per-source capture bounds. The terminal transport also bounds the aggregate
 // inventory across worker attempts before retaining their transcripts.
-pub(super) const TERMINAL_CONSOLE_LIMITS: ConsoleLimits = ConsoleLimits {
-    max_records: 4096,
-    max_text_bytes: 1024 * 1024,
-};
+pub(super) const TERMINAL_CONSOLE_LIMITS: ConsoleLimits = ConsoleLimits::CLUSTER_RUN;
 
 pub(super) fn validate_requested_capture(
     outputs: &ProgramExecutionOutputs,

@@ -44,6 +44,12 @@ pub struct ConsoleLimits {
 }
 
 impl ConsoleLimits {
+    /// What a cluster run keeps of the text that its program prints.
+    pub const CLUSTER_RUN: Self = Self {
+        max_records: 4096,
+        max_text_bytes: 1024 * 1024,
+    };
+
     pub fn validate(self) -> Result<(), ContractError> {
         if self.max_records == 0
             || self.max_records > MAX_CONSOLE_RECORDS
