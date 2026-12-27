@@ -318,7 +318,10 @@ mod preparation;
 pub(in crate::analysis) mod record_format;
 use preparation::{prepare_run_artifact, prepare_run_artifact_with_admission};
 pub(in crate::analysis) use record_format::ResultUse;
-pub use record_format::{ResultOrigin, StoredRunList, UnreadableResult};
+pub use record_format::{
+    saved_by_a_newer_version, ResultOrigin, StoredRunList, UnreadableResult,
+    SAVED_BY_A_NEWER_VERSION,
+};
 
 fn same_persisted_content(left: &PersistedRunArtifact, right: &PersistedRunArtifact) -> bool {
     left.schema_version == right.schema_version

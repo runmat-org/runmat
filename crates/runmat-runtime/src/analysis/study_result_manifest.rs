@@ -4,6 +4,9 @@ use runmat_analysis_fea::study::CompiledAnalysisStudy;
 use runmat_execution::Digest;
 use runmat_meshing_core::{MeshingEvidence, SolverMeshArtifact, StableDigest};
 
+/// The format of a saved study.
+const STUDY_RESULT_SCHEMA_VERSION: u16 = 1;
+
 /// The generic axes retain each physics owner's actual workload and numerical evidence schema.
 /// Field names and ordering preserve the existing structural typed-result JSON contract.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -62,9 +65,17 @@ fn load_payload(
     path: &std::path::Path,
 ) -> Result<serde_json::Value, super::structural_study::StudyEvidenceReadError> {
     let maximum_bytes = super::configuration::publication_staging_budget()?;
-    super::storage::capture_artifact_store()?
+    let payload = super::storage::capture_artifact_store()?
         .load_publication_manifest_path(path, maximum_bytes)
-        .map_err(Into::into)
+        .map_err(super::structural_study::StudyEvidenceReadError::from)?;
+    // Its checksums fit, so a number above the known one is a later version's format.
+    if super::storage::record_format::is_newer_number(
+        payload.get("schema_version"),
+        STUDY_RESULT_SCHEMA_VERSION,
+    ) {
+        return Err(super::storage::SAVED_BY_A_NEWER_VERSION.into());
+    }
+    Ok(payload)
 }
 
 pub(super) fn decode(
@@ -78,7 +89,7 @@ pub(super) fn decode(
     // evidence envelope authenticates them; scalar lookup uses the individual run's store.
     let manifest: StudyResultManifest<serde::de::IgnoredAny, serde::de::IgnoredAny> =
         serde_json::from_value(payload).map_err(|error| error.to_string())?;
-    if manifest.schema_version != 1
+    if manifest.schema_version != STUDY_RESULT_SCHEMA_VERSION
         || manifest.study_definition_digest != definition
         || manifest
             .compiled
@@ -151,7 +162,7 @@ impl<Workloads, NumericalEvidence> StudyResultManifest<Workloads, NumericalEvide
         }
         Ok((
             Self {
-                schema_version: 1,
+                schema_version: STUDY_RESULT_SCHEMA_VERSION,
                 study_definition_digest: definition,
                 compiled: compiled.clone(),
                 workload_digest,
@@ -175,7 +186,14 @@ pub fn read_saved_study_publication(
     load_payload(path)
         .and_then(|payload| decode(definition, payload))
         .map(|(_, publication)| publication)
-        .map_err(|error| error.to_string())
+        .map_err(|error| match error {
+            super::structural_study::StudyEvidenceReadError::Invalid(message)
+                if message == super::storage::SAVED_BY_A_NEWER_VERSION =>
+            {
+                message
+            }
+            error => error.to_string(),
+        })
 }
 
 /// A solver state held by reference. The state itself is persisted once as canonical binary in

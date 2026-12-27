@@ -40,10 +40,15 @@ pub(super) fn descriptor_with_length(
     let Some(bytes) = store.read_bounded_artifact(&root.join("commit.json"), maximum_bytes)? else {
         return Ok(None);
     };
+    if saved_by_a_newer_version(&bytes, PUBLICATION_SCHEMA_VERSION) {
+        return Err(AssessmentStoreError::Invalid(
+            SAVED_BY_A_NEWER_VERSION.into(),
+        ));
+    }
     let value: PublicationDescriptor = store
         .decode_metadata(&bytes)
         .map_err(|e| AssessmentStoreError::from(e))?;
-    if value.schema_version != 1
+    if value.schema_version != PUBLICATION_SCHEMA_VERSION
         || value.records.is_empty()
         || value.identity().map_err(AssessmentStoreError::Invalid)? != identity
     {

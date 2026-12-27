@@ -71,6 +71,9 @@ pub struct AnalysisPublicationReceipt {
     pub manifest_artifact_path: Option<PathBuf>,
 }
 
+/// The format of a publication's `commit.json`.
+const PUBLICATION_SCHEMA_VERSION: u16 = 1;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::analysis::storage) struct PublicationDescriptor {
@@ -632,7 +635,7 @@ impl AnalysisPublicationBuilder {
             maximum_bytes: self.maximum_bytes,
             preparation_resident_bytes: self.preparation_resident_bytes,
             descriptor: PublicationDescriptor {
-                schema_version: 1,
+                schema_version: PUBLICATION_SCHEMA_VERSION,
                 definition: self.definition,
                 manifest_digest: canonical_digest("analysis-publication-manifest", &manifest)?,
                 records,
@@ -696,7 +699,7 @@ fn validate_manifest(
         .observations
         .keys()
         .any(|id| !descriptor.records.contains_key(id))
-        || descriptor.schema_version != 1
+        || descriptor.schema_version != PUBLICATION_SCHEMA_VERSION
         || descriptor.identity()? != identity
         || canonical_digest("analysis-publication-manifest", manifest)?
             != descriptor.manifest_digest

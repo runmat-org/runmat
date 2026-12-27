@@ -18,6 +18,7 @@ use serde_json::Value;
 use std::fs;
 
 mod frequencies;
+mod newer;
 mod scripts;
 mod shapes;
 mod unopened;

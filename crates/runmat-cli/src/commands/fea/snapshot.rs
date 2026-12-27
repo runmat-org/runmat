@@ -43,6 +43,17 @@ struct Snapshot<'a> {
     runs: &'a [CapturedRun],
 }
 
+/// The format of a snapshot file.
+const SNAPSHOT_SCHEMA_VERSION: u16 = 1;
+
+/// Refuses a snapshot file that a later version wrote, before anything else of it is read.
+fn refuse_newer_snapshot(bytes: &[u8]) -> Result<()> {
+    if runmat_runtime::analysis::storage::saved_by_a_newer_version(bytes, SNAPSHOT_SCHEMA_VERSION) {
+        bail!(runmat_runtime::analysis::storage::SAVED_BY_A_NEWER_VERSION);
+    }
+    Ok(())
+}
+
 fn step_list<'a>(ids: impl Iterator<Item = &'a str>) -> String {
     ids.collect::<Vec<_>>().join(", ")
 }
@@ -177,7 +188,7 @@ async fn write_snapshot(
     std::fs::write(
         output,
         serde_json::to_vec_pretty(&Snapshot {
-            schema_version: 1,
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
             displays,
             primary,
             views,
@@ -293,7 +304,7 @@ pub(super) async fn capture(
     std::fs::write(
         &accepted_checkpoint,
         serde_json::to_vec_pretty(&Snapshot {
-            schema_version: 1,
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
             displays: &study.study.displays,
             primary,
             views: Vec::new(),
@@ -316,4 +327,55 @@ pub(super) async fn capture(
     .await?;
     std::fs::remove_file(accepted_checkpoint)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Redraw {
+        #[command(flatten)]
+        presentation: crate::cli::SnapshotPresentationArgs,
+    }
+
+    /// What a redraw and a field check answer for a snapshot file that holds `document`.
+    fn refusals(document: &str) -> [String; 2] {
+        let folder = tempfile::tempdir().unwrap();
+        let input = folder.path().join("snapshot.json");
+        let output = folder.path().join("out.json");
+        std::fs::write(&input, document).unwrap();
+        let presentation = Redraw::parse_from(["redraw"]).presentation;
+        let redraw = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(super::render::render_saved(
+                &input,
+                &output,
+                &[],
+                &presentation,
+            ));
+        [
+            redraw.unwrap_err().to_string(),
+            super::verify::verify_saved_fields(&input, &output)
+                .unwrap_err()
+                .to_string(),
+        ]
+    }
+
+    #[test]
+    fn a_snapshot_file_of_a_later_format_asks_for_an_update() {
+        let newer = "A newer version of RunMat saved this result. Update RunMat to open it.";
+        assert_eq!(refusals(r#"{"schema_version":2,"later":{}}"#), [newer; 2]);
+        for damaged in [
+            r#"{"schema_version":0}"#,
+            r#"{"schema_version":1}"#,
+            r#"{"schema_version":"2"}"#,
+            r#"{}"#,
+            "",
+        ] {
+            for refusal in refusals(damaged) {
+                assert!(!refusal.contains("newer version"), "{damaged}: {refusal}");
+            }
+        }
+    }
 }

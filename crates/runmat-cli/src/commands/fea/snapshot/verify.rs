@@ -49,8 +49,12 @@ pub(in crate::commands::fea) fn verify_saved_fields(snapshot: &Path, output: &Pa
         bytes.len() as u64 <= MAXIMUM_METADATA_BYTES,
         "snapshot metadata exceeds project file limit"
     );
+    super::refuse_newer_snapshot(&bytes)?;
     let mut snapshot: Snapshot = serde_json::from_slice(&bytes)?;
-    ensure!(snapshot.schema_version == 1, "unsupported snapshot schema");
+    ensure!(
+        snapshot.schema_version == super::SNAPSHOT_SCHEMA_VERSION,
+        "unsupported snapshot schema"
+    );
     for run in std::iter::once(&mut snapshot.primary).chain(&mut snapshot.runs) {
         super::restate_units(&mut run.results);
     }

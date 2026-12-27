@@ -92,8 +92,12 @@ pub(in crate::commands::fea) async fn render_saved(
         bytes.len() <= 16 * 1024 * 1024,
         "saved snapshot metadata exceeds project limit"
     );
+    super::refuse_newer_snapshot(&bytes)?;
     let saved: SavedSnapshot = serde_json::from_slice(&bytes)?;
-    ensure!(saved.schema_version == 1, "unsupported snapshot schema");
+    ensure!(
+        saved.schema_version == super::SNAPSHOT_SCHEMA_VERSION,
+        "unsupported snapshot schema"
+    );
     let mut runs = vec![saved.primary];
     runs.extend(saved.runs);
     for run in &mut runs {

@@ -133,7 +133,9 @@ pub(in crate::analysis::storage) fn plan_inventory(
         if Some(*root) == identity {
             continue;
         }
-        if descriptor.schema_version != 1 || descriptor.identity()? != *root {
+        if descriptor.schema_version != PUBLICATION_SCHEMA_VERSION
+            || descriptor.identity()? != *root
+        {
             return Err("retention publication descriptor has a foreign identity".into());
         }
         let group = inventory

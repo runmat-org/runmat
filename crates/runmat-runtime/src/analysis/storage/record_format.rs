@@ -174,6 +174,29 @@ pub(in crate::analysis::storage) fn current_for(schema_version: &str) -> Option<
         .find(|current| reads(current, schema_version))
 }
 
+/// The refusal for anything saved in a format that a later version introduced.
+pub const SAVED_BY_A_NEWER_VERSION: &str =
+    "A newer version of RunMat saved this result. Update RunMat to open it.";
+
+/// Whether a stored format number is above `known`, the highest this version reads. A missing
+/// number and one that is no whole number are damage, which the reader reports itself.
+pub(in crate::analysis) fn is_newer_number(stored: Option<&serde_json::Value>, known: u16) -> bool {
+    stored
+        .and_then(serde_json::Value::as_u64)
+        .is_some_and(|number| number > u64::from(known))
+}
+
+/// Whether the `schema_version` of a stored JSON document is above `known`. It is read before
+/// the rest, which may hold entries this version does not know.
+pub fn saved_by_a_newer_version(document: &[u8], known: u16) -> bool {
+    #[derive(Deserialize)]
+    struct Numbered {
+        schema_version: serde_json::Value,
+    }
+    serde_json::from_slice::<Numbered>(document)
+        .is_ok_and(|numbered| is_newer_number(Some(&numbered.schema_version), known))
+}
+
 /// The refusal for a stored result whose record format this runtime does not read.
 pub(in crate::analysis) fn stored_by_another_version(schema_version: &str) -> String {
     const ADVICE: &str = "Run the study again, or open the result in the version that saved it.";
@@ -186,7 +209,7 @@ pub(in crate::analysis) fn stored_by_another_version(schema_version: &str) -> St
         );
     }
     if is_newer(schema_version) {
-        return "A newer version of RunMat saved this result. Update RunMat to open it.".to_owned();
+        return SAVED_BY_A_NEWER_VERSION.to_owned();
     }
     format!(
         "This result was saved in a format that this version doesn't know ({schema_version}). \
