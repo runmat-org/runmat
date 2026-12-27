@@ -2,7 +2,7 @@
 //! with the body's study region (a scene region and an owner node), drawn in field colour or as
 //! translucent grey context; hidden bodies are left out.
 use super::regions::{RegionDraw, ViewRegions, BODY_REGION_TAG};
-use super::{field_magnitude, FieldData};
+use super::{shown_value, FieldData};
 use crate::analysis::second_side::seen_by;
 use crate::analysis::{AnalysisFieldLocation, AnalysisRenderMesh};
 use glam::Vec4;
@@ -15,6 +15,8 @@ use runmat_plot::GeometrySceneChunk;
 
 /// The colour of a surface with no field value.
 pub(super) const UNCOLORED: [f32; 4] = [0.66, 0.73, 0.83, 1.0];
+/// The same on a signed scale, whose light blues and grays near zero are values.
+pub(super) const UNCOLORED_BY_SIGN: [f32; 4] = [0.34, 0.37, 0.42, 1.0];
 /// A context body: translucent grey, no field colour.
 pub(super) const CONTEXT_COLOR: [f32; 4] = [0.62, 0.64, 0.68, 0.3];
 
@@ -108,7 +110,7 @@ impl BodyGroup {
     }
 }
 
-/// The field magnitudes a drawn triangle contributes to the legend's extremes: its corner nodes'
+/// The shown values a drawn triangle contributes to the legend's extremes: its corner nodes'
 /// values for a nodal field, its element's value for an element field.
 pub(super) fn triangle_samples(
     mesh: &AnalysisRenderMesh,
@@ -172,7 +174,7 @@ pub(super) fn corner_entity(
     }
 }
 
-/// The field magnitude drawn at each corner of a triangle.
+/// The shown value drawn at each corner of a triangle.
 pub(super) fn triangle_corner_samples(
     mesh: &AnalysisRenderMesh,
     field: &FieldData,
@@ -184,7 +186,7 @@ pub(super) fn triangle_corner_samples(
     let mut samples = [None; 3];
     for corner in 0..3 {
         samples[corner] = corner_entity(mesh, field, triangle_index, triangle[corner])
-            .map(|index| field_magnitude(field, index, element_stride))
+            .map(|index| shown_value(field, index, element_stride))
             .transpose()?;
     }
     Ok(samples)

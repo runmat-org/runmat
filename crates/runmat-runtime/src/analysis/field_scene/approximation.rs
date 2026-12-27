@@ -1,6 +1,6 @@
 //! What a drawn boundary surface leaves out of the solution.
 use super::bodies::{on_second_side, side_drawn};
-use super::{cast_position, deform_position, field_magnitude, FieldData};
+use super::{cast_position, deform_position, shown_value, FieldData};
 use crate::analysis::{AnalysisFieldLocation, AnalysisRenderTopology};
 
 /// What a drawn surface leaves out of the solution on the boundary.
@@ -73,7 +73,7 @@ impl SurfaceApproximation {
             approximation.position_error_m = approximation.position_error_m.max(gap);
             if let Some(field) = colors {
                 let field = side_drawn(mesh, field, triangle_of(edge));
-                let value = |node: u32| field_magnitude(field, node as usize, 1);
+                let value = |node: u32| shown_value(field, node as usize, 1);
                 let error = (value(midside)? - 0.5 * (value(a)? + value(b)?)).abs();
                 if let Some(worst) = approximation.value_error.as_mut() {
                     *worst = worst.max(error);

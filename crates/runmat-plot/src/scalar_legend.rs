@@ -2,7 +2,7 @@
 //! draws the legend and the poster renderers that keep the result clear of it share this one
 //! layout.
 
-use crate::geometry_scene::{GeometrySceneScalarLegend, ScalarRangeSource};
+use crate::geometry_scene::{GeometrySceneScalarLegend, ScalarColorScale, ScalarRangeSource};
 
 impl GeometrySceneScalarLegend {
     /// A legend from `minimum` to `maximum` of the field's extremes, with no limit or note.
@@ -18,7 +18,15 @@ impl GeometrySceneScalarLegend {
             below: None,
             above: None,
             precision: None,
+            scale: ScalarColorScale::Sequential,
         }
+    }
+
+    /// Where zero falls along the bar of a signed quantity whose range has values on both sides
+    /// of it, 0 at the left end and 1 at the right.
+    pub fn zero_position(&self) -> Option<f64> {
+        (self.scale == ScalarColorScale::Diverging && self.minimum < 0.0 && self.maximum > 0.0)
+            .then(|| -self.minimum / (self.maximum - self.minimum))
     }
 
     /// How the legend's numbers are written: the study's significant digits, else the
@@ -101,9 +109,10 @@ impl GeometrySceneScalarLegend {
     }
 
     /// The label as the legend draws it on a plot `plot_width` points wide at `font_scale`: one
-    /// line when it fits between the plot's edges, else two, broken before its "amplitude" or at
-    /// a " · ". A line that is still too wide loses its middle, so the quantity's name keeps its
-    /// end and a frequency stays whole. `text_width` is as for [`Self::stacks_range_ends`].
+    /// line when it fits between the plot's edges, else two, broken before its "amplitude", at a
+    /// " · " or after a comma. A line that is still too wide loses its middle, so the quantity's
+    /// name keeps its end and a frequency stays whole. `text_width` is as for
+    /// [`Self::stacks_range_ends`].
     pub fn title_rows(
         &self,
         plot_width: f32,
@@ -124,6 +133,11 @@ impl GeometrySceneScalarLegend {
                 self.label
                     .match_indices(TITLE_SEPARATOR)
                     .map(|(at, _)| (&self.label[..at], &self.label[at + TITLE_SEPARATOR.len()..])),
+            )
+            .chain(
+                self.label
+                    .match_indices(", ")
+                    .map(|(at, _)| (&self.label[..=at], &self.label[at + 2..])),
             )
             .collect();
         let chosen = breaks
@@ -179,6 +193,26 @@ fn shorten_in_the_middle(text: &str, fits: &dyn Fn(&str) -> bool) -> String {
 #[cfg(feature = "egui-overlay")]
 pub fn exported_text_width(text: &str, points: f32, pixels_per_point: f32) -> f32 {
     crate::overlay::ui_font::plot_text_width(text, points, pixels_per_point)
+}
+
+/// The color of a signed `value` on a bar from `minimum` to `maximum`: blue below zero, neutral
+/// gray at zero and red above it. The strength is the share of the larger end's size, so equal
+/// amounts above and below zero are equally strong. Values outside the bar take its end colors.
+pub fn diverging_color(value: f64, minimum: f64, maximum: f64) -> [f32; 3] {
+    const NEUTRAL: [f32; 3] = [0.86, 0.86, 0.86];
+    const BELOW: [[f32; 3]; 2] = [[0.36, 0.58, 0.92], [0.10, 0.20, 0.72]];
+    const ABOVE: [[f32; 3]; 2] = [[0.95, 0.55, 0.38], [0.76, 0.06, 0.12]];
+    let peak = minimum.abs().max(maximum.abs());
+    if peak <= 0.0 {
+        return NEUTRAL;
+    }
+    let share = (value.max(minimum).min(maximum) / peak).clamp(-1.0, 1.0) as f32;
+    let [middle, end] = if share < 0.0 { BELOW } else { ABOVE };
+    let (from, to, amount) = match share.abs() * 2.0 {
+        first if first <= 1.0 => (NEUTRAL, middle, first),
+        second => (middle, end, second - 1.0),
+    };
+    std::array::from_fn(|channel| from[channel] + (to[channel] - from[channel]) * amount)
 }
 
 /// `note` broken at spaces into lines no wider than `width` points in text `text_points` high.
@@ -394,6 +428,10 @@ mod title_tests {
             rows("structural.velocity magnitude · 0.006000 s", 212.0),
             ["structural.velocity magnitude", "0.006000 s"]
         );
+        assert_eq!(
+            rows("Peak von Mises stress, nodal average", 160.0),
+            ["Peak von Mises stress,", "nodal average"]
+        );
     }
 
     #[test]
@@ -531,5 +569,39 @@ mod range_end_tests {
                 assert_eq!(legend.lines_under_range(280.0, 1.0, &width), 0);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod diverging_tests {
+    use super::*;
+
+    /// Zero is gray wherever it falls, and +50 MPa is as strong a red as -50 MPa is a blue on a
+    /// bar that is not centered on zero.
+    #[test]
+    fn a_signed_bar_is_gray_at_zero_and_equally_strong_on_both_sides() {
+        let gray = diverging_color(0.0, -50.0, 100.0);
+        assert!(gray[0] == gray[1] && gray[1] == gray[2]);
+        let [low, high] = [-50.0, 50.0].map(|value| diverging_color(value, -50.0, 100.0));
+        assert!(low[2] > low[0] + 0.3, "{low:?} is not blue");
+        assert!(high[0] > high[2] + 0.3, "{high:?} is not red");
+        // Half the larger end is the middle stop on either side.
+        assert_eq!(low, [0.36, 0.58, 0.92]);
+        assert_eq!(high, [0.95, 0.55, 0.38]);
+        // Outside the bar the end colors hold.
+        assert_eq!(diverging_color(-80.0, -50.0, 100.0), low);
+        // A field of zeros is neutral, not an error.
+        assert_eq!(diverging_color(0.0, 0.0, 0.0), gray);
+    }
+
+    #[test]
+    fn a_signed_bar_marks_zero_only_when_its_range_holds_it() {
+        let mut legend =
+            GeometrySceneScalarLegend::of_data("Stress XY".into(), "MPa".into(), -50.0, 150.0);
+        assert_eq!(legend.zero_position(), None);
+        legend.scale = ScalarColorScale::Diverging;
+        assert_eq!(legend.zero_position(), Some(0.25));
+        legend.minimum = 10.0;
+        assert_eq!(legend.zero_position(), None);
     }
 }

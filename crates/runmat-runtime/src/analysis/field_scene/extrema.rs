@@ -9,7 +9,8 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FieldExtremum {
-    /// The magnitude (vector norm, complex modulus) of one stored value set.
+    /// The number one stored value set shows: a scalar, a vector's magnitude, a stress's von
+    /// Mises value, a complex value's modulus.
     pub value: f64,
     /// Zero-based node, element or integration-point index in the solver's order.
     pub entity: usize,
@@ -53,7 +54,7 @@ pub fn field_extrema_counted(
     counted: Option<&super::regions::CountedEntities>,
     solver_mesh: Option<&str>,
 ) -> Result<FieldExtrema, String> {
-    let field = load_field(run_id, selection)?;
+    let field = load_field(run_id, selection, None)?;
     let entities = field.value_count / field.components;
     let mesh_entities = match field.location {
         AnalysisFieldLocation::Node => nodes.map(<[_]>::len),
@@ -82,11 +83,7 @@ pub fn field_extrema_counted(
             let count = entities_per_page.min(entities - entity);
             let values = values_of.range(entity * field.components, count * field.components)?;
             for (offset, set) in values.chunks_exact(field.components).enumerate() {
-                let value = if field.components == 1 {
-                    set[0]
-                } else {
-                    set.iter().map(|v| v * v).sum::<f64>().sqrt()
-                };
+                let value = field.shown.value(set);
                 if !value.is_finite() {
                     return Err(format!("field '{}' has a non-finite value", field.label));
                 }

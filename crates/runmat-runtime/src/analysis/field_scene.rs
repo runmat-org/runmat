@@ -3,10 +3,11 @@
 
 use super::render_tiles::{RenderViewSelection, MAX_TRIANGLES_PER_TILE};
 use super::{
-    operations::analysis_field_values_by_run_id_op, second_side, storage, AnalysisFieldLocation,
-    AnalysisFieldPageValues, AnalysisFieldRequestOptions, AnalysisFieldSelection,
-    AnalysisRenderTopology,
+    analysis_field_page_by_run_id_op, operations::analysis_field_values_by_run_id_op, second_side,
+    storage, AnalysisFieldLocation, AnalysisFieldPageValues, AnalysisFieldRequestOptions,
+    AnalysisFieldSelection, AnalysisRenderTopology, AnalysisResultsComponent,
 };
+use crate::analysis::operations::ShownComponent;
 use crate::operations::OperationContext;
 use glam::{Vec3, Vec4};
 use runmat_analysis_fea::results::field::RecoveredFieldSample;
@@ -35,6 +36,8 @@ struct FieldData {
     /// The first value of each read that wasn't held, in order.
     #[cfg(test)]
     reads: RefCell<Vec<usize>>,
+    /// The component drawn: it colors the surface and gives the legend its name and range.
+    shown: ShownComponent,
     label: String,
     unit: String,
     /// A mode shape's zero-based `Mode` ordinal; its amplitude is a normalization, not metres.
@@ -168,6 +171,15 @@ impl FieldData {
             value_count: values.len(),
             held: RefCell::default(),
             reads: RefCell::default(),
+            shown: {
+                use runmat_analysis_core::ObservationQuantity as Quantity;
+                let quantity = match components {
+                    1 => Quantity::VonMisesStress,
+                    3 => Quantity::Displacement,
+                    _ => Quantity::Stress,
+                };
+                ShownComponent::component(quantity, components, None, None).unwrap()
+            },
             values: FieldValues::Inline(values),
             label: label.into(),
             unit: unit.into(),
@@ -177,6 +189,13 @@ impl FieldData {
             complex: false,
             frequency_hz: None,
         }
+    }
+
+    /// The same values shown as `shown`.
+    #[cfg(test)]
+    fn showing(mut self, shown: ShownComponent) -> Self {
+        self.shown = shown;
+        self
     }
 
     /// The same values as a published mode shape (arbitrary normalization).
@@ -205,6 +224,24 @@ fn load_field_page(
     .map_err(|error| format!("{}: {}", error.error_code, error.message))
 }
 
+/// The descriptor of a run's field, read with one of its values rather than a page of them.
+fn load_field_descriptor(
+    run_id: &str,
+    selection: &AnalysisFieldSelection,
+) -> Option<super::AnalysisFieldDescriptor> {
+    analysis_field_page_by_run_id_op(
+        run_id,
+        selection.clone(),
+        AnalysisFieldRequestOptions {
+            offset: Some(0),
+            limit: Some(1),
+        },
+        OperationContext::new(None, None),
+    )
+    .ok()
+    .map(|result| result.data.descriptor)
+}
+
 fn page_real_values(values: AnalysisFieldPageValues) -> Vec<f64> {
     match values {
         AnalysisFieldPageValues::Real(values) => values,
@@ -216,6 +253,7 @@ fn page_real_values(values: AnalysisFieldPageValues) -> Vec<f64> {
 }
 
 mod bodies;
+mod component_range;
 mod deformation;
 pub mod extrema;
 pub mod legend;
@@ -300,11 +338,11 @@ pub fn build_scene(
         },
     };
     let field_data = field
-        .map(|selection| load_field(run_id, selection))
+        .map(|selection| load_field(run_id, selection, None))
         .transpose()?;
     let separate_deformation = match deformation {
         Some(selection) if shape_mode != "undeformed" && field != Some(selection) => {
-            Some(load_field(run_id, selection)?)
+            Some(load_field(run_id, selection, None)?)
         }
         _ => None,
     };
@@ -354,10 +392,15 @@ pub fn build_scene(
 }
 
 /// A field with, in a run whose joints have a temperature on each side, the second side's values.
-fn load_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<FieldData, String> {
-    let mut field = load_one_field(run_id, selection)?;
+/// Shown by `component`, or by its default component without one.
+fn load_field(
+    run_id: &str,
+    selection: &AnalysisFieldSelection,
+    component: Option<AnalysisResultsComponent>,
+) -> Result<FieldData, String> {
+    let mut field = load_one_field(run_id, selection, component)?;
     if let Some(second) = second_side_selection(run_id, selection)? {
-        field.second_side = Some(Box::new(load_one_field(run_id, &second)?));
+        field.second_side = Some(Box::new(load_one_field(run_id, &second, component)?));
     }
     Ok(field)
 }
@@ -385,7 +428,7 @@ pub(super) fn drawn_corners(
     field_id: &str,
 ) -> Result<Vec<(usize, [f64; 3], f64)>, String> {
     let topology = storage::load_render_topology(run_id)?.ok_or("no saved surface")?;
-    let field = load_field(run_id, &AnalysisFieldSelection::new(field_id, None))?;
+    let field = load_field(run_id, &AnalysisFieldSelection::new(field_id, None), None)?;
     let mut corners = Vec::new();
     for mesh in &topology.meshes {
         for (index, triangle) in mesh.triangles.iter().enumerate() {
@@ -400,7 +443,11 @@ pub(super) fn drawn_corners(
     Ok(corners)
 }
 
-fn load_one_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<FieldData, String> {
+fn load_one_field(
+    run_id: &str,
+    selection: &AnalysisFieldSelection,
+    component: Option<AnalysisResultsComponent>,
+) -> Result<FieldData, String> {
     let field_id = selection.field_id.as_str();
     let page = load_field_page(run_id, selection, 0)?;
     let descriptor = &page.descriptor;
@@ -417,6 +464,7 @@ fn load_one_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<Fi
         return Err(format!("field '{field_id}' has no values or components"));
     }
     let complex = matches!(page.values, AnalysisFieldPageValues::ComplexInterleaved(_));
+    let shown = ShownComponent::of(descriptor, complex, component)?;
     let first = page_real_values(page.values);
     if page.offset != 0
         || page.count != FIELD_PAGE_VALUES.min(page.total_count)
@@ -436,6 +484,7 @@ fn load_one_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<Fi
         held: RefCell::default(),
         #[cfg(test)]
         reads: RefCell::default(),
+        shown,
         values: FieldValues::Paged {
             run_id: run_id.into(),
             selection: selection.clone(),
@@ -459,6 +508,8 @@ use geometry::*;
 
 #[cfg(test)]
 mod complex_tests;
+#[cfg(test)]
+mod component_tests;
 #[cfg(test)]
 mod region_tests;
 #[cfg(test)]
@@ -723,4 +774,19 @@ fn append_full_mesh_edges(scene: &mut GeometryScene) {
         edge_chunks.push(edge_chunk);
     }
     scene.chunks.extend(edge_chunks);
+}
+
+/// The ends a legend of `component` takes when the run stores no range for it.
+#[cfg(test)]
+pub(in crate::analysis) fn component_legend_range(
+    run_id: &str,
+    field_id: &str,
+    component: AnalysisResultsComponent,
+) -> Result<(f64, f64), String> {
+    let field = load_field(
+        run_id,
+        &AnalysisFieldSelection::new(field_id, None),
+        Some(component),
+    )?;
+    component_range::component_range(run_id, &field, None)
 }

@@ -43,7 +43,7 @@ fn a_mode_shape_legend_reads_relative_amplitude_not_metres() {
     )
     .unwrap();
     let overlay = scene.overlay.as_mut().unwrap();
-    present_mode_amplitude(overlay, &field).unwrap();
+    present_mode_amplitude(overlay, &field, None).unwrap();
     let legend = overlay.scalar_legend.as_ref().unwrap();
     assert_eq!(legend.label, "Mode 1 relative amplitude");
     assert_eq!(legend.unit, "relative");

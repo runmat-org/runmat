@@ -5,14 +5,17 @@ use super::{
     AnalysisFieldSelection, AnalysisRenderTopology, FieldSceneError, SceneStats,
 };
 use crate::analysis::field_range::drawn_range;
+use crate::analysis::operations::ShownComponent;
 use crate::analysis::render_tiles::RenderViewRequest;
 use crate::analysis::shown_frequency::{reads_as_drawn, shown_selection};
-use crate::analysis::AnalysisRenderMesh;
+use crate::analysis::{AnalysisFieldDescriptor, AnalysisRenderMesh};
 use glam::Vec3;
 use runmat_analysis_fea::results::field::RecoveredFieldSample;
 use runmat_plot::core::BoundingBox;
 use runmat_plot::geometry_scene::GeometrySceneCompleteness;
 use runmat_plot::GeometryScene;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// Materialize only the LOD nodes chosen for this view. The returned scene is
 /// disposable; replacing it releases the previous view's geometry buffers.
@@ -86,18 +89,42 @@ fn scene_view(
         meshes,
     };
     let shown = field_id.map(|id| shown_selection(run_id, id)).transpose()?;
+    // A field whose components make no one number on their own leaves the body uncolored and says
+    // which component to pick; the rest of the view is drawn.
+    let unpicked = shown
+        .as_ref()
+        .filter(|_| terms.component.is_none())
+        .and_then(|shown| super::load_field_descriptor(run_id, shown))
+        .and_then(|field| ShownComponent::needs_a_pick(&field));
     let field = shown
         .as_ref()
-        .map(|shown| load_field(run_id, shown))
+        .filter(|_| unpicked.is_none())
+        .map(|shown| load_field(run_id, shown, terms.component))
         .transpose()?;
+    // Many assessments can read one field, so each field is described once for the view, at the
+    // frequency the view shows.
+    let sample = field
+        .as_ref()
+        .and_then(|field| field.frequency_hz)
+        .map(RecoveredFieldSample::FrequencyHertz);
+    let described = RefCell::new(HashMap::new());
+    let describe = |field_id: &str| -> Option<AnalysisFieldDescriptor> {
+        described
+            .borrow_mut()
+            .entry(field_id.to_string())
+            .or_insert_with(|| {
+                let selection = AnalysisFieldSelection::new(field_id, sample);
+                super::load_field_descriptor(run_id, &selection)
+            })
+            .clone()
+    };
     // A mode shape's relative amplitude has no unit, study range or limit, as in the snapshot
     // posters: the study's display and assessments don't apply to it.
-    let no_terms = legend::FieldLegendTerms::default();
-    let terms = if field.as_ref().is_some_and(|field| field.mode.is_some()) {
-        &no_terms
-    } else {
-        terms
+    let terms = match field.as_ref() {
+        Some(field) if field.mode.is_some() => legend::FieldLegendTerms::default(),
+        _ => terms.clone(),
     };
+    let terms = &terms;
     let additional_deformation =
         if shape_mode == "undeformed" || field.as_ref().is_some_and(|field| field.deforms) {
             None
@@ -105,6 +132,7 @@ fn scene_view(
             load_field(
                 run_id,
                 &AnalysisFieldSelection::new("structural.displacement", None),
+                None,
             )
             .ok()
             // The amplitudes of a complex displacement have no sign, and no phase is chosen
@@ -130,6 +158,25 @@ fn scene_view(
         if from_values {
             stats.scale.extremes = Some(drawn_range(run_id, shown)?);
         }
+    }
+    let component = field
+        .as_ref()
+        .filter(|field| !field.shown.is_stored_range());
+    let mut mode_peak = None;
+    if let Some(field) =
+        component.filter(|field| field.mode.is_some() && !field.shown.is_field_default())
+    {
+        let whole = load_field(run_id, shown.as_ref().ok_or("no field is shown")?, None)?;
+        let scale =
+            super::component_range::mode_scale(run_id, field, &whole, stats.scale.extremes)?;
+        mode_peak = Some(scale.peak);
+        stats.scale.extremes = Some(scale.range);
+    } else if let Some(field) = component {
+        stats.scale.extremes = Some(super::component_range::component_range(
+            run_id,
+            field,
+            stats.scale.extremes,
+        )?);
     }
     if field.is_some() && stats.scale.extremes.is_none() {
         return Err("the selected field has no persisted global plot range".into());
@@ -161,10 +208,11 @@ fn scene_view(
     scene.bounds = model_bounds;
     if let Some(overlay) = scene.overlay.as_mut() {
         if let Some(field) = field.as_ref().filter(|field| field.mode.is_some()) {
-            present_mode_amplitude(overlay, field)?;
+            present_mode_amplitude(overlay, field, mode_peak)?;
         } else {
-            present_field_legend(overlay, field.as_ref(), terms, run_id, extremes)?;
+            present_field_legend(overlay, field.as_ref(), terms, &describe, extremes)?;
         }
+        overlay.warnings.extend(unpicked);
         overlay.mesh_count = selection.mesh_count;
         overlay.status = if selection.exact {
             GeometrySceneCompleteness::Complete
@@ -182,7 +230,7 @@ fn present_field_legend(
     overlay: &mut runmat_plot::geometry_scene::GeometrySceneOverlay,
     field: Option<&super::FieldData>,
     terms: &legend::FieldLegendTerms,
-    run_id: &str,
+    describe: &dyn Fn(&str) -> Option<AnalysisFieldDescriptor>,
     extremes: Option<(f64, f64)>,
 ) -> Result<(), FieldSceneError> {
     let shown = field.map(|field| legend::ShownField {
@@ -193,16 +241,7 @@ fn present_field_legend(
             .map(|hertz| legend::DrawnFrequency { hertz, extremes }),
     });
     let frequency = field.and_then(|field| field.frequency_hz);
-    let sample = frequency.map(RecoveredFieldSample::FrequencyHertz);
-    let amplitudes = field.is_some_and(|field| field.complex && field.frequency_hz.is_some());
-    if let Some(legend) = overlay.scalar_legend.as_mut().filter(|_| amplitudes) {
-        legend.label = legend::amplitude_label(&legend.label);
-    }
-    let locate = |field_id: &str| {
-        super::load_field_page(run_id, &AnalysisFieldSelection::new(field_id, sample), 0)
-            .ok()
-            .map(|page| page.descriptor.location)
-    };
+    let locate = |field_id: &str| describe(field_id).map(|field| field.location);
     legend::present_overlay(
         overlay,
         field.map(|f| f.unit.as_str()),
@@ -218,21 +257,21 @@ fn present_field_legend(
 
 /// The legend of a mode shape: its amplitude relative to the shape's peak, titled by its mode
 /// like the snapshot posters ("Mode 1 relative amplitude"). A field recovered from the mode
-/// (its stress, say) keeps its name in the title.
+/// (its stress, say) and a component of the shape are named after it.
 fn present_mode_amplitude(
     overlay: &mut runmat_plot::geometry_scene::GeometrySceneOverlay,
     field: &super::FieldData,
+    peak: Option<f64>,
 ) -> Result<(), FieldSceneError> {
     let Some(legend) = overlay.scalar_legend.as_mut() else {
         return Ok(());
     };
     let number = field.mode.map_or(1, |index| index + 1);
-    let label = if field.deforms {
-        legend::mode_amplitude_label(number)
-    } else {
-        format!("Mode {number} {} relative amplitude", field.label)
+    let label = match legend::mode_amplitude_label(number) {
+        shape if field.deforms && field.shown.is_field_default() => shape,
+        shape => format!("{shape}, {}", field.shown.name()),
     };
-    legend::present_relative_amplitude(legend, label)?;
+    legend::present_relative_amplitude(legend, label, peak)?;
     Ok(())
 }
 

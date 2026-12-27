@@ -53,7 +53,7 @@ fn draw() -> Result<Vec<[f32; 3]>, String> {
             triangle_volume_element_indices: vec![Some(0); 3],
         }],
     };
-    let field = load_field(RUN, &AnalysisFieldSelection::new(FIELD, None))?;
+    let field = load_field(RUN, &AnalysisFieldSelection::new(FIELD, None), None)?;
     let (scene, _) = scene_from_topology(RUN, &topology, None, Some(&field), "true", 1.0, false)?;
     let vertices = scene.chunks.iter().flat_map(|chunk| &chunk.vertices);
     // The surface comes first, then its edge lines.
@@ -167,7 +167,7 @@ fn a_view_reads_a_complex_field_across_stored_blocks() {
         ),
     );
     let selection = AnalysisFieldSelection::new(FIELD, None);
-    let field = load_field(RUN, &selection).unwrap();
+    let field = load_field(RUN, &selection, None).unwrap();
     assert_eq!(field.value_count, 3 * NODES);
     for node in drawn_nodes() {
         assert_eq!(

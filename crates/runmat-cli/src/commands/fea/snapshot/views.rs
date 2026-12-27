@@ -298,6 +298,7 @@ pub(super) async fn capture(
             runmat_runtime::analysis::field_scene::legend::FieldLegendTerms {
                 display: display.cloned(),
                 assessments: terms.assessments.get(run_id).cloned().unwrap_or_default(),
+                component: None,
             }
         };
         let fixed = legend_terms.fixed_range();
@@ -397,6 +398,7 @@ pub(super) async fn capture(
                         runmat_runtime::analysis::field_scene::legend::present_relative_amplitude(
                             legend,
                             spec.legend.clone(),
+                            None,
                         )
                         .map_err(anyhow::Error::msg)?;
                 }

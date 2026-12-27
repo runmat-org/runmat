@@ -4169,6 +4169,13 @@ impl PlotOverlay {
             Color32::from_rgb(250, 209, 31),
             Color32::from_rgb(224, 26, 31),
         ];
+        let signed = legend.scale == crate::geometry_scene::ScalarColorScale::Diverging;
+        let signed_color = |value: f64| {
+            let color =
+                crate::scalar_legend::diverging_color(value, legend.minimum, legend.maximum);
+            let [r, g, b] = color.map(|channel| (channel * 255.0).round() as u8);
+            Color32::from_rgb(r, g, b)
+        };
         let steps = 80;
         for step in 0..steps {
             let t = step as f32 / (steps - 1) as f32;
@@ -4186,6 +4193,11 @@ impl PlotOverlay {
                 (low_rgba[2] as f32 + (high_rgba[2] as f32 - low_rgba[2] as f32) * amount).round()
                     as u8,
             );
+            let color = if signed {
+                signed_color(legend.minimum + (legend.maximum - legend.minimum) * f64::from(t))
+            } else {
+                color
+            };
             let x0 = bar_rect.min.x + bar_rect.width() * step as f32 / steps as f32;
             let x1 = bar_rect.min.x + bar_rect.width() * (step + 1) as f32 / steps as f32;
             ui.painter().rect_filled(
@@ -4199,7 +4211,7 @@ impl PlotOverlay {
         }
         let precision = legend.number_precision();
         let [lowest, highest] = legend.range_ends();
-        ui.painter().text(
+        let low_text = ui.painter().text(
             bar_rect.left_bottom() + egui::vec2(0.0, 3.0 * scale),
             Align2::LEFT_TOP,
             lowest,
@@ -4208,13 +4220,35 @@ impl PlotOverlay {
         );
         // Ends too long to stand side by side take a line each.
         let highest_drop = if stacks_range_ends { line } else { 0.0 };
-        ui.painter().text(
+        let high_text = ui.painter().text(
             bar_rect.right_bottom() + egui::vec2(0.0, 3.0 * scale + highest_drop),
             Align2::RIGHT_TOP,
             highest,
             detail_font.clone(),
             muted,
         );
+        // Zero is marked where the two ramps of a signed quantity meet, and labeled when the
+        // label clears the end values.
+        if let Some(t) = legend.zero_position() {
+            let x = bar_rect.min.x + bar_rect.width() * t as f32;
+            ui.painter().line_segment(
+                [
+                    egui::pos2(x, bar_rect.min.y),
+                    egui::pos2(x, bar_rect.max.y + 3.0 * scale),
+                ],
+                Stroke::new(1.0 * scale, text_color),
+            );
+            let room = 0.8 * panel.label_points;
+            if x - room > low_text.max.x && x + room < high_text.min.x {
+                ui.painter().text(
+                    egui::pos2(x, bar_rect.max.y + 3.0 * scale),
+                    Align2::CENTER_TOP,
+                    "0",
+                    detail_font.clone(),
+                    muted,
+                );
+            }
+        }
         // A limit inside the range is marked across the bar where it falls.
         if let Some(limit) = legend.limit.filter(|limit| {
             legend.maximum > legend.minimum && (legend.minimum..=legend.maximum).contains(limit)
@@ -4268,7 +4302,12 @@ impl PlotOverlay {
                     center + egui::vec2(0.5 * size, base),
                     center + egui::vec2(-0.5 * size, base),
                 ],
-                if above { stops[4] } else { stops[0] },
+                match (signed, above) {
+                    (true, true) => signed_color(legend.maximum),
+                    (true, false) => signed_color(legend.minimum),
+                    (false, true) => stops[4],
+                    (false, false) => stops[0],
+                },
                 Stroke::new(1.0, text_color),
             ));
             bottom -= line;

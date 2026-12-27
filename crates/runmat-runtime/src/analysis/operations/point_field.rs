@@ -8,6 +8,10 @@ use std::collections::VecDeque;
 
 mod mesh;
 pub(super) use mesh::PointMesh;
+#[cfg(feature = "plot-core")]
+mod shown;
+#[cfg(feature = "plot-core")]
+pub(in crate::analysis) use shown::ShownComponent;
 
 /// Logical values (complex values count once) read per saved field page.
 const PAGE_VALUES: usize = ANALYSIS_FIELD_DEFAULT_PAGE_SIZE;

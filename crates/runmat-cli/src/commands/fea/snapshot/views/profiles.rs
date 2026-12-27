@@ -1716,6 +1716,43 @@ pub(super) mod tests {
         assert_eq!(rms.shape, "undeformed");
     }
 
+    /// A stress whose components make no one number (a harmonic one, or a statistic) has no poster;
+    /// the run's other results keep theirs.
+    #[test]
+    fn a_stress_without_one_number_is_left_out_and_the_rest_is_shown() {
+        let stress = || AnalysisFieldLayout::symmetric_tensor3(Q::Stress, FieldLocation::Element);
+        let rms = FieldStatistic::RootMeanSquare;
+        let random = [
+            published(
+                "structural.random_response.rms.stress",
+                stress().statistic(rms),
+                vec![4, 6],
+            ),
+            published(
+                "structural.random_response.rms.displacement",
+                node_vector(Q::Displacement).statistic(rms),
+                vec![4, 3],
+            ),
+        ];
+        let harmonic = [
+            published(
+                "structural.harmonic.stress",
+                stress().representation(R::Complex),
+                vec![4, 6, 2],
+            ),
+            published(
+                "structural.harmonic.displacement",
+                node_vector(Q::Displacement).representation(R::Complex),
+                vec![4, 3, 2],
+            ),
+        ];
+        for (fields, shown) in [(&random, "rms-displacement"), (&harmonic, "displacement")] {
+            let profile =
+                CaptureProfile::from_published(&[("run", fields)], &Values::default()).unwrap();
+            assert_eq!(ids(&profile), ["geometry", shown]);
+        }
+    }
+
     /// Modal -> response spectrum: the combined peak displacement envelope, undeformed.
     #[test]
     fn response_spectrum_shows_the_peak_displacement_envelope() {

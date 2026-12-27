@@ -1,10 +1,12 @@
 //! Build disposable scene geometry from exact persisted topology and paged fields.
 use super::bodies::{
     body_groups, corner_entity, on_second_side, triangle_corner_samples, triangle_samples,
-    CONTEXT_COLOR, UNCOLORED,
+    CONTEXT_COLOR, UNCOLORED, UNCOLORED_BY_SIGN,
 };
 use super::regions::RegionDraw;
 use super::*;
+use runmat_plot::geometry_scene::ScalarColorScale;
+use runmat_plot::scalar_legend::diverging_color;
 use runmat_plot::GeometrySceneFieldSource;
 #[cfg(test)]
 pub(super) fn scene_from_topology(
@@ -132,6 +134,15 @@ pub(super) fn scene_from_topology_with_stats(
     // A study's fixed range colours the field and clips; otherwise the extremes do.
     let fixed = stats.scale.fixed;
     let (extremes, (minimum, maximum)) = ((minimum, maximum), fixed.unwrap_or((minimum, maximum)));
+    let scale = if field.is_some_and(|field| field.shown.signed()) {
+        ScalarColorScale::Diverging
+    } else {
+        ScalarColorScale::Sequential
+    };
+    let uncolored = match scale {
+        ScalarColorScale::Sequential => UNCOLORED,
+        ScalarColorScale::Diverging => UNCOLORED_BY_SIGN,
+    };
     let bodies = stats.regions.bodies.as_deref();
     let mut chunks = Vec::new();
     let mut vertex_count = 0usize;
@@ -194,8 +205,16 @@ pub(super) fn scene_from_topology_with_stats(
                         let color = match (group.draw, samples) {
                             (RegionDraw::Context, _) => CONTEXT_COLOR,
                             (_, Some(samples)) => samples[corner]
-                                .map(|value| scalar_color(value, minimum, maximum))
-                                .unwrap_or(UNCOLORED),
+                                .map(|value| match scale {
+                                    ScalarColorScale::Sequential => {
+                                        scalar_color(value, minimum, maximum)
+                                    }
+                                    ScalarColorScale::Diverging => {
+                                        let [r, g, b] = diverging_color(value, minimum, maximum);
+                                        [r, g, b, 1.0]
+                                    }
+                                })
+                                .unwrap_or(uncolored),
                             (_, None) => UNCOLORED,
                         };
                         vertices.push(Vertex {
@@ -241,16 +260,15 @@ pub(super) fn scene_from_topology_with_stats(
         scalar_legend: field.map(|field| {
             let mut legend = GeometrySceneScalarLegend::of_data(
                 if element_stride > 1 {
-                    format!("{} mean magnitude", field.label)
-                } else if field.components > 1 {
-                    format!("{} magnitude", field.label)
+                    format!("{}, element mean", field.shown.title())
                 } else {
-                    field.label.clone()
+                    field.shown.title()
                 },
                 field.unit.clone(),
                 minimum,
                 maximum,
             );
+            legend.scale = scale;
             if fixed.is_some() {
                 super::legend::mark_fixed_range(&mut legend, extremes);
             }
@@ -391,11 +409,9 @@ pub(super) fn deform_position(
     Ok([0, 1, 2].map(|axis| original[axis] + (values[axis] * scale) as f32))
 }
 
-pub(super) fn field_magnitude(
-    field: &FieldData,
-    entity: usize,
-    stride: usize,
-) -> Result<f64, String> {
+/// The number the view colors `entity` by: the shown component of its values, averaged over the
+/// `stride` value sets an element holds.
+pub(super) fn shown_value(field: &FieldData, entity: usize, stride: usize) -> Result<f64, String> {
     let mut total = 0.0;
     for sample in 0..stride {
         let start = entity
@@ -404,13 +420,13 @@ pub(super) fn field_magnitude(
             .and_then(|value| value.checked_mul(field.components))
             .ok_or("field index overflow")?;
         let values = field.range(start, field.components)?;
-        total += crate::analysis::field_range::set_magnitude(&values);
+        total += field.shown.value(&values);
     }
-    let magnitude = total / stride as f64;
-    if !magnitude.is_finite() {
+    let value = total / stride as f64;
+    if !value.is_finite() {
         return Err(format!("field '{}' has a non-finite value", field.label));
     }
-    Ok(magnitude)
+    Ok(value)
 }
 
 pub(super) fn scalar_color(value: f64, minimum: f64, maximum: f64) -> [f32; 4] {

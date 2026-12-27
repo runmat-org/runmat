@@ -689,6 +689,28 @@ pub struct GeometrySceneScalarLegend {
     /// Significant digits of the legend's numbers, when the study sets them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub precision: Option<u8>,
+    /// How the bar maps values to colors.
+    #[serde(default, skip_serializing_if = "ScalarColorScale::is_sequential")]
+    pub scale: ScalarColorScale,
+}
+
+/// How a scalar legend and the surface it describes map values to colors.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScalarColorScale {
+    /// One ramp from the lowest value to the highest.
+    #[default]
+    Sequential,
+    /// Two ramps that meet in a neutral gray at zero, for a quantity whose sign has a meaning:
+    /// equal amounts above and below zero are equally strong
+    /// ([`crate::scalar_legend::diverging_color`]).
+    Diverging,
+}
+
+impl ScalarColorScale {
+    pub fn is_sequential(&self) -> bool {
+        *self == Self::Sequential
+    }
 }
 
 /// Where a scalar legend's range comes from.

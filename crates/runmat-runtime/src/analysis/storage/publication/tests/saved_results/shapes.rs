@@ -2,7 +2,9 @@
 //! not.
 use super::*;
 use crate::analysis::field_scene::{
-    build_scene, build_scene_view, legend::ScalarScale, SceneShape,
+    build_scene, build_scene_view,
+    legend::{FieldLegendTerms, ScalarScale},
+    SceneShape,
 };
 use runmat_analysis_core::ComplexRepresentation;
 use runmat_plot::GeometryScene;
@@ -15,7 +17,16 @@ fn positions(scene: &GeometryScene) -> Vec<[f32; 3]> {
 }
 
 fn app_view(run: &str, field: Option<&str>, mode: &str) -> Result<(GeometryScene, f64), String> {
-    build_scene_view(run, field, mode, 1.0, false, None, &Default::default())
+    app_view_of(run, field, mode, &Default::default())
+}
+
+fn app_view_of(
+    run: &str,
+    field: Option<&str>,
+    mode: &str,
+    terms: &FieldLegendTerms,
+) -> Result<(GeometryScene, f64), String> {
+    build_scene_view(run, field, mode, 1.0, false, None, terms)
         .map(|(scene, scale, _)| (scene, scale))
         .map_err(|error| error.to_string())
 }
@@ -87,13 +98,30 @@ fn the_app_view_of_a_study_at_one_frequency_keeps_the_shape() {
 #[test]
 fn a_whole_scene_of_a_study_at_one_frequency_keeps_the_shape() {
     with_displacement("one-frequency", true, |run| {
-        for field in ["stress", DISPLACEMENT] {
-            let still = positions(&whole_scene(run, field, DISPLACEMENT, "undeformed").0);
-            for mode in ["true", "exaggerated"] {
-                let (scene, scale) = whole_scene(run, field, DISPLACEMENT, mode);
-                assert_eq!(scale, 0.0, "{field} {mode}");
-                assert!(positions(&scene) == still, "{field} {mode}");
-            }
+        let still = positions(&whole_scene(run, DISPLACEMENT, DISPLACEMENT, "undeformed").0);
+        for mode in ["true", "exaggerated"] {
+            let (scene, scale) = whole_scene(run, DISPLACEMENT, DISPLACEMENT, mode);
+            assert_eq!(scale, 0.0, "{mode}");
+            assert!(positions(&scene) == still, "{mode}");
+        }
+    });
+}
+
+/// A complex stress is colored by the entry picked; the complex displacement still moves nothing.
+#[test]
+fn a_picked_stress_of_a_study_at_one_frequency_keeps_the_shape() {
+    let terms: FieldLegendTerms =
+        serde_json::from_value(serde_json::json!({ "component": 0 })).unwrap();
+    with_displacement("one-frequency", true, |run| {
+        let view = |mode| app_view_of(run, Some("structural.stress"), mode, &terms).unwrap();
+        let (still, _) = view("undeformed");
+        let legend = still.overlay.as_ref().unwrap().scalar_legend.as_ref();
+        let label = &legend.unwrap().label;
+        assert!(label.starts_with("Stress XX"), "{label}");
+        for mode in ["true", "exaggerated"] {
+            let (scene, scale) = view(mode);
+            assert_eq!(scale, 0.0, "{mode}");
+            assert!(positions(&scene) == positions(&still), "{mode}");
         }
     });
 }

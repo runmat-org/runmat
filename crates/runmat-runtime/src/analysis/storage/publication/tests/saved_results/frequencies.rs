@@ -1,10 +1,7 @@
 //! The frequency a view, the extremes and the probe show of a saved frequency study.
 use super::*;
 use crate::analysis::field_range::tests::{forget_ranges, reads_during};
-use crate::analysis::field_scene::{
-    build_scene_view,
-    legend::{amplitude_label, frequency_label},
-};
+use crate::analysis::field_scene::{build_scene_view, legend::frequency_label};
 use crate::analysis::{
     analysis_results_probe_by_run_id_op, AnalysisResultsComponent, AnalysisResultsProbeData,
     AnalysisResultsProbeElementPoint, AnalysisResultsProbeLocation, AnalysisResultsProbeNode,
@@ -63,6 +60,17 @@ fn view(run: &str, field: &str, mode: &str) -> GeometryScene {
 
 fn at(field: &str, hertz: f64) -> AnalysisFieldSelection {
     AnalysisFieldSelection::new(field, Some(RecoveredFieldSample::FrequencyHertz(hertz)))
+}
+
+/// What a legend calls the quantity of `field`.
+fn name(field: &str) -> &'static str {
+    match field {
+        DISPLACEMENT => "Displacement",
+        PRESSURE => "Acoustic pressure",
+        VELOCITY => "Acoustic particle velocity",
+        REACTION => "Reaction force",
+        other => panic!("{other}"),
+    }
 }
 
 /// The size of each stored value set of `field` at one frequency, worked out from the raw numbers.
@@ -124,7 +132,7 @@ fn every_reader_shows(
         let legend = view(run, field, mode).overlay.unwrap().scalar_legend;
         let legend = legend.unwrap();
         if amplitude {
-            let title = format!("{field} amplitude · {}", frequency_label(hertz));
+            let title = format!("{} amplitude · {}", name(field), frequency_label(hertz));
             assert_eq!(legend.label, title);
         } else {
             let frequency = format!(" · {}", frequency_label(hertz));
@@ -228,7 +236,7 @@ fn an_acoustic_sweep_is_shown_at_the_frequency_of_its_largest_pressure() {
         let legend = view(run, INTENSITY, "true").overlay.unwrap().scalar_legend;
         assert_eq!(
             legend.unwrap().label,
-            "acoustic.intensity magnitude · 100.00 Hz"
+            "Acoustic intensity magnitude · 100.00 Hz"
         );
     });
 }
@@ -245,9 +253,10 @@ fn a_study_at_one_frequency_is_shown_in_colour() {
     });
 }
 
-/// A tensor is coloured by a number no component names, so it is refused as before.
+/// No component is picked: a tensor has no one number at one frequency, so the body is drawn
+/// without colours and the view says what to pick. At several it is refused as before.
 #[test]
-fn a_complex_tensor_is_still_refused() {
+fn a_complex_tensor_shows_no_number_until_a_component_is_picked() {
     with_run("sweep", |run, mesh| {
         for field in TENSORS {
             let several = format!(
@@ -285,10 +294,14 @@ fn a_complex_tensor_is_still_refused() {
     });
     with_run("one-frequency", |run, _| {
         for field in TENSORS {
-            let error = try_view(run, field, "true").err().unwrap();
-            assert_eq!(
-                error,
-                "the selected field has no persisted global plot range"
+            let overlay = view(run, field, "true").overlay.unwrap();
+            assert!(overlay.scalar_legend.is_none(), "{field}");
+            let [reason] = &overlay.warnings[..] else {
+                panic!("{field}: {:?}", overlay.warnings);
+            };
+            assert!(
+                reason.ends_with("Choose one of the six components: XX, YY, ZZ, YZ, XZ, XY."),
+                "{reason}"
             );
         }
     });
@@ -359,12 +372,6 @@ fn an_unknown_field_of_a_frequency_study_is_reported_as_unknown() {
             assert!(error.error_code.ends_with("FIELD_NOT_FOUND"), "{error:?}");
         });
     }
-}
-
-#[test]
-fn an_amplitude_title_replaces_the_word_magnitude() {
-    assert_eq!(amplitude_label("pressure"), "pressure amplitude");
-    assert_eq!(amplitude_label("velocity magnitude"), "velocity amplitude");
 }
 
 /// The file of the record of `run` below `root`.

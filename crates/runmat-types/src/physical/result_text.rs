@@ -268,10 +268,11 @@ pub fn printed_unit(unit: &str) -> String {
     text.replace("^2", "²").replace("^3", "³")
 }
 
-/// `value` and its printed unit, separated by a space unless the unit is empty.
+/// `value` and its printed unit, separated by a space. A ratio, such as a strain, has the unit `1`
+/// and prints as a bare number.
 pub fn with_unit(number: String, unit: &str) -> String {
     let unit = printed_unit(unit);
-    if unit.is_empty() {
+    if unit.is_empty() || unit == "1" {
         number
     } else {
         format!("{number} {unit}")
@@ -505,6 +506,8 @@ mod tests {
         assert_eq!(format_stated(2.5e8), "2.5e8");
         assert_eq!(printed_unit("degC"), "°C");
         assert_eq!(printed_unit("W/m^2"), "W/m²");
+        assert_eq!(with_unit("8.3e-7".into(), "1"), "8.3e-7");
+        assert_eq!(with_unit("20".into(), "1/m"), "20 1/m");
         assert_eq!(printed_unit("um"), "µm");
         assert_eq!(with_unit("56.8".into(), "degC"), "56.8 °C");
         assert_eq!(with_unit("1.0".into(), ""), "1.0");

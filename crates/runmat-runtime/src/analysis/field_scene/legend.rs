@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::analysis::assessment::summary_line::{bound_line, bounds_of, location_names, tightest};
 use crate::analysis::assessment::PublishedStudyAssessment;
-use crate::analysis::AnalysisFieldLocation;
+use crate::analysis::{AnalysisFieldLocation, AnalysisResultsComponent};
 
 /// What a field legend is written in terms of: the study's display of the shown output (from
 /// the compiled study's `displays`) and the run's published assessments.
@@ -21,6 +21,11 @@ pub struct FieldLegendTerms {
     pub display: Option<AuthoredOutputDisplay>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assessments: Vec<PublishedStudyAssessment>,
+    /// The component of a vector or a stress the view shows, as the point reads take it: it
+    /// colors the surface and gives the legend its name and range. Without one the view shows
+    /// the component a point read defaults to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<AnalysisResultsComponent>,
 }
 
 impl FieldLegendTerms {
@@ -76,12 +81,6 @@ fn belongs_to_frequency(
     let broken = minimum.is_some_and(|bound| drawn.0 < *bound.canonical_values())
         || maximum.is_some_and(|bound| drawn.1 > *bound.canonical_values());
     !(broken && assessment.result.status == AssessmentStatus::Passed)
-}
-
-/// The legend title of the amplitudes of the field a legend titled `label` colours.
-pub(in crate::analysis) fn amplitude_label(label: &str) -> String {
-    let field = label.strip_suffix(" magnitude").unwrap_or(label);
-    format!("{field} amplitude")
 }
 
 /// How a title names a frequency.
@@ -224,21 +223,25 @@ pub fn mode_amplitude_label(mode_number: usize) -> String {
 }
 
 /// Write a mode shape's `legend` as its relative amplitude, titled `label`. An eigenvector's
-/// amplitude is a normalization, not a physical value, so the legend reads 0 to 1 against the
-/// shape's peak, with no unit, study range or limit. Returns the factor that took the drawn
-/// values to the legend's scale. The snapshot posters and the live result view both call this.
+/// amplitude is a normalization, not a physical value, so the legend reads against the shape's
+/// `peak` (the drawn values' own largest amount without one), with no unit, study range or limit.
+/// A component of the shape is given the peak of the whole shape: a mode that moves along y alone
+/// then reads zero along x and z. Returns the factor that took the drawn values to the legend's
+/// scale. The snapshot posters and the live result view both call this.
 pub fn present_relative_amplitude(
     legend: &mut GeometrySceneScalarLegend,
     label: String,
+    peak: Option<f64>,
 ) -> Result<f64, String> {
-    if !(legend.maximum.is_finite() && legend.maximum > 0.0) {
+    let peak = peak.unwrap_or(legend.maximum.max(-legend.minimum));
+    if !(peak.is_finite() && peak > 0.0) {
         return Err("mode shape has no nonzero amplitude".into());
     }
-    let scale = 1.0 / legend.maximum;
+    let scale = 1.0 / peak;
     legend.label = label;
     legend.unit = RELATIVE_AMPLITUDE_UNIT.into();
-    legend.minimum *= scale;
-    legend.maximum = 1.0;
+    legend.minimum /= peak;
+    legend.maximum /= peak;
     Ok(scale)
 }
 
@@ -257,4 +260,4 @@ pub fn present_overlay(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

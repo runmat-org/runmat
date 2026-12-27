@@ -187,8 +187,8 @@ fn integration_point_values_are_averaged_per_element() {
         "integration point temperature",
         "K",
     );
-    assert_eq!(field_magnitude(&field, 0, 2).unwrap(), 2.0);
-    assert_eq!(field_magnitude(&field, 1, 2).unwrap(), 6.0);
+    assert_eq!(shown_value(&field, 0, 2).unwrap(), 2.0);
+    assert_eq!(shown_value(&field, 1, 2).unwrap(), 6.0);
 }
 
 #[test]

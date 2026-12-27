@@ -74,6 +74,7 @@ fn the_busbar_legend_reads_in_celsius_and_leads_with_its_peak() {
             },
             336.5473805835758,
         )],
+        component: None,
     };
     assert_eq!(
         present(&mut legend, "K", &terms, None, &|_| None)
@@ -122,6 +123,7 @@ fn a_broken_limit_still_states_the_result_first() {
             },
             336.5473805835758,
         )],
+        component: None,
     };
     assert_eq!(
         present(&mut legend, "K", &terms, None, &|_| None).unwrap(),
@@ -158,6 +160,7 @@ fn a_stress_limit_states_its_factor_and_overflows_convert_to_the_display_unit() 
             ..AuthoredOutputDisplay::unit_only("von_mises", DisplayUnitSource::Display)
         }),
         assessments: vec![stress],
+        component: None,
     };
     assert_eq!(terms.fixed_range(), Some((0.0, 12e6)));
     assert_eq!(
@@ -182,7 +185,7 @@ fn pascal(value: f64) -> AssessmentQuantity {
 
 /// The yaw arm's assessment: the element von Mises peak over the arm (76.32 MPa) against
 /// 184 MPa, read from the run's element von Mises field.
-fn yaw_arm_stress() -> PublishedStudyAssessment {
+pub(in crate::analysis::field_scene) fn yaw_arm_stress() -> PublishedStudyAssessment {
     let mut stress = assessment(
         AssessmentRule::Maximum {
             bound: pascal(184e6),
@@ -234,6 +237,7 @@ fn yaw_arm_legend_of(
     let terms = FieldLegendTerms {
         display: Some(yaw_arm_display()),
         assessments: vec![stress],
+        component: None,
     };
     let mut legend =
         GeometrySceneScalarLegend::of_data("Von Mises stress".into(), "Pa".into(), 0.0, 76.32e6);
@@ -389,6 +393,7 @@ fn sweep_legend(assessments: &[&PublishedStudyAssessment]) -> GeometrySceneScala
     let terms = FieldLegendTerms {
         display: None,
         assessments: assessments.iter().copied().cloned().collect(),
+        ..Default::default()
     };
     let label = "structural.displacement amplitude".into();
     let mut legend = GeometrySceneScalarLegend::of_data(label, "m".into(), 0.0, 4.426e-4);
@@ -466,6 +471,7 @@ fn a_range_the_study_sets_does_not_count_as_the_drawn_values() {
     let terms = FieldLegendTerms {
         display: None,
         assessments: vec![met],
+        ..Default::default()
     };
     let line_of = |extremes| {
         let label = "structural.displacement amplitude".into();
