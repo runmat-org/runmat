@@ -550,7 +550,8 @@ mod tests {
         let secret = [47; 32];
         let lease = crate::remote::test_ids::test_driver_lease_id(3);
         let authority = read(crate::remote::test_ids::TEST_ORG_ID, lease.as_str()).unwrap();
-        let cases: [(Option<fn(&mut NodeClockStartV1)>, bool); 4] = [
+        type Change = fn(&mut NodeClockStartV1);
+        let cases: [(Option<Change>, bool); 4] = [
             (Some(|_| {}), true),
             (Some(|start| start.started_monotonic_ticks += 1), false),
             (Some(|start| start.owner.node_id = "other".into()), false),

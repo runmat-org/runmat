@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use runmat_execution::identity::{AttemptId, ValueId};
 use runmat_execution::value::{ValueRef, ValueRefKind};
-use runmat_execution_runner::{AttemptReport, AttemptRequest, WorkerSpec};
+use runmat_execution_runner::{AttemptRequest, WorkerSpec};
 use runmat_execution_runner_native::{
     AuthenticatedPhysicalRetirement, NativeExecutionResult, QuicRemoteWorkerChannel, RemoteAttempt,
     RemoteBundleReceipt, RemoteObjectReceipt, RemoteValueReceipt, RemoteWorkerChannel,

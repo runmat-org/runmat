@@ -142,7 +142,7 @@ fn a_warning_names_its_step_in_a_study_with_two_steps() {
 #[test]
 fn an_output_without_any_right_value_is_left_out() {
     let none = general("member", [0.0, 0.0, 50.0]);
-    let message = warning(&[none.clone()], "beam_bending_stress").unwrap();
+    let message = warning(std::slice::from_ref(&none), "beam_bending_stress").unwrap();
     assert!(
         message.starts_with("Output `s` isn't in the result: "),
         "{message}"
