@@ -9,6 +9,9 @@ pub enum NativeExecutionError {
         #[source]
         source: std::io::Error,
     },
+    /// The cluster has no machine for the first worker; the text is for the person.
+    #[error("{text}")]
+    NoWorker { reason: &'static str, text: String },
     #[error("native execution was cancelled")]
     Cancelled,
     #[error("{}", task_cancelled(*task_id, *cancellation, *quiescence, *wall_limit_millis))]

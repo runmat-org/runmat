@@ -16,6 +16,7 @@ use runmat_execution_transport_native::control::{
     DriverAuthority, DriverControlPlane, ResourceRequest as AllocationResources,
     WorkerRetirementLookup,
 };
+use runmat_execution_transport_native::TransportError;
 
 use super::driver::AdmittedRemoteProgram;
 use super::pool_reconcile::{reconcile_workers, validate_pool_intent, WorkerAuthorizationContext};
@@ -259,7 +260,7 @@ pub(super) async fn execute(
             pool.register_execution_object(object.reference, object.bytes)?;
         }
     }
-    let deadline = tokio::time::Instant::now() + WORKER_READY_TIMEOUT;
+    let mut deadline = tokio::time::Instant::now() + WORKER_READY_TIMEOUT;
     let mut driver_ticks = tokio::time::interval(DRIVER_TICK_INTERVAL);
     driver_ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     driver_ticks.tick().await;
@@ -341,15 +342,24 @@ pub(super) async fn execute(
             }
         }
     }
-    let worker_pool = match await_startup_operation(
-        control.resize_workers(authority, 0, desired_workers, resources.clone()),
+    let patience = super::worker_wait::patience();
+    let first_workers = await_startup_operation(
+        super::worker_wait::first_workers(
+            control,
+            authority,
+            desired_workers,
+            &resources,
+            cancellation.clone(),
+            patience,
+        ),
         &mut driver_ticks,
         &pool,
         &mut cancellation,
-        deadline,
+        deadline + patience,
     )
-    .await?
-    {
+    .await?;
+    deadline = tokio::time::Instant::now() + WORKER_READY_TIMEOUT;
+    let worker_pool = match first_workers {
         StartupWait::Completed(Ok(worker_pool), false) => {
             // The workers may be placed on the machine of this driver.
             if let Some(parent) = &clock_parent {
@@ -370,6 +380,16 @@ pub(super) async fn execute(
             .await;
         }
         StartupWait::Completed(Err(primary), cancelled) => {
+            // The server started nothing, so there is nothing to give back.
+            if let Some(refusal) = super::worker_wait::refusal(&primary) {
+                return if cancelled {
+                    Ok(Err(
+                        crate::remote::pool_execution::RemoteExecutionStop::Cancelled,
+                    ))
+                } else {
+                    Err(refusal)
+                };
+            }
             return super::pool_allocation::resolve_failed_initial(
                 control,
                 authority,
@@ -555,8 +575,14 @@ pub(super) async fn execute_with_allocated_workers(
         )
         .await?
         {
+            StartupWait::Completed(
+                Err(TransportError::NoFreeMachine | TransportError::TooLarge),
+                false,
+            ) if !registered.is_empty() => {
+                break;
+            }
             StartupWait::Completed(result, cancelled) => {
-                worker_pool = result.map_err(protocol)?;
+                worker_pool = super::worker_wait::or_present(result, &worker_pool)?;
                 generation.store(worker_pool.generation, std::sync::atomic::Ordering::Release);
                 validate_pool_intent(&worker_pool, desired_workers, &resources)?;
                 if cancelled {
@@ -892,7 +918,7 @@ pub(super) async fn execute_with_allocated_workers(
             }
             _ = reconcile_ticks.tick(), if !cancellation_requested => {
                 let resize = async {
-                    control.resize_workers(
+                    let resized = control.resize_workers(
                         authority,
                         worker_pool.generation.checked_sub(1).ok_or_else(|| {
                             protocol("Server returned an invalid worker pool generation")
@@ -900,8 +926,8 @@ pub(super) async fn execute_with_allocated_workers(
                         desired_workers,
                         resources.clone(),
                     )
-                    .await
-                    .map_err(protocol)
+                    .await;
+                    super::worker_wait::or_present(resized, &worker_pool)
                 };
                 let (resized, completed) = match await_running_operation(
                     resize,
@@ -1080,7 +1106,7 @@ async fn await_graph_capability(wait: GraphCapabilityWait<'_, '_>) -> NativeExec
             }
             _ = tokio::time::sleep(RECONCILE_INTERVAL) => {}
         }
-        *worker_pool = control
+        let resized = control
             .resize_workers(
                 authorization.authority,
                 worker_pool
@@ -1090,8 +1116,8 @@ async fn await_graph_capability(wait: GraphCapabilityWait<'_, '_>) -> NativeExec
                 desired_workers,
                 resources.clone(),
             )
-            .await
-            .map_err(protocol)?;
+            .await;
+        *worker_pool = super::worker_wait::or_present(resized, worker_pool)?;
         generation.store(worker_pool.generation, std::sync::atomic::Ordering::Release);
         validate_pool_intent(worker_pool, desired_workers, resources)?;
         reconcile_workers(

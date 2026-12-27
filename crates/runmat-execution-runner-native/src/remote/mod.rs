@@ -55,6 +55,7 @@ mod worker_graph_stage;
 mod worker_protocol;
 mod worker_server;
 mod worker_ticket;
+mod worker_wait;
 
 pub use channel::{
     AuthenticatedPhysicalRetirement, CheckpointedAttempt, RemoteAttempt, RemoteAttemptProgram,

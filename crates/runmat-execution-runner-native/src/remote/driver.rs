@@ -62,8 +62,7 @@ pub(super) async fn run_and_report(
     let ended = run_with_lease(&config, Arc::clone(&control), lease_control, &progress).await;
     if let Err(error) = &ended {
         let control = PatientControl(control);
-        let error = error.to_string();
-        let report = report_failure(&control, &config, &progress, &error);
+        let report = report_failure(&control, &config, &progress, error);
         match tokio::time::timeout(FAILURE_REPORT_TIMEOUT, report).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => eprintln!("the failure of the run was not reported: {error}"),
@@ -77,7 +76,7 @@ async fn report_failure(
     control: &dyn DriverControlPlane,
     config: &RemoteDriverConfig,
     progress: &Progress,
-    error: &str,
+    error: &NativeExecutionError,
 ) -> NativeExecutionResult<()> {
     if progress
         .cancelled
@@ -95,11 +94,14 @@ async fn report_failure(
         .await;
     }
     // The error passes through several layers, which put their own words before it.
-    let (reason, error) = match error.find(runmat_execution_transport_native::OBJECT_TOO_LARGE) {
-        Some(begin) => ("data-too-large", &error[begin..]),
-        None => ("driver-failed", error),
+    let text = error.to_string();
+    let too_large = text.find(runmat_execution_transport_native::OBJECT_TOO_LARGE);
+    let (reason, error) = match (error, too_large) {
+        (_, Some(begin)) => ("data-too-large", &text[begin..]),
+        (NativeExecutionError::NoWorker { reason, .. }, None) => (*reason, text.as_str()),
+        (_, None) => ("driver-failed", text.as_str()),
     };
-    let text = match progress.run_key.get() {
+    let artifact = match progress.run_key.get() {
         Some(run_key) => store_encrypted(
             control,
             &config.authority,
@@ -119,7 +121,7 @@ async fn report_failure(
         DriverRunTarget::Failed,
         Some(reason),
         None,
-        text,
+        artifact,
     )
     .await
 }

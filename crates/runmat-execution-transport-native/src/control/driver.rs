@@ -735,7 +735,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
         desired_workers: u32,
         resources: ResourceRequest,
     ) -> TransportResult<DriverWorkerPool> {
-        let response = answered(
+        let response = resized(
             self.client
                 .resize_driver_workers(
                     authority.driver_lease_id.as_str(),
@@ -996,6 +996,22 @@ async fn stored<T, E: serde::Serialize + std::fmt::Debug>(
         }
         answer => answered(answer).await,
     }
+}
+
+/// The server refuses workers for lack of a machine with the same status as a stale lease.
+async fn resized<T, E: serde::Serialize + std::fmt::Debug>(
+    answer: Result<T, public_api::Error<E>>,
+) -> TransportResult<T> {
+    if let Err(error) = &answer {
+        let text = format!("{error:?}");
+        if text.contains("execution.request_exceeds_nodes") {
+            return Err(TransportError::TooLarge);
+        }
+        if text.contains("execution.no_eligible_node") {
+            return Err(TransportError::NoFreeMachine);
+        }
+    }
+    answered(answer).await
 }
 
 async fn answered<T, E: serde::Serialize + std::fmt::Debug>(
@@ -1430,6 +1446,37 @@ mod refusal_tests {
         assert!(matches!(
             answer(reqwest::StatusCode::BAD_GATEWAY).await,
             Err(TransportError::Unreachable(_))
+        ));
+    }
+}
+
+#[cfg(test)]
+mod resize_error_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_missing_machine_is_no_stale_lease() {
+        let answer = |code: &str| {
+            let body = serde_json::json!({"error": {"code": code, "message": "x"}});
+            resized::<(), _>(Err(public_api::Error::ErrorResponse(
+                public_api::ResponseValue::new(
+                    body,
+                    reqwest::StatusCode::CONFLICT,
+                    Default::default(),
+                ),
+            )))
+        };
+        assert!(matches!(
+            answer("execution.no_eligible_node").await,
+            Err(TransportError::NoFreeMachine)
+        ));
+        assert!(matches!(
+            answer("execution.request_exceeds_nodes").await,
+            Err(TransportError::TooLarge)
+        ));
+        assert!(matches!(
+            answer("execution.stale_fence").await,
+            Err(TransportError::StaleAuthority)
         ));
     }
 }

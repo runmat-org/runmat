@@ -33,6 +33,10 @@ pub enum TransportError {
     ConnectRefused { status: u16, code: Option<String> },
     #[error("control-plane resource is not ready")]
     NotReady,
+    #[error("the cluster has no free machine now")]
+    NoFreeMachine,
+    #[error("No machine of this cluster is large enough for a worker of this run.")]
+    TooLarge,
     #[error("credential or lease is stale")]
     StaleAuthority,
     #[error("driver authority has a malformed {0}")]
