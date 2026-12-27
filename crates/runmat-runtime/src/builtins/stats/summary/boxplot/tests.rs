@@ -1317,6 +1317,13 @@ fn unrepresentable_filled_vertices_reject_before_plot_state_changes() {
     .expect("create baseline figure");
     let options =
         BoxplotOptions::parse(vec![Value::from("BoxStyle"), Value::from("filled")]).unwrap();
+    for data in [vec![7.0], vec![7.0; 3], vec![7.0, 7.0 + f64::EPSILON * 8.0]] {
+        let boxes =
+            build_box_stats(tensor(data.clone(), vec![data.len(), 1]), None, &options).unwrap();
+        let plans = super::plot::build_plot_plans(&boxes, &options).unwrap();
+        assert!(plans.iter().any(|plan| matches!(plan, PlotPlan::Line(_))));
+        assert!(!plans.iter().any(|plan| matches!(plan, PlotPlan::Patch(_))));
+    }
     let boxes = build_box_stats(
         tensor(vec![f64::MAX, f64::MAX, f64::MAX], vec![3, 1]),
         None,

@@ -491,13 +491,17 @@ fn add_box_lines(
                 Ok(glam::Vec3::new(x as f32, y as f32, 0.0))
             })
             .collect::<BuiltinResult<Vec<_>>>()?;
-        let count = vertices.len();
-        let mut patch = PatchPlot::new(vertices, vec![(0..count).collect()])
-            .map_err(|err| internal(format!("boxplot: {err}")))?;
-        patch.set_face_color(stats.color);
-        patch.set_edge_color(stats.color);
-        patch.set_label(Some(format!("{} box", stats.label)));
-        plans.push(PlotPlan::Patch(patch));
+        // A singleton or tied quartiles can collapse the box to a segment.
+        // Validate every vertex first, then draw the outline and median below.
+        if stats.q1 as f32 != stats.q3 as f32 && left as f32 != right as f32 {
+            let count = vertices.len();
+            let mut patch = PatchPlot::new(vertices, vec![(0..count).collect()])
+                .map_err(|err| internal(format!("boxplot: {err}")))?;
+            patch.set_face_color(stats.color);
+            patch.set_edge_color(stats.color);
+            patch.set_label(Some(format!("{} box", stats.label)));
+            plans.push(PlotPlan::Patch(patch));
+        }
     }
     use super::appearance::SegmentKind;
     let mut segments = vec![
