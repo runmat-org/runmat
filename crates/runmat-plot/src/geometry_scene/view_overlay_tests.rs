@@ -313,7 +313,15 @@ fn a_text_kept_in_the_view_changes_sides_or_shifts_inward() {
     let anchor = ViewOverlayTextAnchor::BottomLeft;
     let place = |at: [f32; 2], width: f32| {
         let (at, size) = (Vec2::from(at), Vec2::new(width, 14.0));
-        text_box_min([200.0, 100.0], at, Vec2::new(8.0, -8.0), size, anchor, true)
+        text_box_min(
+            [200.0, 100.0],
+            at,
+            Vec2::new(8.0, -8.0),
+            size,
+            anchor,
+            true,
+            &[],
+        )
     };
     // Right of its point while it fits, else as far to the left of it.
     assert_eq!(place([80.0, 60.0], 80.0), Vec2::new(88.0, 38.0));
@@ -358,4 +366,44 @@ fn a_text_kept_in_the_view_is_picked_where_it_is_drawn() {
             !keep
         );
     }
+}
+
+/// A label up and right of its point, 60 x 14 in a 200 x 100 view.
+fn placed(point: [f32; 2], taken: &[[Vec2; 2]]) -> Vec2 {
+    text_box_min(
+        [200.0, 100.0],
+        Vec2::from(point),
+        Vec2::new(8.0, -8.0),
+        Vec2::new(60.0, 14.0),
+        ViewOverlayTextAnchor::BottomLeft,
+        true,
+        taken,
+    )
+}
+
+#[test]
+fn a_label_turns_to_the_side_of_its_point_with_room() {
+    assert_eq!(placed([100.0, 50.0], &[]), Vec2::new(108.0, 28.0));
+    // At the right edge it goes to the left, at the top edge below, in the corner both.
+    assert_eq!(placed([170.0, 50.0], &[]), Vec2::new(102.0, 28.0));
+    assert_eq!(placed([100.0, 10.0], &[]), Vec2::new(108.0, 18.0));
+    assert_eq!(placed([170.0, 10.0], &[]), Vec2::new(102.0, 18.0));
+    // A point out of the view keeps its label where it is.
+    assert_eq!(placed([205.0, 50.0], &[]), Vec2::new(213.0, 28.0));
+}
+
+#[test]
+fn a_label_keeps_clear_of_the_legend_and_of_other_labels() {
+    let legend = [Vec2::new(110.0, 0.0), Vec2::new(200.0, 40.0)];
+    let first = placed([100.0, 40.0], &[legend]);
+    assert_eq!(first, Vec2::new(32.0, 18.0));
+    // A second label at the same point takes the next free side.
+    let first = [first, first + Vec2::new(60.0, 14.0)];
+    assert_eq!(
+        placed([100.0, 40.0], &[legend, first]),
+        Vec2::new(108.0, 48.0)
+    );
+    // With no side clear it still stays inside the view.
+    let everything = [Vec2::ZERO, Vec2::new(200.0, 100.0)];
+    assert_eq!(placed([170.0, 50.0], &[everything]), Vec2::new(102.0, 28.0));
 }

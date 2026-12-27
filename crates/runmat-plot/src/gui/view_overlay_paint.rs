@@ -21,12 +21,14 @@ fn egui_stroke(stroke: &ViewOverlayStroke) -> egui::Stroke {
     egui::Stroke::new(stroke.width_px.max(0.0), color(stroke.color))
 }
 
-/// Paints every layer in draw order into `rect` (the view; CSS px = egui points).
+/// Paints every layer in draw order into `rect` (the view; CSS px = egui points). Labels kept in
+/// the view keep clear of the `legend` drawn there and of each other.
 pub(crate) fn paint_view_overlay(
     ctx: &egui::Context,
     rect: egui::Rect,
     overlay: &ViewOverlay,
     projector: &ViewOverlayProjector,
+    legend: Option<egui::Rect>,
 ) {
     if overlay.is_empty() {
         return;
@@ -39,9 +41,19 @@ pub(crate) fn paint_view_overlay(
         .with_clip_rect(rect);
     let origin = rect.min.to_vec2();
     let at = |p: Vec2| egui::pos2(p.x, p.y) + origin;
+    let mut taken: Vec<[Vec2; 2]> = legend
+        .map(|legend| legend.translate(-origin))
+        .map(|legend| {
+            [
+                Vec2::new(legend.min.x, legend.min.y),
+                Vec2::new(legend.max.x, legend.max.y),
+            ]
+        })
+        .into_iter()
+        .collect();
     for layer in overlay.layers() {
         for item in &layer.items {
-            paint_item(&painter, projector, item, &at);
+            paint_item(&painter, projector, item, &at, &mut taken);
         }
     }
 }
@@ -74,6 +86,7 @@ fn paint_item(
     projector: &ViewOverlayProjector,
     item: &ViewOverlayItem,
     at: &impl Fn(Vec2) -> egui::Pos2,
+    taken: &mut Vec<[Vec2; 2]>,
 ) {
     match item {
         ViewOverlayItem::Polyline {
@@ -158,7 +171,18 @@ fn paint_item(
             let offset = Vec2::from(*offset_px);
             let anchor_point = point + offset;
             let keep = *keep_in_view && *angle_deg == 0.0;
-            let min = text_box_min(projector.viewport, point, offset, size, *anchor, keep);
+            let min = text_box_min(
+                projector.viewport,
+                point,
+                offset,
+                size,
+                *anchor,
+                keep,
+                taken,
+            );
+            if keep {
+                taken.push([min, min + size]);
+            }
             if let Some(background) = background {
                 let padding = egui::vec2(3.0, 1.0);
                 let rect = egui::Rect::from_min_size(at(min), galley.size()).expand2(padding);
@@ -319,6 +343,7 @@ mod tests {
                 egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 100.0)),
                 &overlay,
                 &projector,
+                None,
             );
         });
         // Dashes, the polygon fill and outline, two marker arms, the text and its background.
@@ -364,7 +389,7 @@ mod tests {
             viewport: [200.0, 100.0],
         };
         let output = egui::Context::default().run(egui::RawInput::default(), |ctx| {
-            paint_view_overlay(ctx, view, &overlay, &projector);
+            paint_view_overlay(ctx, view, &overlay, &projector, None);
         });
         let (mut label, mut mark) = (None, None);
         for clipped in &output.shapes {

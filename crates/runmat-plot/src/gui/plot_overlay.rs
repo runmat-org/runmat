@@ -2418,12 +2418,12 @@ impl PlotOverlay {
             self.draw_axes_legend(ui, centered_plot_rect, plot_renderer, 0, config.font_scale);
         }
 
-        if let Some(legend) = plot_renderer
+        let scalar_legend_rect = plot_renderer
             .geometry_overlay()
             .and_then(|overlay| overlay.scalar_legend.as_ref())
-        {
-            self.draw_geometry_scalar_legend(ui, centered_plot_rect, legend, config.font_scale);
-        }
+            .map(|legend| {
+                self.draw_geometry_scalar_legend(ui, centered_plot_rect, legend, config.font_scale)
+            });
 
         // Physical annotations belong to the model, even when the host supplies
         // its own CAD toolbar (browser and embedded native surfaces).
@@ -2452,6 +2452,7 @@ impl PlotOverlay {
             centered_plot_rect,
             plot_renderer.view_overlay(),
             &view_overlay_projector,
+            scalar_legend_rect,
         );
 
         // Result scenes have their own toolbar and mesh-info popover. The CAD
@@ -4090,13 +4091,14 @@ impl PlotOverlay {
         }
     }
 
+    /// Draws the legend and returns the box it covers.
     fn draw_geometry_scalar_legend(
         &self,
         ui: &mut egui::Ui,
         plot_rect: Rect,
         legend: &GeometrySceneScalarLegend,
         scale: f32,
-    ) {
+    ) -> Rect {
         // The note wraps to the panel's width: at a large text scale it would otherwise run
         // left over the plot.
         let note_rows = legend.note_rows(plot_rect.width(), scale);
@@ -4144,14 +4146,16 @@ impl PlotOverlay {
         // stay readable when a poster is shown small.
         let detail_font = FontId::proportional(panel.label_points);
         let line = crate::scalar_legend::ScalarLegendPanel::LINE_POINTS * scale;
+        let mut covered = rect;
         for (index, row) in title_rows.iter().enumerate() {
-            ui.painter().text(
+            let drawn = ui.painter().text(
                 rect.right_top() + egui::vec2(0.0, line * index as f32),
                 Align2::RIGHT_TOP,
                 row,
                 label_font.clone(),
                 text_color,
             );
+            covered = covered.union(drawn);
         }
         let title_drop = line * title_rows.len().saturating_sub(1) as f32;
         let bar_rect = Rect::from_min_size(
@@ -4269,6 +4273,7 @@ impl PlotOverlay {
             ));
             bottom -= line;
         }
+        covered.expand(panel.halo)
     }
 
     /// How far below the plot box the x tick labels reach: they are centered `15 * scale`
