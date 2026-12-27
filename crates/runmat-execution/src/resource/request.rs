@@ -78,6 +78,39 @@ impl ResourceRequest {
         }
         Ok(())
     }
+
+    /// States why results of this size are refused, when they are larger than the request allows.
+    pub fn refuse_results(&self, artifact_bytes: u64, egress_bytes: u64) -> Option<String> {
+        let (required, maximum) = [
+            (artifact_bytes, self.max_artifact_bytes),
+            (egress_bytes, self.max_egress_bytes),
+        ]
+        .into_iter()
+        .find(|(required, maximum)| required > maximum)?;
+        let (results, limit) = distinct_sizes(required, maximum);
+        Some(if maximum == self.memory_bytes {
+            format!(
+                "The results of this step are {results}; its memory allows {limit}. \
+                 Request more memory for the run."
+            )
+        } else {
+            format!("The results of this step are {results}; its plan allows {limit}.")
+        })
+    }
+}
+
+/// Two sizes in one unit, with as many decimals as different figures need to read differently.
+pub fn distinct_sizes(first: u64, second: u64) -> (String, String) {
+    let (unit, name) = if first.max(second) < 1_000_000_000 {
+        (1e6, "MB")
+    } else {
+        (1e9, "GB")
+    };
+    let text = |bytes: u64, decimals: usize| format!("{:.decimals$} {name}", bytes as f64 / unit);
+    let decimals = (1..9)
+        .find(|decimals| text(first, *decimals) != text(second, *decimals))
+        .unwrap_or(9);
+    (text(first, decimals), text(second, decimals))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

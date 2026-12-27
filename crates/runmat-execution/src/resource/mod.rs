@@ -149,6 +149,6 @@ pub use matching::{
     accelerator_devices_exactly_satisfy, accelerator_request_is_within,
     accelerator_requests_satisfy_requirements, select_accelerator_devices,
 };
-pub use request::{ResourceAssignment, ResourceInventory, ResourceRequest};
+pub use request::{distinct_sizes, ResourceAssignment, ResourceInventory, ResourceRequest};
 pub use requested_usage::{RequestedAcceleratorUsage, RequestedResourceUsage};
 pub use usage::{AcceleratorUsage, ResourceUsage};

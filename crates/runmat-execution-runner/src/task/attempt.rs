@@ -173,6 +173,20 @@ impl AttemptSuccess {
             .validate_against(request)
     }
 
+    /// Why the declared results are refused under this grant. A receiver asks before it
+    /// downloads them.
+    pub fn result_size_refusal(
+        &self,
+        granted: &runmat_execution::resource::ResourceRequest,
+    ) -> Option<String> {
+        let measured = &self.resources()?.resources;
+        let declared = result_artifact_bytes(self.result_objects()).unwrap_or(u64::MAX);
+        granted.refuse_results(
+            measured.artifact_bytes.max(declared),
+            measured.usage.egress_bytes,
+        )
+    }
+
     pub fn validate_accounting(&self) -> Result<(), String> {
         if let Self::Graph {
             graph,
@@ -188,12 +202,13 @@ impl AttemptSuccess {
             .resources()
             .ok_or_else(|| "attempt success has no worker resource accounting".to_string())?;
         let measured = &resources.resources;
+        if let Some(refusal) = self.result_size_refusal(&measured.allocation) {
+            return Err(refusal);
+        }
         if measured
             .allocation
             .wall_limit_millis()
             .is_some_and(|limit| measured.usage.wall_millis > limit)
-            || measured.artifact_bytes > measured.allocation.max_artifact_bytes
-            || measured.usage.egress_bytes > measured.allocation.max_egress_bytes
             || measured.usage.relay_bytes > measured.allocation.max_relay_bytes
         {
             return Err("successful result consumption exceeds its original grant".into());

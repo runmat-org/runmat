@@ -88,8 +88,28 @@ fn explicit_structural_program() -> (
     StructuralLinearWorkload,
     runmat_analysis_execution::PreparedStructuralLinearProgram,
 ) {
+    explicit_structural_program_observing(1)
+}
+
+/// Each observation adds at least 16 KiB to the results that the plan of the study allows for.
+fn explicit_structural_program_observing(
+    observations: usize,
+) -> (
+    StructuralLinearWorkload,
+    runmat_analysis_execution::PreparedStructuralLinearProgram,
+) {
     let mut model = fixture_model(FixtureId::StructuralBeamCantileverEndMomentReference);
-    model.sequence.steps[0].observations = vec![structural_displacement_observation()];
+    model.sequence.steps[0].observations = (0..observations)
+        .map(|index| {
+            let mut observation = structural_displacement_observation();
+            if index > 0 {
+                let spec = observation.spec_mut().expect("displacement observation");
+                spec.observation_id =
+                    runmat_analysis_core::ObservationId(format!("whole_displacement_{index}"));
+            }
+            observation
+        })
+        .collect();
     let solve = StructuralLinearWorkload {
         schema_version: 2,
         step_id: model.sequence.steps[0].step_id.clone(),
@@ -190,6 +210,54 @@ fn driver_analysis_requires_allocation_before_kernel_effects() {
         .validate_against(&prepared.program.request)
         .unwrap();
     assert_eq!(kernel.0.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn driver_analysis_admits_the_results_its_memory_allows() {
+    use runmat_execution_artifact::ProgramExecutionResponse;
+
+    let (_, prepared) = explicit_structural_program_observing(4_096);
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = runmat_execution_artifact::cache::FilesystemObjectStore::open(
+        directory.path().join("objects"),
+        ObjectInventoryLimits::default().max_object_bytes,
+    )
+    .unwrap();
+    prepared.program.write_to(&mut store).unwrap();
+    let required = &prepared.resource_plan.request;
+    assert!(required.max_artifact_bytes > 64 * 1024 * 1024);
+    let mut run = |memory_bytes: u64| {
+        crate::remote::execute_driver_analysis(
+            &prepared.program.request,
+            &mut store,
+            &NativeAnalysisKernel,
+            &runmat_execution_transport_native::control::ResourceRequest {
+                cpu_millicores: u64::from(required.cpu_millicores),
+                memory_bytes,
+                scratch_bytes: required.scratch_bytes,
+                maximum_wall_millis: required.max_wall_millis,
+                accelerators: required.accelerators.clone(),
+            },
+        )
+        .unwrap()
+    };
+    let response = run(50_000_000);
+    assert!(
+        matches!(&response, ProgramExecutionResponse::Failure { message }
+            if message.contains("its memory allows 50.0 MB. Request more memory for the run.")),
+        "{response:?}"
+    );
+    let response = run(required.max_artifact_bytes.max(required.memory_bytes));
+    response
+        .validate_against(&prepared.program.request)
+        .unwrap();
+    assert!(
+        matches!(
+            response,
+            ProgramExecutionResponse::ExternalizedSuccess { .. }
+        ),
+        "{response:?}"
+    );
 }
 
 #[test]

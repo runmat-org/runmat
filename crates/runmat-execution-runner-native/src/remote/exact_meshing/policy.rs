@@ -1,5 +1,6 @@
 //! Remote work is bounded by its allocation, independently of the driver host.
 use super::{AllocationResources, MeshingExecutionPolicy, NativeExecutionResult};
+use runmat_execution_artifact::object::ObjectInventoryLimits;
 use runmat_meshing_core::{MeshingExecutionCeilings, MeshingSizeLimits};
 
 /// The allocation is the worker's capacity authority. Coordinator host discovery and the
@@ -17,6 +18,11 @@ pub(super) fn execution_ceilings(
         .min(resources.maximum_wall_millis);
     ceilings.validate().map_err(super::protocol)?;
     Ok(ceilings)
+}
+
+/// The mesh objects of a study in total: the bytes that `execution_ceilings` allows for them.
+pub(super) fn output_inventory(resources: &AllocationResources) -> ObjectInventoryLimits {
+    super::super::pool_resources::output_inventory(resources.memory_bytes)
 }
 
 pub(super) fn execution_policy(
@@ -132,6 +138,20 @@ mod tests {
                 _ => resources.maximum_wall_millis = 0,
             }
             assert!(execution_ceilings(&resources, &limits()).is_err());
+        }
+    }
+
+    #[test]
+    fn mesh_objects_may_fill_the_allocated_memory() {
+        for memory_bytes in [1 << 30, 6 << 30] {
+            let resources = AllocationResources {
+                memory_bytes,
+                ..allocation(1_000)
+            };
+            let inventory = output_inventory(&resources);
+            let ceilings = execution_ceilings(&resources, &limits()).unwrap();
+            assert_eq!(inventory.max_total_bytes, memory_bytes);
+            assert_eq!(inventory.max_total_bytes, ceilings.maximum_artifact_bytes);
         }
     }
 }

@@ -3,7 +3,7 @@
 //! Each study runs once locally on process-isolated workers and once through the remote driver
 //! composition on QUIC loopback nodes. The client imports the remote closure, publishes it and
 //! compares the solved numerical digest with the local run under the same artifact authority.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -257,7 +257,7 @@ fn box_selectors(source: &str) -> String {
         "\"solid_000001\"",
         &format!(
             "\"{}\"",
-            imported.topology.regions[0]
+            imported.topology.solids[0]
                 .id
                 .analysis_selection_id()
                 .unwrap()
@@ -287,6 +287,8 @@ pub(super) struct RemoteFamilyEvidence {
     pub remote_digest: String,
     pub local_seconds: f64,
     pub remote_seconds: f64,
+    /// Result bytes of the remote task that returned the most.
+    pub largest_task_bytes: u64,
 }
 
 pub(super) async fn run() {
@@ -295,8 +297,15 @@ pub(super) async fn run() {
         .and_then(|value| value.parse().ok())
         .unwrap_or(2);
     let selected = std::env::var("RUNMAT_REMOTE_FAMILY_ONLY").ok();
+    // A finer mesh makes the thermal family send back results of any size.
+    let thermal = match std::env::var("RUNMAT_REMOTE_FAMILY_THERMAL_SIZE") {
+        Ok(size) => THERMAL
+            .replace("target_size = 1.5 m", &format!("target_size = {size}"))
+            .replace("order = linear", "order = quadratic"),
+        Err(_) => THERMAL.into(),
+    };
     let families: Vec<(&'static str, String)> = vec![
-        ("thermal", box_selectors(THERMAL)),
+        ("thermal", box_selectors(&thermal)),
         ("electrical", box_selectors(ELECTRICAL)),
         ("magnetic", box_selectors(MAGNETIC)),
         ("maxwell", box_selectors(MAXWELL)),
@@ -312,17 +321,18 @@ pub(super) async fn run() {
         eprintln!("remote family {family}: starting on {nodes} loopback nodes");
         evidence.extend(run_family(family, &source, nodes, false).await);
     }
-    println!("| family | nodes | local digest | remote digest | local s | remote s |");
-    println!("|---|---|---|---|---|---|");
+    println!("| family | nodes | local digest | remote digest | local s | remote s | largest task bytes |");
+    println!("|---|---|---|---|---|---|---|");
     for row in &evidence {
         println!(
-            "| {} | {} | {} | {} | {:.2} | {:.2} |",
+            "| {} | {} | {} | {} | {:.2} | {:.2} | {} |",
             row.family,
             row.nodes,
             &row.local_digest[..16],
             &row.remote_digest[..16],
             row.local_seconds,
-            row.remote_seconds
+            row.remote_seconds,
+            row.largest_task_bytes
         );
         assert_eq!(
             row.local_digest, row.remote_digest,
@@ -454,6 +464,7 @@ async fn run_family(
         accelerators: Vec::new(),
         maximum_wall_millis: 1_800_000,
     };
+    let largest_task_bytes = std::sync::atomic::AtomicU64::new(0);
     let outcome = loopback_cluster(
         nodes,
         &authority,
@@ -462,15 +473,37 @@ async fn run_family(
         allocation.memory_bytes,
         |pool| {
             let study_root = &study_root;
+            let largest_task_bytes = &largest_task_bytes;
             let allocation = &allocation;
             async move {
                 for object in study_root.transport_objects().unwrap() {
                     pool.register_execution_object(object.reference, object.bytes)
                         .unwrap();
                 }
-                execute_study_root_on_pool(pool, study_root.request(), "family-study", allocation)
-                    .await
-                    .unwrap()
+                let outcome = execute_study_root_on_pool(
+                    Arc::clone(&pool),
+                    study_root.request(),
+                    "family-study",
+                    allocation,
+                )
+                .await
+                .unwrap();
+                for task in pool.snapshot().tasks.values() {
+                    let bytes = task.committed.as_ref().map_or(0, |commit| {
+                        let objects = commit.result.result_objects();
+                        objects.iter().map(|object| object.encoded_length).sum()
+                    });
+                    largest_task_bytes.fetch_max(bytes, std::sync::atomic::Ordering::Relaxed);
+                }
+                println!("{family}: from the workers");
+                print_object_sizes(
+                    pool.snapshot()
+                        .tasks
+                        .values()
+                        .filter_map(|task| task.committed.as_ref())
+                        .flat_map(|commit| commit.result.result_objects()),
+                );
+                outcome
             }
         },
     )
@@ -478,6 +511,11 @@ async fn run_family(
     let RemoteStudyRootOutcome::Completed { response, objects } = outcome else {
         panic!("{family}: remote study did not complete: {outcome:?}")
     };
+    println!(
+        "{family}: to the sender, answer of {} bytes",
+        serde_json::to_vec(&response).unwrap().len()
+    );
+    print_object_sizes(objects.iter().map(|object| &object.reference));
     let cache = DownloadedObjects(Arc::new(
         objects
             .into_iter()
@@ -492,6 +530,10 @@ async fn run_family(
     )
     .unwrap_or_else(|error| panic!("{family}: remote import failed: {error}"));
     let remote_digest = remote.numerical_digest().unwrap();
+    assert!(
+        local.result.mesh() == remote.mesh(),
+        "{family}: the remote mesh differs from the local mesh"
+    );
     // The imported closure publishes through the same owner as a local run.
     let publication =
         runmat_execution_runner_native::prepare_study_publication(&remote, "typed-remote")
@@ -506,6 +548,7 @@ async fn run_family(
         remote_digest: remote_digest.to_string(),
         local_seconds,
         remote_seconds: started.elapsed().as_secs_f64(),
+        largest_task_bytes: largest_task_bytes.into_inner(),
     })
 }
 
@@ -577,6 +620,23 @@ impl CacheImport for DownloadedObjects {
             ),
             other => Ok(other.cloned()),
         }
+    }
+}
+
+/// One line for each kind of object, the largest object first.
+fn print_object_sizes<'a>(objects: impl Iterator<Item = &'a runmat_execution::value::ValueRef>) {
+    let mut seen = BTreeSet::new();
+    let mut kinds = BTreeMap::<&str, (u64, u64, u64)>::new();
+    for object in objects.filter(|object| seen.insert(object.logical_digest)) {
+        let (largest, count, total) = kinds.entry(&object.media_type).or_default();
+        *largest = (*largest).max(object.encoded_length);
+        *count += 1;
+        *total += object.encoded_length;
+    }
+    let mut kinds = kinds.into_iter().collect::<Vec<_>>();
+    kinds.sort_by_key(|(_, sizes)| std::cmp::Reverse(*sizes));
+    for (kind, (largest, count, total)) in kinds {
+        println!("object kind {kind}: largest {largest}, count {count}, total {total}");
     }
 }
 

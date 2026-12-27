@@ -1,6 +1,7 @@
 use runmat_execution::resource::{
     AcceleratorDevice, Capability, ResourceInventory, ResourceRequest as TaskResources,
 };
+use runmat_execution_artifact::object::ObjectInventoryLimits;
 use runmat_execution_transport_native::control::ResourceRequest as AllocationResources;
 
 use crate::{NativeExecutionError, NativeExecutionResult};
@@ -85,17 +86,41 @@ pub(super) fn pool_inventory(
     })
 }
 
+/// Output inventory of one task: the bytes its admitted memory allows, as in local placement,
+/// in objects that the object transfer accepts.
+pub(super) fn output_inventory(memory_bytes: u64) -> ObjectInventoryLimits {
+    let admitted = ObjectInventoryLimits::admitted(memory_bytes);
+    ObjectInventoryLimits {
+        max_objects: admitted
+            .max_objects
+            .min(super::object_transfer::MAX_REMOTE_OBJECTS),
+        max_object_bytes: admitted
+            .max_object_bytes
+            .min(super::object_transfer::MAX_REMOTE_OBJECT_BYTES),
+        ..admitted
+    }
+}
+
+/// Bounds a task's memory, and with it the results the task may publish and send back.
+pub(super) fn admit_task_memory(resources: &mut TaskResources, memory_bytes: u64) {
+    let output_bytes = output_inventory(memory_bytes).max_total_bytes;
+    resources.memory_bytes = memory_bytes;
+    resources.max_artifact_bytes = output_bytes;
+    resources.max_egress_bytes = output_bytes;
+}
+
 pub(super) fn task_resources(
     resources: &AllocationResources,
 ) -> NativeExecutionResult<TaskResources> {
+    let output_bytes = output_inventory(resources.memory_bytes).max_total_bytes;
     Ok(TaskResources {
         cpu_millicores: u32::try_from(resources.cpu_millicores)
             .map_err(|_| protocol("worker CPU request overflows scheduler units"))?,
         memory_bytes: resources.memory_bytes,
         scratch_bytes: resources.scratch_bytes,
         max_wall_millis: resources.maximum_wall_millis,
-        max_artifact_bytes: 64 * 1024 * 1024,
-        max_egress_bytes: 64 * 1024 * 1024,
+        max_artifact_bytes: output_bytes,
+        max_egress_bytes: output_bytes,
         max_relay_bytes: 4 * 1024 * 1024 * 1024,
         accelerators: resources.accelerators.clone(),
         required_capabilities: Default::default(),

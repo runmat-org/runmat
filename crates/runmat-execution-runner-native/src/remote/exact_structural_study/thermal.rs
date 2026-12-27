@@ -36,7 +36,7 @@ pub(super) async fn execute(
                 artifact_access: input.decoded.artifact_access.clone(),
                 program_revision: input.request.recipe.program_revision.clone(),
                 chunk_bytes: DEFAULT_ANALYSIS_CHUNK_BYTES,
-                inventory_limits: ObjectInventoryLimits::default(),
+                inventory_limits: input.policy.remote_output_inventory(),
                 required_capabilities: Default::default(),
                 accelerator_requests: input.decoded.analysis_accelerator_requests.clone(),
                 local_execution: input.decoded.local_execution,

@@ -8,7 +8,6 @@ use std::sync::Arc;
 use runmat_execution::task::RetryPolicy;
 use runmat_execution::value::{ValuePayload, ValueRefKind};
 use runmat_execution::TaskId;
-use runmat_execution_artifact::object::ObjectInventoryLimits;
 use runmat_execution_artifact::{ProgramExecutionRequest, ProgramExecutionResponse};
 use runmat_execution_transport_native::control::ResourceRequest as AllocationResources;
 use runmat_geometry_core::{GeometryDocument, PersistentEntityId};
@@ -161,7 +160,7 @@ pub(super) async fn execute_geometry_for_composition(
             "geometry materialization omitted its exact geometry root",
         ));
     }
-    let inventory = ObjectInventoryLimits::default();
+    let inventory = policy::output_inventory(resources);
     let mut executor = RemoteExactMeshingExecutor::new(
         Arc::clone(&pool),
         decoded.artifact_access.clone(),
@@ -304,7 +303,7 @@ pub(super) async fn execute_for_composition(
     if !admitted.result_objects().contains(&admission.geometry_root) {
         return Err(protocol("exact geometry admission contract is invalid"));
     }
-    let inventory = ObjectInventoryLimits::default();
+    let inventory = policy::output_inventory(resources);
     let mut executor = RemoteExactMeshingExecutor::new(
         Arc::clone(&pool),
         decoded.artifact_access.clone(),

@@ -38,7 +38,7 @@ pub(super) async fn modal(
             mesh: completed.result.artifact.clone(),
             prestress_state: None,
             chunk_bytes: DEFAULT_ANALYSIS_CHUNK_BYTES,
-            inventory_limits: ObjectInventoryLimits::default(),
+            inventory_limits: policy.remote_output_inventory(),
             required_capabilities: Default::default(),
             accelerator_requests: decoded.analysis_accelerator_requests.clone(),
             solve_selection:
@@ -112,7 +112,7 @@ pub(super) async fn linear(
             workloads,
             mesh: Some(completed.result.artifact.clone()),
             chunk_bytes: DEFAULT_ANALYSIS_CHUNK_BYTES,
-            inventory_limits: ObjectInventoryLimits::default(),
+            inventory_limits: policy.remote_output_inventory(),
             required_capabilities: Default::default(),
             accelerator_requests: decoded.analysis_accelerator_requests.clone(),
             local_execution: decoded.local_execution,
@@ -193,7 +193,7 @@ pub(super) async fn transient(
             artifact_access: decoded.artifact_access.clone(),
             program_revision: request.recipe.program_revision.clone(),
             chunk_bytes: DEFAULT_ANALYSIS_CHUNK_BYTES,
-            inventory_limits: ObjectInventoryLimits::default(),
+            inventory_limits: policy.remote_output_inventory(),
         },
     )
     .map_err(protocol)?;
@@ -271,7 +271,7 @@ pub(super) async fn frequency(
             program_revision: request.recipe.program_revision.clone(),
             artifact_access: decoded.artifact_access.clone(),
             chunk_bytes: DEFAULT_ANALYSIS_CHUNK_BYTES,
-            inventory_limits: ObjectInventoryLimits::default(),
+            inventory_limits: policy.remote_output_inventory(),
             observation_limits:
                 runmat_analysis_fea::results::observation::ObservationLimits::default(),
         },

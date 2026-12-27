@@ -191,6 +191,21 @@ impl RemotePoolDriver {
                                 }
                                 Err(error) => Err(error),
                             };
+                            // The size is checked against the task's own grant and the disk
+                            // before anything is downloaded.
+                            let execution = execution.map(|report| match report {
+                                AttemptReport::Succeeded { result } => match this
+                                    .execution_objects
+                                    .refuse_download(&result, &request.task.resources)
+                                {
+                                    Some(message) => AttemptReport::Failed {
+                                        kind: AttemptFailureKind::Rejected,
+                                        message,
+                                    },
+                                    None => AttemptReport::Succeeded { result },
+                                },
+                                report => report,
+                            });
                             match execution {
                                 Ok(AttemptReport::Succeeded { result }) => {
                                     match this

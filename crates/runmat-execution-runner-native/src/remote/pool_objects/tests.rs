@@ -176,3 +176,15 @@ fn remote_meshing_catalog_bounds_actual_files_and_preserves_content_identity() {
         None
     );
 }
+
+#[test]
+fn results_larger_than_the_free_disk_are_refused_before_download() {
+    assert_eq!(refuse_without_space(4_000_000_000, 4_000_000_000), None);
+    assert_eq!(
+        refuse_without_space(5_200_000_000, 4_000_000_000).unwrap(),
+        "The results of this step are 5.2 GB; the main program of the run has 4.0 GB of disk \
+         space left for them."
+    );
+    #[cfg(unix)]
+    assert!(free_disk_bytes(std::path::Path::new("/")).is_some());
+}

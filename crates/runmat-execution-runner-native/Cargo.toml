@@ -81,6 +81,7 @@ windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+rustix = { version = "1.1.4", features = ["fs"] }
 
 [dev-dependencies]
 runmat-logging = { workspace = true }

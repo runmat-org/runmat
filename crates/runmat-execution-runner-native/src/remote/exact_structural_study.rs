@@ -315,6 +315,14 @@ struct Composition<'a, 'recovery> {
     recovery: StructuralTransientRecoveryAdmission<'recovery>,
 }
 
+impl crate::StructuralSequenceExecutionPolicy {
+    /// The result objects of one study: the bytes that the memory of its workers allows, in
+    /// objects that the object transfer accepts.
+    fn remote_output_inventory(&self) -> ObjectInventoryLimits {
+        super::pool_resources::output_inventory(self.resources.memory_bytes)
+    }
+}
+
 /// The task envelope of one analysis worker inside the remote allocation. As in local
 /// placement, the execution policy's `memory_per_worker` bounds each worker's resident memory:
 /// the request is min(allocation, memory_per_worker), and the solve path is planned within it.
@@ -327,7 +335,8 @@ pub(crate) fn admit_analysis_task_resources(
     let mut task_resources =
         super::pool_resources::task_resources(resources).map_err(|error| error.to_string())?;
     if let Some(maximum) = memory_per_worker_bytes {
-        task_resources.memory_bytes = task_resources.memory_bytes.min(maximum);
+        let memory_bytes = task_resources.memory_bytes.min(maximum);
+        super::pool_resources::admit_task_memory(&mut task_resources, memory_bytes);
     }
     if task_resources.accelerators != expected_accelerators {
         return Err(
@@ -488,14 +497,46 @@ mod allocation_tests {
         let allocation = resources(0);
         let unbounded = admit_analysis_task_resources(&allocation, &[], serial, None).unwrap();
         assert_eq!(unbounded.memory_bytes, allocation.memory_bytes);
+        assert_eq!(unbounded.max_artifact_bytes, allocation.memory_bytes);
         let capped =
             admit_analysis_task_resources(&allocation, &[], serial, Some(1 << 19)).unwrap();
         assert_eq!(capped.memory_bytes, 1 << 19);
+        assert_eq!(capped.max_artifact_bytes, 1 << 19);
+        assert_eq!(capped.max_egress_bytes, 1 << 19);
         // Scratch and CPU stay the allocation's; only resident memory is the policy's.
         assert_eq!(capped.scratch_bytes, unbounded.scratch_bytes);
         assert_eq!(capped.cpu_millicores, unbounded.cpu_millicores);
         // A policy above the allocation never raises the request past what was granted.
         let above = admit_analysis_task_resources(&allocation, &[], serial, Some(1 << 30)).unwrap();
         assert_eq!(above.memory_bytes, allocation.memory_bytes);
+    }
+
+    #[test]
+    fn a_study_plans_the_results_that_the_memory_of_its_workers_allows() {
+        const GIB: u64 = 1 << 30;
+        let serial = runmat_analysis_fea::planning::resource::LocalExecutionPlan::serial();
+        let planned = |memory_bytes, memory_per_worker| {
+            let allocation = AllocationResources {
+                memory_bytes,
+                ..resources(0)
+            };
+            crate::StructuralSequenceExecutionPolicy {
+                resources: admit_analysis_task_resources(
+                    &allocation,
+                    &[],
+                    serial,
+                    memory_per_worker,
+                )
+                .unwrap(),
+                retry: RetryPolicy::Never,
+                deadline_unix_millis: None,
+                priority: 0,
+            }
+            .remote_output_inventory()
+        };
+        assert_eq!(planned(6 * GIB, None).max_total_bytes, 6 * GIB);
+        assert_eq!(planned(6 * GIB, Some(5 * GIB)).max_total_bytes, 5 * GIB);
+        assert_eq!(planned(GIB, None).max_total_bytes, GIB);
+        assert_eq!(planned(6 * GIB, None).max_object_bytes, 64 << 20);
     }
 }

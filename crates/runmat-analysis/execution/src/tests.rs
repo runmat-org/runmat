@@ -1907,7 +1907,10 @@ fn prepared_structural_study_closes_and_revalidates_its_real_result() {
     let refused = usage_after(1, assigned + 1)
         .map(|_| ())
         .expect_err("publication accounting must reject consumption beyond the original grant");
-    assert!(refused.to_string().contains("original grant"), "{refused}");
+    assert!(
+        refused.to_string().contains("The results of this step are"),
+        "{refused}"
+    );
     let decoded = import_structural_linear_result(
         &store,
         response.clone(),

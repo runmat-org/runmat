@@ -47,6 +47,7 @@ mod source_lifetime;
 
 mod environment;
 mod input_inventory;
+mod large_results;
 mod other_build;
 mod program;
 mod release_placement;

@@ -241,6 +241,25 @@ impl RemoteObjectCatalog {
         Ok(())
     }
 
+    /// Why this program doesn't download the results of a task: they are larger than the task's
+    /// grant allows, or than the disk space left for them. Objects arrive one at a time, so the
+    /// memory needed is that of one object.
+    pub(super) fn refuse_download(
+        &self,
+        result: &runmat_execution_runner::AttemptSuccess,
+        granted: &runmat_execution::resource::ResourceRequest,
+    ) -> Option<String> {
+        result.result_size_refusal(granted).or_else(|| {
+            let bytes = result
+                .result_objects()
+                .iter()
+                .fold(0_u64, |total, reference| {
+                    total.saturating_add(reference.encoded_length)
+                });
+            refuse_without_space(bytes, free_disk_bytes(self._directory.path())?)
+        })
+    }
+
     pub(super) async fn receive_results(
         &self,
         channel: &dyn RemoteWorkerChannel,
@@ -322,6 +341,30 @@ impl RemoteObjectCatalog {
         for reference in references {
             discard_unowned(&mut state, reference);
         }
+    }
+}
+
+fn refuse_without_space(bytes: u64, free: u64) -> Option<String> {
+    (bytes > free).then(|| {
+        let (results, free) = runmat_execution::resource::distinct_sizes(bytes, free);
+        format!(
+            "The results of this step are {results}; the main program of the run has {free} of \
+             disk space left for them."
+        )
+    })
+}
+
+/// Free space for this user where `path` is stored; none where the system doesn't tell.
+fn free_disk_bytes(path: &std::path::Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let status = rustix::fs::statvfs(path).ok()?;
+        Some(status.f_bavail.saturating_mul(status.f_frsize))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
     }
 }
 

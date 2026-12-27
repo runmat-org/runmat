@@ -16,6 +16,12 @@ impl<'a> ReservedAnalysisKernelInvocation<'a> {
         let plan = plan.ok_or(AnalysisBridgeError::Identity(
             "reserved analysis requires a current governing resource plan",
         ))?;
+        if let Some(refusal) = resources.refuse_results(
+            plan.request.max_artifact_bytes,
+            plan.request.max_egress_bytes,
+        ) {
+            return Err(AnalysisBridgeError::Invalid(refusal));
+        }
         plan.request
             .require_within(resources)
             .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;

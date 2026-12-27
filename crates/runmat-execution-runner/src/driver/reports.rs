@@ -192,8 +192,12 @@ impl Driver {
                             delegated_console_root,
                         },
                         Some(
-                            "worker success contradicts admitted accounting or execution evidence"
-                                .into(),
+                            result
+                                .result_size_refusal(&attempt.request.task.resources)
+                                .unwrap_or_else(|| {
+                                    "worker success contradicts admitted accounting or execution evidence"
+                                        .into()
+                                }),
                         ),
                     )?;
                     return Ok(());
