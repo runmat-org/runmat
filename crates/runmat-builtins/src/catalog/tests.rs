@@ -1184,6 +1184,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "std",
         "var",
         "gauspuls",
+        "fea.model",
+        "fea.material",
         "bert",
         "findPlaceholderLayers",
         "export",
@@ -1201,6 +1203,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "fea.model" => inputs >= 4 && inputs.is_multiple_of(2) && outputs <= 1,
+                    "fea.material" => inputs >= 3 && !inputs.is_multiple_of(2) && outputs <= 1,
                     "bert" => inputs.is_multiple_of(2) && outputs <= 2,
                     "findPlaceholderLayers" => inputs == 1 && outputs <= 2,
                     "export" => inputs >= 1 && outputs == 0,

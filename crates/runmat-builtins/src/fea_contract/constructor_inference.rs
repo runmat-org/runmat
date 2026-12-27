@@ -33,7 +33,16 @@ pub fn infer_constructor(
     let arguments = &request.arguments;
     let positional = entry.descriptor.signatures[0].inputs.len() - 1;
     let options = entry.descriptor.option_names(positional, arguments.len());
-    if options.is_none() {
+    // Preserve the domain-specific diagnostic for missing model steps or material capabilities.
+    if arguments.len() == positional && options.is_none() {
+        infer_options(
+            request,
+            kind,
+            positional,
+            std::iter::empty(),
+            &mut diagnostics,
+        );
+    } else if options.is_none() {
         diagnostics.push(argument_error(
             "RM-CATALOG-FEA-ARITY",
             format!(

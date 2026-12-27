@@ -76,7 +76,7 @@ pub const MODEL_INPUTS: [BuiltinParamDescriptor; 3] = [
         default: None,
         description: "Existing geometry.Asset object.",
     },
-    BuiltinParamDescriptor {description:"Explicit frame, materials, assignments, constraints, boundaries, signals, excitations, steps or sequence, domains, and interfaces.", ..OPTION_PAIRS},
+    BuiltinParamDescriptor {description:"Explicit frame, materials, assignments, constraints, boundaries, signals, excitations, steps or sequence, domains, and interfaces.", ty:BuiltinParamType::NonEmptyNameValuePairs,..OPTION_PAIRS},
 ];
 pub const MATERIAL_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
@@ -88,6 +88,7 @@ pub const MATERIAL_INPUTS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         description: "Mechanical, thermal, acoustic, electrical, and plastic material fields.",
+        ty: BuiltinParamType::NonEmptyNameValuePairs,
         ..OPTION_PAIRS
     },
 ];

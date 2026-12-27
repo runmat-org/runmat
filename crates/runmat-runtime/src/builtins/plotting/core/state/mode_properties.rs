@@ -10,6 +10,7 @@ pub(crate) use attachment::PreparedPropertyAttachment;
 
 /// Existing numeric aliases and exact mode-object receivers have distinct
 /// admission. A receiver is checked inside the owning registry transaction.
+#[derive(Clone)]
 pub enum FigureTarget {
     Alias(FigureHandle),
     Receiver(GraphicsReceiverRef),

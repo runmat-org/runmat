@@ -52,6 +52,8 @@ pub enum BuiltinParamType {
     PropertyValue,
     /// A variadic tail of complete (name, value) pairs.
     NameValuePairs,
+    /// One or more complete (name, value) pairs.
+    NonEmptyNameValuePairs,
     /// Complete key/value pairs with no text restriction on keys.
     KeyValuePairs,
     Callable,
@@ -133,7 +135,8 @@ impl BuiltinParamDescriptor {
 
     /// Indices of option names within an already selected argument tail.
     pub fn pair_offsets(&self, count: usize) -> Option<std::iter::StepBy<std::ops::Range<usize>>> {
-        (self.ty == BuiltinParamType::NameValuePairs
+        ((self.ty == BuiltinParamType::NameValuePairs
+            || (self.ty == BuiltinParamType::NonEmptyNameValuePairs && count >= 2))
             && self.arity == BuiltinParamArity::Variadic
             && count.is_multiple_of(2))
         .then(|| (0..count).step_by(2))
@@ -156,12 +159,18 @@ impl BuiltinSignatureDescriptor {
         if count < required {
             return false;
         }
-        if self.inputs.last().is_some_and(|p| {
-            matches!(
-                p.ty,
-                BuiltinParamType::NameValuePairs | BuiltinParamType::KeyValuePairs
+        let tail = self.inputs.last().map(|p| p.ty);
+        if tail == Some(BuiltinParamType::NonEmptyNameValuePairs) && count - required < 2 {
+            return false;
+        }
+        if matches!(
+            tail,
+            Some(
+                BuiltinParamType::NameValuePairs
+                    | BuiltinParamType::NonEmptyNameValuePairs
+                    | BuiltinParamType::KeyValuePairs
             )
-        }) {
+        ) {
             // Optional positionals can absorb a single odd element. Value
             // dispatch resolves which prefix was actually used.
             return (count - required).is_multiple_of(2) || self.inputs.len() > required + 1;

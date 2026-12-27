@@ -7,7 +7,7 @@ pub const DATACURSORMODE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: &DATACURSORMODE_ERRORS,
 };
 
-pub const DATACURSORMODE_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+pub const DATACURSORMODE_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "dcm = datacursormode()",
         inputs: &DATACURSORMODE_INPUTS_NONE,
@@ -23,7 +23,25 @@ pub const DATACURSORMODE_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
         inputs: &DATACURSORMODE_INPUTS_OPTION,
         outputs: &[],
     },
+    BuiltinSignatureDescriptor {
+        label: "dcm = datacursormode(fig)",
+        inputs: &[FIGURE],
+        outputs: &DATACURSORMODE_OUTPUT_OBJECT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "datacursormode(fig, option)",
+        inputs: &[FIGURE, DATACURSORMODE_INPUTS_OPTION[0]],
+        outputs: &[],
+    },
 ];
+
+const FIGURE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "fig",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Live figure object.",
+};
 
 pub const DATACURSORMODE_INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
 

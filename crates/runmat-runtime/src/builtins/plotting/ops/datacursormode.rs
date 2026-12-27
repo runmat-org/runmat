@@ -104,7 +104,7 @@ pub fn datacursormode_builtin(
             )
         }
         (2, Some(figure), Some(option)) => {
-            let figure = existing_figure_handle(figure)?;
+            let target = existing_figure_handle(figure)?;
             let option = super::style::value_as_string(option)
                 .map_err(|source| {
                     crate::builtins::plotting::plotting_error_with_source(
@@ -115,7 +115,8 @@ pub fn datacursormode_builtin(
                 })?
                 .ok_or_else(|| invalid("expected option string"))?;
             ensure_command_status_allowed()?;
-            apply_option(figure, &option)?;
+            apply_option(target, &option)?;
+            super::zoom::stage_selected_target(runtime.as_ref(), figure, BUILTIN_NAME)?;
             command_status()
         }
         _ => Err(invalid(
@@ -173,22 +174,32 @@ fn exact_f64_handle(value: f64) -> BuiltinResult<u64> {
     Ok(value as u64)
 }
 
-fn existing_figure_handle(value: &Value) -> BuiltinResult<FigureHandle> {
+fn existing_figure_handle(value: &Value) -> BuiltinResult<super::state::FigureTarget> {
+    if let Some(selection) = super::properties::select_graphics_property(value, BUILTIN_NAME)? {
+        if matches!(
+            selection.receiver().kind(),
+            runmat_value::GraphicsReceiverKind::Figure { .. }
+        ) {
+            return Ok(selection.receiver().clone().into());
+        }
+        return Err(invalid("expected a figure"));
+    }
     let handle = FigureHandle::from(rounded_handle_id(value)?);
     if figure_handle_exists(handle) {
-        Ok(handle)
+        Ok(handle.into())
     } else {
         Err(invalid("figure handle does not exist"))
     }
 }
 
-fn apply_option(figure: FigureHandle, option: &str) -> BuiltinResult<()> {
+fn apply_option(figure: impl Into<super::state::FigureTarget>, option: &str) -> BuiltinResult<()> {
+    let figure = figure.into();
     match option.trim().to_ascii_lowercase().as_str() {
         "on" => set_data_cursor_enabled_for_figure(figure, true),
         "off" => set_data_cursor_enabled_for_figure(figure, false),
         "toggle" => {
-            let snapshot =
-                data_cursor_state_snapshot(figure).map_err(|err| invalid(err.to_string()))?;
+            let snapshot = data_cursor_state_snapshot(figure.clone())
+                .map_err(|err| invalid(err.to_string()))?;
             set_data_cursor_enabled_for_figure(figure, !snapshot.mode.enabled)
         }
         other => return Err(invalid(format!("unsupported option '{other}'"))),
@@ -330,7 +341,7 @@ fn snapshot_from_object(handle: &HandleRef) -> BuiltinResult<DataCursorStateSnap
     data_cursor_state_snapshot(figure).map_err(|err| invalid(err.to_string()))
 }
 
-fn cursor_struct(snapshot: DataCursorStateSnapshot) -> Value {
+fn cursor_struct(snapshot: DataCursorStateSnapshot, figure: Value) -> Value {
     let mut st = runmat_value::UnboundedStructValueBuilder::new();
     st.insert(
         "Enable",
@@ -350,7 +361,7 @@ fn cursor_struct(snapshot: DataCursorStateSnapshot) -> Value {
     st.insert("DisplayStyle", Value::string(snapshot.mode.display_style));
     st.insert("UpdateFcn", empty_update_fcn());
     st.insert("Interpreter", Value::String("tex".into()));
-    st.insert("Figure", Value::Num(snapshot.figure.as_u32() as f64));
+    st.insert("Figure", figure);
     Value::Struct(st.finish())
 }
 
@@ -363,9 +374,16 @@ pub fn get_data_cursor_object_property(
         return Ok(None);
     };
     let snapshot = snapshot_from_object(handle)?;
+    let figure = || {
+        super::state::retain_figure_object(
+            mode_receiver(handle)?,
+            crate::context::legacy::active().as_ref(),
+            BUILTIN_NAME,
+        )
+    };
     let value = match property {
         None => {
-            let Value::Struct(st) = cursor_struct(snapshot) else {
+            let Value::Struct(st) = cursor_struct(snapshot, figure()?) else {
                 unreachable!("cursor snapshot is a structure")
             };
             let mut st = runmat_value::UnboundedStructValueBuilder::from_structure(st);
@@ -394,7 +412,7 @@ pub fn get_data_cursor_object_property(
             Some(DataCursorProperty::Interpreter) => {
                 object_property_or_default(handle, "Interpreter", Value::String("tex".into()))?
             }
-            Some(DataCursorProperty::Figure) => Value::Num(snapshot.figure.as_u32() as f64),
+            Some(DataCursorProperty::Figure) => figure()?,
             _ => {
                 return Err(invalid(format!(
                     "unsupported datacursormode property '{name}'"
@@ -793,14 +811,14 @@ mod tests {
                 "dcm = datacursormode()",
                 "datacursormode()",
                 "datacursormode(option)",
+                "dcm = datacursormode(fig)",
+                "datacursormode(fig, option)",
             ]
         );
         assert!(DATACURSORMODE_DESCRIPTOR
             .signatures
             .iter()
-            .all(
-                |signature| !signature.label.contains("status") && !signature.label.contains("fig")
-            ));
+            .all(|signature| !signature.label.contains("status")));
     }
 
     #[test]
@@ -879,7 +897,7 @@ mod tests {
         );
         assert_eq!(
             get_data_cursor_object_property(&dcm, Some("Figure"), "get").unwrap(),
-            Some(Value::Num(figure))
+            Some(super::super::gcf::gcf_builtin().unwrap())
         );
         assert!(set_data_cursor_object_properties(
             &dcm,
