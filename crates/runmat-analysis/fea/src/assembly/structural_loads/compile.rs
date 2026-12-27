@@ -190,19 +190,25 @@ where
                 crate::excitation::RealizedExcitationTarget::WholeModel
             ) {
                 let singleton = RealizedExcitations::new(vec![load.clone()]);
-                let projection =
-                    derive_solid_projection(mesh, awaited_elements, &mut before).await?;
-                admit_body_quadrature(&projection, load, awaited_elements, &mut before).await?;
-                let solid = apply_solver_mesh_structural_loads_on_projection(
-                    &singleton,
-                    mesh,
-                    &projection,
-                    constraint_plan,
-                    layout,
-                    &mut scratch,
-                    true,
-                )
-                .map_err(|error| MixedLoadCapacityError::Plan(solid_load_error(load, error)))?;
+                // A model of beams and shells alone has no solid to put a part of the force on.
+                let solid = if mesh.topology.volume_elements.is_empty() {
+                    Vec::new()
+                } else {
+                    let projection =
+                        derive_solid_projection(mesh, awaited_elements, &mut before).await?;
+                    admit_body_quadrature(&projection, load, awaited_elements, &mut before).await?;
+                    apply_solver_mesh_structural_loads_on_projection(
+                        &singleton,
+                        mesh,
+                        &projection,
+                        constraint_plan,
+                        layout,
+                        &mut scratch,
+                        true,
+                    )
+                    .map_err(|error| MixedLoadCapacityError::Plan(solid_load_error(load, error)))?
+                    .evidence
+                };
                 let explicit = apply_projected_explicit_structural_loads(
                     structural,
                     properties,
@@ -214,11 +220,7 @@ where
                 .map_err(|error| {
                     MixedLoadCapacityError::Plan(unresolved(load, error.to_string()))
                 })?;
-                let evidence = solid
-                    .evidence
-                    .into_iter()
-                    .chain(explicit.evidence)
-                    .collect();
+                let evidence = solid.into_iter().chain(explicit.evidence).collect();
                 return Ok::<_, MixedLoadCapacityError<A>>(ProjectedLoad {
                     evidence: require_evidence(load, evidence)
                         .map_err(MixedLoadCapacityError::Plan)?,
