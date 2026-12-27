@@ -120,7 +120,11 @@ fn serve(machine: Option<serde_json::Value>) -> (String, Arc<Mutex<&'static str>
 }
 
 fn send_a_run(server: &str, root: &std::path::Path) -> std::process::Child {
-    std::fs::write(root.join("runmat.toml"), "[package]\nname = \"wait\"\n").unwrap();
+    std::fs::write(
+        root.join("runmat.toml"),
+        "[package]\nname = \"wait\"\n\n[sources]\nroots = [\".\"]\n",
+    )
+    .unwrap();
     std::fs::write(root.join("hello.m"), "disp(1)\n").unwrap();
     Command::new(env!("CARGO_BIN_EXE_runmat"))
         .args(["run", "hello.m", "--cluster", "shop"])

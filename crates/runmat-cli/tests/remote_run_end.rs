@@ -178,7 +178,7 @@ fn the_command_prints_why_the_run_failed() {
 #[test]
 fn the_error_of_the_program_comes_before_the_reason_of_the_server() {
     let sentence = "The sentence of the server.";
-    for code in ["program-ended", "cluster-time-over", "other"] {
+    for code in ["program-ended", "other"] {
         let (code, text) = attach(serde_json::json!({
             "reasonCode": code, "reasonMessage": sentence, "diagnosticArtifactId": "diagnostic",
         }));
@@ -186,4 +186,15 @@ fn the_error_of_the_program_comes_before_the_reason_of_the_server() {
         assert!(text.contains(OWN_ERROR), "{text}");
         assert!(!text.contains(sentence), "{text}");
     }
+}
+
+#[test]
+fn the_end_of_the_cluster_time_comes_before_the_error_of_the_program() {
+    let (code, text) = attach(serde_json::json!({
+        "reasonCode": "cluster-time-over", "diagnosticArtifactId": "diagnostic",
+    }));
+    assert_eq!(code, Some(1), "{text}");
+    let sentence = "The run reached the end of its cluster time of 60 min.";
+    assert!(text.contains(sentence), "{text}");
+    assert!(!text.contains(OWN_ERROR), "{text}");
 }
