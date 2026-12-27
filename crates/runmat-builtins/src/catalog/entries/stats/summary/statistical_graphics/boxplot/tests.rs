@@ -456,3 +456,44 @@ fn unknown_scalar_text_option_name_does_not_become_a_group() {
     );
     assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
 }
+
+#[test]
+fn chart_group_shapes_and_literal_options_defer_unknown_positions() {
+    let x = real(vec![Some(1), Some(3)]);
+    let y = real(vec![Some(2), Some(1)]);
+    let unknown = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    let infer = |arguments, literals| {
+        infer_chart(
+            &CallRequest {
+                arguments,
+                literals: LiteralContext::new(literals),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+            },
+            &BOXCHART_CATALOG_ENTRY,
+        )
+    };
+    assert!(!infer(vec![x.clone(), y.clone()], vec![])
+        .diagnostics
+        .is_empty());
+    assert!(infer(vec![unknown.clone(), y], vec![])
+        .diagnostics
+        .is_empty());
+    assert!(infer(vec![x.clone(), x.clone()], vec![])
+        .diagnostics
+        .is_empty());
+    for (width, valid) in [
+        (LiteralValue::Number(0.), false),
+        (LiteralValue::Number(1.), true),
+        (LiteralValue::Unknown, true),
+    ] {
+        let r = infer(
+            vec![x.clone(), unknown.clone(), unknown.clone()],
+            vec![
+                LiteralValue::Unknown,
+                LiteralValue::Character("BoxWidth".into()),
+                width,
+            ],
+        );
+        assert_eq!(r.diagnostics.is_empty(), valid);
+    }
+}

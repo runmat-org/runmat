@@ -74,7 +74,8 @@ const SAMPLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const GROUP: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "xgroupdata",
-    description: "Group coordinates for a sample vector.",
+    ty: BuiltinParamType::NumericOrCategoricalArray,
+    description: "Numeric or categorical group coordinates for a sample vector.",
     ..SAMPLE
 };
 const AXES: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -91,7 +92,7 @@ const TABLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const XVAR: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "xvar",
-    description: "Variables containing numeric group coordinates.",
+    description: "Variables containing numeric or categorical group coordinates.",
     ..TABLE
 };
 const YVAR: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -103,7 +104,7 @@ const PROPS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
     ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
-    description: "BoxWidth, Orientation and BoxFaceColor.",
+    description: "GroupByColor, BoxWidth, Orientation and BoxFaceColor.",
     ..SAMPLE
 };
 const OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
@@ -159,6 +160,34 @@ pub const BOXCHART_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[],
 };
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BoxChartOption {
+    GroupByColor,
+    Width,
+    FaceColor,
+    Orientation,
+}
+
+impl BoxChartOption {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "groupbycolor" => Some(Self::GroupByColor),
+            "boxwidth" => Some(Self::Width),
+            "boxfacecolor" => Some(Self::FaceColor),
+            "orientation" => Some(Self::Orientation),
+            _ => None,
+        }
+    }
+}
+
+/// After removing any axes and table, exactly one data prefix can leave
+/// complete option pairs. Both the checker and execution use that prefix.
+pub fn boxchart_prefix(count: usize) -> Option<usize> {
+    [1, 2]
+        .into_iter()
+        .find(|&n| BOXCHART_DESCRIPTOR.option_names(n, count).is_some())
+}
+
 fn infer_chart(
     request: &runmat_types::CallRequest,
     entry: &BuiltinCatalogEntry,
@@ -175,6 +204,81 @@ fn infer_chart(
             "provide numeric samples or a table and variable selectors",
             0,
         ));
+    }
+    if let (Some(first), Some(prefix)) = (
+        request.arguments.first(),
+        boxchart_prefix(request.arguments.len()),
+    ) {
+        // A numeric scalar may resolve to a live axes handle. Tables and
+        // unknown receivers need runtime dispatch before selecting a form.
+        let categorical = matches!(&first.kind, ValueKindFact::Object(obj)
+            if obj.runtime_class.as_ref().is_some_and(|class| class.is(standard::CATEGORICAL)));
+        let numeric = matches!(first.kind, ValueKindFact::Numeric(_));
+        if categorical
+            || (numeric && (first.shape.is_definitely_nonscalar() || request.arguments.len() == 1))
+        {
+            let sample = &request.arguments[prefix - 1];
+            let is_matrix = |shape: &ShapeFact| matches!(shape, ShapeFact::Shaped {dims} if dims.iter().filter(|d| matches!(d,DimensionFact::Known(n) if *n>1)).count()>1);
+            if (categorical && prefix == 1)
+                || matches!(
+                    sample.kind,
+                    ValueKindFact::Logical
+                        | ValueKindFact::Character
+                        | ValueKindFact::String
+                        | ValueKindFact::Cell(_)
+                )
+                || sample.shape.element_count() == Some(0)
+            {
+                errors.push(argument_error(
+                    "RM-CATALOG-BOXCHART-DATA",
+                    "expected nonempty numeric samples",
+                    prefix - 1,
+                ));
+            }
+            if prefix == 2
+                && (is_matrix(&sample.shape)
+                    || (numeric
+                        && (is_matrix(&first.shape)
+                            || matches!((first.shape.element_count(),sample.shape.element_count()),(Some(x),Some(y)) if x!=y))))
+            {
+                errors.push(argument_error(
+                    "RM-CATALOG-BOXCHART-GROUPS",
+                    "expected matching group and sample vectors",
+                    0,
+                ));
+            }
+            let mut colored = false;
+            for index in (prefix..request.arguments.len()).step_by(2) {
+                let Some(name) = request.literals.literal_string_at(index) else {
+                    continue;
+                };
+                let invalid = match BoxChartOption::parse(&name) {
+                    None => true,
+                    Some(BoxChartOption::Width) => request
+                        .literals
+                        .numeric_at(index + 1)
+                        .is_some_and(|w| !w.is_finite() || w <= 0.0),
+                    Some(BoxChartOption::Orientation) => request
+                        .literals
+                        .literal_string_at(index + 1)
+                        .is_some_and(|v| {
+                            !v.eq_ignore_ascii_case("horizontal")
+                                && !v.eq_ignore_ascii_case("vertical")
+                        }),
+                    Some(BoxChartOption::GroupByColor) => {
+                        std::mem::replace(&mut colored, true) || is_matrix(&sample.shape)
+                    }
+                    Some(BoxChartOption::FaceColor) => false,
+                };
+                if invalid {
+                    errors.push(argument_error(
+                        "RM-CATALOG-BOXCHART-OPTION",
+                        "invalid box chart option or value",
+                        index,
+                    ));
+                }
+            }
+        }
     }
     finish_fixed(
         entry,
@@ -218,11 +322,11 @@ pub const BOXCHART_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
  authority:BuiltinDocumentationAuthority::Catalog,
  title:Some("boxchart"),
  keywords:&["quartile","median","whisker"],
- summary:"Display a distribution for each sample column or numeric group.",
+ summary:"Display a distribution for each sample column or group.",
  description:concat!(
-    "Supply a vector, a matrix of sample columns or numeric group coordinates and a sample vector. ",
+    "Supply a sample vector or matrix. To group a vector, pass numeric or categorical coordinates before the samples. ",
     "Set Orientation and BoxWidth at creation. Change BoxFaceColor on the returned chart. ",
-    "For a table, select numeric columns by name or index. Pair each sample column with a group column or share one column across series. Use GroupByColor with a vector of labels to draw one series per color group.",
+    "For a table, select columns by name or index. Pair each sample column with a group column or share one column across series. Use GroupByColor with a vector of labels to draw one series per color group.",
  ),
  examples:&[BuiltinExample::checked(
     "Compare sample columns",

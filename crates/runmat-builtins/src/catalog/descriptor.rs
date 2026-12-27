@@ -46,6 +46,7 @@ pub enum BuiltinParamType {
     IntegerScalar,
     StringScalar,
     NumericArray,
+    NumericOrCategoricalArray,
     LogicalArray,
     SizeArg,
     LikePrototype,

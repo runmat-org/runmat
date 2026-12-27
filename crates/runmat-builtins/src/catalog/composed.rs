@@ -278,6 +278,7 @@ fn parameter(parameter: &BuiltinParamDescriptor) -> OperationParameter {
         name: parameter.name.to_string(),
         value: match parameter.ty {
             BuiltinParamType::Any
+            | BuiltinParamType::NumericOrCategoricalArray
             | BuiltinParamType::KeyValuePairs
             | BuiltinParamType::BoundedNameValuePairs(_)
             | BuiltinParamType::NonEmptyNameValuePairs

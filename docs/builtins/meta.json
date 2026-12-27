@@ -20807,7 +20807,7 @@
               "ty": "NameValuePairs",
               "arity": "Variadic",
               "default": null,
-              "description": "BoxWidth, Orientation and BoxFaceColor."
+              "description": "GroupByColor, BoxWidth, Orientation and BoxFaceColor."
             }
           ],
           "outputs": [
@@ -20825,10 +20825,10 @@
           "inputs": [
             {
               "name": "xgroupdata",
-              "ty": "NumericArray",
+              "ty": "NumericOrCategoricalArray",
               "arity": "Required",
               "default": null,
-              "description": "Group coordinates for a sample vector."
+              "description": "Numeric or categorical group coordinates for a sample vector."
             },
             {
               "name": "ydata",
@@ -20842,7 +20842,7 @@
               "ty": "NameValuePairs",
               "arity": "Variadic",
               "default": null,
-              "description": "BoxWidth, Orientation and BoxFaceColor."
+              "description": "GroupByColor, BoxWidth, Orientation and BoxFaceColor."
             }
           ],
           "outputs": [
@@ -20877,7 +20877,7 @@
               "ty": "NameValuePairs",
               "arity": "Variadic",
               "default": null,
-              "description": "BoxWidth, Orientation and BoxFaceColor."
+              "description": "GroupByColor, BoxWidth, Orientation and BoxFaceColor."
             }
           ],
           "outputs": [
@@ -20902,10 +20902,10 @@
             },
             {
               "name": "xgroupdata",
-              "ty": "NumericArray",
+              "ty": "NumericOrCategoricalArray",
               "arity": "Required",
               "default": null,
-              "description": "Group coordinates for a sample vector."
+              "description": "Numeric or categorical group coordinates for a sample vector."
             },
             {
               "name": "ydata",
@@ -20919,7 +20919,7 @@
               "ty": "NameValuePairs",
               "arity": "Variadic",
               "default": null,
-              "description": "BoxWidth, Orientation and BoxFaceColor."
+              "description": "GroupByColor, BoxWidth, Orientation and BoxFaceColor."
             }
           ],
           "outputs": [
@@ -20954,7 +20954,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Variables containing numeric group coordinates."
+              "description": "Variables containing numeric or categorical group coordinates."
             },
             {
               "name": "yvar",
@@ -20968,7 +20968,7 @@
               "ty": "NameValuePairs",
               "arity": "Variadic",
               "default": null,
-              "description": "BoxWidth, Orientation and BoxFaceColor."
+              "description": "GroupByColor, BoxWidth, Orientation and BoxFaceColor."
             }
           ],
           "outputs": [
@@ -21010,7 +21010,7 @@
               "ty": "NameValuePairs",
               "arity": "Variadic",
               "default": null,
-              "description": "BoxWidth, Orientation and BoxFaceColor."
+              "description": "GroupByColor, BoxWidth, Orientation and BoxFaceColor."
             }
           ],
           "outputs": [
@@ -21038,7 +21038,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Variables containing numeric group coordinates."
+              "description": "Variables containing numeric or categorical group coordinates."
             },
             {
               "name": "yvar",
@@ -21052,7 +21052,7 @@
               "ty": "NameValuePairs",
               "arity": "Variadic",
               "default": null,
-              "description": "BoxWidth, Orientation and BoxFaceColor."
+              "description": "GroupByColor, BoxWidth, Orientation and BoxFaceColor."
             }
           ],
           "outputs": [
@@ -21087,7 +21087,7 @@
               "ty": "NameValuePairs",
               "arity": "Variadic",
               "default": null,
-              "description": "BoxWidth, Orientation and BoxFaceColor."
+              "description": "GroupByColor, BoxWidth, Orientation and BoxFaceColor."
             }
           ],
           "outputs": [

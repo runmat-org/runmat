@@ -4,6 +4,7 @@ use crate::builtins::plotting::{
     state::{chart_objects, BoxChartData, BoxChartGroups},
     style::{parse_color_value, LineStyleParseOptions},
 };
+use runmat_builtins::{boxchart_prefix, BoxChartOption};
 
 use crate::builtins::table;
 
@@ -23,10 +24,8 @@ pub(super) async fn create(
     let (target, mut args) = split_leading_axes_arguments(args, CHART)?;
     let tabular = args.first().is_some_and(table::is_table_value);
     let table = if tabular { args.pop_front() } else { None };
-    let prefix = if args.len().is_multiple_of(2) { 2 } else { 1 };
-    if args.len() < prefix {
-        return Err(error("supply sample data or table variable selectors"));
-    }
+    let prefix = boxchart_prefix(args.len())
+        .ok_or_else(|| error("supply sample data or table variable selectors"))?;
     let group = if prefix == 2 { args.pop_front() } else { None };
     let y = args.pop_front().expect("checked sample argument");
     let series = match table {
@@ -80,30 +79,27 @@ pub(super) async fn create(
     let mut explicit_face = false;
     while let Some(name) = args.pop_front() {
         let value = args.pop_front().expect("paired options");
-        match options::text_scalar(&name, "property")?
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "groupbycolor" => {
+        match BoxChartOption::parse(&options::text_scalar(&name, "property")?) {
+            Some(BoxChartOption::GroupByColor) => {
                 if color_group.replace(value).is_some() {
                     return Err(error("specify GroupByColor only once"));
                 }
             }
-            "boxwidth" => {
+            Some(BoxChartOption::Width) => {
                 let width = options::scalar(&value, "BoxWidth")?;
                 if !width.is_finite() || width <= 0. {
                     return Err(error("BoxWidth must be positive and finite"));
                 }
                 options.widths = vec![width];
             }
-            "boxfacecolor" => {
+            Some(BoxChartOption::FaceColor) => {
                 explicit_face = true;
                 options.box_colors = vec![parse_color_value(
                     &LineStyleParseOptions::generic(CHART),
                     &value,
                 )?]
             }
-            "orientation" => {
+            Some(BoxChartOption::Orientation) => {
                 options.orientation = match options::text_scalar(&value, "Orientation")?
                     .to_ascii_lowercase()
                     .as_str()
