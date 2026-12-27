@@ -59,6 +59,7 @@ mod analysis_thermal;
 mod analysis_thermal_prestress;
 mod analysis_transient;
 mod checkpoint_evidence;
+mod child_environment;
 mod config;
 pub use checkpoint_evidence::NativeCheckpointEvidence;
 mod driver;

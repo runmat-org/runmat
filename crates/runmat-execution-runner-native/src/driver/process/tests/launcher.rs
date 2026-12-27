@@ -17,6 +17,9 @@ use crate::driver::{LocalDriver, TaskCompletion};
 
 #[path = "selection.rs"]
 mod selection;
+#[cfg(unix)]
+#[path = "environment.rs"]
+mod environment;
 
 #[test]
 fn prelaunch_allocation_failure_preserves_control_and_capacity_diagnostics() {

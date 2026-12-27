@@ -59,7 +59,6 @@ use runmat_execution_runner::{
     AttemptExecutionObservation, AttemptExecutionTermination, AttemptFailureKind, AttemptReport,
     AttemptRequest, AttemptResourceAccounting, AttemptSuccess,
 };
-use runmat_process_host::environment::EnvironmentPolicy;
 use runmat_process_host::ipc::IpcByteCounter;
 use runmat_process_host::{ChildProcess, HostCommand, ProcessExit};
 use std::sync::atomic::Ordering;
@@ -361,7 +360,7 @@ async fn run_process(
         .map_err(|error| error.to_string())?;
     command.stdio = runmat_process_host::StdioPolicy::PrivateControl(listener.endpoint().clone());
     command.arguments = provider.config.worker_arguments.clone();
-    command.environment_policy = EnvironmentPolicy::Inherit;
+    command.environment_policy = crate::child_environment::policy(&[]);
     command.environment.insert(
         NATIVE_OBJECT_STORE_ROOT_ENV.into(),
         provider.objects.root().to_string_lossy().into_owned(),

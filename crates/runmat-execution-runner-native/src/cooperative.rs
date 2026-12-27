@@ -541,7 +541,9 @@ fn spawn_rank(
     rank: usize,
     ranks: usize,
 ) -> NativeExecutionResult<Child> {
-    Command::new(&launch.executable)
+    let mut command = Command::new(&launch.executable);
+    crate::child_environment::apply(&mut command);
+    command
         .args(&launch.worker_arguments)
         .env(COOPERATIVE_RANK_ENV, rank.to_string())
         .env(COORDINATOR_ENV, coordinator.to_string())

@@ -1,6 +1,5 @@
 //! Original bounded startup diagnostics, before the existing authority serves readiness.
 use super::*;
-use runmat_process_host::environment::EnvironmentPolicy;
 use runmat_process_host::{
     ChildLifetime, HiddenMode, HostCommand, ProcessOutputCompletion, StdioPolicy,
 };
@@ -10,7 +9,7 @@ impl LocalSupervisorClient {
         let profile = crate::supervisor::bootstrap::publish_profile(&self.config)?;
         let mut command = HostCommand::new(&self.config.execution.executable);
         command.arguments = vec![HiddenMode::LocalSupervisor.marker().into()];
-        command.environment_policy = EnvironmentPolicy::Inherit;
+        command.environment_policy = crate::child_environment::policy(&[]);
         command.environment.insert(
             crate::supervisor::bootstrap::PROFILE_ENV.into(),
             profile

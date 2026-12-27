@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use runmat_execution::JobId;
-use runmat_process_host::environment::EnvironmentPolicy;
 use runmat_process_host::{is_process_alive, ChildLifetime, HiddenMode, HostCommand, StdioPolicy};
 use tokio::sync::Mutex;
 
@@ -458,9 +457,9 @@ impl LocalSupervisor {
         let job_dir = store.job_dir(record.handle.id);
         let mut command = HostCommand::new(&self.config.execution.executable);
         command.arguments = vec![HiddenMode::ExecutionDriver.marker().into()];
-        command.environment_policy = EnvironmentPolicy::InheritExcept(vec![
-            "RUNMAT_ORG_ID".into(),
-            super::program_store::ATTEMPT_ID_ENV.into(),
+        command.environment_policy = crate::child_environment::policy(&[
+            "RUNMAT_ORG_ID",
+            super::program_store::ATTEMPT_ID_ENV,
         ]);
         if let Some(org) =
             crate::config::local_organization_environment(record.local_fea_organization)

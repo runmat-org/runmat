@@ -12,6 +12,10 @@ impl EnvironmentAllowlist {
         }
     }
 
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().map(String::as_str)
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         #[cfg(windows)]
         {

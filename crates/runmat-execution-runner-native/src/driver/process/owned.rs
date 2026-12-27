@@ -514,17 +514,17 @@ pub(super) async fn run_process(
         .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
     command.stdio = runmat_process_host::StdioPolicy::PrivateControl(listener.endpoint().clone());
     command.arguments = driver.config.worker_arguments.clone();
-    command.environment_policy = EnvironmentPolicy::Inherit;
+    command.environment_policy = crate::child_environment::policy(if requires_scratch {
+        &["RUNMAT_EXECUTION_WORKER_REMOTE"]
+    } else {
+        &[]
+    });
     if let Some(org) =
         crate::config::local_organization_environment(driver.config.local_fea_organization)
     {
         // This owned local worker resolves the same explicit CLI account selector.
         // The signed-in person's membership remains Server-authorized.
         command.environment.insert("RUNMAT_ORG_ID".into(), org);
-    }
-    if requires_scratch {
-        command.environment_policy =
-            EnvironmentPolicy::InheritExcept(vec!["RUNMAT_EXECUTION_WORKER_REMOTE".into()]);
     }
     command.environment.insert(
         NATIVE_OBJECT_STORE_ROOT_ENV.into(),

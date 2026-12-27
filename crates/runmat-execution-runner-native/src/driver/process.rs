@@ -9,7 +9,6 @@ use runmat_execution_runner::{
     AttemptExecutionObservation, AttemptExecutionTermination, AttemptFailureKind, AttemptReport,
     AttemptRequest, AttemptResourceAccounting, AttemptSuccess,
 };
-use runmat_process_host::environment::EnvironmentPolicy;
 use runmat_process_host::ipc::{
     read_payload, write_payload, FrameLimits, IpcByteCounter, MeteredIo,
 };
