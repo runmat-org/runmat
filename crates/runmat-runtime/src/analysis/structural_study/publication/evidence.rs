@@ -204,7 +204,7 @@ pub(in crate::analysis) fn run_evidence_stage(run_id: &str) -> String {
 pub(in crate::analysis) enum StudyEvidenceReadError {
     #[error(transparent)]
     Store(#[from] storage::AssessmentStoreError),
-    #[error("invalid study evidence: {0}")]
+    #[error("{}", storage::record_format::refusal("invalid study evidence", .0))]
     Invalid(String),
 }
 impl From<String> for StudyEvidenceReadError {

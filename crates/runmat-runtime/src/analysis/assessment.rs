@@ -145,7 +145,7 @@ pub enum AssessmentEvaluationError {
     InvalidStudy(String),
     #[error("assessment criteria are invalid: {0}")]
     InvalidCriteria(String),
-    #[error("assessment evidence is invalid: {0}")]
+    #[error("{}", storage::record_format::refusal("assessment evidence is invalid", .0))]
     InvalidEvidence(String),
     #[error("assessment evaluation was cancelled")]
     Cancelled,

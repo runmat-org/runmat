@@ -169,7 +169,9 @@ fn a_redraw_of_a_newer_study_asks_for_an_update() {
 fn a_reassessment_of_a_newer_study_asks_for_an_update() {
     let _guard = tests::analysis_test_guard();
     for change in [NEWER_STUDY, NEWER_COMMIT, NEWER_RECORD] {
-        with_study(change, |root, _| asks_for_an_update(reassess(root)));
+        with_study(change, |root, _| {
+            assert_eq!(reassess(root), SAVED_BY_A_NEWER_VERSION);
+        });
     }
 }
 

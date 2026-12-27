@@ -225,6 +225,7 @@ fn results_of_earlier_releases_show_the_numbers_those_releases_show() {
                 // Checked above. A preview build named itself by its package version.
                 shown.as_object_mut().unwrap().remove("saved_by");
                 describe_complex_values(&mut shown);
+                correct_the_unit_of_electric_displacement(&mut shown);
                 if let Some(omitted) = shown.as_object_mut().unwrap().remove("omitted_fields") {
                     let omitted = omitted.as_array().unwrap();
                     let fields = now["fields"].as_array_mut().unwrap();
@@ -286,6 +287,19 @@ fn describe_complex_values(shown: &mut Value) {
     if imaginary > 0 {
         let total = &mut shown["summary"]["total_elements"];
         *total = (total.as_u64().unwrap() - imaginary).into();
+    }
+}
+
+/// Up to 0.7.8 a unit came from words in the name of the field, so electric displacement read "m".
+fn correct_the_unit_of_electric_displacement(shown: &mut Value) {
+    for descriptor in shown["field_descriptors"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+    {
+        if descriptor["field_id"] == "maxwell.electric_displacement" && descriptor["unit"] == "m" {
+            descriptor["unit"] = "C/m^2".into();
+        }
     }
 }
 

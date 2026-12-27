@@ -178,6 +178,16 @@ pub(in crate::analysis::storage) fn current_for(schema_version: &str) -> Option<
 pub const SAVED_BY_A_NEWER_VERSION: &str =
     "A newer version of RunMat saved this result. Update RunMat to open it.";
 
+/// `message` after the `kind` of the refusal. A result of a newer version is neither invalid nor
+/// damaged, so its refusal stands alone.
+pub(in crate::analysis) fn refusal(kind: &str, message: &str) -> String {
+    if message == SAVED_BY_A_NEWER_VERSION {
+        message.to_owned()
+    } else {
+        format!("{kind}: {message}")
+    }
+}
+
 /// Whether a stored format number is above `known`, the highest this version reads. A missing
 /// number and one that is no whole number are damage, which the reader reports itself.
 pub(in crate::analysis) fn is_newer_number(stored: Option<&serde_json::Value>, known: u16) -> bool {

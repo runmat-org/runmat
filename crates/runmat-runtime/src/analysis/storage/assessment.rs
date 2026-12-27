@@ -131,7 +131,7 @@ pub enum AssessmentStoreError {
     ResourceLimit,
     #[error(transparent)]
     SavedFileTooLarge(#[from] SavedFileTooLarge),
-    #[error("invalid assessment artifact: {0}")]
+    #[error("{}", super::record_format::refusal("invalid assessment artifact", .0))]
     Invalid(String),
 }
 

@@ -186,14 +186,7 @@ pub fn read_saved_study_publication(
     load_payload(path)
         .and_then(|payload| decode(definition, payload))
         .map(|(_, publication)| publication)
-        .map_err(|error| match error {
-            super::structural_study::StudyEvidenceReadError::Invalid(message)
-                if message == super::storage::SAVED_BY_A_NEWER_VERSION =>
-            {
-                message
-            }
-            error => error.to_string(),
-        })
+        .map_err(|error| error.to_string())
 }
 
 /// A solver state held by reference. The state itself is persisted once as canonical binary in
