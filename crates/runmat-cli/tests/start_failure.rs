@@ -51,7 +51,10 @@ fn a_process_without_memory_for_its_threads_ends() {
                 continue;
             }
             let reason = std::fs::read_to_string(&error).unwrap();
-            assert!(!reason.trim().is_empty(), "{mode} with {mebibytes} MiB");
+            assert!(
+                !reason.trim().is_empty(),
+                "{mode} with {mebibytes} MiB says nothing: {status}, program of {program_bytes} bytes"
+            );
             explained += 1;
         }
     }
