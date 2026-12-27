@@ -2868,6 +2868,7 @@ mod tests {
                 "isfile",
                 "isfolder",
                 "ishermitian",
+                "ishold",
                 "isjava",
                 "iskeyword",
                 "isletter",
