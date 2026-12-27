@@ -280,8 +280,11 @@ fn an_impact_gives_its_outputs_at_the_written_times() {
     let study = format!(
         "{}    output history = sample(output.peak_stress, over = time, at = [0 us, 24 us, 0.032 ms, 40 us])
     output largest = max(output.history, over = time)
-    assessment last {{ value = output.peak_stress; maximum = 10 GPa; evidence = authored_samples }}
-    assessment all {{ value = output.largest; maximum = 10 GPa; evidence = authored_samples }}
+    output computed = sample(output.peak_stress, over = time, at = [0 us, 8 us, 16 us, 24 us, 32 us, 40 us])
+    output highest = max(output.computed, over = time)
+    assessment computed_times {{ value = output.highest; maximum = 10 GPa; evidence = authored_samples }}
+    assessment every_time {{ value = output.peak_stress; maximum = 10 GPa; evidence = authored_samples }}
+    assessment written_times {{ value = output.largest; maximum = 10 GPa; evidence = authored_samples }}
 }}
 ",
         &study[..end]
@@ -314,14 +317,22 @@ fn an_impact_gives_its_outputs_at_the_written_times() {
     assert!(runmat(&project, &["check", "fall.fea"]).status.success());
     let run = json(&["run", "fall.fea", "--json"]);
     let solved = measured(&run);
-    let [(last_status, last), (all_status, largest)] = solved.as_slice() else {
+    let [_, (_, highest), (every_status, every_time), (written_status, largest)] =
+        solved.as_slice()
+    else {
         panic!("{run:#}");
     };
     assert_eq!(
-        (last_status.as_str(), all_status.as_str()),
+        (every_status.as_str(), written_status.as_str()),
         ("passed", "passed")
     );
-    assert!(*last > 0.0 && largest >= last, "{largest} {last}");
+    // The limit on the output judges all six computed times. The highest stress is at 8 us, which
+    // the history of four written times leaves out.
+    assert_eq!(every_time, highest);
+    assert!(
+        *largest > 0.0 && every_time > largest,
+        "{every_time} {largest}"
+    );
 
     fs::write(&path, study.replace("maximum = 10 GPa", "maximum = 1 Pa")).unwrap();
     let again = json(&[
@@ -336,9 +347,9 @@ fn an_impact_gives_its_outputs_at_the_written_times() {
         "--json",
     ]);
     assert_eq!(
-        measured(&again),
+        measured(&again)[2..],
         [
-            ("failed".to_owned(), *last),
+            ("failed".to_owned(), *every_time),
             ("failed".to_owned(), *largest)
         ]
     );

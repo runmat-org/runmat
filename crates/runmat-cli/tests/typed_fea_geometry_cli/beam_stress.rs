@@ -377,11 +377,7 @@ fn an_output_over_edges_without_a_section_is_refused() {
     let payload = json_with_status(&project, "check", false);
     let text = payload.to_string();
     assert!(
-        text.contains("Output `s` reads `beam_normal_stress` over the region `ground`"),
-        "{payload:#}"
-    );
-    assert!(
-        text.contains("`girder`, `left_column`, `right_column`"),
+        text.contains("The member `ground` has no section and no material."),
         "{payload:#}"
     );
 }

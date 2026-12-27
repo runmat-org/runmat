@@ -34,7 +34,7 @@ study stack {
     analysis static { structural static {} }
     output border = interpolate(von_mises(analysis.static.field.element.stress), at = [10 mm, 10 mm, 10 mm])
     output steel_side = interpolate(von_mises(analysis.static.field.element.stress), at = [10 mm, 10 mm, 9.9 mm])
-    assessment limit { value = output.border; maximum = 900 GPa; evidence = authored_samples }
+    assessment limit { value = output.steel_side; maximum = 900 GPa; evidence = authored_samples }
 }
 "#;
 const MATERIALS: &str = "material copper = { mass_density = 8960 kg/m^3

@@ -356,13 +356,20 @@ impl StructuralStudyWorkloads {
         Ok(())
     }
 
+    /// The steps in the order of the study, which is also the order of its results.
     pub fn step_ids(&self) -> AnalysisExecutionResult<Vec<ProcedureStepId>> {
         self.validate()?;
         Ok(match self {
             Self::HeterogeneousSequence { workloads } => {
                 authored_step_order(validate_heterogeneous_sequence(workloads)?)?
             }
-            Self::LinearSequence { workloads } => workloads.keys().cloned().collect(),
+            Self::LinearSequence { .. } => self
+                .authored_model()?
+                .sequence
+                .steps
+                .iter()
+                .map(|step| step.step_id.clone())
+                .collect(),
             Self::StructuralTransient { workload, .. } => vec![workload.step_id.clone()],
             Self::StructuralFrequency { workload } => vec![workload.step_id().clone()],
             Self::StructuralModal { workload } => vec![workload.step_id().clone()],

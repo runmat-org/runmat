@@ -36,6 +36,8 @@ mod flat_pattern;
 mod harmonic;
 #[path = "typed_fea_geometry_cli/thermal_domain.rs"]
 mod thermal_domain;
+#[path = "typed_fea_geometry_cli/step_order.rs"]
+mod step_order;
 #[path = "typed_fea_geometry_cli/structural_impact.rs"]
 mod structural_impact;
 #[path = "typed_fea_geometry_cli/member_orientation.rs"]
