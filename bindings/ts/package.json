@@ -42,7 +42,7 @@
     "build:wasm:web": "wasm-pack build ../../crates/runmat-wasm --target web --out-dir ../../bindings/ts/pkg-web --out-name runmat_wasm_web --release -- --features occt-wasm-host",
     "build:wasm:web:core": "wasm-pack build ../../crates/runmat-wasm --target web --out-dir ../../bindings/ts/pkg-web --out-name runmat_wasm_web --release",
     "build:occt": "bash ../../scripts/runtime/build-exact-cad-wasm.sh",
-    "build:lsp": "wasm-pack build ../../crates/runmat-lsp --target web --out-dir ../../bindings/ts/lsp-web --out-name runmat_lsp --release -- --no-default-features --features wasm",
+    "build:lsp": "wasm-pack build ../../crates/runmat-lsp --target web --out-dir ../../bindings/ts/lsp-web --out-name runmat_lsp --release -- --no-default-features --features wasm --config profile.release.opt-level=\\\"s\\\"",
     "build:types": "npm run generate:builtins && npm run generate:fea-contracts && npm run generate:collaboration-contracts && npm run generate:execution-resources && tsc -p tsconfig.json",
     "build": "npm run clean && npm run build:registry && npm run build:wasm:web && npm run build:occt && npm run build:lsp && npm run build:types && npm run sync:wasm",
     "build:examples": "rimraf dist/pkg-web pkg-web ../../crates/runmat-wasm/pkg-web && npm run build:registry && npm run build:wasm:web:core && npm run sync:wasm",
