@@ -594,10 +594,10 @@ async fn a_task_that_never_ends_stops_at_the_time_limit() {
         let task = TaskId::derive(&[b"relay-endless-task"]);
         let mut submission = submission(fixture.scope_id, fixture.pool_id, task, artifact);
         let limit = 3 * fixture.response_timeout;
-        submission.request.deadline_unix_millis =
-            Some(super::fea_admission::now() + limit.as_millis() as u64);
-        let completion = pool.submit(submission, program).unwrap();
         let begun = tokio::time::Instant::now();
+        let deadline = super::fea_admission::now() + limit.as_millis() as u64;
+        submission.request.deadline_unix_millis = Some(deadline);
+        let completion = pool.submit(submission, program).unwrap();
         // The main program's loop drives the clock of the pool in the same way.
         let clock = async {
             loop {
@@ -612,8 +612,9 @@ async fn a_task_that_never_ends_stops_at_the_time_limit() {
         let result = outcome.map_err(|error| error.to_string());
         assert!(result.is_err());
         let elapsed = begun.elapsed();
+        assert!(super::fea_admission::now() >= deadline, "{elapsed:?}");
         assert!(
-            elapsed >= limit && elapsed < limit + 5 * fixture.response_timeout,
+            elapsed < limit + 5 * fixture.response_timeout,
             "{elapsed:?}"
         );
         let evidence = pool.task_execution_evidence(task).unwrap();
