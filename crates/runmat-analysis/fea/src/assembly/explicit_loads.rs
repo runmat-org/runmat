@@ -108,8 +108,13 @@ pub(super) fn apply_projected_explicit_structural_loads(
             .map(|node| canonical_node_indices[node])
             .collect::<Vec<_>>();
         let resolved_entity_count = explicit_target_entity_count(structural, region_id);
-        let reference_point_m = target_centroid(&canonical_node_coordinates_m, &target_nodes);
-        let scale = 1.0 / target_nodes.len() as f64;
+        let weights = target_weights(&domain, region_id, &target_nodes)?;
+        let reference_point_m = weights.iter().fold([0.0; 3], |mut total, (node, weight)| {
+            for (component, value) in total.iter_mut().zip(canonical_node_coordinates_m[*node]) {
+                *component += value * weight;
+            }
+            total
+        });
         match load.kind {
             RealizedExcitationKind::Force(value) => {
                 let force = resolve_vector(
@@ -127,8 +132,8 @@ pub(super) fn apply_projected_explicit_structural_loads(
                     reference_point_m,
                 );
                 item.add_requested_force(reference_point_m, force);
-                for &node_index in &target_nodes {
-                    let nodal_force = force.map(|component| component * scale);
+                for &(node_index, weight) in &weights {
+                    let nodal_force = force.map(|component| component * weight);
                     add_rhs(
                         layout,
                         rhs,
@@ -166,27 +171,27 @@ pub(super) fn apply_projected_explicit_structural_loads(
                     .all(|node_index| layout.index(*node_index, StructuralDofKind::Rx).is_some())
                 {
                     direct_rotational_moment_count += 1;
-                    for &node_index in &target_nodes {
+                    for &(node_index, weight) in &weights {
                         add_rhs(
                             layout,
                             rhs,
                             node_index,
                             StructuralDofKind::Rx,
-                            moment[0] * scale,
+                            moment[0] * weight,
                         );
                         add_rhs(
                             layout,
                             rhs,
                             node_index,
                             StructuralDofKind::Ry,
-                            moment[1] * scale,
+                            moment[1] * weight,
                         );
                         add_rhs(
                             layout,
                             rhs,
                             node_index,
                             StructuralDofKind::Rz,
-                            moment[2] * scale,
+                            moment[2] * weight,
                         );
                     }
                     let mut item = SpatialProjectionAccumulator::for_explicit_topology(
@@ -257,6 +262,48 @@ pub(super) fn apply_projected_explicit_structural_loads(
         moment_projection,
         evidence,
     })
+}
+
+/// The part of a total force or moment that each node of a region carries, in all one. A member
+/// shares it by the length of its elements, a shell by their area.
+fn target_weights(
+    domain: &ExplicitLoadDomain<'_>,
+    region_id: &str,
+    target_nodes: &[usize],
+) -> Result<Vec<(usize, f64)>, StructuralAssemblyError> {
+    let mut weights = BTreeMap::<usize, f64>::new();
+    for element in &domain.structural.elements {
+        if element.region_id != region_id {
+            continue;
+        }
+        let node_ids = match &element.kind {
+            StructuralElementKind::Beam(beam) => beam.node_ids.as_slice(),
+            StructuralElementKind::Shell(shell) => shell.node_ids.as_slice(),
+        };
+        let nodes = node_ids
+            .iter()
+            .map(|id| explicit_node_index(domain.authored_node_indices, *id, &element.element_id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let points = domain.coordinates_m.canonical_value();
+        let measure = match nodes.as_slice() {
+            [a, b] => segment_length(points[*a], points[*b]),
+            [a, b, c] => triangle_area([points[*a], points[*b], points[*c]]),
+            _ => 0.0,
+        };
+        for node in &nodes {
+            *weights.entry(*node).or_default() += measure / nodes.len() as f64;
+        }
+    }
+    let total = weights.values().sum::<f64>();
+    if total > 0.0 && total.is_finite() {
+        return Ok(weights
+            .into_iter()
+            .map(|(node, weight)| (node, weight / total))
+            .collect());
+    }
+    // Single nodes, which have no length or area.
+    let share = 1.0 / target_nodes.len() as f64;
+    Ok(target_nodes.iter().map(|node| (*node, share)).collect())
 }
 
 fn explicit_target_entity_count(structural: &StructuralModel, region_id: &str) -> usize {

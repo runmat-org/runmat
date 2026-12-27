@@ -10,9 +10,27 @@ const SIDE_M: f64 = 0.1;
 const COLUMN_M: f64 = 3.0;
 const GIRDER_M: f64 = 4.0;
 const MOMENT_NM: f64 = 1000.0;
+const SOFT_PA: f64 = 200.0e3;
 
 fn bending_stiffness() -> f64 {
     YOUNGS_PA * SIDE_M.powi(4) / 12.0
+}
+
+/// The movement and the turn of the corner when the soft girder, whose far end is fixed, holds it
+/// along the girder. Without the girder they would be `moved` and `turned`.
+///
+/// The girder is a spring of E A / L = 200 kPa * 0.01 m^2 / 4 m = 500 N/m. The free corner would
+/// move 2.7 mm under the moment at the end; the spring pulls back with 1.35 N. A force F at the
+/// corner moves it by F L^3 / (3 E I) and turns it by F L^2 / (2 E I), so it moves 2.6927 mm and
+/// turns 1.79636 mrad instead of 1.8 mrad.
+fn held_by_soft_girder(moved: f64, turned: f64) -> (f64, f64) {
+    let girder = SOFT_PA * SIDE_M.powi(2) / GIRDER_M;
+    let moved = moved / (1.0 + girder * COLUMN_M.powi(3) / (3.0 * bending_stiffness()));
+    let force = girder * moved;
+    (
+        moved,
+        turned - force * COLUMN_M.powi(2) / (2.0 * bending_stiffness()),
+    )
 }
 
 pub(super) fn example_project(name: &str, study: &str, materials: &str) -> TempDir {
@@ -114,8 +132,8 @@ fn frame(members: &[&str], extra: &str, load: &str) -> TempDir {
 
 pub(super) struct Answer {
     pub(super) moved_m: f64,
-    turned_rad: f64,
-    balance: Value,
+    pub(super) turned_rad: f64,
+    pub(super) balance: Value,
 }
 
 pub(super) fn answer(project: &TempDir) -> Answer {
@@ -144,7 +162,7 @@ pub(super) fn answer(project: &TempDir) -> Answer {
     }
 }
 
-fn assert_close(actual: f64, expected: f64, relative: f64) {
+pub(super) fn assert_close(actual: f64, expected: f64, relative: f64) {
     assert!(
         close(actual, expected, relative),
         "{actual:e} against {expected:e}"
@@ -159,8 +177,9 @@ fn a_moment_on_the_free_end_of_a_beam_bends_it_by_m_l_over_e_i() {
         "moment on geometry.frame.region.left_top = [0, 1000, 0] N*m",
     ));
     let turn = MOMENT_NM * COLUMN_M / bending_stiffness();
-    assert_close(tip.turned_rad, turn, 1.0e-4);
-    assert_close(tip.moved_m, turn * COLUMN_M / 2.0, 1.0e-4);
+    let (moved, turned) = held_by_soft_girder(turn * COLUMN_M / 2.0, turn);
+    assert_close(tip.turned_rad, turned, 1.0e-4);
+    assert_close(tip.moved_m, moved, 1.0e-4);
 }
 
 #[test]
@@ -226,8 +245,9 @@ fn a_moment_along_a_beam_edge_is_spread_by_length() {
     ));
     // A moment M / L per length bends a cantilever by M (L - z) / L at the height z.
     let turn = MOMENT_NM * COLUMN_M / (2.0 * bending_stiffness());
-    assert_close(tip.turned_rad, turn, 1.0e-3);
-    assert_close(tip.moved_m, turn * COLUMN_M * 2.0 / 3.0, 1.0e-2);
+    let (moved, turned) = held_by_soft_girder(turn * COLUMN_M * 2.0 / 3.0, turn);
+    assert_close(tip.turned_rad, turned, 1.0e-3);
+    assert_close(tip.moved_m, moved, 1.0e-2);
 }
 
 #[test]
@@ -256,6 +276,89 @@ fn a_moment_on_the_free_edge_of_a_plate_bends_it_by_m_l_over_e_i() {
     let turn = 100.0 / (YOUNGS_PA * 0.01_f64.powi(3) / 12.0);
     assert_close(edge.turned_rad, turn, 1.0e-2);
     assert_close(edge.moved_m, turn / 2.0, 1.0e-2);
+}
+
+#[test]
+fn a_total_force_along_a_beam_bends_it_by_f_l3_over_8_e_i() {
+    let tip = answer(&frame(
+        &["left_column"],
+        "",
+        "force on geometry.frame.region.left_column = [1, 0, 0] kN",
+    ));
+    let free = 1000.0 * COLUMN_M.powi(3) / (8.0 * bending_stiffness());
+    let (moved, _) = held_by_soft_girder(free, 0.0);
+    assert_close(tip.moved_m, moved, 2.0e-3);
+}
+
+/// The north edge of the square plate, with a vertex every 5 mm over the 100 mm beside a corner.
+/// The mesh is fine there and coarse in the rest of the plate.
+fn plate_with_short_edges() -> String {
+    let examples =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/simulation/examples");
+    let step = fs::read_to_string(examples.join("geometry/square-plate.step")).unwrap();
+    let mut edges = String::new();
+    let mut in_loop = String::new();
+    let mut start = 45;
+    for index in 0..20 {
+        let (vertex, edge, oriented, point) = (200 + index, 300 + index, 400 + index, 500 + index);
+        edges += &format!(
+            "#{point} = CARTESIAN_POINT('',({}.,1.E+03,0.));
+#{vertex} = VERTEX_POINT('',#{point});
+#{edge} = EDGE_CURVE('',#{start},#{vertex},#63,.T.);
+#{oriented} = ORIENTED_EDGE('',*,*,#{edge},.T.);\n",
+            995 - 5 * index
+        );
+        in_loop += &format!("#{oriented},");
+        start = vertex;
+    }
+    let step = replaced(
+        &step,
+        "#60 = EDGE_CURVE('North edge',#45,",
+        &format!("{edges}#60 = EDGE_CURVE('North edge',#{start},"),
+    );
+    replaced(
+        &step,
+        "(#20,#43,#59,#75)",
+        &format!("(#20,#43,{in_loop}#59,#75)"),
+    )
+}
+
+#[test]
+fn a_total_force_on_an_unevenly_meshed_plate_is_spread_by_area() {
+    let mut study = replaced(
+        &with_rotation(&example("square-plate.fea")),
+        "target_size = 25 mm",
+        "target_size = 100 mm",
+    );
+    for edge in ["east", "north", "west"] {
+        study = replaced(
+            &study,
+            &format!("    constraint clamp_{edge} {{ structural.fixed {{ target = geometry.plate.region.{edge} }} }}\n"),
+            "",
+        );
+    }
+    let run = |load: &str| {
+        let project = example_project(
+            "square-plate",
+            &replaced(
+                &study,
+                "pressure on geometry.plate.region.panel = 1 kPa",
+                load,
+            ),
+            &example("square-plate.materials.module"),
+        );
+        fs::write(
+            project.path().join("src/geometry/square-plate.step"),
+            plate_with_short_edges(),
+        )
+        .unwrap();
+        answer(&project)
+    };
+    // The plate is 1 m by 1 m, so 1 kN in all is the same load as 1 kPa.
+    let pressure = run("pressure on geometry.plate.region.panel = 1 kPa");
+    let force = run("force on geometry.plate.region.panel = [0, 0, 1] kN");
+    assert_close(force.moved_m, pressure.moved_m, 1.0e-9);
+    assert_close(force.turned_rad, pressure.turned_rad, 1.0e-9);
 }
 
 #[test]
