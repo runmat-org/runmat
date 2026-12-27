@@ -1264,7 +1264,7 @@ pub struct BoxChartHandleState {
 #[derive(Clone, Debug)]
 pub struct BoxChartData {
     pub samples: Tensor,
-    pub groups: Option<Tensor>,
+    pub groups: Option<runmat_value::Value>,
     pub width: f64,
     pub horizontal: bool,
     pub face: glam::Vec4,

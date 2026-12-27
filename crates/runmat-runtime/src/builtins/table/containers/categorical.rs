@@ -1396,6 +1396,32 @@ pub(in crate::builtins::table) fn select_categorical_rows(
     original: &ObjectInstance,
     rows: &[usize],
 ) -> BuiltinResult<Value> {
+    select_codes(runtime, original, rows, row_codes(original)?)
+}
+
+/// Chart partitions use observation indices regardless of vector orientation.
+pub(crate) fn select_categorical_vector(
+    runtime: Option<&crate::context::RuntimeContext>,
+    original: &ObjectInstance,
+    indices: &[usize],
+) -> BuiltinResult<Value> {
+    let codes = row_codes(original)?;
+    if codes.shape().len() > 2 || (codes.rows() > 1 && codes.cols() > 1) {
+        return Err(invalid_variable("categorical: expected a vector"));
+    }
+    let column = codes
+        .clone()
+        .reshape(vec![codes.len(), 1])
+        .map_err(invalid_variable)?;
+    select_codes(runtime, original, indices, &column)
+}
+
+fn select_codes(
+    runtime: Option<&crate::context::RuntimeContext>,
+    original: &ObjectInstance,
+    rows: &[usize],
+    codes: &Tensor,
+) -> BuiltinResult<Value> {
     use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
     use crate::execution::{object::replacement, RootedValue};
     use crate::indexing::{plan, read_slice};
@@ -1417,7 +1443,6 @@ pub(in crate::builtins::table) fn select_categorical_rows(
     };
     let source = RootedValue::in_optional_context(Value::Object(original.clone()), runtime)?;
     check()?;
-    let codes = row_codes(original)?;
     let plan = plan::build_row_selection_plan(runtime, codes.shape(), rows)?;
     check()?;
     let codes = read_slice::read_tensor_array_from_plan_in_context(runtime, codes, &plan)?;

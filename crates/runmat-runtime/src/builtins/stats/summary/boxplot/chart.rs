@@ -138,16 +138,33 @@ pub(super) async fn create(
         if (colors.is_some() || group.is_some()) && samples.rows() > 1 && samples.cols() > 1 {
             return Err(error("grouped samples must be a vector"));
         }
-        let groups = if let Some(value) = group {
+        // Keep declared positions stable when a color partition omits a level.
+        let mut positions = std::collections::HashMap::new();
+        let groups = if let Some(Value::Object(obj)) = &group {
+            let labels = table::categorical_label_view(obj)?;
+            if labels.len() != samples.len()
+                || labels.shape().len() > 2
+                || labels.shape().iter().filter(|&&n| n > 1).count() > 1
+            {
+                return Err(error(
+                    "groups and samples must be vectors of the same length",
+                ));
+            }
+            for (i, name) in table::categorical_categories(obj)?.into_iter().enumerate() {
+                positions.insert(name, (i + 1) as f64);
+                work.completed(1).await?;
+            }
+            group
+        } else if let Some(value) = group {
             let group = gather_value(value).await?;
             let x = tensor::value_into_tensor_for(CHART, group)
-                .map_err(|_| error("expected numeric group coordinates"))?;
+                .map_err(|_| error("expected numeric or categorical group coordinates"))?;
             if (x.rows() > 1 && x.cols() > 1) || x.len() != samples.len() {
                 return Err(error(
                     "groups and samples must be vectors of the same length",
                 ));
             }
-            Some(x)
+            Some(Value::Tensor(x))
         } else {
             None
         };
@@ -163,7 +180,11 @@ pub(super) async fn create(
             if let Some(rows) = partitions.get(index) {
                 samples = select_vector(runtime, samples, rows)?;
                 groups = groups
-                    .map(|x| select_vector(runtime, x, rows))
+                    .map(|x| match x {
+                        Value::Tensor(x) => select_vector(runtime, x, rows).map(Value::Tensor),
+                        Value::Object(obj) => table::select_categorical_vector(runtime, &obj, rows),
+                        _ => Err(error("expected numeric or categorical coordinates")),
+                    })
                     .transpose()?;
                 if !explicit_face {
                     style.box_colors = vec![palette[index % palette.len()]];
@@ -172,7 +193,7 @@ pub(super) async fn create(
             }
             let mut layout = groups::build_box_layout_cooperative(
                 Value::Tensor(samples.clone()),
-                groups.clone().map(Value::Tensor),
+                groups.clone(),
                 &style,
                 &mut work,
             )
@@ -184,6 +205,9 @@ pub(super) async fn create(
             if groups.is_some() {
                 for slot in &mut layout.slots {
                     let x = match slot.key.as_slice() {
+                        [KeyAtom::Text(name)] => *positions
+                            .get(name)
+                            .ok_or_else(|| error("unknown category"))?,
                         [KeyAtom::Number(value)] => *value,
                         [KeyAtom::Integer(value)] if value.to_i128().abs() <= 9007199254740991 => {
                             value.to_i128() as f64

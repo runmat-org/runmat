@@ -2684,7 +2684,6 @@ fn get_plot_child_property(
                     "XData",
                     data.groups
                         .clone()
-                        .map(Value::Tensor)
                         .unwrap_or_else(|| handles_value(Vec::new())),
                 ),
                 ("BoxWidth", Value::Num(data.width)),
