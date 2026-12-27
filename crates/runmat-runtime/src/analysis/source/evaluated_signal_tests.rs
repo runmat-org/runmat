@@ -214,6 +214,8 @@ fn the_measured_preview_never_changes_the_checked_revision() {
                 unit_evidence: Default::default(),
                 authored_names: Default::default(),
                 shared_faces: Vec::new(),
+                shared_names: Vec::new(),
+                closing_line_notice: None,
             },
         },
     );

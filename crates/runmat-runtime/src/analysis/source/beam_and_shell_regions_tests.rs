@@ -44,6 +44,7 @@ fn regions_are_compared_by_the_names_in_the_file() {
         authored_names: Default::default(),
         shared_faces: Vec::new(),
         shared_names: vec![vec!["Girder".into(), "Top".into()]],
+        closing_line_notice: None,
     };
     let known = Regions {
         definitions: &definitions,

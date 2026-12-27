@@ -151,16 +151,11 @@ mod tests {
             AssessmentStatus::Indeterminate
         );
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            // A quantity that isn't finite can be refused before it reaches the comparison.
-            if let Ok(quantity) = at(value) {
-                let mut unusable = measurement(limit);
-                unusable.quantity = quantity;
-                assert_eq!(
-                    evaluate(&definition, Some(unusable)).status,
-                    AssessmentStatus::Indeterminate,
-                    "{value}"
-                );
-            }
+            assert_eq!(
+                evaluate(&definition, Some(measurement(value))).status,
+                AssessmentStatus::Indeterminate,
+                "{value}"
+            );
         }
     }
 
