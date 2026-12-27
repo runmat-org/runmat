@@ -14,6 +14,8 @@ use crate::presentation;
 use crate::AlreadyReportedCliError;
 
 mod child_run;
+#[doc(hidden)]
+pub mod cluster_round_trip;
 pub(crate) mod command;
 mod input_materialization;
 mod plan;

@@ -1,23 +1,22 @@
 use anyhow::{bail, Context, Result};
 use runmat_analysis_core::AuthoredStudyInputBinding;
-use runmat_analysis_execution::checked_fea_artifact_access;
 use runmat_analysis_language::{ResolvedAnalysisStudy, ResolvedAnalysisSweep};
 use runmat_config::runtime::RunMatRuntimeConfig;
-use runmat_execution_artifact::archive::{write_bundle, ArchiveLimits};
-use runmat_execution_artifact::ExecutionBundleBuilder;
 use runmat_runtime::analysis::ResolvedFeaRoot;
 use std::path::PathBuf;
 
 use crate::cli::{Cli, ExecutionTarget, ExecutionTargetArgs, RemoteExecutionTarget};
 use crate::commands::job::secret::SavedOutputIntent;
-use crate::commands::job::submit::{PreparedRemoteExecution, RemoteSubmissionOptions};
+use crate::commands::job::submit::RemoteSubmissionOptions;
 use crate::presentation;
 
-use super::preparation::{portable_root, prepare_study, FeaComputeAllocation};
+use super::preparation::FeaComputeAllocation;
 use super::result_presentation::{print_completed_fea_result, print_fea_sweep_result};
 use super::source::NativeCheckedFeaSource;
 
 mod local;
+pub(super) mod packing;
+use packing::{pack_study, pack_sweep, PackedRoot, PackedSimulation};
 mod remote_study;
 use remote_study::execute_study_remotely;
 
@@ -264,77 +263,35 @@ async fn execute_sweep_remotely(
     cluster_time: Option<std::time::Duration>,
     json: bool,
 ) -> Result<()> {
-    let frozen = source
-        .frozen_project
-        .as_ref()
-        .context("remote typed FEA requires an enclosing frozen RunMat project")?;
-    let placeholder = prepare_sweep_root(
-        source,
-        &sweep,
-        &cases,
-        "bundle-sizing-authority",
-        &compute,
-        config,
-    )
-    .await?;
-    let mut saved_expectation = placeholder.root.result_expectation();
-    for study in &mut saved_expectation.studies {
-        study.accelerator_placement = compute.placement.clone();
-    }
-    let worker_cpu_millicores = worker_cpu_millicores(&saved_expectation.studies)?;
-    let mut assessment_functions = Vec::with_capacity(saved_expectation.studies.len());
-    for study in &saved_expectation.studies {
-        assessment_functions.push(
-            runmat_execution_runner_native::freeze_fea_assessment_functions(
-                &source.session_source,
-                &study.study.assessments,
-            )
-            .await
-            .map_err(anyhow::Error::msg)?,
-        );
-    }
     let sweep_id = sweep.sweep.sweep_id.clone();
     let case_ids = cases
         .iter()
         .map(|case| case.case_id.clone())
         .collect::<Vec<_>>();
-    let revision = placeholder.revision.clone();
-    runmat_core::cluster_settings::validate_program_environment(&project_policy, &revision)
-        .map_err(anyhow::Error::msg)?;
-    let runtime_policy = runmat_core::cluster_settings::capture_project_policy(&project_policy)
-        .map_err(anyhow::Error::msg)?;
-    let mut builder = ExecutionBundleBuilder::native(frozen, revision.clone())?
-        .with_compiled_package_closure()
-        .with_project_runtime_policy_object(runtime_policy)?;
-    for program in placeholder.root.required_programs() {
-        builder = builder.with_materialized_program(
-            program.recipe,
-            program.artifact.form,
-            program.artifact.executable_bytes,
-        );
-    }
-    let mut bundle_archive = Vec::new();
-    write_bundle(
-        &builder.build()?,
-        &mut bundle_archive,
-        ArchiveLimits::default(),
-    )?;
+    let packed = pack_sweep(
+        source,
+        &sweep,
+        &cases,
+        "bundle-sizing-authority",
+        &compute,
+        &project_policy,
+        config,
+    )
+    .await?;
+    let worker_cpu_millicores = packed.worker_cpu_millicores()?;
+    let PackedSimulation {
+        root,
+        revision,
+        bundle_archive,
+        expectation,
+        assessment_functions,
+    } = packed;
     let bundle_size = bundle_archive.len();
     let revision_for_root = revision.clone();
     let committed = crate::commands::job::submit::submit_scoped(
         revision.clone(),
         bundle_size,
-        |run_id| {
-            let root = placeholder
-                .root
-                .rebind_artifact_access(checked_fea_artifact_access(run_id))?;
-            let remote = super::remote::prepare_typed_remote_sweep_execution(
-                root,
-                revision_for_root,
-                bundle_archive,
-            )?;
-            Ok::<PreparedRemoteExecution, anyhow::Error>(remote)
-        },
+        |run_id| root.for_run(run_id, revision_for_root, bundle_archive),
         RemoteSubmissionOptions {
             console: None,
             project: target.project,
@@ -350,7 +307,7 @@ async fn execute_sweep_remotely(
             output_intent: SavedOutputIntent::FeaSweep {
                 sweep_id,
                 case_ids,
-                expectation: Box::new(saved_expectation),
+                expectation: Box::new(expectation),
                 assessment_functions,
             },
         },
@@ -370,90 +327,6 @@ async fn execute_sweep_remotely(
         return Ok(());
     }
     crate::commands::job::attach::attach(&committed.id, false, json).await
-}
-
-/// The CPU each worker is requested with: what the prepared studies plan with. The main program
-/// compares its workers with the same plan, and the result is checked against it.
-fn worker_cpu_millicores(
-    studies: &[runmat_execution_runner_native::StructuralStudyResultExpectation],
-) -> Result<u32> {
-    let mut plans = studies.iter().map(|study| study.local_execution);
-    let plan = plans.next().context("the submission contains no study")?;
-    if plans.any(|other| other != plan) {
-        bail!("the cases of a sweep must plan with the same cpu_threads_per_worker");
-    }
-    Ok(plan.checked_cpu_millicores()?)
-}
-
-struct PreparedTypedSweep {
-    root: runmat_execution_runner_native::PreparedStructuralSweepRoot,
-    revision: runmat_execution::ProgramRevision,
-}
-
-async fn prepare_sweep_root(
-    source: &NativeCheckedFeaSource,
-    sweep: &ResolvedAnalysisSweep,
-    cases: &[runmat_analysis_core::AuthoredSweepCase],
-    authority: &str,
-    compute: &FeaComputeAllocation,
-    config: &RunMatRuntimeConfig,
-) -> Result<PreparedTypedSweep> {
-    let mut studies = Vec::with_capacity(cases.len());
-    for case in cases {
-        let inputs = case
-            .bindings
-            .iter()
-            .cloned()
-            .map(|binding| AuthoredStudyInputBinding {
-                input_id: binding.input_id,
-                value: binding.value,
-            })
-            .collect::<Vec<_>>();
-        let prepared = prepare_study(
-            source,
-            sweep.study.clone(),
-            &inputs,
-            authority,
-            compute,
-            config,
-        )
-        .await?;
-        studies.push(portable_root(prepared.root)?);
-    }
-    let revision = studies
-        .first()
-        .map(|study| study.request().recipe.program_revision.clone())
-        .context("typed FEA sweep contains no prepared studies")?;
-    let identities = studies
-        .iter()
-        .map(|study| {
-            runmat_analysis_fea::execution::StudyIdentity::from_authored_digest(
-                study.authored_study_digest(),
-                None,
-            )
-        })
-        .collect::<runmat_analysis_fea::execution::AnalysisExecutionResult<Vec<_>>>()?;
-    let authored = serde_json::to_vec(&sweep.sweep)?;
-    let definition = runmat_analysis_fea::execution::SweepDefinition::new(
-        runmat_execution::Digest::sha256(
-            [
-                b"runmat-typed-fea-sweep/v1\0".as_slice(),
-                authored.as_slice(),
-            ]
-            .concat(),
-        ),
-        identities,
-        runmat_analysis_fea::execution::SweepCompositionPolicy::CollectAll,
-    )?;
-    let root = runmat_execution_runner_native::prepare_structural_sweep_root(
-        runmat_execution_runner_native::StructuralSweepRootPreparation {
-            program_revision: revision.clone(),
-            artifact_access: checked_fea_artifact_access(authority),
-            definition,
-            studies,
-        },
-    )?;
-    Ok(PreparedTypedSweep { root, revision })
 }
 
 struct ResolvedFeaExecution {

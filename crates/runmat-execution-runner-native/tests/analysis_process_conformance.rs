@@ -72,6 +72,12 @@ use runmat_meshing_core::{ElementOrder, PersistentEntityId, PersistentEntityKind
 #[path = "analysis_process_conformance/assessment.rs"]
 mod assessment;
 #[cfg(feature = "occt-native")]
+#[path = "support/box_fixture.rs"]
+mod box_fixture;
+#[cfg(feature = "occt-native")]
+#[path = "support/loopback_cluster.rs"]
+mod loopback_cluster_support;
+#[cfg(feature = "occt-native")]
 #[path = "analysis_process_conformance/remote_families.rs"]
 mod remote_families;
 #[cfg(feature = "occt-native")]

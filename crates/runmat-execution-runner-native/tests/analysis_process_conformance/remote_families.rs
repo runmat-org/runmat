@@ -4,29 +4,23 @@
 //! composition on QUIC loopback nodes. The client imports the remote closure, publishes it and
 //! compares the solved numerical digest with the local run under the same artifact authority.
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use rcgen::{generate_simple_self_signed, CertifiedKey};
-use runmat_execution::resource::{Capability, ResourceInventory};
 use runmat_execution_artifact::archive::{write_bundle, ArchiveLimits};
 use runmat_execution_artifact::cache::CacheImport;
 use runmat_execution_artifact::object::ObjectInventoryLimits;
 use runmat_execution_artifact::{ArtifactResult, ExecutionBundleBuilder};
-use runmat_execution_runner::{PoolSpec, WorkerSpec};
 use runmat_execution_runner_native::{
     execute_prepared_fea_study_locally, execute_study_root_on_pool, import_family_study_result,
-    prepare_checked_fea_study, prepare_structural_study_root, run_remote_meshing_worker_quic,
-    LocalFeaExecutionOptions, QuicRemoteWorkerChannel, RemoteMeshingWorkerQuicRequest,
-    RemotePoolDriver, RemoteStudyRootOutcome, RemoteWorkerChannelConfig, RemoteWorkerQuicRequest,
+    prepare_checked_fea_study, prepare_structural_study_root, LocalFeaExecutionOptions,
+    RemoteStudyRootOutcome,
 };
 use runmat_execution_transport_native::control::ResourceRequest as AllocationResources;
-use runmat_execution_transport_native::frame::FrameLimits;
-use runmat_execution_transport_native::overlay::{PinnedQuicEndpoint, QuicOverlayListener};
 use runmat_runtime::analysis::{FeaRootSelector, ResolvedFeaRoot};
 
-const BOX_BREP: &[u8] = include_bytes!("../../../runmat-geometry/io/tests/fixtures/box.brep");
+use super::box_fixture::{box_selectors, BOX_BREP};
+use super::loopback_cluster_support::loopback_cluster;
 
 /// Each family's `.module`, written beside its study.
 const MODULES: &[(&str, &str)] = &[
@@ -238,40 +232,6 @@ study response {
  output velocity = analysis.solve.field.cell.fluid_velocity
 }
 "#;
-
-/// Replace the box fixture's source ordinals (`face_00000N`, `solid_000001`) with the canonical
-/// persistent selectors of `box.brep`; the solver matches canonical identities only.
-fn box_selectors(source: &str) -> String {
-    let imported = runmat_geometry_io::import_exact_cad(
-        "box.brep",
-        BOX_BREP,
-        runmat_geometry_io::GeometryFormat::Brep,
-        &runmat_geometry_io::ExactCadImportOptions {
-            source_units: Some(runmat_geometry_core::LengthUnit::Meter),
-            ..runmat_geometry_io::ExactCadImportOptions::default()
-        },
-        &runmat_geometry_io::GeometryImportContext::new(),
-    )
-    .unwrap();
-    let mut source = source.replace(
-        "\"solid_000001\"",
-        &format!(
-            "\"{}\"",
-            imported.topology.solids[0]
-                .id
-                .analysis_selection_id()
-                .unwrap()
-        ),
-    );
-    for (ordinal, face) in &imported.source_face_ids {
-        source = source.replace(
-            &format!("\"face_{:06}\"", ordinal + 1),
-            &format!("\"{}\"", face.analysis_selection_id().unwrap()),
-        );
-    }
-    assert!(!source.contains("\"face_0"), "unmapped box face ordinal");
-    source
-}
 
 fn nonlinear_source() -> String {
     include_str!("../../../../docs/simulation/examples/small-strain-j2.fea")
@@ -637,149 +597,5 @@ fn print_object_sizes<'a>(objects: impl Iterator<Item = &'a runmat_execution::va
     kinds.sort_by_key(|(_, sizes)| std::cmp::Reverse(*sizes));
     for (kind, (largest, count, total)) in kinds {
         println!("object kind {kind}: largest {largest}, count {count}, total {total}");
-    }
-}
-
-fn capabilities() -> BTreeSet<Capability> {
-    let mut capabilities = runmat_analysis_execution::analysis_worker_capabilities(
-        std::iter::empty(),
-        std::iter::empty(),
-        false,
-    );
-    capabilities.insert(Capability::ProcessIsolation);
-    capabilities.extend(
-        runmat_meshing_execution::exact_meshing_worker_capability_inventory(
-            &[runmat_geometry_io::native_exact_kernel_abi().unwrap()],
-            &runmat_meshing_core::production_algorithm_versions(),
-            &[
-                runmat_meshing_core::ElementOrder::Tet4,
-                runmat_meshing_core::ElementOrder::Tet10,
-            ],
-            [runmat_execution_runner_native::native_meshing_capability_cohort().as_str()],
-        )
-        .unwrap(),
-    );
-    capabilities.insert(runmat_analysis_execution::geometry_provider_capability(
-        &runmat_execution_runner_native::native_geometry_provider_profile().unwrap(),
-    ));
-    capabilities
-}
-
-/// Start `nodes` QUIC loopback worker nodes, connect one pool to all of them and run `body`.
-pub(super) async fn loopback_cluster<F, Fut, T>(
-    nodes: u32,
-    run_identity: &str,
-    bundle: Vec<u8>,
-    cpu_millicores_per_node: u32,
-    memory_bytes_per_node: u64,
-    body: F,
-) -> T
-where
-    F: FnOnce(Arc<RemotePoolDriver>) -> Fut,
-    Fut: std::future::Future<Output = T>,
-{
-    let CertifiedKey { cert, signing_key } =
-        generate_simple_self_signed(vec!["runmat.execution".into()]).unwrap();
-    let certificate_der = cert.der().to_vec();
-    let signing_key_der = signing_key.serialize_der();
-    let pool_id = runmat_execution::PoolId::derive(&[run_identity.as_bytes(), b"/pool"]);
-    let inventory = ResourceInventory {
-        cpu_millicores: cpu_millicores_per_node,
-        memory_bytes: memory_bytes_per_node,
-        scratch_bytes: memory_bytes_per_node,
-        accelerators: Vec::new(),
-        capabilities: capabilities(),
-    };
-    let run_key =
-        runmat_execution_artifact::encryption::RunKeyMaterial::from_entropy([61; 32]).unwrap();
-    let mut servers = Vec::new();
-    let mut endpoints = Vec::new();
-    for node in 0..nodes {
-        let listener = QuicOverlayListener::bind(
-            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-            vec![certificate_der.clone()],
-            signing_key_der.clone(),
-            FrameLimits::default(),
-        )
-        .unwrap();
-        let authority = listener.local_addr().unwrap();
-        let worker = WorkerSpec {
-            host: super::phase_execution_support::worker_host_inventory(),
-            id: runmat_execution::identity::WorkerId::derive(&[
-                run_identity.as_bytes(),
-                &node.to_le_bytes(),
-            ]),
-            pool_id,
-            resources: inventory.clone(),
-        };
-        let session_id = [u8::try_from(node % 200).unwrap() + 1; 16];
-        servers.push(Box::pin(run_remote_meshing_worker_quic(
-            RemoteMeshingWorkerQuicRequest {
-                worker: RemoteWorkerQuicRequest {
-                    listener,
-                    run_identity: run_identity.into(),
-                    worker: worker.clone(),
-                    driver_fence: 91,
-                    session_id,
-                    run_key: run_key.clone(),
-                    limits: FrameLimits::default(),
-                },
-                kernel: Arc::new(
-                    runmat_execution_runner_native::native_meshing_kernel_dispatcher(),
-                ),
-                meshing_limits: runmat_execution_runner_native::NativeMeshingHostLimits::default(),
-            },
-        )));
-        endpoints.push((authority, worker, session_id));
-    }
-    let mut resource_limit = inventory.clone();
-    resource_limit.cpu_millicores *= nodes;
-    resource_limit.memory_bytes *= u64::from(nodes);
-    resource_limit.scratch_bytes *= u64::from(nodes);
-    let client = async {
-        let pool = RemotePoolDriver::new_with_value_scope(
-            runmat_execution::ExecutionScopeId::derive(&[run_identity.as_bytes(), b"/scope"]),
-            PoolSpec {
-                id: pool_id,
-                min_workers: nodes,
-                max_workers: nodes,
-                max_in_flight: nodes,
-                resource_limit,
-            },
-            91,
-            bundle,
-            run_identity,
-        )
-        .unwrap();
-        for (node, (authority, worker, session_id)) in endpoints.into_iter().enumerate() {
-            let channel = QuicRemoteWorkerChannel::connect(
-                RemoteWorkerChannelConfig {
-                    run_identity: run_identity.into(),
-                    node_identity: format!("{run_identity}-node-{node}"),
-                    worker,
-                    driver_fence: 91,
-                    session_id,
-                    run_key: run_key.clone(),
-                    limits: FrameLimits::default(),
-                },
-                &PinnedQuicEndpoint {
-                    authority,
-                    server_name: "runmat.execution".into(),
-                    certificate_der: certificate_der.clone(),
-                },
-            )
-            .await
-            .unwrap();
-            pool.add_worker(channel).await.unwrap();
-        }
-        tokio::time::timeout(Duration::from_secs(3_600), body(Arc::clone(&pool)))
-            .await
-            .expect("loopback cluster run timed out")
-    };
-    // Worker servers are not Send; drive them on this task beside the client.
-    let servers = futures::future::join_all(servers);
-    tokio::select! {
-        result = client => result,
-        outcomes = servers => panic!("loopback worker nodes stopped early: {:?}", outcomes.into_iter().map(|outcome| outcome.err().map(|error| error.to_string())).collect::<Vec<_>>()),
     }
 }

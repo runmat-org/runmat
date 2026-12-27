@@ -4,6 +4,8 @@ use runmat_analysis_core::{
 };
 use runmat_config::project::{ProjectAcceleratorProfile, ProjectExecutionProfile};
 
+use super::super::preparation::{portable_root, prepare_study};
+use super::packing::{prepare_sweep_root, worker_cpu_millicores};
 use super::*;
 
 fn remote_target() -> ExecutionTarget {

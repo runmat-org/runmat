@@ -223,24 +223,7 @@ pub async fn execute_study_root_on_pool(
         super::exact_structural_study::RemoteExactStructuralStudyComposition::Completed(
             response,
         ) => {
-            let mut objects = Vec::new();
-            if let runmat_execution_artifact::ProgramExecutionResponse::ExternalizedSuccess {
-                result_objects,
-                ..
-            } = &response
-            {
-                for reference in result_objects {
-                    let bytes = pool.execution_object(reference)?.ok_or_else(|| {
-                        crate::NativeExecutionError::Protocol(
-                            "remote result object is absent from the worker pool".into(),
-                        )
-                    })?;
-                    objects.push(runmat_execution_artifact::ProgramExecutionObject {
-                        reference: reference.clone(),
-                        bytes: bytes.to_vec(),
-                    });
-                }
-            }
+            let objects = result_objects(&pool, &response)?;
             RemoteStudyRootOutcome::Completed { response, objects }
         }
         super::exact_structural_study::RemoteExactStructuralStudyComposition::Failed(message) => {
@@ -253,4 +236,61 @@ pub async fn execute_study_root_on_pool(
             message,
         ) => RemoteStudyRootOutcome::Indeterminate(message),
     })
+}
+
+/// Compose a study sweep on a connected pool and return its complete result closure. The driver
+/// process uses the same composition for cluster runs.
+pub async fn execute_sweep_root_on_pool(
+    pool: Arc<RemotePoolDriver>,
+    request: &ProgramExecutionRequest,
+    scope: &str,
+    resources: &AllocationResources,
+) -> NativeExecutionResult<RemoteStudyRootOutcome> {
+    let outcome = super::exact_structural_sweep::execute(
+        Arc::clone(&pool),
+        request.clone(),
+        scope.into(),
+        resources.clone(),
+    )
+    .await?;
+    Ok(match outcome {
+        Ok(result) => RemoteStudyRootOutcome::Completed {
+            objects: result_objects(&pool, &result.response)?,
+            response: result.response,
+        },
+        Err(super::pool_execution::RemoteExecutionStop::Cancelled) => {
+            RemoteStudyRootOutcome::Cancelled
+        }
+        Err(super::pool_execution::RemoteExecutionStop::Indeterminate(message)) => {
+            RemoteStudyRootOutcome::Indeterminate(message)
+        }
+    })
+}
+
+/// Every object that a successful response refers to.
+fn result_objects(
+    pool: &RemotePoolDriver,
+    response: &runmat_execution_artifact::ProgramExecutionResponse,
+) -> NativeExecutionResult<Vec<runmat_execution_artifact::ProgramExecutionObject>> {
+    let runmat_execution_artifact::ProgramExecutionResponse::ExternalizedSuccess {
+        result_objects,
+        ..
+    } = response
+    else {
+        return Ok(Vec::new());
+    };
+    result_objects
+        .iter()
+        .map(|reference| {
+            let bytes = pool.execution_object(reference)?.ok_or_else(|| {
+                crate::NativeExecutionError::Protocol(
+                    "remote result object is absent from the worker pool".into(),
+                )
+            })?;
+            Ok(runmat_execution_artifact::ProgramExecutionObject {
+                reference: reference.clone(),
+                bytes: bytes.to_vec(),
+            })
+        })
+        .collect()
 }

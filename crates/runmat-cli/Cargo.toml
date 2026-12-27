@@ -123,6 +123,9 @@ occt-native = [
 
 [dev-dependencies]
 ed25519-dalek = "2"
+rcgen = "0.14"
+runmat-execution-runner = { workspace = true }
+runmat-execution-transport-native = { workspace = true }
 runmat-simulation-usage = { workspace = true }
 runmat-geometry-ops = { workspace = true }
 libc = "0.2"
@@ -131,6 +134,12 @@ git2 = { version = "0.20", default-features = false }
 serde_json = { workspace = true }
 openapiv3 = "2.0"
 serde_yaml = "0.9"
+
+[[test]]
+name = "cluster_result"
+path = "tests/cluster_result.rs"
+harness = false
+required-features = ["occt-native"]
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
