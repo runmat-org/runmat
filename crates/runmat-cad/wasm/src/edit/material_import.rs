@@ -8,7 +8,7 @@
 //! declared; its changes to the part are then mapped back onto the text the host holds.
 
 use super::{file_change, text_value, utf16, EditOutput, EditRequest, FileChange, Utf16Edit};
-use crate::runtime::Files;
+use crate::runtime::{values_host::with_files, Files};
 use runmat_cad::model::materials::project::{self, Insertion};
 use runmat_cad::syntax::edit::{EditFailure, SourceChange};
 use runmat_language::edit::TextEdit;
@@ -66,7 +66,9 @@ pub(super) fn edit(
         let old = found.module_text.as_deref().unwrap_or("");
         declared.insert(found.module.clone(), project::apply(old, insertion));
     }
-    let mut out = run(path, &importing, &declared, request)?;
+    // So does every rebuild on the way: with the project's files as they were, the import finds
+    // nothing, the part doesn't build and none of its bodies can be picked.
+    let mut out = with_files(&declared, || run(path, &importing, &declared, request))?;
     match out.files.iter_mut().find(|f| f.path == path) {
         Some(own) => after_import(text, &found.import, own),
         None => return Ok(out),

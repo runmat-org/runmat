@@ -61,6 +61,31 @@ fn written(out: &Value) -> Files {
         .collect()
 }
 
+/// The Desktop and the agent run a command with the project's files lent to the thread. Those don't
+/// declare the new material yet.
+#[test]
+fn a_new_material_lands_on_a_picked_body_of_a_project() {
+    let project = Files::from([
+        (PATH.to_owned(), TWO.to_owned()),
+        (
+            "/p/materials.module".to_owned(),
+            "material copper = { mass_density = 8900 kg/m^3 }\n".to_owned(),
+        ),
+    ]);
+    let request = json!({ "command": "manage.material",
+        "values": { "material": "material.steel_1018", "bodies": ["body:1"] } });
+    let out =
+        crate::runtime::values_host::with_files(&project, || run_in(PATH, TWO, &project, request));
+    assert_eq!(out["ok"], true, "{out}");
+    let files = written(&out);
+    let text = &files[PATH];
+    assert!(
+        text.contains("assign material.steel_1018 to feature.lid.body"),
+        "{text}"
+    );
+    index(PATH, text, &files);
+}
+
 #[test]
 fn a_library_material_lands_on_the_part_or_a_body() {
     let out = run_in(
