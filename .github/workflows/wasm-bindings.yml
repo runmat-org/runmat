@@ -87,6 +87,8 @@ concurrency:
 jobs:
   build-and-publish:
     runs-on: runmat-gcp-linux-x64
+    # Optimizing the runtime module alone can take three hours; the default limit is six for the whole job.
+    timeout-minutes: 600
     # Environment-scoped secrets (NPM_TOKEN) require the job to declare the
     # correct environment. Direct dev pushes use Dev; workflow_dispatch and
     # release.yml workflow_call can select Production via release_channel=prod.
