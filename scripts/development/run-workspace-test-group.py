@@ -22,6 +22,10 @@ import tempfile
 # virtual-address reserve; operating systems commit pages as they are used.
 NATIVE_TEST_STACK_BYTES = 64 * 1024 * 1024
 DEFAULT_TEST_ROOT_BATCH_SIZE = 4
+# Test programs whose tests each solve whole studies in processes and folders of
+# their own. One at a time they outlast a CI job, so each program gets a batch of
+# its own and runs this many tests at once, on small machines fewer.
+CONCURRENT_STUDY_PROGRAMS = {"step_selections": 8}
 
 
 def configure_output_streams() -> None:
@@ -268,6 +272,9 @@ def test_commands(group: str, include_extended: bool, metadata: dict | None = No
             names = Counter(target["name"] for target in targets if kind in target["kind"])
             batch, count = [], 0
             for name, roots in sorted(names.items()):
+                if kind == "test" and name in CONCURRENT_STUDY_PROGRAMS:
+                    selections.append([flag, name])
+                    continue
                 # Cargo selects a shared target name in every selected package.
                 # Keep those roots together while preserving the feature union.
                 if batch and count + roots > root_batch_size:
@@ -290,6 +297,18 @@ def test_commands(group: str, include_extended: bool, metadata: dict | None = No
                 for test_filter in filters:
                     command.extend(("--skip", test_filter))
     return commands
+
+
+def command_environment(command: list[str], environment: dict[str, str],
+                        processors: int | None = None) -> dict[str, str]:
+    """Let a program of whole studies run several tests at once; leave every other command as it is."""
+    options = command[:command.index("--")] if "--" in command else command
+    programs = [value for flag, value in zip(options, options[1:]) if flag == "--test"]
+    if len(programs) != 1 or programs[0] not in CONCURRENT_STUDY_PROGRAMS:
+        return environment
+    share = max(1, (processors or os.cpu_count() or 1) // 3)
+    threads = min(CONCURRENT_STUDY_PROGRAMS[programs[0]], share)
+    return {**environment, "RUST_TEST_THREADS": str(threads)}
 
 
 def shard_commands(commands: list[list[str]], index: int, count: int) -> list[list[str]]:
@@ -545,7 +564,8 @@ def main() -> int:
     with test_runtime_environment() as environment:
         for command in commands:
             code = run_batch(command, repo_root, Path(metadata["target_directory"]),
-                             args.reclaim_completed_test_binaries, environment)
+                             args.reclaim_completed_test_binaries,
+                             command_environment(command, environment))
             if code and not failure:
                 failure = code
     return failure

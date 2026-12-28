@@ -147,6 +147,19 @@ class ScientificRoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "root batch size must be positive"):
             runner.test_commands("language", True, one_member, root_batch_size=0)
 
+    def test_a_program_of_whole_studies_runs_alone_with_several_tests_at_once(self):
+        names = ("step_loads", "step_selections", "step_lines")
+        metadata = {"packages": [{"name": "runmat", "targets": [
+            {"name": name, "kind": ["test"]} for name in names]}]}
+        commands = runner.test_commands("tooling-distributed", False, metadata)
+        chosen = [[value for flag, value in zip(command, command[1:]) if flag == "--test"] for command in commands]
+        self.assertEqual(sorted(chosen), [["step_lines", "step_loads"], ["step_selections"]])
+        alone, others = (commands[chosen.index(programs)] for programs in (["step_selections"], ["step_lines", "step_loads"]))
+        given = {"RUST_TEST_THREADS": "1", "KEPT": "yes"}
+        for processors, threads in ((64, "8"), (12, "4"), (2, "1")):
+            self.assertEqual(runner.command_environment(alone, given, processors), {**given, "RUST_TEST_THREADS": threads})
+        self.assertEqual(runner.command_environment(others, given, 64), given)
+
     def test_unicode_child_output_survives_redirected_legacy_streams(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -147,8 +147,9 @@ jobs:
     runs-on: ${{ (contains(fromJSON('["push","workflow_dispatch","schedule"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && matrix.runner || matrix.fork_runner || matrix.runner }}
     # The macOS tooling cohort reached six hours while compiling a later
     # batch after successful preceding tests. Keep the existing cohort intact
-    # and use the same bounded window as the Windows test lanes.
-    timeout-minutes: ${{ (startsWith(matrix.name, 'windows-tests-') || matrix.name == 'macos-tests-tooling-distributed') && 480 || 360 }}
+    # and use the same bounded window as the Windows test lanes. The Linux cohort
+    # runs unsharded as well.
+    timeout-minutes: ${{ (startsWith(matrix.name, 'windows-tests-') || endsWith(matrix.name, '-tests-tooling-distributed')) && 480 || 360 }}
     env:
       # Enable backtraces on CI to aid debugging of panics/segfaults
       RUST_BACKTRACE: 1
