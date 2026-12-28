@@ -21,6 +21,7 @@ pub(crate) mod piped_input;
 pub mod repl;
 pub mod script;
 pub mod session;
+pub(crate) mod stop;
 pub mod streams;
 pub mod test;
 pub mod version;

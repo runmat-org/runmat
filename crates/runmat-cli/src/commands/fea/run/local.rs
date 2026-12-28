@@ -1,7 +1,5 @@
 //! One local run: Ctrl-C and the optional time limit stop it in whatever phase it is.
-use std::future::Future;
 use std::io::Write as _;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,27 +14,11 @@ use runmat_execution_runner_native::{
 use runmat_runtime::analysis::FeaRootSelector;
 
 use super::{FeaComputeAllocation, NativeCheckedFeaSource};
-
-/// How long a stopped run may take to end by itself: a worker that does not answer gets 2 s before
-/// it is killed.
-const STOP_GRACE: Duration = Duration::from_secs(5);
+use crate::commands::stop::{next_press, Press, Watch, STOP_GRACE};
 
 /// Unlike `eprintln!`, does not panic when the reader of standard error is gone.
 fn say(text: &str) {
     let _ = writeln!(std::io::stderr(), "{text}");
-}
-
-/// The next Ctrl-C.
-type Press = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
-
-/// Listens for Ctrl-C from the moment this returns. `ctrl_c` itself only listens once it is polled;
-/// until then a press ends this process without a word and leaves its workers to find out.
-async fn next_press() -> Press {
-    let mut press: Press = Box::pin(tokio::signal::ctrl_c());
-    match futures::poll!(press.as_mut()) {
-        std::task::Poll::Pending => press,
-        std::task::Poll::Ready(pressed) => Box::pin(std::future::ready(pressed)),
-    }
 }
 
 fn limit_text(reached: &RunTimeLimitReached) -> String {
@@ -74,6 +56,52 @@ impl Saving {
     }
 }
 
+/// Cancels the run at Ctrl-C and at the time limit, which ends its worker processes. A second Ctrl-C
+/// ends this process at once; so does a call that does not return in time, such as one that reads a
+/// large CAD file. Workers end with this process.
+async fn watch(
+    mut press: Press,
+    stop: CancellationSource,
+    limit: Option<RunTimeLimit>,
+    saving: Saving,
+) {
+    let mut presses = 0_u32;
+    let mut stopping: Option<Instant> = None;
+    loop {
+        // `press` is kept across rounds: a new listener would miss a press between two of them.
+        tokio::select! {
+            pressed = &mut press => {
+                if pressed.is_ok() {
+                    press = next_press().await;
+                    presses += 1;
+                    if presses > 1 {
+                        std::process::exit(130);
+                    }
+                    stop.cancel(runmat_execution::CancellationReason::User);
+                    say("Cancelling. Press Ctrl-C again to stop now.");
+                    stopping.get_or_insert_with(Instant::now);
+                } else {
+                    // Without Ctrl-C the time limit still ends the run.
+                    press = Box::pin(std::future::pending());
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+        }
+        let reached = limit.as_ref().and_then(RunTimeLimit::reached);
+        if reached.is_some() {
+            stopping.get_or_insert_with(Instant::now);
+        }
+        if stopping.is_some_and(|since| since.elapsed() >= STOP_GRACE) {
+            let reason = match reached {
+                Some(reached) if presses == 0 => limit_text(&reached),
+                _ => saving.cancelled(),
+            };
+            say(&format!("error: {reason}"));
+            std::process::exit(1);
+        }
+    }
+}
+
 /// `observe` makes the progress observer; the token it gets is cancelled on Ctrl-C.
 pub(super) async fn execute(
     source: &NativeCheckedFeaSource,
@@ -85,50 +113,9 @@ pub(super) async fn execute(
     let stop = CancellationSource::new();
     let interrupted = stop.token();
     let progress_observer = observe(interrupted.clone());
-    let limit = time_limit.clone();
     let saving = Saving::default();
-    let saved = saving.clone();
-    // Ctrl-C and the time limit cancel the run, which ends its worker processes.
-    // A second Ctrl-C ends this process at once; so does a call that does not return in time, such
-    // as one that reads a large CAD file. Workers end with this process.
-    // Kept across rounds: a new listener would miss a press between two of them.
-    let mut press = next_press().await;
-    let signals = tokio::spawn(async move {
-        let mut presses = 0_u32;
-        let mut stopping: Option<Instant> = None;
-        loop {
-            tokio::select! {
-                pressed = &mut press => {
-                    if pressed.is_ok() {
-                        press = next_press().await;
-                        presses += 1;
-                        if presses > 1 {
-                            std::process::exit(130);
-                        }
-                        stop.cancel(runmat_execution::CancellationReason::User);
-                        say("Cancelling. Press Ctrl-C again to stop now.");
-                        stopping.get_or_insert_with(Instant::now);
-                    } else {
-                        // Without Ctrl-C the time limit still ends the run.
-                        press = Box::pin(std::future::pending());
-                    }
-                }
-                _ = tokio::time::sleep(Duration::from_millis(200)) => {}
-            }
-            let reached = limit.as_ref().and_then(RunTimeLimit::reached);
-            if reached.is_some() {
-                stopping.get_or_insert_with(Instant::now);
-            }
-            if stopping.is_some_and(|since| since.elapsed() >= STOP_GRACE) {
-                let reason = match reached {
-                    Some(reached) if presses == 0 => limit_text(&reached),
-                    _ => saved.cancelled(),
-                };
-                say(&format!("error: {reason}"));
-                std::process::exit(1);
-            }
-        }
-    });
+    let (limit, saved) = (time_limit.clone(), saving.clone());
+    let watch = Watch::start(|press| watch(press, stop, limit, saved))?;
     let result = runmat_runtime::interrupt::with_interrupt(
         interrupted.clone(),
         super::super::outside_code::solve(
@@ -146,7 +133,7 @@ pub(super) async fn execute(
         ),
     )
     .await;
-    signals.abort();
+    drop(watch);
     match result {
         Err(_) if interrupted.is_cancelled() => {
             anyhow::bail!(saving.cancelled())
@@ -159,21 +146,6 @@ pub(super) async fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Without a listener the signal would end this test program.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_press_counts_before_anything_waits_for_it() {
-        for _ in 0..2 {
-            let press = next_press().await;
-            // SAFETY: raising a signal has no preconditions.
-            assert_eq!(unsafe { libc::raise(libc::SIGINT) }, 0);
-            tokio::time::timeout(Duration::from_secs(10), press)
-                .await
-                .expect("the press was lost")
-                .unwrap();
-        }
-    }
 
     #[test]
     fn a_cancelled_run_promises_no_empty_result_folder_once_it_saves() {

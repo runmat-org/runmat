@@ -359,12 +359,19 @@ async fn execute_script_request(
         engine.workspace_handle(),
     );
     let interrupt = engine.interrupt_handle();
-    let signal_task = tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            interrupt.cancel(runmat_execution::CancellationReason::User);
+    let watch = super::stop::Watch::start(|press| async move {
+        if press.await.is_err() {
+            return;
         }
-    });
-    tokio::task::yield_now().await;
+        interrupt.cancel(runmat_execution::CancellationReason::User);
+        let pressed = std::time::Instant::now();
+        // One long calculation does not notice the first press.
+        while super::stop::next_press().await.await.is_ok() {
+            if pressed.elapsed() >= super::stop::STOP_GRACE {
+                std::process::exit(130);
+            }
+        }
+    })?;
     let local_tasks = engine.local_task_driver();
     let callbacks = engine.graphics_callback_queue().cloned();
     let response = boxed_command(|| {
@@ -379,7 +386,7 @@ async fn execute_script_request(
         local_tasks.drive_until(drive_with_graphics_callbacks(callbacks, execute))
     })
     .await;
-    signal_task.abort();
+    drop(watch);
     let response = response.context("Local callback driver stopped during script execution")??;
     let source_context = response.source_context;
     let outcome = match response.result {

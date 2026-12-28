@@ -1,5 +1,6 @@
 //! Python, a MEX file and a native library run in processes of their own. Those processes end when
-//! the program that started them is gone, also while they are busy.
+//! the program that started them is gone, also while they are busy. Ctrl-C ends a script that never
+//! pauses.
 #![cfg(unix)]
 
 use std::path::Path;
@@ -142,4 +143,64 @@ fn library_ends_with_a_killed_program(first: &str) {
             header.display()
         ),
     );
+}
+
+/// Runs `work` in a script and presses Ctrl-C once per `presses`, each after its seconds. The
+/// program has to end by itself soon after the last one.
+fn ends_at_ctrl_c(work: &str, presses: &[u64]) {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    std::fs::write(
+        folder.join("main.m"),
+        format!("noted = fopen('running', 'w');\nfclose(noted);\n{work}\n"),
+    )
+    .unwrap();
+    let mut run = Command::new(env!("CARGO_BIN_EXE_runmat"))
+        .arg(folder.join("main.m"))
+        .current_dir(folder)
+        .env("RUNMAT_EXECUTION_STATE_DIR", folder.join("state"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while !folder.join("running").exists() {
+        assert!(run.try_wait().unwrap().is_none(), "the script ended early");
+        assert!(started.elapsed() < Duration::from_secs(60), "never started");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for seconds in presses {
+        std::thread::sleep(Duration::from_secs(*seconds));
+        // Fails when the script has ended, which is checked below.
+        let _ = Command::new("kill")
+            .args(["-INT", &run.id().to_string()])
+            .status()
+            .unwrap();
+    }
+    let pressed = Instant::now();
+    let ended = loop {
+        if let Some(ended) = run.try_wait().unwrap() {
+            break ended;
+        }
+        if pressed.elapsed() > Duration::from_secs(20) {
+            run.kill().unwrap();
+            run.wait().unwrap();
+            panic!("still running after Ctrl-C");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    // It ends with an error of its own; the signal does not end it.
+    assert!(ended.code().is_some_and(|code| code != 0), "{ended}");
+}
+
+/// With a screen, the script computes on the thread that also runs the session's tasks.
+#[test]
+fn ctrl_c_ends_a_script_that_never_pauses() {
+    ends_at_ctrl_c("while true\nend", &[1]);
+}
+
+#[test]
+fn a_second_ctrl_c_ends_one_long_calculation() {
+    ends_at_ctrl_c("s = svd(rand(6000));\nwhile true\nend", &[1, 7]);
 }
