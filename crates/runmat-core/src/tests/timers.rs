@@ -338,11 +338,22 @@ fn timer_member_method_start_works_through_vm() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
-        t = timer('TimerFcn', @(src, evt) 0);
+        marks = containers.Map();
+        marks("count") = 0;
+        guard = onCleanup(@() record_release(marks));
+        t = timer('TimerFcn', @(src, evt) class(guard));
+        clear guard
         t.start();
         wait(t);
         tasks = t.TasksExecuted;
         running = t.Running;
+        assert(marks("count") == 0);
+        delete(t);
+        clear t
+        assert(marks("count") == 1);
+        function record_release(m)
+            m("count") = m("count") + 1;
+        end
     "#;
     let outcome = execute_text_request(&mut session, source).expect("timer member start succeeds");
     assert!(

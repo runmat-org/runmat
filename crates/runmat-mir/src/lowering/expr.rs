@@ -781,6 +781,26 @@ fn exact_integer_argument(call: &runmat_hir::HirCall) -> Option<MirCallArg> {
     )))
 }
 
+// Calls and aggregates consume each element once. Construct a closure on
+// the operand stack so a hidden frame local cannot keep its captures alive
+// past the call. Ordered preparation snapshots it if a later argument needs
+// to run first. Spawn and suspension still use their own local operands.
+fn lower_ordered_operand(
+    ctx: &MirLoweringContext,
+    expr: &HirExpr,
+    temps: &mut Vec<MirStmt>,
+    replacements: &crate::lowering::AwaitReplacements,
+) -> Result<MirOperand, HirError> {
+    if let HirExprKind::AnonymousFunction(function) = &expr.kind {
+        if replacements.get(&expr.id).is_none() {
+            return Ok(MirOperand::FunctionHandle(
+                CallableIdentity::AnonymousFunction(*function),
+            ));
+        }
+    }
+    lower_operand_with_replacements(ctx, expr, temps, replacements)
+}
+
 pub(super) fn lower_call_arg(
     ctx: &MirLoweringContext,
     arg: &HirExpr,
@@ -874,7 +894,7 @@ pub(super) fn lower_call_arg(
             arg.span,
         ))
     } else {
-        let operand = lower_operand_with_replacements(ctx, arg, temps, await_replacements)?;
+        let operand = lower_ordered_operand(ctx, arg, temps, await_replacements)?;
         Ok(MirCallArg::Single(operand))
     }
 }
@@ -906,8 +926,7 @@ fn lower_ordered_fields(
     let mut pending_bindings: Vec<(usize, runmat_hir::Span)> = Vec::new();
     for (name, source) in fields {
         let mut preparation = Vec::new();
-        let operand =
-            lower_operand_with_replacements(ctx, source, &mut preparation, await_replacements)?;
+        let operand = lower_ordered_operand(ctx, source, &mut preparation, await_replacements)?;
         if !preparation.is_empty() {
             for (index, span) in pending_bindings.drain(..) {
                 capture_binding_before_later_preparation(ctx, &mut lowered[index].1, span, temps);
@@ -1026,7 +1045,7 @@ fn lower_aggregate_elements(
             });
             crate::MirAggregateElement::CapturedSequence(destination)
         } else {
-            crate::MirAggregateElement::Single(lower_operand_with_replacements(
+            crate::MirAggregateElement::Single(lower_ordered_operand(
                 ctx,
                 element,
                 &mut preparation,
