@@ -6,7 +6,7 @@ use runmat_cad::modules::ModuleScope;
 use runmat_cad::syntax::parse_part;
 use runmat_cad::units::Units;
 use runmat_cad::value::m_functions::{effect_of, parameters_of, MFunctions, MRunner};
-use runmat_cad::value::{Evaluator, ValueError};
+use runmat_cad::value::{DynamicCall, DynamicValueEvaluator, Evaluator, ValueError};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
@@ -189,6 +189,61 @@ fn effects_need_volatile_and_wrong_calls_say_what_the_function_takes() {
         failed("two")
     );
     assert!(failed("none").contains("missing"), "{}", failed("none"));
+}
+
+/// Windows starts a resolved path with `\\?\`, written `//?/` in a workspace path.
+#[test]
+fn what_is_said_before_a_run_shows_paths_as_people_write_them() {
+    let at = |path: &str| format!("//?/C:/w/{path}");
+    let mut files: BTreeMap<String, String> =
+        files().into_iter().map(|(p, t)| (at(&p), t)).collect();
+    files.insert(at("cam/empty.m"), "x = 1;\n".into());
+    files.insert(
+        at("other/+gears/ratio.m"),
+        "function r = ratio()\nr = 2;\nend\n".into(),
+    );
+    files.insert(
+        at("cam/gone.m"),
+        "function g = gone()\ng = 1;\nend\n".into(),
+    );
+    let scope = scope(&files);
+    files.remove(&at("cam/gone.m"));
+    let runner = Fake {
+        calls: Cell::new(0),
+        drift: false,
+    };
+    let m = MFunctions::new(&scope, &files, at("cam/cam.part"), &runner);
+
+    for (function, says) in [
+        (
+            "empty",
+            "`C:/w/cam/empty.m` has no `function … = empty(…)` line",
+        ),
+        ("gone", "`C:/w/cam/gone.m` is not in the workspace"),
+        (
+            "gears.ratio",
+            "no `+gears` folder above `C:/w/cam` holds `ratio.m`",
+        ),
+    ] {
+        assert_eq!(m.resolve(function).unwrap_err(), says);
+    }
+    let elsewhere = MFunctions::new(&scope, &files, at("nowhere/a.part"), &runner);
+    assert_eq!(
+        elsewhere.resolve("lift").unwrap_err(),
+        "no folder `C:/w/nowhere`"
+    );
+
+    let call = DynamicCall {
+        function: "liveWind".into(),
+        arguments: Vec::new(),
+        volatile: false,
+    };
+    assert_eq!(
+        m.contract(&call).effect.as_deref(),
+        Some("`readmatrix` (file access) in `C:/w/cam/liveWind.m`")
+    );
+    // The file itself keeps the path it is opened by.
+    assert_eq!(m.resolve("liveWind").unwrap().file, at("cam/liveWind.m"));
 }
 
 #[test]

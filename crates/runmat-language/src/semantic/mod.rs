@@ -12,6 +12,7 @@ pub mod binding;
 pub mod diagnostic;
 pub mod module_graph;
 pub mod operations;
+pub mod shown_paths;
 pub mod source;
 pub mod workspace_path;
 

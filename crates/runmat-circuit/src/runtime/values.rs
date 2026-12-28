@@ -18,6 +18,7 @@ use super::{modules, Files};
 use crate::ir::{Design, Param, ParamValue, ValueCall};
 use crate::units::RegistryUnits;
 use runmat_language::m_calls::{call_key, effect_of, parameters_of, PendingCall, TableResult};
+use runmat_language::semantic::shown_paths::shown_paths;
 use runmat_language::semantic::workspace_path::folder_of;
 use runmat_rules::{parse_quantity, Quantity, SourceKey};
 use std::collections::BTreeMap;
@@ -184,7 +185,9 @@ fn fill(doc: &str, param: &mut Param, files: &Files, values: &Values, out: &mut 
                 out.pending.push(pending);
             }
         }
-        Err(message) => out.errors.push((param.source.clone(), message)),
+        Err(message) => out
+            .errors
+            .push((param.source.clone(), shown_paths(&message))),
     }
 }
 

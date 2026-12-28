@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_language::m_calls::strip_comment_and_strings;
 pub use runmat_language::m_calls::{effect_of, parameters_of, volatile_effect_of};
+use runmat_language::semantic::shown_paths::shown_paths;
 
 /// Runs one `.m` function on SI double arguments.
 pub trait MRunner {
@@ -115,8 +116,13 @@ impl<'a> MFunctions<'a> {
         }
     }
 
-    /// The `.m` file `function` names, seen from the design file's folder.
+    /// The `.m` file `function` names, seen from the design file's folder. An error shows paths
+    /// as people write them.
     pub fn resolve(&self, function: &str) -> Result<MFunction, String> {
+        self.find(function).map_err(|error| shown_paths(&error))
+    }
+
+    fn find(&self, function: &str) -> Result<MFunction, String> {
         let folder = folder_of(&self.document).to_string();
         let segments: Vec<&str> = function.split('.').collect();
         let resolution = if segments.len() == 1 {
@@ -270,7 +276,8 @@ impl DynamicValueEvaluator for MFunctions<'_> {
                 let callees = sources[1..].iter().map(|(p, t)| digest(p, t)).collect();
                 let effect = sources
                     .iter()
-                    .find_map(|(p, t)| volatile_effect_of(t).map(|e| format!("{e} in `{p}`")));
+                    .find_map(|(p, t)| volatile_effect_of(t).map(|e| (p, e)))
+                    .map(|(p, e)| format!("{e} in `{}`", shown_paths(p)));
                 (
                     digest(&f.file, &sources[0].1),
                     callees,

@@ -167,3 +167,26 @@ fn a_value_function_must_be_deterministic_and_take_the_arguments_it_declares() {
         "no `rcResistor.m` in this folder (or its private/)"
     );
 }
+
+/// Windows starts a resolved path with `\\?\`, written `//?/` in a workspace path.
+#[test]
+fn a_function_that_cant_give_a_value_is_named_by_the_path_people_write() {
+    let error = |function: &str| {
+        let files: Files = files(function)
+            .into_iter()
+            .map(|(path, text)| (format!("//?/C:{path}"), text))
+            .collect();
+        let circuit = format!("//?/C:{CIRCUIT}");
+        let mut design = parse_circuit(&circuit, &files[&circuit]).design.unwrap();
+        let filled = fill_values(&mut design, &circuit, &files, &Default::default());
+        filled.errors[0].1.clone()
+    };
+    assert_eq!(
+        error("x = 1;\n"),
+        "`C:/p/rcResistor.m` has no `function … = rcResistor(…)` line"
+    );
+    assert_eq!(
+        error("function r = rcResistor(fc, c)\n    r = rand();\nend\n"),
+        "`rcResistor` uses `rand` (unseeded randomness) in `C:/p/rcResistor.m`; a circuit value must give the same result for the same arguments"
+    );
+}
