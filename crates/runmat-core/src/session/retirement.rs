@@ -63,6 +63,23 @@ impl RunMatSession {
         self.close_gracefully_retirement().await.into_result()
     }
 
+    /// Close a one-shot session and return any console entries produced by
+    /// cleanup callbacks, including entries emitted before a callback failed.
+    pub async fn close_gracefully_with_streams(
+        &self,
+    ) -> (
+        Result<(), RuntimeError>,
+        runmat_runtime::console::CapturedConsoleEntries,
+    ) {
+        let result = self.close_gracefully().await;
+        let streams = self
+            .runtime_context
+            .clone()
+            .scope(async { runmat_runtime::console::take_thread_buffer() })
+            .await;
+        (result, streams)
+    }
+
     /// A `Retained` result keeps the exact foreign owner live; a `Retired`
     /// error is a completed cleanup callback failure, not a resource leak.
     pub async fn close_gracefully_retirement(&self) -> SessionRetirement {

@@ -315,6 +315,15 @@ pub(crate) async fn execute_script_contents(
     .await
 }
 
+async fn close_script_session(
+    engine: &runmat_core::RunMatSession,
+) -> Result<(), runmat_runtime::RuntimeError> {
+    let (result, streams) = boxed_command(|| engine.close_gracefully_with_streams()).await;
+    emit_execution_streams(&streams);
+    engine.shutdown_local_tasks();
+    result
+}
+
 async fn execute_script_request(
     script: PathBuf,
     request_source: SourceInput,
@@ -464,15 +473,16 @@ async fn execute_script_request(
             }
         }
         let graphics = engine.flush_graphics().await;
-        let foreign = engine.shutdown_foreign_runtime().await;
-        engine.shutdown_local_tasks();
+        let jit_used = response.result.as_ref().is_ok_and(|o| o.used_jit);
+        drop(response);
+        let close = close_script_session(&engine).await;
         graphics.context("failed to flush native graphics")?;
-        foreign.context("failed to finish foreign runtime lifecycle")?;
+        close.context("failed to close script session")?;
         if let Some(run) = script_run.take() {
             run.finish(TelemetryRunFinish {
                 duration: Some(start_time.elapsed()),
                 success: code == 0,
-                jit_used: response.result.as_ref().is_ok_and(|o| o.used_jit),
+                jit_used,
                 error: None,
                 failure: None,
                 host: Some(TelemetryHost::Cli),
@@ -487,15 +497,12 @@ async fn execute_script_request(
         };
     }
     let source_context = response.source_context;
-    let outcome = match response.result {
+    let mut outcome = match response.result {
         Ok(outcome) => outcome,
         Err(err) => {
-            if let Err(shutdown_error) = engine.shutdown_foreign_runtime().await {
-                warn!(
-                    "could not finish foreign runtime lifecycle after execution failure: {shutdown_error}"
-                );
+            if let Err(shutdown_error) = close_script_session(&engine).await {
+                warn!("could not close script session after execution failure: {shutdown_error}");
             }
-            engine.shutdown_local_tasks();
             let failure = err.telemetry_failure_info();
             if let Some(run) = script_run.take() {
                 run.finish(TelemetryRunFinish {
@@ -521,22 +528,7 @@ async fn execute_script_request(
             return Err(AlreadyReportedCliError.into());
         }
     };
-    engine
-        .flush_graphics()
-        .await
-        .context("failed to flush native graphics")?;
-    let foreign_lifecycle = engine.shutdown_foreign_runtime().await;
-    engine.shutdown_local_tasks();
-    let lifecycle_failure = match lifecycle::complete(&outcome, foreign_lifecycle) {
-        Ok(()) => None,
-        Err(error) if outcome.has_errors() => Some(error),
-        Err(error) => {
-            return Err(
-                anyhow::Error::new(error).context("failed to finish foreign runtime lifecycle")
-            )
-        }
-    };
-
+    let graphics = engine.flush_graphics().await;
     let execution_time = start_time.elapsed();
     if !emitted {
         emit_execution_streams(&outcome.streams);
@@ -546,9 +538,10 @@ async fn execute_script_request(
     let error_payload = outcome_error_code(&outcome);
     let success = error_payload.is_none();
 
-    if let Some(artifacts_plan) = ScriptArtifactsPlan::from_cli(cli)? {
+    let artifacts = ScriptArtifactsPlan::from_cli(cli);
+    if let Ok(Some(artifacts_plan)) = &artifacts {
         if let Err(err) = write_script_artifacts(
-            &artifacts_plan,
+            artifacts_plan,
             &script,
             &outcome,
             &source_context,
@@ -565,6 +558,26 @@ async fn execute_script_request(
             );
         }
     }
+
+    // Finish consuming script values before retiring the workspace. Keep
+    // diagnostics available to compose the script and callback failures.
+    let verbose_result = match &outcome.flow {
+        RuntimeFlow::Single(value) if config.runtime.verbose => Some(format!("{value:?}")),
+        _ => None,
+    };
+    outcome.flow = RuntimeFlow::NoValue;
+    outcome.workspace_delta.upserts.clear();
+    outcome.display_events.clear();
+    let close = close_script_session(&engine).await;
+    graphics.context("failed to flush native graphics")?;
+    let _ = artifacts?;
+    let lifecycle_failure = match lifecycle::complete(&outcome, close) {
+        Ok(()) => None,
+        Err(error) if outcome.has_errors() => Some(error),
+        Err(error) => {
+            return Err(anyhow::Error::new(error).context("failed to close script session"))
+        }
+    };
 
     if let Some(run) = script_run.take() {
         run.finish(TelemetryRunFinish {
@@ -601,10 +614,8 @@ async fn execute_script_request(
         // The session has already rendered unsuppressed values (including their
         // assignment labels) into streams. Flow is the structured return value,
         // not an additional console event. Keep verbose inspection diagnostic-only.
-        if config.runtime.verbose {
-            if let RuntimeFlow::Single(value) = &outcome.flow {
-                eprintln!("Execution result: {value:?}");
-            }
+        if let Some(value) = verbose_result {
+            eprintln!("Execution result: {value}");
         }
     }
 

@@ -358,10 +358,12 @@ fn script_output_contract_verbose_result_is_diagnostic_only() {
 
 #[test]
 fn script_output_contract_preserves_output_before_failure() {
-    let output =
-        run_output_contract_script("disp('before'); error('output-contract-failure');", false);
+    let output = run_output_contract_script(
+        "c=onCleanup(@() disp('after')); disp('before'); error('output-contract-failure');",
+        false,
+    );
     assert!(!output.status.success());
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "before\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "before\nafter\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("output-contract-failure"));
 }
 
@@ -455,7 +457,7 @@ fn batch_startup_runs_one_statement_without_interactive_input() {
 
     fs::write(
         directory.path().join("startup.m"),
-        "seed = 41; disp('START');",
+        "seed = 41; c=onCleanup(@() disp('DONE')); disp('START');",
     )
     .unwrap();
     fs::write(
@@ -479,7 +481,7 @@ fn batch_startup_runs_one_statement_without_interactive_input() {
             String::from_utf8_lossy(&output.stdout)
                 .lines()
                 .collect::<Vec<_>>(),
-            ["START", "ENTRY", "FINISH"]
+            ["START", "ENTRY", "FINISH", "DONE"]
         );
     }
 
@@ -490,7 +492,7 @@ fn batch_startup_runs_one_statement_without_interactive_input() {
             String::from_utf8_lossy(&output.stdout)
                 .lines()
                 .collect::<Vec<_>>(),
-            ["START", "ENTRY", "FINISH"]
+            ["START", "ENTRY", "FINISH", "DONE"]
         );
     }
 
