@@ -497,7 +497,7 @@ async fn execute_script_request(
         };
     }
     let source_context = response.source_context;
-    let mut outcome = match response.result {
+    let outcome = match response.result {
         Ok(outcome) => outcome,
         Err(err) => {
             if let Err(shutdown_error) = close_script_session(&engine).await {
@@ -565,15 +565,15 @@ async fn execute_script_request(
         RuntimeFlow::Single(value) if config.runtime.verbose => Some(format!("{value:?}")),
         _ => None,
     };
-    outcome.flow = RuntimeFlow::NoValue;
-    outcome.workspace_delta.upserts.clear();
-    outcome.display_events.clear();
+    let diagnostic = outcome_error_diagnostic(&outcome).cloned();
+    let used_jit = outcome.used_jit;
+    drop(outcome);
     let close = close_script_session(&engine).await;
     graphics.context("failed to flush native graphics")?;
     let _ = artifacts?;
-    let lifecycle_failure = match lifecycle::complete(&outcome, close) {
+    let lifecycle_failure = match lifecycle::complete(diagnostic.as_ref(), close) {
         Ok(()) => None,
-        Err(error) if outcome.has_errors() => Some(error),
+        Err(error) if diagnostic.is_some() => Some(error),
         Err(error) => {
             return Err(anyhow::Error::new(error).context("failed to close script session"))
         }
@@ -583,7 +583,7 @@ async fn execute_script_request(
         run.finish(TelemetryRunFinish {
             duration: Some(execution_time),
             success,
-            jit_used: outcome.used_jit,
+            jit_used: used_jit,
             error: error_payload.clone(),
             failure: None,
             host: Some(TelemetryHost::Cli),
@@ -592,7 +592,7 @@ async fn execute_script_request(
         });
     }
 
-    if let Some(diagnostic) = outcome_error_diagnostic(&outcome) {
+    if let Some(diagnostic) = diagnostic.as_ref() {
         eprintln!(
             "{}",
             format_script_runtime_diagnostic(diagnostic, &source_context)
@@ -606,7 +606,7 @@ async fn execute_script_request(
         }
         return Err(AlreadyReportedCliError.into());
     } else {
-        if outcome.used_jit {
+        if used_jit {
             info!("Script executed successfully in {:?} (JIT)", execution_time);
         } else {
             info!("Script executed successfully in {:?}", execution_time);

@@ -1,5 +1,5 @@
 //! Preserve delivered language failure when foreign lifecycle also fails.
-use runmat_core::abi::{DiagnosticSeverity, ExecutionOutcome};
+use runmat_core::abi::RuntimeDiagnostic;
 use runmat_runtime::RuntimeError;
 
 #[expect(
@@ -7,14 +7,10 @@ use runmat_runtime::RuntimeError;
     reason = "Preserves the canonical owned RuntimeError contract; its storage policy belongs to runmat-runtime"
 )]
 pub(super) fn complete(
-    outcome: &ExecutionOutcome,
+    primary: Option<&RuntimeDiagnostic>,
     cleanup: Result<(), RuntimeError>,
 ) -> Result<(), RuntimeError> {
-    let Some(primary) = outcome
-        .diagnostics
-        .iter()
-        .find(|diagnostic| diagnostic.severity == DiagnosticSeverity::Error)
-    else {
+    let Some(primary) = primary else {
         return cleanup;
     };
     let Err(cleanup) = cleanup else {
@@ -38,7 +34,8 @@ pub(super) fn complete(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::complete;
+    use runmat_core::abi::{DiagnosticSeverity, ExecutionOutcome};
 
     #[test]
     fn original_projected_failure_remains_primary_with_retirement_cause() {
@@ -58,7 +55,7 @@ mod tests {
         let cleanup = runmat_runtime::build_runtime_error("unverified original operation")
             .with_identifier("RunMat:NativeFFI:ShutdownInterrupted")
             .build();
-        let error = complete(&outcome, Err(cleanup)).unwrap_err();
+        let error = complete(outcome.diagnostics.first(), Err(cleanup)).unwrap_err();
         assert_eq!(error.identifier(), Some("RunMat:NativeFFI:HostCrashed"));
         assert_eq!(error.message(), before[0].message);
         assert_eq!(error.context.call_stack, before[0].callstack);
@@ -79,15 +76,13 @@ mod tests {
             cause.identifier(),
             Some("RunMat:NativeFFI:ShutdownInterrupted")
         );
-        complete(&outcome, Ok(())).unwrap();
+        complete(outcome.diagnostics.first(), Ok(())).unwrap();
 
         let cleanup = runmat_runtime::build_runtime_error("cleanup only")
             .with_identifier("RunMat:NativeFFI:RetirementUnverified")
             .build();
         assert_eq!(
-            complete(&ExecutionOutcome::default(), Err(cleanup))
-                .unwrap_err()
-                .identifier(),
+            complete(None, Err(cleanup)).unwrap_err().identifier(),
             Some("RunMat:NativeFFI:RetirementUnverified")
         );
     }
