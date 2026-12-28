@@ -150,6 +150,16 @@ fn only_a_computation_only_session_asks() {
     assert!(check_file(&File::open(folder.path().join("file.h5")).unwrap()).is_ok());
 }
 
+/// `file.h5` with what `write` makes, in the file format that names every filter and ends every name
+/// with a zero. HDF5 2.0 and later write a newer one unless asked. Both kinds can be read.
+fn folder_in_the_first_format(write: impl FnOnce(&File)) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    let mut options = File::with_options();
+    options.with_fapl(|access| access.libver_earliest());
+    write(&options.create(folder.path().join("file.h5")).unwrap());
+    folder
+}
+
 /// `file.h5` in `folder` with the one place that holds `text` changed by `change`, which gets the
 /// file's bytes and that place.
 fn rewrite(folder: &Path, text: &[u8], change: impl FnOnce(&mut [u8], usize)) {
@@ -167,7 +177,7 @@ fn rewrite(folder: &Path, text: &[u8], change: impl FnOnce(&mut [u8], usize)) {
 /// the number.
 #[test]
 fn a_compression_that_isnt_built_in_is_refused() {
-    let folder = folder(|file| {
+    let folder = folder_in_the_first_format(|file| {
         let packed = file.new_dataset::<f64>().chunk(2).deflate(3).shape(2);
         packed.create("packed").unwrap();
     });
@@ -181,10 +191,22 @@ fn a_compression_that_isnt_built_in_is_refused() {
     assert!(refused.contains("uses a compression"), "{refused}");
 }
 
+/// The same in the newer format. Python's h5py wrote the file, with a compression of its own:
+/// `h5py.File(name, "w", libver="latest").create_dataset("x", data=[1.0, 2.0], chunks=(2,),
+/// compression="lzf")`.
+#[test]
+fn a_compression_of_another_program_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let written = include_bytes!("tests/lzf.h5");
+    std::fs::write(folder.path().join("file.h5"), written).unwrap();
+    let refused = check(folder.path()).unwrap_err();
+    assert!(refused.contains("uses a compression"), "{refused}");
+}
+
 /// The library reads such a name as a path through another group.
 #[test]
 fn a_name_with_a_slash_is_refused() {
-    let folder = folder(|file| {
+    let folder = folder_in_the_first_format(|file| {
         file.create_group("one_two").unwrap();
     });
     assert_eq!(check(folder.path()), Ok(()));
