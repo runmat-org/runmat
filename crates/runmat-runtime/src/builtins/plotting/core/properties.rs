@@ -8723,13 +8723,6 @@ fn numeric_on_off(value: f64) -> Option<bool> {
     }
 }
 
-fn tensor_from_matrix(data: Vec<Vec<f64>>) -> Value {
-    let rows = data.len();
-    let cols = data.first().map(|row| row.len()).unwrap_or(0);
-    let flat = data.into_iter().flat_map(|row| row.into_iter()).collect();
-    Value::Tensor(Tensor::new(flat, vec![rows, cols]).expect("property matrix"))
-}
-
 fn surface_x_data_value(surface: &runmat_plot::plots::SurfacePlot) -> Value {
     if let (Some(source), _, _) = surface.source_data() {
         return numeric_plot_data_value(source);

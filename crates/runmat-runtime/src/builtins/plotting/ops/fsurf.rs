@@ -100,6 +100,15 @@ pub async fn fmesh_builtin(
             let Some(id) = err.identifier() else {
                 return err;
             };
+            if runmat_builtins::FSURF_EXTENSIONS
+                .iter()
+                .any(|extension| extension.error_identifier == Some(id))
+                && err.message.starts_with("fsurf:")
+            {
+                let mut err = err;
+                err.message = err.message.replace("fsurf", "fmesh");
+                return err;
+            }
             let Some(mapped) = runmat_builtins::FSURF_DESCRIPTOR
                 .errors
                 .iter()
