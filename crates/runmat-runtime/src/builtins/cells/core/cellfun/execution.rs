@@ -14,13 +14,19 @@ pub(super) async fn execute(
     let _function_root =
         crate::builtins::common::mapped_callable::root_callable_value(&function, context)?;
     let plan = Plan::build(Invocation::parse(function, arguments)?)?;
-    plan.callable
-        .validate_outputs(crate::current_requested_outputs())?;
+    // A statement call carries nargout = 0 without an explicit output
+    // count. Resolve it once before entering any callback or error handler.
+    let requested = if crate::output_count::no_outputs_requested() {
+        0
+    } else {
+        crate::current_requested_outputs()
+    };
+    plan.callable.validate_outputs(requested)?;
     if let Some(handler) = &plan.error_handler {
-        handler.validate_outputs(crate::current_requested_outputs())?;
+        handler.validate_outputs(requested)?;
     }
     let execution = Execution::prepare(context, plan).await?;
-    execution.run().await
+    execution.run(requested).await
 }
 
 struct Execution<'a> {
@@ -50,8 +56,7 @@ impl<'a> Execution<'a> {
         })
     }
 
-    async fn run(&self) -> BuiltinResult<RootedValue> {
-        let requested = crate::current_requested_outputs();
+    async fn run(&self, requested: usize) -> BuiltinResult<RootedValue> {
         let mut collectors = (0..requested)
             .map(|_| super::output::Collector::new(self.plan.uniform_output))
             .collect::<Vec<_>>();

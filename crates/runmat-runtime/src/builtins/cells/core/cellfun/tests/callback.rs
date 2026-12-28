@@ -99,7 +99,7 @@ fn name_callback_resolves_to_semantic_function() {
 #[test]
 fn requested_output_count_is_forwarded_and_collected_independently() {
     use std::sync::Arc;
-    for requested in [0, 2] {
+    for (count, requested) in [(None, 0), (Some(0), 0), (Some(2), 2)] {
         let runtime = crate::user_functions::test_support::exact_fixture_runtime();
         let _entry = runtime.enter();
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 191);
@@ -125,8 +125,8 @@ fn requested_output_count_is_forwarded_and_collected_independently() {
             },
         )))
         .expect("call-port scope");
-        let _outputs =
-            crate::output_count::push_output_count(Some(requested)).expect("output-count scope");
+        let _presentation = crate::output_context::push_output_count(0).expect("statement scope");
+        let _outputs = crate::output_count::push_output_count(count).expect("output-count scope");
         let result = call(
             crate::user_functions::test_support::exact_local_value("multiple", binding),
             vec![cell(vec![Value::Num(1.), Value::Num(2.)], &[1, 2])],
