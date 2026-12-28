@@ -581,7 +581,13 @@ impl GarbageCollector {
             self.active_value_mut_borrow.store(true, Ordering::Release);
             GcValueAccessGuard::Exclusive { _guard: guard }
         } else {
-            let guard = self.value_access.read();
+            // A pending writer must not block a nested reader that already
+            // holds shared access. First reads still respect the writer queue.
+            let guard = if THREAD_BORROW_STATE.with(|state| state.get().shared != 0) {
+                self.value_access.read_recursive()
+            } else {
+                self.value_access.read()
+            };
             GcValueAccessGuard::Shared { _guard: guard }
         };
 
@@ -2246,6 +2252,10 @@ mod tests {
                 rx.recv_timeout(std::time::Duration::from_millis(50)),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             ));
+            let held = gc_with_registered_root_reachability(&[handle], &[], &[], |snapshot| {
+                snapshot.unwrap().outside_reaches(0)
+            });
+            assert!(held, "a waiting writer cannot block nested root inspection");
             drop(read_guard);
             rx.recv_timeout(std::time::Duration::from_secs(1))
                 .expect("writer should proceed after reader drops");

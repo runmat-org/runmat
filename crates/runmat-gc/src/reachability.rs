@@ -80,6 +80,12 @@ pub fn gc_with_additional_root_reachability<'a, R>(
     // even while another session runs. Keep root publication and collection
     // excluded until the caller records the decision.
     crate::safepoint::poll(Vec::new);
+    // A mutable value owner can release explicit roots before returning.
+    // Acquire shared value access first so that writer never waits for our
+    // admission guard while we wait to read its allocation.
+    let Ok(_values) = crate::GC.begin_value_borrow(false) else {
+        return decide(None);
+    };
     let _admission = crate::ROOT_ADMISSION.read();
     decide(snapshot(
         targets,
