@@ -220,7 +220,9 @@ pub(crate) fn start_queued(
     // Queue admission, not the eventual drain, fixed this callback's origin.
     // Explicit None masks a drainer that belongs to a later command.
     let task_runtime = match runtime.stop_reason() {
-        Some(runmat_execution::CancellationReason::User) => runtime.clone().for_interrupted_cleanup(),
+        Some(runmat_execution::CancellationReason::User) => {
+            runtime.clone().for_interrupted_cleanup()
+        }
         _ => runtime.clone(),
     }
     .with_cleanup_command_origin(entry.queued_command_origin())
@@ -230,9 +232,42 @@ pub(crate) fn start_queued(
         if !task_entry.begin_running() {
             return Ok(CleanupCallbackOutcome::Skipped);
         }
-        crate::call_feval_async_with_outputs_in_context(&callback_runtime, callback, &[], 0)
-            .await
-            .map(|_| CleanupCallbackOutcome::Completed)
+        let invoke =
+            crate::call_feval_async_with_outputs_in_context(&callback_runtime, callback, &[], 0);
+        if callback_runtime.is_interrupted_cleanup() {
+            // A suspended callback may never poll its cancellation token again.
+            // Wake the owner at the inherited deadline even for pending input.
+            let deadline = callback_runtime
+                .cancellation()
+                .deadline_unix_ms()
+                .ok_or_else(|| {
+                    lifecycle_error(
+                        "RunMat:onCleanup:MissingDeadline",
+                        "interrupted cleanup requires a deadline",
+                    )
+                })?;
+            let remaining = u128::from(deadline).saturating_sub(runmat_time::unix_timestamp_ms());
+            let timer = callback_runtime
+                .service_ports()
+                .timing()?
+                .sleep(std::time::Duration::from_millis(remaining as u64));
+            futures::pin_mut!(invoke);
+            match futures::future::select(timer, invoke).await {
+                futures::future::Either::Left((elapsed, _)) => {
+                    elapsed?;
+                    return Err(lifecycle_error(
+                        "RunMat:onCleanup:Deadline",
+                        "interrupted cleanup exceeded its deadline",
+                    ));
+                }
+                futures::future::Either::Right((result, _)) => {
+                    result?;
+                }
+            }
+        } else {
+            invoke.await?;
+        }
+        Ok(CleanupCallbackOutcome::Completed)
     });
     entry.prepare_future_handoff();
     let future = OwnedCleanupFuture {
