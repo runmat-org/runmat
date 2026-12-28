@@ -32,7 +32,7 @@ pub(super) async fn solve(
             let used = OutsideCodeUse {
                 kind: refused.used.kind,
                 function: refused.used.function.clone(),
-                file: Some(refused.used.file.display().to_string()),
+                file: Some(refused.used.shown_file()),
                 line: refused.used.line,
             };
             let ask = || ask_outside_code(&project, &used);

@@ -81,6 +81,15 @@ pub struct SignalOutsideCode {
     pub line: Option<usize>,
 }
 
+impl SignalOutsideCode {
+    /// The file as people write its path. The path of a resolved project starts with `\\?\` on
+    /// Windows.
+    pub fn shown_file(&self) -> String {
+        let file = runmat_filesystem::ordinary_host_path(&self.file);
+        file.display().to_string()
+    }
+}
+
 /// A study didn't start, or stopped: one of its load signals runs outside code that isn't
 /// allowed.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -106,7 +115,7 @@ impl OutsideCodeNotAllowed {
         let at = used.line.map(|line| format!(":{line}")).unwrap_or_default();
         format!(
             "{}{at}: the load signal '{}' uses {}.",
-            used.file.display(),
+            used.shown_file(),
             used.signal,
             match used.kind {
                 OutsideCodeKind::Python => "Python",
@@ -478,6 +487,30 @@ async fn names_mex_beside(function: &Path, error: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_signal_names_its_file_as_people_write_it() {
+        for (file, shown) in [
+            (r"\\?\D:\My Project\gust.m", r"D:\My Project\gust.m"),
+            (r"\\?\UNC\server\share\gust.m", r"\\server\share\gust.m"),
+            ("/work/gust.m", "/work/gust.m"),
+        ] {
+            let used = SignalOutsideCode {
+                signal: "gust".into(),
+                function: "gust".into(),
+                file: file.into(),
+                kind: OutsideCodeKind::Python,
+                line: Some(2),
+            };
+            assert_eq!(used.shown_file(), shown);
+            let refused = OutsideCodeNotAllowed {
+                used,
+                reason: OutsideCodeRefusal::Ask,
+            };
+            let begins = format!("{shown}:2: the load signal 'gust' uses Python.");
+            assert!(refused.to_string().starts_with(&begins), "{refused}");
+        }
+    }
 
     #[test]
     fn a_signals_folder_is_the_real_one_in_the_project() {
