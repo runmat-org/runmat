@@ -126707,6 +126707,401 @@
       ]
     },
     {
+      "name": "fmesh",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "h = fmesh(f)",
+          "inputs": [
+            {
+              "name": "f",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Function of two variables, z = f(x,y)."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Handle to the rendered function surface."
+            }
+          ]
+        },
+        {
+          "label": "h = fmesh(f, xyinterval)",
+          "inputs": [
+            {
+              "name": "f",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Function of two variables, z = f(x,y)."
+            },
+            {
+              "name": "xyinterval",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": "[-5 5 -5 5]",
+              "description": "Two- or four-element domain vector."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Handle to the rendered function surface."
+            }
+          ]
+        },
+        {
+          "label": "h = fmesh(fx, fy, fz)",
+          "inputs": [
+            {
+              "name": "fx",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Parametric x-coordinate function."
+            },
+            {
+              "name": "fy",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Parametric y-coordinate function."
+            },
+            {
+              "name": "fz",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Parametric z-coordinate function."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Handle to the rendered function surface."
+            }
+          ]
+        },
+        {
+          "label": "h = fmesh(fx, fy, fz, uvinterval)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Function-handle and optional domain arguments."
+            },
+            {
+              "name": "name_value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "MeshDensity and surface style name/value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Handle to the rendered function surface."
+            }
+          ]
+        },
+        {
+          "label": "h = fmesh(___, Name, Value, ...)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Function-handle and optional domain arguments."
+            },
+            {
+              "name": "name_value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "MeshDensity and surface style name/value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Handle to the rendered function surface."
+            }
+          ]
+        },
+        {
+          "label": "h = fmesh(ax, ___)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes handle."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Function-handle and optional domain arguments."
+            },
+            {
+              "name": "name_value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "MeshDensity and surface style name/value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Handle to the rendered function surface."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.FMESH.INVALID_ARGUMENT",
+          "identifier": "RunMat:fmesh:InvalidArgument",
+          "when": "Function handles, domains, mesh density, axes target, or surface properties are invalid.",
+          "message": "fmesh: invalid argument"
+        },
+        {
+          "code": "RM.FMESH.EVALUATION",
+          "identifier": "RunMat:fmesh:EvaluationFailed",
+          "when": "A sampled function handle fails or does not return a scalar numeric value.",
+          "message": "fmesh: function evaluation failed"
+        },
+        {
+          "code": "RM.FMESH.INTERNAL",
+          "identifier": "RunMat:fmesh:Internal",
+          "when": "Surface construction or rendering fails unexpectedly.",
+          "message": "fmesh: internal operation failed"
+        },
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ],
+      "extensions": [
+        {
+          "id": "fsurf-integer-domain",
+          "mode": "RunMatOnly",
+          "description": "fsurf with a typed-integer domain vector is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:FsurfIntegerDomainExtension"
+        },
+        {
+          "id": "fsurf-logical-numeric-input",
+          "mode": "RunMatOnly",
+          "description": "fsurf with a logical numeric domain, control, or callback sample is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:FsurfLogicalNumericInputExtension"
+        },
+        {
+          "id": "fsurf-single-numeric-input",
+          "mode": "RunMatOnly",
+          "description": "fsurf with a single-precision numeric domain, control, or callback sample is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:FsurfSingleNumericInputExtension"
+        },
+        {
+          "id": "fsurf-integer-mesh-density",
+          "mode": "RunMatOnly",
+          "description": "fsurf with a typed-integer MeshDensity is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:FsurfIntegerMeshDensityExtension"
+        },
+        {
+          "id": "fsurf-integer-axes-handle",
+          "mode": "RunMatOnly",
+          "description": "fsurf with a typed-integer numeric axes alias is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:FsurfIntegerAxesHandleExtension"
+        },
+        {
+          "id": "fsurf-integer-callback-output",
+          "mode": "RunMatOnly",
+          "description": "fsurf with a callback returning typed-integer samples is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:FsurfIntegerCallbackOutputExtension"
+        },
+        {
+          "id": "fsurf-integer-style-property",
+          "mode": "RunMatOnly",
+          "description": "fsurf with a typed-integer surface style property is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:FsurfIntegerStylePropertyExtension"
+        },
+        {
+          "id": "fsurf-resident-callback-output",
+          "mode": "RunMatOnly",
+          "description": "fsurf with a provider-resident callback result is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:FsurfResidentCallbackOutputExtension"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "h = fmesh(f, integer_xyinterval)",
+          "inputs": [
+            {
+              "name": "xyinterval or uvinterval",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "RunMatOnly",
+              "scalar_double": "NotApplicable",
+              "notes": "RunMat admits exact typed-integer domain bounds only when every value is exactly representable at the binary64 sampling boundary."
+            }
+          ],
+          "computation_domain": "FloatingPoint",
+          "output_class": "NotApplicable",
+          "overflow": "Error",
+          "backend": "HostOnly",
+          "overload": "StructuralParameter",
+          "notes": "The independently gated bounds cross one checked binary64 plotting-domain boundary; the result is an opaque graphics handle."
+        },
+        {
+          "form": "h = fmesh(..., 'MeshDensity', integer_density)",
+          "inputs": [
+            {
+              "name": "MeshDensity",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "RunMatOnly",
+              "scalar_double": "NotApplicable",
+              "notes": "RunMat admits all eight integer classes as exact bounded host sampling counts."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "NotApplicable",
+          "overflow": "Error",
+          "backend": "HostOnly",
+          "overload": "StructuralParameter",
+          "notes": "The independently gated exact count controls bounded host callback sampling and does not become integer output."
+        },
+        {
+          "form": "h = fmesh(integer_ax, ...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "RunMatOnly",
+              "scalar_double": "NotApplicable",
+              "notes": "MATLAB axes are graphics objects; typed-integer numeric aliases are a gated RunMat representation extension."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "NotApplicable",
+          "overflow": "Error",
+          "backend": "HostOnly",
+          "overload": "StructuralParameter",
+          "notes": "The compatibility extension gate runs before axes selection and sampling."
+        },
+        {
+          "form": "h = fmesh(f_returning_integer, ...)",
+          "inputs": [
+            {
+              "name": "callback result",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "RunMatOnly",
+              "scalar_double": "NotApplicable",
+              "notes": "RunMat admits scalar typed-integer callback samples only when exactly representable at the binary64 surface-geometry boundary."
+            }
+          ],
+          "computation_domain": "FloatingPoint",
+          "output_class": "NotApplicable",
+          "overflow": "Error",
+          "backend": "GatherFallback",
+          "overload": "ScalarOnly",
+          "notes": "Each independently gated authoritative callback sample crosses one checked binary64 surface-geometry boundary."
+        },
+        {
+          "form": "h = fmesh(..., property_name, integer_property_value)",
+          "inputs": [
+            {
+              "name": "surface style property",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "RunMatOnly",
+              "scalar_double": "NotApplicable",
+              "notes": "RunMat accepts typed-integer RGB, alpha, and boolean-style controls only behind one independent surface-property gate and validates exact plotting conversion before sampling."
+            }
+          ],
+          "computation_domain": "FunctionSpecific",
+          "output_class": "NotApplicable",
+          "overflow": "Error",
+          "backend": "HostOnly",
+          "overload": "StructuralParameter",
+          "notes": "The independently gated value is validated from authoritative storage before callback sampling and then crosses the applicable renderer-property boundary."
+        }
+      ]
+    },
+    {
       "name": "fminbnd",
       "output_mode": "ByRequestedOutputCount",
       "completion_policy": "Public",
@@ -131224,6 +131619,132 @@
           "identifier": "RunMat:fplot:InvalidInput",
           "when": "A function, interval, sampling density or output request is invalid.",
           "message": "Invalid function plot arguments"
+        }
+      ]
+    },
+    {
+      "name": "fplot3",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "fplot3(f,g,fz,interval,...)",
+          "inputs": [
+            {
+              "name": "f",
+              "ty": "Callable",
+              "arity": "Required",
+              "default": null,
+              "description": "Real vectorized function."
+            },
+            {
+              "name": "g",
+              "ty": "Callable",
+              "arity": "Required",
+              "default": null,
+              "description": "Second coordinate of a parametric curve."
+            },
+            {
+              "name": "fz",
+              "ty": "Callable",
+              "arity": "Required",
+              "default": null,
+              "description": "Third coordinate of a parametric curve."
+            },
+            {
+              "name": "interval",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Increasing endpoints. Defaults to [-5 5]."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line specification, MeshDensity and line properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handle."
+            }
+          ]
+        },
+        {
+          "label": "fplot3(ax,f,g,fz,interval,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Destination axes."
+            },
+            {
+              "name": "f",
+              "ty": "Callable",
+              "arity": "Required",
+              "default": null,
+              "description": "Real vectorized function."
+            },
+            {
+              "name": "g",
+              "ty": "Callable",
+              "arity": "Required",
+              "default": null,
+              "description": "Second coordinate of a parametric curve."
+            },
+            {
+              "name": "fz",
+              "ty": "Callable",
+              "arity": "Required",
+              "default": null,
+              "description": "Third coordinate of a parametric curve."
+            },
+            {
+              "name": "interval",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Increasing endpoints. Defaults to [-5 5]."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line specification, MeshDensity and line properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM-FPLOT3-INPUT",
+          "identifier": "RunMat:fplot3:InvalidInput",
+          "when": "A coordinate function, interval or line option is invalid.",
+          "message": "Invalid parametric curve arguments"
+        },
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
         }
       ]
     },
@@ -302866,6 +303387,314 @@
       ]
     },
     {
+      "name": "trimesh",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "trimesh(TRI,X,Y,...)",
+          "inputs": [
+            {
+              "name": "TRI",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "M-by-3 triangle connectivity list using MATLAB one-based vertex indices."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex X coordinates."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex Y coordinates."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "trimesh(ax,TRI,X,Y,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes handle."
+            },
+            {
+              "name": "TRI",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "M-by-3 triangle connectivity list using MATLAB one-based vertex indices."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex X coordinates."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex Y coordinates."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "trimesh(TRI,X,Y,Z,C,...)",
+          "inputs": [
+            {
+              "name": "TRI",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "M-by-3 triangle connectivity list using MATLAB one-based vertex indices."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex X coordinates."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex Y coordinates."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex heights."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color data."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "trimesh(ax,TRI,X,Y,Z,C,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes handle."
+            },
+            {
+              "name": "TRI",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "M-by-3 triangle connectivity list using MATLAB one-based vertex indices."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex X coordinates."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex Y coordinates."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex heights."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color data."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "trimesh(TR,C,...)",
+          "inputs": [
+            {
+              "name": "TR",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Triangulation-like struct with ConnectivityList and Points fields."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color data."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "trimesh(ax,TR,C,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes handle."
+            },
+            {
+              "name": "TR",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Triangulation-like struct with ConnectivityList and Points fields."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color data."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TRIMESH.INVALID_ARGUMENT",
+          "identifier": "RunMat:trimesh:InvalidArgument",
+          "when": "Connectivity, coordinates or patch options are invalid.",
+          "message": "trimesh: invalid argument"
+        },
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
       "name": "triplot",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -303441,6 +304270,223 @@
           "backend": "GatherFallback",
           "overload": "StructuralParameter",
           "notes": "Width and skew cross checked scalar binary64 boundaries; output shape, class, and residency follow the supported sample-time path."
+        }
+      ]
+    },
+    {
+      "name": "trisurf",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "trisurf(TRI,X,Y,Z,C,...)",
+          "inputs": [
+            {
+              "name": "TRI",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "M-by-3 triangle connectivity list using MATLAB one-based vertex indices."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex X coordinates."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex Y coordinates."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex heights."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color data."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "trisurf(ax,TRI,X,Y,Z,C,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes handle."
+            },
+            {
+              "name": "TRI",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "M-by-3 triangle connectivity list using MATLAB one-based vertex indices."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex X coordinates."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex Y coordinates."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertex heights."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color data."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "trisurf(TR,C,...)",
+          "inputs": [
+            {
+              "name": "TR",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Triangulation-like struct with ConnectivityList and Points fields."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color data."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "trisurf(ax,TR,C,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes handle."
+            },
+            {
+              "name": "TR",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Triangulation-like struct with ConnectivityList and Points fields."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color data."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TRISURF.INVALID_ARGUMENT",
+          "identifier": "RunMat:trisurf:InvalidArgument",
+          "when": "Connectivity, coordinates or patch options are invalid.",
+          "message": "trisurf: invalid argument"
+        },
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
         }
       ]
     },
