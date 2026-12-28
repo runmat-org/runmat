@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "issue": "RM-1287",
-  "reviewed_commit": "10e5beb193cf5b5f340a4191dac21ebbbfa9bc2e",
-  "architecture_inputs": "4b8e0f9e67b6281959c6adc6e8e19b1d6be05057",
+  "reviewed_commit": "240d324ddc9237fdcf61a2f919ad727412890d75",
+  "architecture_inputs": "45a36187a6b2e80217d5514098642bbc5547e203",
   "rustc_version": "rustc 1.90.0 (1159e78c4 2025-09-14)",
   "diagnostics": [
     "architecture boundary check failed: crates/runmat-analysis/language/src/operations/output.rs exceeds the 600-line FEA module concentration limit",
@@ -121,7 +121,6 @@
     "architecture boundary check failed: crates/runmat-analysis/language/src/operations/output/typecheck.rs exceeds the 600-line FEA module concentration limit",
     "architecture boundary check failed: crates/runmat-analysis/language/tests/geometry_features.rs exceeds the 600-line FEA module concentration limit",
     "architecture boundary check failed: crates/runmat-analysis/language/tests/studies.rs exceeds the 600-line FEA module concentration limit",
-    "architecture boundary check failed: crates/runmat-runtime/src/analysis/assessment/judged_samples.rs contains an allow suppression in the FEA system",
     "architecture boundary check failed: crates/runmat-analysis/core/src/study/assessment.rs has 610 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/admission/thermal_stress.rs has 634 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/solver_solid_boundary.rs has 636 lines and adds untracked module-size debt",
@@ -137,7 +136,7 @@
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/mod.rs grew from its 3542-line debt ceiling to 3549 lines",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/structural_study/publication.rs has 664 lines and adds untracked module-size debt"
   ],
-  "conservation": "The current reviewed intake retains the 131 diagnostic identities listed here under RM-1287 (111 before the 0.7.2 candidate update and 103 before the Desktop 0.7.2 results-read update, both recorded in conservation_updates). The original 2026-11-09 integration review retained 107 findings after correcting the contracts.rs ceiling; later intake records added the other listed findings. Formatting commit 61159b5063 reduces procedure/lower.rs from 779 to 769 lines by joining two existing calls, without changing their arguments or control flow. This register updates that one diagnostic's line count; its other 110 identities and multiplicities remain unchanged. The exception covers structural/style debt in the listed FEA roots. Numerical failures and other architecture findings remain blocking. CI executes both original checkers and requires the exact diagnostic multiset and language ledger.",
+  "conservation": "The current reviewed intake retains the 130 diagnostic identities listed here under RM-1287 (111 before the 0.7.2 candidate update and 103 before the Desktop 0.7.2 results-read update, both recorded in conservation_updates). The original 2026-11-09 integration review retained 107 findings after correcting the contracts.rs ceiling; later intake records added the other listed findings. Formatting commit 61159b5063 reduces procedure/lower.rs from 779 to 769 lines by joining two existing calls, without changing their arguments or control flow. This register updates that one diagnostic's line count; its other 110 identities and multiplicities remain unchanged. The exception covers structural/style debt in the listed FEA roots. Numerical failures and other architecture findings remain blocking. CI executes both original checkers and requires the exact diagnostic multiset and language ledger.",
   "conservation_updates": [
     {
       "source_revision": "61159b5063003153525e707b5c06fd2403f51f6f",
@@ -446,7 +445,15 @@
         "architecture boundary check failed: crates/runmat-runtime/src/analysis/storage/publication.rs has 753 lines and adds untracked module-size debt",
         "architecture boundary check failed: crates/runmat-runtime/src/analysis/structural_study/publication.rs has 664 lines and adds untracked module-size debt"
       ]
+    },
+    {
+      "source_revision": "240d324ddc9237fdcf61a2f919ad727412890d75",
+      "reason": "0.7.9 release register re-anchored at the release's design-docs commit. dbb8289e7a replaced the lint suppression in crates/runmat-runtime/src/analysis/assessment/judged_samples.rs, so that finding is gone. Nothing is added and no limit is raised.",
+      "resolved": [
+        "architecture boundary check failed: crates/runmat-runtime/src/analysis/assessment/judged_samples.rs contains an allow suppression in the FEA system"
+      ],
+      "added": []
     }
   ],
-  "diagnostic_count": 131
+  "diagnostic_count": 130
 }
