@@ -308,21 +308,34 @@ impl MexModule {
         #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
         let library = if require_manifest {
             native()
-        } else if classic::is_gateway(path) == Some(true) {
-            classic::load(path)
         } else {
-            // Stripped images can lack section headers. Retain the loader
-            // diagnostic fallback for those images.
-            native().or_else(|error| {
-                if matches!(
-                    error.missing_dependency().as_deref(),
-                    Some("libmx.so" | "libmex.so" | "libmat.so")
-                ) {
-                    classic::load(path)
-                } else {
-                    Err(error)
+            match classic::gateway(path) {
+                Some(classic::Gateway::Matrix) => classic::load(path),
+                Some(classic::Gateway::DataApi) => {
+                    return Err(MexLoadError::BinaryCompatibility {
+                        path: path.display().to_string(),
+                        message: concat!(
+                            "RunMat cannot load MATLAB C++ Data API binaries. ",
+                            "Rebuild supported C++ sources with runmat mex."
+                        )
+                        .into(),
+                    })
                 }
-            })
+                Some(classic::Gateway::Native) | None => {
+                    // Stripped images can lack section headers. Retain the loader
+                    // diagnostic fallback for those images.
+                    native().or_else(|error| {
+                        if matches!(
+                            error.missing_dependency().as_deref(),
+                            Some("libmx.so" | "libmex.so" | "libmat.so")
+                        ) {
+                            classic::load(path)
+                        } else {
+                            Err(error)
+                        }
+                    })
+                }
+            }
         };
         #[cfg(not(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64")))]
         let library = native();

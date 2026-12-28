@@ -2213,21 +2213,25 @@ void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
 "#,
         )
         .unwrap();
+        // The C++ Data API also exports mexFunction and links libmex.
+        let adapter = directory.path().join("adapter.c");
+        fs::write(&adapter, "void mexFunctionAdapter(void) {}").unwrap();
         for discoverable in [false, true] {
-            let mut compiler = std::process::Command::new("cc");
-            if discoverable {
-                compiler.arg(concat!("-Wl,-rpath,", env!("OUT_DIR")));
-            }
-            assert!(compiler
-                .args(["-fPIC", "-shared", "-Wl,-z,defs", "-o"])
-                .arg(&binary)
-                .arg(&source)
-                .arg("-L")
-                .arg(env!("OUT_DIR"))
-                .args(["-Wl,--no-as-needed", "-lmx", "-lmex", "-lmat"])
-                .status()
-                .unwrap()
-                .success());
+            let compile = |output: &std::path::Path| {
+                let mut compiler = std::process::Command::new("cc");
+                if discoverable {
+                    compiler.arg(concat!("-Wl,-rpath,", env!("OUT_DIR")));
+                }
+                compiler
+                    .args(["-fPIC", "-shared", "-Wl,-z,defs", "-o"])
+                    .arg(output)
+                    .arg(&source)
+                    .arg("-L")
+                    .arg(env!("OUT_DIR"))
+                    .args(["-Wl,--no-as-needed", "-lmx", "-lmex", "-lmat"]);
+                compiler
+            };
+            assert!(compile(&binary).status().unwrap().success());
             assert!(matches!(
                 MexModule::load(&binary),
                 Err(MexLoadError::ArtifactManifestRead { .. })
@@ -2245,6 +2249,13 @@ void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
                     .outputs,
                 vec![Value::Num(42.)]
             );
+            drop(classic);
+            let cpp = directory.path().join("data_api.mexa64");
+            assert!(compile(&cpp).arg(&adapter).status().unwrap().success());
+            assert!(matches!(
+                MexModule::load_compatible_isolated(&cpp),
+                Err(MexLoadError::BinaryCompatibility { message, .. }) if message.contains("C++ Data API")
+            ));
         }
     }
 }
