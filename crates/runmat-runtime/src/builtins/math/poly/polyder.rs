@@ -84,37 +84,28 @@ async fn polyder_builtin(
         &runmat_builtins::POLYDER_CATALOG_ENTRY,
         Some(1 + rest.len()),
     )?;
-    if rest.len() > 1 {
-        return Err(polyder_argument_error("polyder: too many input arguments"));
+    let requested = crate::output_count::current_output_count();
+    let form = runmat_builtins::POLYDER_DESCRIPTOR
+        .positional_form(1 + rest.len(), requested.unwrap_or(1))
+        .ok_or_else(|| polyder_argument_error("polyder: too many input arguments"))?;
+    let second = rest.into_iter().next();
+    if form.outputs.len() == 2 {
+        let eval =
+            evaluate_quotient(first, second.expect("quotient requires two operands")).await?;
+        return Ok(Value::output_list(vec![
+            eval.numerator(),
+            eval.denominator(),
+        ]));
     }
-    if let Some(out_count) = crate::output_count::current_output_count() {
-        if out_count <= 1 {
-            let result = match rest.len() {
-                0 => derivative_single(first).await,
-                1 => derivative_product(first, rest.into_iter().next().unwrap()).await,
-                _ => unreachable!("input count validated above"),
-            }?;
-            if out_count == 0 {
-                return Ok(Value::output_list(Vec::new()));
-            }
-            return Ok(Value::output_list(vec![result]));
-        }
-        if rest.len() != 1 {
-            return Err(polyder_argument_error(
-                "Not enough input arguments for quotient form.",
-            ));
-        }
-        let eval = evaluate_quotient(first, rest.into_iter().next().unwrap()).await?;
-        let outputs = vec![eval.numerator(), eval.denominator()];
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count, outputs,
-        ));
-    }
-    match rest.len() {
-        0 => derivative_single(first).await,
-        1 => derivative_product(first, rest.into_iter().next().unwrap()).await,
-        _ => unreachable!("input count validated above"),
-    }
+    let value = match second {
+        Some(right) => derivative_product(first, right).await?,
+        None => derivative_single(first).await?,
+    };
+    Ok(match requested {
+        Some(0) => Value::output_list(Vec::new()),
+        Some(_) => Value::output_list(vec![value]),
+        None => value,
+    })
 }
 
 #[path = "polyder/resident.rs"]

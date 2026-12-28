@@ -8,7 +8,16 @@ use runmat_types::{
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !(1..=2).contains(&request.arguments.len()) {
+    let count = request.outputs.requested.known_count();
+    let selected = count.and_then(|count| {
+        entry
+            .descriptor
+            .positional_form(request.arguments.len(), count)
+    });
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-POLYDER-ARITY",
             "polyder accepts one polynomial or two polynomial operands",
@@ -18,8 +27,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     for (index, input) in request.arguments.iter().enumerate() {
         validate_coefficient(input, index, &mut diagnostics);
     }
-    let count = request.outputs.requested.known_count();
-    if count.is_some_and(|count| count >= 2) && request.arguments.len() != 2 {
+    if count == Some(2) && selected.is_none() {
         diagnostics.push(argument_error(
             "RM-CATALOG-POLYDER-QUOTIENT",
             "the two-output quotient form requires two polynomial operands",

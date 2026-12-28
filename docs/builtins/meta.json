@@ -241312,7 +241312,7 @@
             {
               "name": "weights",
               "ty": "Any",
-              "arity": "Optional",
+              "arity": "Required",
               "default": null,
               "description": "Finite nonnegative weights, one per sample, with matching element count."
             }
@@ -241396,7 +241396,7 @@
             {
               "name": "weights",
               "ty": "Any",
-              "arity": "Optional",
+              "arity": "Required",
               "default": null,
               "description": "Finite nonnegative weights, one per sample, with matching element count."
             }
@@ -241494,7 +241494,7 @@
             {
               "name": "weights",
               "ty": "Any",
-              "arity": "Optional",
+              "arity": "Required",
               "default": null,
               "description": "Finite nonnegative weights, one per sample, with matching element count."
             }

@@ -23,6 +23,29 @@ fn request(x: ValueFact, y: ValueFact, degree: ValueFact, outputs: usize) -> Cal
 
 #[test]
 fn named_outputs_have_host_double_contract_and_structure_fields() {
+    for descriptor in [
+        &POLYFIT_DESCRIPTOR,
+        &crate::POLYDER_DESCRIPTOR,
+        &crate::POLYVAL_DESCRIPTOR,
+    ] {
+        for form in descriptor.signatures {
+            let selected = descriptor
+                .positional_form(form.inputs.len(), form.outputs.len())
+                .unwrap();
+            assert_eq!(selected.label, form.label);
+            if form.outputs.len() == 1 {
+                assert_eq!(
+                    descriptor
+                        .positional_form(form.inputs.len(), 0)
+                        .unwrap()
+                        .label,
+                    form.label
+                );
+            }
+        }
+        assert!(descriptor.positional_form(0, 1).is_none());
+        assert!(descriptor.positional_form(3, 4).is_none());
+    }
     let samples = ShapeFact::from(vec![Some(5), Some(1)]);
     let mut call = request(
         numeric(NumericClass::Single, NumericDomain::Real, samples.clone()),

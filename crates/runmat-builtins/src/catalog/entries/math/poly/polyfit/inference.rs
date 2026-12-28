@@ -11,7 +11,15 @@ use super::super::PolyfitStatField;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !(3..=4).contains(&request.arguments.len()) {
+    let requested = request.outputs.requested.known_count();
+    // All result variants bind the same input names.
+    let selected = entry
+        .descriptor
+        .positional_form(request.arguments.len(), requested.unwrap_or(1));
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-POLYFIT-ARITY",
             "polyfit requires X, Y, degree, and optionally weights",
@@ -21,7 +29,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     validate_vector(request.arguments.first(), 0, false, &mut diagnostics);
     validate_vector(request.arguments.get(1), 1, true, &mut diagnostics);
     validate_degree(request, &mut diagnostics);
-    validate_vector(request.arguments.get(3), 3, false, &mut diagnostics);
+    let weights = selected
+        .and_then(|form| form.inputs.iter().position(|p| p.name == "weights"))
+        .and_then(|index| request.arguments.get(index));
+    validate_vector(weights, 3, false, &mut diagnostics);
     let x_len = request
         .arguments
         .first()
@@ -44,9 +55,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             1,
         ));
     }
-    if request
-        .arguments
-        .get(3)
+    if weights
         .and_then(|value| value.shape.element_count())
         .zip(x_len)
         .is_some_and(|(weights, x)| weights != x)
@@ -59,7 +68,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     let width = degree_width(request);
     let coefficients = coefficient_fact(request.arguments.get(1), width);
-    let outputs = match request.outputs.requested.known_count() {
+    let outputs = match requested {
         Some(0) => Vec::new(),
         Some(1) => vec![coefficients],
         Some(2) => vec![coefficients, statistics_fact(width)],

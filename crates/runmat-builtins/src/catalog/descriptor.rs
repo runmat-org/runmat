@@ -212,6 +212,27 @@ impl BuiltinSignatureDescriptor {
 }
 
 impl BuiltinDescriptor {
+    /// Select a unique positional overload by its declared inputs and results.
+    /// A statement evaluates the one-result form and discards the value.
+    /// Callers with optional tails or type-dependent overloads need further binding.
+    pub fn positional_form(
+        &self,
+        inputs: usize,
+        outputs: usize,
+    ) -> Option<&'static BuiltinSignatureDescriptor> {
+        let mut forms = self.signatures.iter().filter(|form| {
+            form.inputs.len() == inputs
+                && form.outputs.len() == outputs.max(1)
+                && form
+                    .inputs
+                    .iter()
+                    .chain(form.outputs)
+                    .all(|p| p.arity == BuiltinParamArity::Required)
+        });
+        let first = forms.next()?;
+        forms.next().is_none().then_some(first)
+    }
+
     /// Check counts before value dispatch. A matching form can still require
     /// specific argument types, literal options or dimensions.
     pub fn accepts_counts(&self, inputs: usize, outputs: usize) -> bool {

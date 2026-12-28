@@ -9,7 +9,16 @@ use runmat_types::{
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !(2..=4).contains(&request.arguments.len()) {
+    let count = request.outputs.requested.known_count();
+    let selected = count.and_then(|count| {
+        entry
+            .descriptor
+            .positional_form(request.arguments.len(), count)
+    });
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-POLYVAL-ARITY",
             "polyval requires coefficients, points, and at most S and mu",
@@ -18,11 +27,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     validate_coefficients(request.arguments.first(), &mut diagnostics);
     validate_points(request.arguments.get(1), &mut diagnostics);
-    let count = request.outputs.requested.known_count();
     validate_stats(
         request.arguments.get(2),
         request.arguments.first(),
-        count,
+        selected.map_or(count == Some(2), |form| form.outputs.len() == 2),
         &mut diagnostics,
     );
     validate_mu(request.arguments.get(3), &mut diagnostics);
@@ -76,10 +84,10 @@ fn validate_points(value: Option<&ValueFact>, diagnostics: &mut Vec<InferenceDia
 fn validate_stats(
     value: Option<&ValueFact>,
     coefficients: Option<&ValueFact>,
-    requested: Option<usize>,
+    want_delta: bool,
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) {
-    if requested.is_some_and(|count| count >= 2)
+    if want_delta
         && (value.is_none() || value.is_some_and(|value| value.shape.element_count() == Some(0)))
     {
         diagnostics.push(argument_error(

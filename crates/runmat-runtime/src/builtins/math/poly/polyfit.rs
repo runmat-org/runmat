@@ -171,15 +171,23 @@ async fn evaluate_requested(
     rest: crate::call::FunctionArgumentView<'_>,
     outputs: ProviderPolyfitOutputs,
 ) -> BuiltinResult<PolyfitEval> {
-    if rest.len() > 1 {
-        return Err(polyfit_argument_error("polyfit: too many input arguments"));
-    }
+    let count = match outputs {
+        ProviderPolyfitOutputs::Coefficients => 1,
+        ProviderPolyfitOutputs::Statistics => 2,
+        ProviderPolyfitOutputs::StatisticsAndNormalization => 3,
+    };
+    let form = runmat_builtins::POLYFIT_DESCRIPTOR
+        .positional_form(3 + rest.len(), count)
+        .ok_or_else(|| polyfit_argument_error("polyfit: too many input arguments"))?;
+    let weights = form
+        .inputs
+        .iter()
+        .position(|p| p.name == "weights")
+        .and_then(|index| rest.get(index - 3));
     let deg = parse_degree(&degree)?;
-    gpu_helpers::require_resident_compute_values(
-        &[&x, &y, rest.first().unwrap_or(&x)],
-        false,
-        || polyfit_internal_error("polyfit: no exact owner for resident input"),
-    )?;
+    gpu_helpers::require_resident_compute_values(&[&x, &y, weights.unwrap_or(&x)], false, || {
+        polyfit_internal_error("polyfit: no exact owner for resident input")
+    })?;
     crate::builtins::common::validation::reject_typed_complex_integer(&x, "polyfit")?;
     crate::builtins::common::validation::reject_typed_complex_integer(&y, "polyfit")?;
     crate::builtins::common::validation::reject_typed_complex_integer(&degree, "polyfit")?;
@@ -200,7 +208,7 @@ async fn evaluate_requested(
         "Y",
     )
     .await?;
-    if let Some(weights) = rest.first() {
+    if let Some(weights) = weights {
         crate::builtins::common::validation::ensure_runmat_integer_f64_boundary(
             weights,
             &POLYFIT_INTEGER_WEIGHTS_EXTENSION,
@@ -209,7 +217,7 @@ async fn evaluate_requested(
         )
         .await?;
     }
-    if let Some(eval) = try_gpu_polyfit(&x, &y, deg, rest, outputs).await? {
+    if let Some(eval) = try_gpu_polyfit(&x, &y, deg, weights, outputs).await? {
         return Ok(eval);
     }
 
@@ -237,7 +245,7 @@ async fn evaluate_requested(
         );
     }
 
-    let weights = parse_weights(rest, x_data.len(), deg, outputs).await?;
+    let weights = parse_weights(weights, x_data.len(), deg, outputs).await?;
     let mut solution = solve_polyfit(&x_data, &y_data, deg, weights.as_deref(), outputs)?;
     if is_complex_input {
         solution.is_complex = true;
@@ -250,7 +258,7 @@ async fn try_gpu_polyfit(
     x: &Value,
     y: &Value,
     degree: usize,
-    rest: crate::call::FunctionArgumentView<'_>,
+    weights: Option<&Value>,
     outputs: ProviderPolyfitOutputs,
 ) -> BuiltinResult<Option<PolyfitEval>> {
     let x_handle = match x {
@@ -262,11 +270,7 @@ async fn try_gpu_polyfit(
         _ => return Ok(None),
     };
 
-    if rest.len() > 1 {
-        return Ok(None);
-    }
-
-    let weight_handle = match rest.first() {
+    let weight_handle = match weights {
         Some(Value::GpuTensor(handle)) => Some(handle),
         Some(_) => return Ok(None),
         None => None,
@@ -647,15 +651,15 @@ async fn complex_vector(
 }
 
 async fn parse_weights(
-    rest: crate::call::FunctionArgumentView<'_>,
+    weights: Option<&Value>,
     len: usize,
     degree: usize,
     outputs: ProviderPolyfitOutputs,
 ) -> BuiltinResult<Option<Vec<f64>>> {
-    match rest.len() {
-        0 => Ok(None),
-        1 => {
-            let gathered = dispatcher::gather_if_needed_async(&rest[0]).await?;
+    match weights {
+        None => Ok(None),
+        Some(weight) => {
+            let gathered = dispatcher::gather_if_needed_async(weight).await?;
             let data = real_vector("polyfit", "weights", gathered).await?;
             if data.len() != len {
                 return Err(polyfit_argument_error(
@@ -666,7 +670,6 @@ async fn parse_weights(
             validate_weights(&data)?;
             Ok(Some(data))
         }
-        _ => Err(polyfit_argument_error("polyfit: too many input arguments")),
     }
 }
 

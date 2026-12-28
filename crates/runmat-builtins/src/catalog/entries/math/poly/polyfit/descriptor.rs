@@ -94,7 +94,7 @@ const INPUTS_WEIGHTS: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
         name: "weights",
         ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Finite nonnegative weights, one per sample, with matching element count.",
     },

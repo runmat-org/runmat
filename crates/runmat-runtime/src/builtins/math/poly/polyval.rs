@@ -126,10 +126,12 @@ async fn evaluate_view(
 ) -> BuiltinResult<PolyvalEval> {
     // Arity and an absent/known-empty statistics argument are decidable from
     // the public call without reading any resident numerical payload.
-    if rest.len() > 2 {
+    if !runmat_builtins::POLYVAL_DESCRIPTOR.accepts_input_count(2 + rest.len()) {
         return Err(polyval_argument_error("polyval: too many input arguments"));
     }
-    if want_delta && (rest.is_empty() || rest.first().is_some_and(is_known_empty_option)) {
+    let selected = runmat_builtins::POLYVAL_DESCRIPTOR
+        .positional_form(2 + rest.len(), if want_delta { 2 } else { 1 });
+    if selected.is_none() || (want_delta && rest.first().is_some_and(is_known_empty_option)) {
         return Err(polyval_argument_error(
             "polyval: S input (structure returned by polyfit) is required for delta output",
         ));
@@ -478,26 +480,14 @@ async fn preflight_host_options(
 async fn parse_option_values(
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<ParsedOptions> {
-    match rest.len() {
-        0 => Ok(ParsedOptions { s: None, mu: None }),
-        1 => Ok(ParsedOptions {
-            s: if is_empty_value(&rest[0]).await? {
-                None
-            } else {
-                Some(rest[0].clone())
-            },
-            mu: None,
-        }),
-        2 => Ok(ParsedOptions {
-            s: if is_empty_value(&rest[0]).await? {
-                None
-            } else {
-                Some(rest[0].clone())
-            },
-            mu: Some(rest[1].clone()),
-        }),
-        _ => Err(polyval_argument_error("polyval: too many input arguments")),
-    }
+    let s = match rest.first() {
+        Some(value) if !is_empty_value(value).await? => Some(value.clone()),
+        _ => None,
+    };
+    Ok(ParsedOptions {
+        s,
+        mu: rest.get(1).cloned(),
+    })
 }
 
 #[async_recursion::async_recursion(?Send)]
