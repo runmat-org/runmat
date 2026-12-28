@@ -1,4 +1,4 @@
-//! MATLAB-compatible `fsurf` builtin.
+//! Function surfaces and wireframe meshes share one sampling and handle path.
 use runmat_builtins::{BuiltinErrorDescriptor, BuiltinExtensionDescriptor};
 pub use runmat_builtins::{
     FSURF_ERROR_EVALUATION, FSURF_ERROR_INTERNAL, FSURF_ERROR_INVALID_ARGUMENT,
@@ -80,26 +80,101 @@ pub async fn fsurf_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<f64> {
+    function_plot(runtime, args, SurfaceMode::Filled).await
+}
+
+#[runtime_builtin(
+    name = "fmesh",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::fsurf"
+)]
+pub async fn fmesh_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<f64> {
+    function_plot(runtime, args, SurfaceMode::Wireframe)
+        .await
+        .map_err(|err| {
+            // Only translate this sampler's diagnostics. Keep user callback errors intact.
+            let Some(id) = err.identifier() else {
+                return err;
+            };
+            let Some(mapped) = runmat_builtins::FSURF_DESCRIPTOR
+                .errors
+                .iter()
+                .zip(runmat_builtins::FMESH_DESCRIPTOR.errors)
+                .find(|(source, _)| {
+                    source.identifier == Some(id) && id.starts_with("RunMat:fsurf:")
+                })
+                .and_then(|(_, target)| target.identifier)
+            else {
+                return err;
+            };
+            crate::build_runtime_error(err.message.replacen("fsurf:", "fmesh:", 1))
+                .with_builtin("fmesh")
+                .with_identifier(mapped)
+                .with_source(err)
+                .build()
+        })
+}
+
+#[derive(Clone, Copy)]
+enum SurfaceMode {
+    Filled,
+    Wireframe,
+}
+impl SurfaceMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Filled => "fsurf",
+            Self::Wireframe => "fmesh",
+        }
+    }
+    fn defaults(self) -> SurfaceStyleDefaults {
+        match self {
+            Self::Filled => SurfaceStyleDefaults::new(
+                ColorMap::Parula,
+                ShadingMode::Smooth,
+                false,
+                1.0,
+                false,
+                true,
+            ),
+            Self::Wireframe => SurfaceStyleDefaults::new(
+                ColorMap::Turbo,
+                ShadingMode::Faceted,
+                true,
+                1.0,
+                false,
+                true,
+            ),
+        }
+    }
+}
+
+async fn function_plot(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+    mode: SurfaceMode,
+) -> BuiltinResult<f64> {
+    let name = mode.name();
     if matches!(crate::output_count::current_output_count(), Some(n) if n > 1) {
         return Err(crate::runtime_error::semantic_error(
             "RunMat:plotting:TooManyOutputs",
-            "fsurf: expected at most one output",
+            format!("{name}: expected at most one output"),
         ));
     }
-    let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "fsurf")?;
+    let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), name)?;
     let _arguments = args.fork();
-    work.finish(fsurf_impl(runtime.as_ref(), args, &work).await)
-}
-
-async fn fsurf_impl(
-    runtime: Option<&crate::context::RuntimeContext>,
-    args: crate::call::BuiltinArguments,
-    work: &super::coordinate_admission::CoordinateWork<'_>,
-) -> crate::BuiltinResult<f64> {
-    preflight_fsurf_extensions(args.view())?;
-    let parsed = parse_fsurf_args(args).map_err(map_fsurf_invalid)?;
-    let surface = sample_surface(&parsed, runtime, work).await?;
-    render_fsurf(surface, &parsed, runtime, work).map_err(map_fsurf_internal)
+    let result = async {
+        preflight_fsurf_extensions(args.view())?;
+        let parsed = parse_fsurf_args(args).map_err(map_fsurf_invalid)?;
+        let surface = sample_surface(&parsed, runtime.as_ref(), &work, mode).await?;
+        render_fsurf(surface, &parsed, runtime.as_ref(), &work, name).map_err(map_fsurf_internal)
+    }
+    .await;
+    work.finish(result)
 }
 
 fn preflight_fsurf_extensions(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<()> {
@@ -569,6 +644,7 @@ async fn sample_surface(
     parsed: &ParsedFsurf,
     runtime: Option<&crate::context::RuntimeContext>,
     work: &super::coordinate_admission::CoordinateWork<'_>,
+    mode: SurfaceMode,
 ) -> BuiltinResult<SurfacePlot> {
     let x_axis = linspace(
         parsed.domain.x_min,
@@ -605,16 +681,9 @@ async fn sample_surface(
         }
     }
 
-    let defaults = SurfaceStyleDefaults::new(
-        ColorMap::Parula,
-        ShadingMode::Smooth,
-        false,
-        1.0,
-        false,
-        true,
-    );
+    let defaults = mode.defaults();
     let style = parse_surface_style_args(
-        BUILTIN_NAME,
+        mode.name(),
         crate::call::FunctionArgumentView::from_slice(&parsed.style_args),
         defaults,
     )
@@ -740,17 +809,18 @@ fn render_fsurf(
     parsed: &ParsedFsurf,
     runtime: Option<&crate::context::RuntimeContext>,
     work: &super::coordinate_admission::CoordinateWork<'_>,
+    name: &'static str,
 ) -> BuiltinResult<f64> {
     work.check()?;
-    apply_axes_target(parsed.target_axes, BUILTIN_NAME)?;
-    let function_state = function_surface_state(runtime, &parsed.function)?;
+    apply_axes_target(parsed.target_axes, name)?;
+    let function_state = function_surface_state(runtime, &parsed.function, name)?;
     let mut surface = Some(surface);
     let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(None));
     let plot_index_slot = std::rc::Rc::clone(&plot_index_out);
     let figure_handle = current_figure_handle();
     let target_axes_index = parsed.target_axes.map(|(_, axes)| axes);
     let render_result = render_active_plot(
-        BUILTIN_NAME,
+        name,
         PlotRenderOptions {
             axis_equal: Some(false),
             ..Default::default()
@@ -787,15 +857,16 @@ fn render_fsurf(
 fn function_surface_state(
     runtime: Option<&crate::context::RuntimeContext>,
     function: &SurfaceFunction,
+    name: &'static str,
 ) -> BuiltinResult<FunctionSurfaceFunctionState> {
     match function {
         SurfaceFunction::Explicit(function) => Ok(FunctionSurfaceFunctionState::Explicit(
-            function_surface_ref(runtime, function, BUILTIN_NAME)?,
+            function_surface_ref(runtime, function, name)?,
         )),
         SurfaceFunction::Parametric { x, y, z } => {
-            let x = function_surface_ref(runtime, x, BUILTIN_NAME)?;
-            let y = function_surface_ref(runtime, y, BUILTIN_NAME)?;
-            let z = function_surface_ref(runtime, z, BUILTIN_NAME)?;
+            let x = function_surface_ref(runtime, x, name)?;
+            let y = function_surface_ref(runtime, y, name)?;
+            let z = function_surface_ref(runtime, z, name)?;
             Ok(FunctionSurfaceFunctionState::Parametric { x, y, z })
         }
     }
@@ -1316,7 +1387,7 @@ mod tests {
         )))
         .expect("call-port scope");
 
-        let handle = block_on(fixture.runtime.scope(fsurf_builtin(vec![
+        let args = vec![
             Value::Num(ax),
             fixture.value("x", 11),
             fixture.value("y", 12),
@@ -1326,21 +1397,32 @@ mod tests {
             ),
             Value::String("MeshDensity".into()),
             Value::Num(2.0),
-        ])))
-        .unwrap();
+        ];
+        for wireframe in [false, true] {
+            let handle = if wireframe {
+                block_on(fixture.runtime.scope(super::fmesh_builtin(
+                    Some(fixture.runtime.clone()),
+                    crate::builtins::common::test_support::builtin_arguments(args.clone()),
+                )))
+            } else {
+                block_on(fixture.runtime.scope(fsurf_builtin(args.clone())))
+            }
+            .unwrap();
 
-        let ty = get_builtin(vec![Value::Num(handle), Value::String("Type".into())]).unwrap();
-        assert_eq!(ty, Value::String("functionsurface".into()));
-        let fig = clone_figure(current_figure_handle()).unwrap();
-        assert_eq!(fig.plot_axes_indices()[0], 1);
-        let PlotElement::Surface(surface) = fig.plots().next().unwrap() else {
-            panic!("expected surface plot");
-        };
-        assert!(surface.x_grid.is_some());
-        assert!(surface.y_grid.is_some());
-        let z = surface.z_data.as_ref().unwrap();
-        assert!((z[0][0] - 1.0).abs() < 1.0e-12);
-        assert!((z[1][1] - 5.0).abs() < 1.0e-12);
+            let ty = get_builtin(vec![Value::Num(handle), Value::String("Type".into())]).unwrap();
+            assert_eq!(ty, Value::String("functionsurface".into()));
+            let fig = clone_figure(current_figure_handle()).unwrap();
+            assert_eq!(fig.plot_axes_indices()[0], 1);
+            let PlotElement::Surface(surface) = fig.plots().next().unwrap() else {
+                panic!("expected surface plot");
+            };
+            assert_eq!(surface.wireframe, wireframe);
+            assert!(surface.x_grid.is_some());
+            assert!(surface.y_grid.is_some());
+            let z = surface.z_data.as_ref().unwrap();
+            assert!((z[0][0] - 1.0).abs() < 1.0e-12);
+            assert!((z[1][1] - 5.0).abs() < 1.0e-12);
+        }
     }
 
     #[test]

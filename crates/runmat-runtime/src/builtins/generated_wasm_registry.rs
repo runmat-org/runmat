@@ -8882,6 +8882,9 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	fsurf	some	default	crate::builtins::plotting::fsurf
     crate :: builtins :: plotting :: fsurf ::
 __runmat_wasm_register_builtin_fsurf_builtin();
+    // @runmat-wasm-registration-v2	builtin	fmesh	some	default	crate::builtins::plotting::fsurf
+    crate :: builtins :: plotting :: fsurf ::
+__runmat_wasm_register_builtin_fmesh_builtin();
     // @runmat-wasm-registration-v2	builtin	gca	some	default	crate::builtins::plotting::gca
     crate :: builtins :: plotting :: gca ::
 __runmat_wasm_register_builtin_gca_builtin_registered();
