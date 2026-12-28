@@ -466,6 +466,7 @@ fn returns_struct_and_mu() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn weighted_fit_matches_unweighted_when_weights_equal() {
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let x = Tensor::new(vec![0.0, 1.0, 2.0], vec![3, 1]).unwrap();
     let y = Tensor::new(vec![1.0, 3.0, 7.0], vec![3, 1]).unwrap();
     let weights = Tensor::new(vec![1.0, 1.0, 1.0], vec![3, 1]).unwrap();
@@ -530,6 +531,7 @@ fn rejects_non_integer_degree() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn rejects_infinite_weights() {
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let x = Tensor::new(vec![0.0, 1.0, 2.0], vec![3, 1]).unwrap();
     let y = Tensor::new(vec![1.0, 3.0, 7.0], vec![3, 1]).unwrap();
     let weights = Tensor::new(vec![1.0, f64::INFINITY, 1.0], vec![3, 1]).unwrap();
@@ -573,6 +575,7 @@ fn gpu_inputs_are_gathered() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn gpu_weights_are_gathered() {
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     test_support::with_test_provider(|provider| {
         let x = Tensor::new(vec![0.0, 1.0, 2.0], vec![3, 1]).unwrap();
         let y = Tensor::new(vec![1.0, 3.0, 7.0], vec![3, 1]).unwrap();
@@ -777,6 +780,7 @@ fn rejects_non_vector_inputs() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn rejects_weight_length_mismatch() {
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let x = Tensor::new(vec![0.0, 1.0, 2.0], vec![3, 1]).unwrap();
     let y = Tensor::new(vec![1.0, 3.0, 7.0], vec![3, 1]).unwrap();
     let weights = Tensor::new(vec![1.0, 1.0], vec![2, 1]).unwrap();
@@ -793,6 +797,7 @@ fn rejects_weight_length_mismatch() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn rejects_negative_weights() {
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let x = Tensor::new(vec![0.0, 1.0, 2.0], vec![3, 1]).unwrap();
     let y = Tensor::new(vec![1.0, 3.0, 7.0], vec![3, 1]).unwrap();
     let weights = Tensor::new(vec![1.0, -1.0, 1.0], vec![3, 1]).unwrap();
