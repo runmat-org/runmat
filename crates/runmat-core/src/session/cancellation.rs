@@ -131,6 +131,33 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn interrupted_function_runs_cleanup_once_before_returning() {
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let stop = session.interrupt_handle();
+        session.install_async_input_handler(move |_| {
+            stop.cancel(CancellationReason::User);
+            futures::future::pending()
+        });
+        let folder = tempfile::tempdir().unwrap();
+        let marks = folder.path().join("marks.txt");
+        let file = marks.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "work('{file}');\nfunction work(file)\nc = onCleanup(@() mark(file));\n\
+             input('stop', 's');\nend\nfunction mark(file)\n\
+             f = fopen(file, 'a'); fprintf(f, 'x'); fclose(f);\nend"
+        );
+        let error = match crate::execute_text_request_for_testing(&mut session, &script) {
+            Err(error) => error.to_string(),
+            Ok(result) => result.error.as_ref().unwrap().to_string(),
+        };
+        assert!(error.contains("cancelled"), "{error}");
+        assert_eq!(std::fs::read(&marks).unwrap(), b"x");
+        futures::executor::block_on(session.close_gracefully()).unwrap();
+        assert_eq!(std::fs::read(marks).unwrap(), b"x");
+    }
+
     #[tokio::test]
     async fn managed_success_publishes_before_retiring_its_invocation_generation() {
         let mut session = RunMatSession::with_options(false, false).unwrap();
