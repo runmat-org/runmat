@@ -462,6 +462,7 @@ async fn invoke_semantic_function_with_rooted_captures(
         .transpose()?;
     let registry = function_registry;
     let runtime = with_default_acceleration_service(runtime);
+    let driver = callback_driver(&runtime, driver)?;
     let owner = if driver.is_none() {
         Some(ProcessContinuationDriver::new_with_dynamic_admission_in_context(&runtime, None)?)
     } else {
@@ -1165,12 +1166,26 @@ async fn invoke_semantic_function_with_owned_inputs(
     Ok((outputs, updated_captures))
 }
 
+// Interrupted cleanup owns a separate cancellation generation. A captured
+// invoker still supplies its definitions, but its queue belonged to the
+// interrupted invocation. Reenter only a matching driver on the current poll.
+fn callback_driver(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    captured: Option<ProcessDriverHandle>,
+) -> Result<Option<ProcessDriverHandle>, RuntimeError> {
+    if runtime.is_interrupted_cleanup() {
+        ProcessDriverHandle::current_in_context(runtime)
+    } else {
+        Ok(captured)
+    }
+}
+
 async fn await_prior_semantic_invoker(
     driver: Option<ProcessDriverHandle>,
     runtime: runmat_runtime::context::RuntimeContext,
     future: user_functions::UserFunctionFuture,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
-    let Some(driver) = driver else {
+    let Some(driver) = callback_driver(&runtime, driver)? else {
         return future.await;
     };
     if runtime
@@ -1208,7 +1223,7 @@ async fn await_prior_bound_invoker(
     environment_roots: Option<Vec<runmat_gc::ExplicitRoot>>,
     factory: impl FnOnce() -> Result<user_functions::BoundFunctionFuture, RuntimeError> + 'static,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
-    let Some(driver) = driver else {
+    let Some(driver) = callback_driver(&runtime, driver)? else {
         let _environment_roots = environment_roots;
         return factory()?.await;
     };

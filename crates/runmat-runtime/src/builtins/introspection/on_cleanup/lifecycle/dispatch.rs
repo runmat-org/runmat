@@ -220,9 +220,7 @@ pub(crate) fn start_queued(
     // Queue admission, not the eventual drain, fixed this callback's origin.
     // Explicit None masks a drainer that belongs to a later command.
     let task_runtime = match runtime.stop_reason() {
-        Some(runmat_execution::CancellationReason::User) => runtime
-            .clone()
-            .with_cancellation_token(runtime.cancellation().for_interrupted_cleanup()),
+        Some(runmat_execution::CancellationReason::User) => runtime.clone().for_interrupted_cleanup(),
         _ => runtime.clone(),
     }
     .with_cleanup_command_origin(entry.queued_command_origin())

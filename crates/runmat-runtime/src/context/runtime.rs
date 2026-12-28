@@ -244,6 +244,7 @@ impl RuntimeContext {
 #[derive(Clone)]
 pub struct RuntimeContextFields {
     pub(super) profiler_parent: Option<super::profiler::ProfilerInvocationId>,
+    interrupted_cleanup: bool,
     cleanup_completion: Option<
         crate::builtins::introspection::on_cleanup::lifecycle::registry::CleanupCompletionId,
     >,
@@ -539,6 +540,7 @@ impl RuntimeContext {
         crate::class_registry::register_context_state(&state);
         let context = Self::from_fields(RuntimeContextFields {
             profiler_parent: None,
+            interrupted_cleanup: false,
             cleanup_completion: None,
             graphics_callback_mutation: None,
             #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
@@ -1119,6 +1121,18 @@ impl RuntimeContext {
     ) -> Self {
         self.fields_mut().command_profiling = origin;
         self
+    }
+
+    pub(crate) fn for_interrupted_cleanup(self) -> Self {
+        let token = self.cancellation().for_interrupted_cleanup();
+        let mut callback = self.with_cancellation_token(token);
+        callback.fields_mut().interrupted_cleanup = true;
+        callback
+    }
+
+    /// The callback can run after its original VM driver retired.
+    pub fn is_interrupted_cleanup(&self) -> bool {
+        self.interrupted_cleanup
     }
 
     pub(crate) fn with_cleanup_completion(
@@ -1760,6 +1774,7 @@ impl RuntimeContext {
         };
         self.fields_mut().execution = Rc::clone(&parent.execution);
         self.fields_mut().cancellation = Rc::clone(&parent.cancellation);
+        self.fields_mut().interrupted_cleanup = parent.interrupted_cleanup;
         self.fields_mut().suppress_value_tracing |= !parent.allows_value_tracing();
         // Code and binding owners belong to the retained target; the live
         // environment and debug ancestry belong to its physical caller.
