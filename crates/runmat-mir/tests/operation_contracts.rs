@@ -100,10 +100,17 @@ fn embedded_and_terminator_values_keep_their_local_contracts() {
     assert!(short_circuit.effects.0.contains(&EffectKind::Randomness));
 
     let terminator = analyze("function y = f()\n y = 0; for x = rand(); y = x; end\n end");
+    // Evaluate the iterable once before entering the loop. The back edge reuses it.
+    let mut calls = terminator.operation_contracts.iter().filter(|contract| {
+        contract.site.construct == MirConstructKind::Call
+            && contract.effects.0.contains(&EffectKind::Randomness)
+    });
+    assert_eq!(calls.next().unwrap().site.phase, MirOperationPhase::Rvalue);
+    assert!(calls.next().is_none());
     assert!(terminator.operation_contracts.iter().any(|contract| {
         contract.site.phase == MirOperationPhase::TerminatorRvalue
-            && contract.site.construct == MirConstructKind::Call
-            && contract.effects.0.contains(&EffectKind::Randomness)
+            && contract.site.construct == MirConstructKind::Use
+            && !contract.effects.0.contains(&EffectKind::Randomness)
     }));
 
     let assignment = analyze("function A = f()\n A = zeros(1, 3); A(randi(end)) = 2;\n end");
