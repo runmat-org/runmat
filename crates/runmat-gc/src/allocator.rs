@@ -11,6 +11,7 @@ use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
+use std::thread::ThreadId;
 
 use runmat_execution::cancellation::CancellationSource;
 
@@ -313,6 +314,8 @@ pub(crate) enum GcAllocationKind {
 struct LiveAllocation {
     epoch: usize,
     kind: GcAllocationKind,
+    /// The thread that made it. A handle can't leave its thread, so only that thread uses it.
+    thread: ThreadId,
     semantically_retired: bool,
     observers: Option<Box<ValueObservers>>,
 }
@@ -328,6 +331,7 @@ impl LiveAllocation {
         Self {
             epoch,
             kind,
+            thread: std::thread::current().id(),
             semantically_retired: false,
             observers: None,
         }
@@ -603,6 +607,17 @@ impl GenerationalAllocator {
         self.live_epochs
             .get(&(handle.addr() as *const u8))
             .and_then(|record| (record.epoch == handle.epoch()).then_some(record.kind))
+    }
+
+    /// The handles of `handles` whose allocations the current thread made.
+    pub(crate) fn of_current_thread(&self, handles: Vec<GcHandle>) -> Vec<GcHandle> {
+        let me = std::thread::current().id();
+        let mine = |handle: &GcHandle| {
+            self.live_epochs
+                .get(&(handle.addr() as *const u8))
+                .is_some_and(|record| record.epoch == handle.epoch() && record.thread == me)
+        };
+        handles.into_iter().filter(mine).collect()
     }
 
     fn live_value_record(&mut self, handle: &GcHandle) -> Option<&mut LiveAllocation> {

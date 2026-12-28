@@ -46,7 +46,7 @@ impl RegisteredRootReachability {
     }
 }
 
-/// Trace all supplied registrations and every other visible root under one
+/// Trace all supplied registrations and the other roots on this thread under one
 /// admission guard. `excluded_temporary` names only caller-owned temporary
 /// registrations. A source registration is excluded from the outside column
 /// by its ID, never by its handle identity. `decide` may only update already
@@ -68,64 +68,31 @@ pub fn gc_with_registered_root_reachability<R>(
 
 /// Include borrowed values owned by the selected execution context in the
 /// outside column. The iterator must only read stable storage. It runs under
-/// the same guard as the registered root census and may be retried.
+/// the same guard as the registered root census during the decision.
 pub fn gc_with_additional_root_reachability<'a, R>(
     targets: &[GcHandle],
     source_registrations: &[RootId],
     excluded_temporary: &[RootId],
-    additional: impl Iterator<Item = &'a runmat_value::Value> + Clone,
+    additional: impl Iterator<Item = &'a runmat_value::Value>,
     decide: impl FnOnce(Option<RegisteredRootReachability>) -> R,
 ) -> R {
-    // A thread that holds the GC test lock shares the heap with tests on
-    // other threads; it waits for them to go quiet and retries an incomplete
-    // census until the test collection deadline, as its collections do.
-    // Without the test lock the first census is final.
-    #[cfg(not(target_arch = "wasm32"))]
-    let deadline =
-        crate::gc_test_lock_held().then(|| std::time::Instant::now() + crate::TEST_COLLECTION_WAIT);
-    let mut decide = Some(decide);
-    loop {
-        crate::safepoint::poll(Vec::new);
-        #[cfg(not(target_arch = "wasm32"))]
-        if deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
-            && crate::other_threads_block_collection()
-        {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            continue;
-        }
-        let world = crate::safepoint::stop_the_world(crate::StopKind::Explicit);
-        let admission = crate::ROOT_ADMISSION.read();
-        let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
-        let census = foreign_roots.and_then(|foreign| {
-            snapshot(
-                targets,
-                source_registrations,
-                excluded_temporary,
-                foreign,
-                additional.clone(),
-            )
-        });
-        #[cfg(not(target_arch = "wasm32"))]
-        if census.is_none() && deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
-        {
-            drop(admission);
-            drop(world);
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            continue;
-        }
-        let decide = decide.take().expect("reachability decides once");
-        let decision = decide(census);
-        drop(admission);
-        drop(world);
-        return decision;
-    }
+    // Handles cannot cross threads. Only this thread can retain a target,
+    // even while another session runs. Keep root publication and collection
+    // excluded until the caller records the decision.
+    crate::safepoint::poll(Vec::new);
+    let _admission = crate::ROOT_ADMISSION.read();
+    decide(snapshot(
+        targets,
+        source_registrations,
+        excluded_temporary,
+        additional,
+    ))
 }
 
 fn snapshot<'a>(
     targets: &[GcHandle],
     sources: &[RootId],
     temporary: &[RootId],
-    foreign_roots: Vec<GcHandle>,
     additional: impl Iterator<Item = &'a runmat_value::Value>,
 ) -> Option<RegisteredRootReachability> {
     use std::sync::atomic::Ordering;
@@ -143,8 +110,10 @@ fn snapshot<'a>(
     let mut excluded = sources.to_vec();
     excluded.extend_from_slice(temporary);
     let mut starts = vec![crate::external_roots()?];
-    starts[0].extend(foreign_roots);
-    starts[0].extend(crate::GC.root_ptrs.try_lock()?.keys().copied());
+    // The explicit root registry is shared. Release its lock before
+    // consulting the allocation epochs and owners.
+    let explicit = crate::GC.root_ptrs.lock().keys().copied().collect();
+    starts[0].extend(crate::GC.allocator.lock().of_current_thread(explicit));
     if starts[0].len() > MAX_TRACED_EDGES {
         return None;
     }

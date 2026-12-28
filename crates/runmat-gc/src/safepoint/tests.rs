@@ -263,3 +263,29 @@ fn a_guarded_test_collection_stops_for_another_threads_stop() {
         assert!(gc_clone_value(&own).is_err(), "unrooted garbage is freed");
     });
 }
+
+#[test]
+fn local_reachability_is_known_while_another_thread_runs() {
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let worker = thread::spawn(move || {
+        let explicit = crate::gc_allocate_rooted(Value::Num(1.0)).unwrap();
+        let handle = gc_allocate(Value::String("worker-root".into())).unwrap();
+        let root = gc_register_root(handle_root(handle, "running-worker")).unwrap();
+        ready_tx.send(()).unwrap();
+        // Not a safe region: to the others this thread is in a long calculation.
+        done_rx.recv().unwrap();
+        gc_unregister_root(root).unwrap();
+        drop(explicit);
+    });
+    ready_rx.recv().unwrap();
+    let held = crate::gc_allocate_rooted(Value::Num(2.0)).unwrap();
+    let free = gc_allocate(Value::Num(3.0)).unwrap();
+    let targets = [held.handle(), free];
+    let answer = crate::gc_with_registered_root_reachability(&targets, &[], &[], |graph| {
+        graph.map(|graph| [graph.outside_reaches(0), graph.outside_reaches(1)])
+    });
+    done_tx.send(()).unwrap();
+    worker.join().unwrap();
+    assert_eq!(answer, Some([true, false]));
+}
