@@ -66,13 +66,32 @@ fn workers_of(parent: u32) -> Vec<String> {
         .collect()
 }
 
-fn is_running(pid: &str) -> bool {
+/// The state and parent of a process that still runs. One that ended and only waits to be collected
+/// does not run.
+fn running(pid: &str) -> Option<String> {
     let output = Command::new("ps")
-        .args(["-p", pid, "-o", "stat="])
+        .args(["-p", pid, "-o", "stat=,ppid="])
         .output()
         .unwrap();
     let state = String::from_utf8(output.stdout).unwrap();
-    !state.trim().is_empty() && !state.trim().starts_with('Z')
+    let state = state.trim();
+    (!state.is_empty() && !state.starts_with('Z')).then(|| format!("{pid} ({state})"))
+}
+
+/// The system may still be ending a killed worker when the run is over, so this waits a little.
+fn assert_workers_end(workers: &[String], text: &str) {
+    let ended = Instant::now();
+    loop {
+        let left: Vec<_> = workers.iter().filter_map(|pid| running(pid)).collect();
+        if left.is_empty() {
+            return;
+        }
+        assert!(
+            ended.elapsed() < Duration::from_secs(5),
+            "5 s after the run, workers {left:?} (state, parent) are still running: {text}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Waits until `child` runs a worker, and returns the workers and its standard error.
@@ -119,8 +138,7 @@ fn assert_stopped(
         "stopping took {:?}: {rest}",
         started.elapsed()
     );
-    let left: Vec<_> = workers.iter().filter(|pid| is_running(pid)).collect();
-    assert!(left.is_empty(), "workers {left:?} are still running");
+    assert_workers_end(workers, &rest);
     let mut directories = vec![root.join("results")];
     while let Some(directory) = directories.pop() {
         for entry in std::fs::read_dir(directory).into_iter().flatten() {
