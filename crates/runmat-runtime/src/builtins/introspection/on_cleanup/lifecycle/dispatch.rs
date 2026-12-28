@@ -311,7 +311,12 @@ fn schedule_selected(
     if !registry.has_active() {
         return Ok(());
     }
-    match registry.admit_batch_for_completion(temporary, runtime.command_profiling(), completion) {
+    match registry.admit_batch_for_completion(
+        runtime,
+        temporary,
+        runtime.command_profiling(),
+        completion,
+    ) {
         CleanupAdmission::Queued(entries) => {
             for entry in entries {
                 // Failed submissions retain their typed errors on the entry.
@@ -427,7 +432,7 @@ pub(crate) async fn drain_eligible(
             }
             continue;
         }
-        match registry.admit_batch(temporary, runtime.command_profiling()) {
+        match registry.admit_batch(runtime, temporary, runtime.command_profiling()) {
             CleanupAdmission::Queued(entries) => {
                 for entry in entries {
                     if let Err(error) = start_queued(runtime, registry, Rc::clone(&entry)) {

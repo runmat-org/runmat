@@ -57,6 +57,25 @@ pub fn gc_with_registered_root_reachability<R>(
     excluded_temporary: &[RootId],
     decide: impl FnOnce(Option<RegisteredRootReachability>) -> R,
 ) -> R {
+    gc_with_additional_root_reachability(
+        targets,
+        source_registrations,
+        excluded_temporary,
+        std::iter::empty(),
+        decide,
+    )
+}
+
+/// Include borrowed values owned by the selected execution context in the
+/// outside column. The iterator must only read stable storage. It runs under
+/// the same guard as the registered root census and may be retried.
+pub fn gc_with_additional_root_reachability<'a, R>(
+    targets: &[GcHandle],
+    source_registrations: &[RootId],
+    excluded_temporary: &[RootId],
+    additional: impl Iterator<Item = &'a runmat_value::Value> + Clone,
+    decide: impl FnOnce(Option<RegisteredRootReachability>) -> R,
+) -> R {
     // A thread that holds the GC test lock shares the heap with tests on
     // other threads; it waits for them to go quiet and retries an incomplete
     // census until the test collection deadline, as its collections do.
@@ -78,7 +97,13 @@ pub fn gc_with_registered_root_reachability<R>(
         let admission = crate::ROOT_ADMISSION.read();
         let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
         let census = foreign_roots.and_then(|foreign| {
-            snapshot(targets, source_registrations, excluded_temporary, foreign)
+            snapshot(
+                targets,
+                source_registrations,
+                excluded_temporary,
+                foreign,
+                additional.clone(),
+            )
         });
         #[cfg(not(target_arch = "wasm32"))]
         if census.is_none() && deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
@@ -96,11 +121,12 @@ pub fn gc_with_registered_root_reachability<R>(
     }
 }
 
-fn snapshot(
+fn snapshot<'a>(
     targets: &[GcHandle],
     sources: &[RootId],
     temporary: &[RootId],
     foreign_roots: Vec<GcHandle>,
+    additional: impl Iterator<Item = &'a runmat_value::Value>,
 ) -> Option<RegisteredRootReachability> {
     use std::sync::atomic::Ordering;
 
@@ -121,6 +147,12 @@ fn snapshot(
     starts[0].extend(crate::GC.root_ptrs.try_lock()?.keys().copied());
     if starts[0].len() > MAX_TRACED_EDGES {
         return None;
+    }
+    for value in additional {
+        starts[0].extend(crate::gc_handles_in_value(value));
+        if starts[0].len() > MAX_TRACED_EDGES {
+            return None;
+        }
     }
     crate::visit_current_thread_retained_values(&excluded, &mut |value| {
         starts[0].extend(crate::gc_handles_in_value(value));

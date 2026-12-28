@@ -91,10 +91,7 @@ impl RunMatSession {
         #[cfg(target_arch = "wasm32")]
         {
             let runtime = self.runtime_context.clone();
-            let mut result = self
-                .lifecycle_host
-                .retire_workspace_and_drain(&runtime)
-                .await;
+            let mut result = self.lifecycle_host.retire_session_and_drain(&runtime).await;
             result = append(
                 result,
                 self.base_workspace
@@ -116,7 +113,7 @@ impl RunMatSession {
         // engine-context owner. Observe eligibility and collect its callback
         // receipt before retiring another host or forcing lifecycle closure.
         self.local_tasks
-            .participate_foreground(self.lifecycle_host.retire_workspace_and_drain(runtime))
+            .participate_foreground(self.lifecycle_host.retire_session_and_drain(runtime))
             .await
             .and_then(|result| result)
     }
@@ -126,7 +123,7 @@ impl RunMatSession {
         let runtime = self.runtime_context.clone();
         let mut result = self
             .local_tasks
-            .participate_foreground(self.lifecycle_host.retire_workspace_and_drain(&runtime))
+            .participate_foreground(self.lifecycle_host.retire_session_and_drain(&runtime))
             .await
             .and_then(|result| result);
 

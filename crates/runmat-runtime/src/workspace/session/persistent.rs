@@ -83,6 +83,16 @@ impl SessionVariableAuthority {
         self.with_state_mut(|state| state.clear_persistent_function(function))
     }
 
+    pub(crate) fn retire_persistents(&self) -> Result<bool, crate::RuntimeError> {
+        self.with_state_mut(|state| {
+            let retained = !state.persistent_slots.is_empty() || !state.persistent_names.is_empty();
+            if retained {
+                state.clear_all_persistents();
+            }
+            retained
+        })
+    }
+
     pub fn clear_all_persistents(&self) -> Result<(), crate::RuntimeError> {
         self.with_state_mut(SessionVariableState::clear_all_persistents)
     }

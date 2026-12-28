@@ -441,6 +441,12 @@ pub struct SessionVariableState {
 }
 
 impl SessionVariableState {
+    pub(crate) fn persistent_values(&self) -> impl Iterator<Item = &Value> + Clone {
+        self.persistent_slots
+            .values()
+            .chain(self.persistent_names.values())
+    }
+
     /// Only RuntimeContext's checked lab fork may snapshot this state.
     /// A prepared global write must exclude the fork before cloning its
     /// formerly unique generation root.
@@ -556,8 +562,7 @@ pub fn roots() -> Vec<Value> {
         state
             .globals
             .values()
-            .chain(state.persistent_slots.values())
-            .chain(state.persistent_names.values())
+            .chain(state.persistent_values())
             .cloned()
             .collect()
     })
@@ -570,12 +575,7 @@ pub fn visit_roots(visitor: &mut dyn FnMut(&Value) -> Option<()>) -> Option<()> 
         state: &SessionVariableState,
         visitor: &mut dyn FnMut(&Value) -> Option<()>,
     ) -> Option<()> {
-        for value in state
-            .globals
-            .values()
-            .chain(state.persistent_slots.values())
-            .chain(state.persistent_names.values())
-        {
+        for value in state.globals.values().chain(state.persistent_values()) {
             visitor(value)?;
         }
         Some(())

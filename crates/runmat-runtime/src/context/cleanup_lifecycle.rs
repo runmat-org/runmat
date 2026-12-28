@@ -192,6 +192,15 @@ impl RuntimeLifecycleHost {
         .await
     }
 
+    /// A final session close releases persistent bindings too. A reusable
+    /// worker can retire a script workspace while retaining its persistents.
+    pub async fn retire_session_and_drain(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<(), RuntimeError> {
+        self.retire_and_drain(runtime, true).await
+    }
+
     /// Normal close retires this host's exact workspace bindings first. The
     /// detached root remains alive (but excluded by registration ID from the
     /// last-owner proof) until every admitted callback has settled. A callback
@@ -200,6 +209,14 @@ impl RuntimeLifecycleHost {
     pub async fn retire_workspace_and_drain(
         &self,
         runtime: &RuntimeContext,
+    ) -> Result<(), RuntimeError> {
+        self.retire_and_drain(runtime, false).await
+    }
+
+    async fn retire_and_drain(
+        &self,
+        runtime: &RuntimeContext,
+        final_session: bool,
     ) -> Result<(), RuntimeError> {
         self.ensure_runtime(runtime)?;
         runtime
@@ -234,8 +251,14 @@ impl RuntimeLifecycleHost {
                     };
                     // Only newly session-owned bindings repeat this loop.
                     // Externally owned Active objects never keep close alive.
-                    // No callback is awaited after this empty-batch proof.
                     if detached.is_empty() {
+                        if final_session {
+                            match runtime.session_variable_authority().retire_persistents() {
+                                Ok(true) => continue,
+                                Ok(false) => {}
+                                Err(error) => return crate::runtime_error::complete_with_cleanup(result, Err(error)),
+                            }
+                        }
                         drop(detached);
                         return result;
                     }

@@ -397,10 +397,11 @@ impl CleanupRegistry {
     /// The caller must retain detached Values until this method returns.
     pub(crate) fn admit_batch(
         &self,
+        runtime: &crate::context::RuntimeContext,
         temporary: &[RootId],
         origin: Option<&CommandProfilingReceipt>,
     ) -> CleanupAdmission {
-        self.admit_batch_for_completion(temporary, origin, None)
+        self.admit_batch_for_completion(runtime, temporary, origin, None)
     }
 
     pub(crate) fn issue_completion(&self) -> Result<CleanupCompletionId, crate::RuntimeError> {
@@ -416,6 +417,7 @@ impl CleanupRegistry {
 
     pub(crate) fn admit_batch_for_completion(
         &self,
+        runtime: &crate::context::RuntimeContext,
         temporary: &[RootId],
         origin: Option<&CommandProfilingReceipt>,
         completion: Option<CleanupCompletionId>,
@@ -485,28 +487,38 @@ impl CleanupRegistry {
             return CleanupAdmission::NoneEligible;
         }
 
+        // A returning frame may be the last registered alias of a persistent
+        // value. Its session binding survives the frame, including handles
+        // nested inside aggregates. Borrow the exact session across the proof.
+        let Ok(variables) = runtime.state().session_variables.try_borrow() else {
+            return CleanupAdmission::Indeterminate;
+        };
         let mut selected = vec![false; active.len()];
-        let any =
-            runmat_gc::gc_with_registered_root_reachability(&targets, &roots, &excluded, |graph| {
-                match graph {
-                    Some(graph) => {
-                        let any = mark_admissible_batch(&identities, &graph, &mut selected);
-                        if any {
-                            for (entry, queued) in active.iter().zip(&selected) {
-                                if *queued {
-                                    entry.completion.set(completion);
-                                    entry.phase.set(CleanupPhase::Queued);
-                                }
+        let any = runmat_gc::gc_with_additional_root_reachability(
+            &targets,
+            &roots,
+            &excluded,
+            variables.persistent_values(),
+            |graph| match graph {
+                Some(graph) => {
+                    let any = mark_admissible_batch(&identities, &graph, &mut selected);
+                    if any {
+                        for (entry, queued) in active.iter().zip(&selected) {
+                            if *queued {
+                                entry.completion.set(completion);
+                                entry.phase.set(CleanupPhase::Queued);
                             }
                         }
-                        any
                     }
-                    None => {
-                        incomplete = true;
-                        false
-                    }
+                    any
                 }
-            });
+                None => {
+                    incomplete = true;
+                    false
+                }
+            },
+        );
+        drop(variables);
         if any {
             let queued = active
                 .into_iter()

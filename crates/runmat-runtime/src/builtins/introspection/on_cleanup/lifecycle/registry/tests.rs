@@ -259,6 +259,9 @@ fn sealed_origin_denies_admission_without_becoming_an_unowned_zero() {
 fn chained_capture_release_admits_each_callback_under_its_actual_queue_origin() {
     runmat_gc::gc_test_context(|| {
         let registry = CleanupRegistry::new();
+        let runtime = crate::context::RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
         let (b_target, b) = registered(&registry);
         let a_target = runmat_gc::gc_allocate_rooted(Value::Object(ObjectInstance::new(
             ON_CLEANUP_CLASS.to_string(),
@@ -288,15 +291,33 @@ fn chained_capture_release_admits_each_callback_under_its_actual_queue_origin() 
             "outer variables".into(),
         )))
         .unwrap();
+        let persistent = runtime.session_variable_authority();
+        persistent
+            .store_persistent_named_and_slot(
+                "keep",
+                "p",
+                0,
+                Value::HandleObject(HandleRef {
+                    class_name: ON_CLEANUP_CLASS.into(),
+                    target: a_target.handle(),
+                    valid: true,
+                }),
+            )
+            .unwrap();
         drop(a_target);
         assert!(matches!(
-            registry.admit_batch(&[], None),
+            registry.admit_batch(&runtime, &[aliases.id()], None),
+            CleanupAdmission::NoneEligible
+        ));
+        persistent.clear_all_persistents().unwrap();
+        assert!(matches!(
+            registry.admit_batch(&runtime, &[], None),
             CleanupAdmission::NoneEligible
         ));
 
         let first = CommandProfilingRoot::new();
         let CleanupAdmission::Queued(batch) =
-            registry.admit_batch(&[aliases.id()], Some(&first.receipt()))
+            registry.admit_batch(&runtime, &[aliases.id()], Some(&first.receipt()))
         else {
             panic!("A must be the first admissible callback");
         };
@@ -312,7 +333,8 @@ fn chained_capture_release_admits_each_callback_under_its_actual_queue_origin() 
         assert_eq!((first_counts.admitted, first_counts.completed), (1, 1));
 
         let second = CommandProfilingRoot::new();
-        let CleanupAdmission::Queued(batch) = registry.admit_batch(&[], Some(&second.receipt()))
+        let CleanupAdmission::Queued(batch) =
+            registry.admit_batch(&runtime, &[], Some(&second.receipt()))
         else {
             panic!("B becomes eligible only after A callback capture retires");
         };

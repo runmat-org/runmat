@@ -23,7 +23,10 @@ pub use lexical_activation::{
 };
 mod reachability;
 pub mod roots;
-pub use reachability::{gc_with_registered_root_reachability, RegisteredRootReachability};
+pub use reachability::{
+    gc_with_additional_root_reachability, gc_with_registered_root_reachability,
+    RegisteredRootReachability,
+};
 mod root_admission;
 pub use root_admission::{
     PreparedRootLease, PreparedRootPlan, PreparedRootQuote, RootAdmissionError, RootTraceFailure,
