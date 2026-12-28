@@ -144,8 +144,9 @@ async fn a_request_runs_in_the_session_it_states() {
     use runmat_execution::ProgramInvocationControls;
     let folder = tempfile::tempdir().unwrap();
     let marker = folder.path().join("marker");
+    // `mkdir` is a command on every system.
     let source = format!(
-        "function y = environment(); system('touch {}'); y = 7; end",
+        "function y = environment(); system('mkdir {}'); y = 7; end",
         marker.display()
     );
     let mut request = request_for_source(&source).await;
@@ -154,7 +155,7 @@ async fn a_request_runs_in_the_session_it_states() {
     request.controls = ProgramInvocationControls::full();
     assert_eq!(number(&request).await, Ok(7.0));
     assert!(marker.exists());
-    std::fs::remove_file(&marker).unwrap();
+    std::fs::remove_dir(&marker).unwrap();
 
     request.controls = ProgramInvocationControls::computation();
     let refusal = number(&request).await.unwrap_err();
