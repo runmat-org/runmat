@@ -226,6 +226,13 @@ fn a_path_is_below_a_folder_written_the_other_way() {
             r"\\server\share",
             Some("a.csv"),
         ),
+        (
+            r"\\server\share\work\data\a.csv",
+            r"\\?\UNC\server\share\work",
+            Some(r"data\a.csv"),
+        ),
+        (r"\\server\share", r"\\?\UNC\server\share", Some("")),
+        (r"\\?\UNC\server\share", r"\\server\share", Some("")),
         (r"C:\workshop\lift.csv", r"\\?\C:\work", None),
         (r"D:\work\lift.csv", r"\\?\C:\work", None),
         (r"\\other\share\a.csv", r"\\?\UNC\server\share", None),

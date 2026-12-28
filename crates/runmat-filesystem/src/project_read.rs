@@ -305,13 +305,27 @@ fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
                     && a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
         }
     };
-    let mut parts = path.components();
-    for part in folder.components() {
+    let mut parts = stated_parts(path);
+    for part in stated_parts(folder) {
         if !same(parts.next()?, part) {
             return None;
         }
     }
-    Some(parts.as_path().to_path_buf())
+    Some(parts.collect())
+}
+
+/// The parts of `path` without the root of a Windows shared folder. The folder itself is that root:
+/// `\\server\share` lists one and `\\?\UNC\server\share` doesn't.
+fn stated_parts(path: &Path) -> impl Iterator<Item = Component<'_>> {
+    let mut shared = false;
+    path.components().filter(move |part| match part {
+        Component::Prefix(prefix) => {
+            shared = matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..));
+            true
+        }
+        Component::RootDir => !shared,
+        _ => true,
+    })
 }
 
 /// Whether two Windows paths start on the same drive or shared folder. Windows writes each in two
