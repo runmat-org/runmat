@@ -177,8 +177,7 @@ pub(super) fn evaluate(
         judged.extend(over_times(
             step,
             pending,
-            times,
-            first,
+            times.iter().copied().enumerate().skip(first),
             metadata,
             &topology,
             source,
@@ -188,13 +187,12 @@ pub(super) fn evaluate(
     Ok(judged)
 }
 
-/// The extreme values of outputs that read the same saved field.
-#[allow(clippy::too_many_arguments)]
+/// The extreme values of outputs that read the same saved field, over the given sample times,
+/// each with its position in the saved history.
 fn over_times(
     step: &AnalysisStudyStepRunData,
     mut pending: Vec<Pending<'_>>,
-    times: &[f64],
-    first: usize,
+    times: impl Iterator<Item = (usize, f64)>,
     metadata: &storage::AssessmentRunEvidence,
     topology: &SavedSampleTopology,
     source: &(impl ScalarEvidenceSource + ?Sized),
@@ -207,7 +205,7 @@ fn over_times(
             .collect()
     };
     let mut at_end = vec![f64::NAN; pending.len()];
-    for (index, time) in times.iter().copied().enumerate().skip(first) {
+    for (index, time) in times {
         if is_cancelled() {
             return Err(Error::Cancelled);
         }
