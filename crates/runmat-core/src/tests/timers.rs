@@ -348,8 +348,11 @@ fn timer_member_method_start_works_through_vm() {
         tasks = t.TasksExecuted;
         running = t.Running;
         assert(marks("count") == 0);
+        alias = t;
         delete(t);
-        clear t
+        assert(~isvalid(alias));
+        assert(marks("count") == 1);
+        clear t alias
         assert(marks("count") == 1);
         function record_release(m)
             m("count") = m("count") + 1;

@@ -102,7 +102,39 @@ pub(super) async fn delete_timer_values(
     match value {
         Value::HandleObject(handle) if is_timer_handle(handle) => {
             stop_one_timer(runtime, handle, false).await?;
-            crate::set_handle_valid(handle, false);
+            // Deleted handles may remain in the workspace. They no longer
+            // own callbacks, their captured values, or user data.
+            let retired = crate::object::handle_validity::retire_with(runtime, handle, |object| {
+                let empty = Value::string(String::new());
+                let data = Value::Num(0.0);
+                crate::execution::object::replacement::replace_properties(
+                    Some(runtime),
+                    object,
+                    [
+                        ("TimerFcn", &empty),
+                        ("StartFcn", &empty),
+                        ("StopFcn", &empty),
+                        ("ErrorFcn", &empty),
+                        ("UserData", &data),
+                    ]
+                    .into_iter(),
+                    |message, source| {
+                        crate::context::host_allocation::host_allocation_runtime_error(
+                            Some(runtime),
+                            "RunMat:timer:Allocation",
+                            message,
+                            source,
+                        )
+                    },
+                    |message| timer_error(&TIMER_ERROR_INVALID_PROPERTY, message),
+                )
+            })?;
+            if !retired {
+                return Err(timer_error(
+                    &TIMER_ERROR_INVALID_HANDLE,
+                    "timer: handle changed during deletion",
+                ));
+            }
             let pending = runtime.timer_session().borrow_mut().delete(handle);
             if let Some(lease) = pending {
                 lease.cancel();

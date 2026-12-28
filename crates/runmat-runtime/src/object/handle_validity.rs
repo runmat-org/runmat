@@ -27,6 +27,25 @@ pub(crate) fn set(
     handle: &HandleRef,
     valid: bool,
 ) -> Result<bool, RuntimeError> {
+    publish(runtime, handle, valid, |_| Ok(()))
+}
+
+/// Release class-owned references in the same generation that invalidates
+/// every alias. Failed preparation leaves the original object intact.
+pub(crate) fn retire_with(
+    runtime: &RuntimeContext,
+    handle: &HandleRef,
+    prepare: impl FnOnce(&mut runmat_value::ObjectInstance) -> Result<(), RuntimeError>,
+) -> Result<bool, RuntimeError> {
+    publish(Some(runtime), handle, false, prepare)
+}
+
+fn publish(
+    runtime: Option<&RuntimeContext>,
+    handle: &HandleRef,
+    valid: bool,
+    prepare: impl FnOnce(&mut runmat_value::ObjectInstance) -> Result<(), RuntimeError>,
+) -> Result<bool, RuntimeError> {
     if handle.class_name == HTML_VIEWER || handle.class_name == MATLAB_PROJECT {
         // These receivers retire through their selected host owner. The
         // ordinary object flag cannot close or revive that authority.
@@ -60,6 +79,7 @@ pub(crate) fn set(
         return Ok(false);
     };
     let mut replacement = snapshot.clone();
+    prepare(&mut replacement)?;
     crate::execution::object::replacement::replace_handle_validity(
         runtime,
         &mut replacement,
