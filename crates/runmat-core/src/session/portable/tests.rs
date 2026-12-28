@@ -210,10 +210,15 @@ fn invocation_controls_start_the_worker_with_the_cluster_num_threads() {
         automatic.canonical_digest().unwrap(),
         controlled.canonical_digest().unwrap()
     );
-    let wire = serde_json::to_string(&automatic).unwrap();
-    assert!(
-        !wire.contains("controls"),
-        "empty controls stay off the wire"
+    // On the wire a request states its session, and a thread count only when it has one.
+    let wire = |request: &ProgramExecutionRequest| serde_json::to_value(request).unwrap();
+    assert_eq!(
+        wire(&automatic)["controls"],
+        serde_json::json!({ "session": "full" })
+    );
+    assert_eq!(
+        wire(&controlled)["controls"],
+        serde_json::json!({ "num_threads": 1, "session": "full" })
     );
     let decoded: ProgramExecutionRequest =
         serde_json::from_str(&serde_json::to_string(&controlled).unwrap()).unwrap();
@@ -227,6 +232,27 @@ fn invocation_controls_start_the_worker_with_the_cluster_num_threads() {
         zero.validate().is_err(),
         "NumThreads 0 is not a valid control"
     );
+}
+
+/// A request that states no controls can still be read, and the worker's entry refuses to run it.
+#[test]
+fn a_request_without_controls_is_read_and_refused() {
+    let stated = request("ans = 42;", None, 1);
+    let mut wire = serde_json::to_value(&stated).unwrap();
+    wire.as_object_mut().unwrap().remove("controls").unwrap();
+    let unstated: ProgramExecutionRequest = serde_json::from_value(wire.clone()).unwrap();
+    assert!(unstated.controls.session.is_unstated());
+    assert_ne!(
+        unstated.canonical_digest().unwrap(),
+        stated.canonical_digest().unwrap()
+    );
+    // Empty controls stay off the wire.
+    assert_eq!(serde_json::to_value(&unstated).unwrap(), wire);
+    let response = block_on(runmat_vm::execute_program_request(unstated));
+    let ProgramExecutionResponse::Failure { message } = response else {
+        panic!("a request without a session ran: {response:?}");
+    };
+    assert!(message.contains("which session"), "{message}");
 }
 
 mod environment;
