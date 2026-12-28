@@ -3,8 +3,10 @@
 #![cfg(feature = "m-values")]
 
 use runmat_design_tools::inspect::m_values::call_with_m_values;
+use runmat_design_tools::workspace::source_path;
 use runmat_design_tools::Files;
 use serde_json::json;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn files() -> Files {
@@ -286,13 +288,16 @@ fn a_value_function_ignores_scripts_and_closes_unended_functions() {
     assert!((v - expected).abs() < 0.03 * expected, "{v} vs {expected}");
 }
 
-/// The error of a part's value `size`, computed by a function with `body`, if there is one.
+/// The error of a part's value `size`, computed by a function with `body`, if there is one. The
+/// project's files have the names the command line gives them.
 fn size_error(how: &str, body: &str) -> Option<String> {
+    let temp = std::env::temp_dir().canonicalize().unwrap();
+    size_error_in(&temp, how, body)
+}
+
+/// [`size_error`] for a project in the folder `temp`, written as the caller writes it.
+fn size_error_in(temp: &Path, how: &str, body: &str) -> Option<String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let temp = std::env::temp_dir();
-    // On Windows `canonicalize` gives a path that starts with `\\?\` and takes no `/`.
-    #[cfg(not(windows))]
-    let temp = temp.canonicalize().unwrap();
     let root = temp.join(format!(
         "runmat-size-{}-{}",
         std::process::id(),
@@ -311,16 +316,16 @@ fn size_error(how: &str, body: &str) -> Option<String> {
     .map(|(name, text)| {
         let path = root.join(name);
         std::fs::write(&path, &text).unwrap();
-        (path.display().to_string(), text)
+        (source_path(&path), text)
     })
     .collect();
-    let path = root.join("p.part").display().to_string();
+    let path = source_path(&root.join("p.part"));
     let check = call_with_m_values("design.check", json!({ "path": path }), &files).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
     let errors = check["diagnostics"].as_array().unwrap();
     errors.iter().find(|e| e["subject"] == "let.size").map(|e| {
         let message = e["message"].as_str().unwrap();
-        message.replace(&root.display().to_string(), "")
+        message.replace(&source_path(&root), "")
     })
 }
 
@@ -369,6 +374,21 @@ fn what_a_value_can_use_only_when_marked_volatile_says_so() {
     // A person can allow programs for the project.
     let plain = size_error("", "v = system('true');").unwrap();
     assert!(plain.contains("mark the use `volatile`"), "{plain}");
+}
+
+/// On Windows the command line resolves a file to `\\?\C:\p`, and a study can name it `C:\p`. A
+/// function beside the part is found under both, and so is a file it reads.
+#[test]
+fn a_function_beside_the_part_reads_a_file_however_the_folder_is_written() {
+    let plain = std::env::temp_dir();
+    let resolved = plain.canonicalize().unwrap();
+    for temp in [plain, resolved] {
+        let read = "v = sum(readmatrix('wind.txt'));";
+        assert_eq!(size_error_in(&temp, "volatile ", read), None, "{temp:?}");
+        let wrong = "assert(sum(readmatrix('wind.txt')) == 4); v = 3;";
+        let error = size_error_in(&temp, "volatile ", wrong).expect("the file holds a 3");
+        assert!(error.contains("size.m:2: "), "{temp:?}: {error}");
+    }
 }
 
 /// The list a compile without the runtime goes by, against the session that runs the values.
