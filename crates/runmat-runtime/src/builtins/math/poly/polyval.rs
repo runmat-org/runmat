@@ -181,7 +181,25 @@ async fn evaluate_view(
         (None, None) => None,
     };
 
-    if prefer_gpu_output && !want_delta && options.s.is_none() {
+    let operands = [&coefficients, &points];
+    let single = operands.iter().any(|value| match value {
+        Value::Tensor(t) => t.numeric_dtype() == NumericDType::F32,
+        Value::ComplexTensor(t) => t.numeric_dtype() == NumericDType::F32,
+        Value::GpuTensor(h) => {
+            runmat_accelerate_api::handle_precision(h)
+                == Some(runmat_accelerate_api::ProviderPrecision::F32)
+        }
+        _ => false,
+    });
+    let complex = operands.iter().any(|value| match value {
+        Value::Complex(..) | Value::ComplexTensor(_) => true,
+        Value::GpuTensor(h) => {
+            runmat_accelerate_api::handle_storage(h)
+                == runmat_accelerate_api::GpuTensorStorage::ComplexInterleaved
+        }
+        _ => false,
+    });
+    if !complex && !want_delta && options.s.is_none() && residency.matches_precision(single) {
         if let Some(value) = residency.try_evaluate(&coeffs, coeff_real, &inputs, mu)? {
             return Ok(PolyvalEval::new(value, None));
         }
@@ -203,20 +221,6 @@ async fn evaluate_view(
         ));
     }
 
-    let operands = [&coefficients, &points];
-    let single = !prefer_gpu_output
-        && operands.iter().any(|value| match value {
-            Value::Tensor(t) => t.numeric_dtype() == NumericDType::F32,
-            Value::ComplexTensor(t) => t.numeric_dtype() == NumericDType::F32,
-            _ => false,
-        });
-    let complex = if prefer_gpu_output {
-        !(coeff_real && inputs.all_real)
-    } else {
-        operands
-            .iter()
-            .any(|value| matches!(value, Value::Complex(..) | Value::ComplexTensor(_)))
-    };
     let result_value = match (single, complex) {
         (true, false) => single_tensor(
             evaluate_polynomial(&coeffs, &inputs.data, |v| v.re as f32),
@@ -233,10 +237,9 @@ async fn evaluate_view(
             )
         }
         (false, false) => finalize_real(
+            prefer_gpu_output,
             evaluate_polynomial(&coeffs, &inputs.data, |v| v.re).collect(),
             &inputs.shape,
-            prefer_gpu_output,
-            &residency,
         )?,
         (false, true) => {
             let mut values = evaluate_polynomial(&coeffs, &inputs.data, |v| v);
@@ -252,6 +255,7 @@ async fn evaluate_view(
         }
     };
 
+    let result_value = residency.restore(result_value)?;
     let delta_value = if want_delta {
         let stats = stats.expect("delta requires stats");
         let delta = if coeffs.is_empty() {
@@ -259,15 +263,15 @@ async fn evaluate_view(
         } else {
             compute_prediction_interval(&coeffs, &inputs.data, &stats)?
         };
-        Some(if single {
+        let delta = if single {
             single_tensor(delta.into_iter().map(|v| v as f32), &inputs.shape)?
         } else {
-            finalize_real(
-                delta,
-                &inputs.shape,
-                prefer_gpu_output && stats.is_real,
-                &residency,
-            )?
+            finalize_real(prefer_gpu_output, delta, &inputs.shape)?
+        };
+        Some(if stats.is_real {
+            residency.restore(delta)?
+        } else {
+            delta
         })
     } else {
         None
@@ -944,18 +948,11 @@ fn solve_row_against_upper(row: &[Complex64], matrix: &Matrix) -> BuiltinResult<
     Ok(result)
 }
 
-fn finalize_real(
-    data: Vec<f64>,
-    shape: &[usize],
-    prefer_gpu: bool,
-    residency: &resident::Request,
-) -> BuiltinResult<Value> {
+fn finalize_real(prefer_gpu_output: bool, data: Vec<f64>, shape: &[usize]) -> BuiltinResult<Value> {
     let tensor = Tensor::new(data, shape.to_vec())
         .map_err(|e| polyval_error(format!("polyval: failed to build tensor: {e}")))?;
-    if prefer_gpu {
-        if let Some(value) = residency.upload_result(&tensor)? {
-            return Ok(value);
-        }
+    if prefer_gpu_output {
+        return Ok(Value::Tensor(tensor));
     }
     Ok(tensor::tensor_into_value(tensor))
 }
@@ -1496,6 +1493,21 @@ pub(crate) mod tests {
                     shape: points.shape(),
                 })
                 .expect("upload points");
+            let mixed = polyval_builtin(
+                Value::Tensor(Tensor::from_f32(vec![1.0, 0.0, 1.0], vec![1, 3]).unwrap()),
+                Value::GpuTensor(point_handle.clone()),
+                Vec::new(),
+            )
+            .expect("mixed precision");
+            let mixed = match mixed {
+                Value::Tensor(tensor) => tensor,
+                Value::GpuTensor(handle) => {
+                    test_support::gather(Value::GpuTensor(handle)).expect("gather")
+                }
+                other => panic!("expected single tensor, got {other:?}"),
+            };
+            assert_eq!(mixed.numeric_dtype(), NumericDType::F32);
+            assert_eq!(mixed.materialize_f64(), vec![2.0, 1.0, 2.0]);
             let value = polyval_builtin(
                 Value::GpuTensor(coeff_handle),
                 Value::GpuTensor(point_handle),

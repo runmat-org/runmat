@@ -1,6 +1,6 @@
 //! Polynomial evaluation owns every prepared upload and retains original inputs.
 use super::{polyval_error, Mu, NumericArray};
-use crate::builtins::common::{gpu_helpers, tensor};
+use crate::builtins::common::gpu_helpers;
 use crate::{build_runtime_error, BuiltinResult};
 use num_complex::Complex64;
 use runmat_accelerate_api::{
@@ -96,15 +96,22 @@ impl Request {
         gpu_helpers::resident_gpu_value(output)
     }
 
-    pub(super) fn upload_result(&self, tensor: &Tensor) -> BuiltinResult<Option<Value>> {
+    pub(super) fn matches_precision(&self, single: bool) -> bool {
+        self.owner
+            .is_some_and(|owner| (owner.precision() == ProviderPrecision::F32) == single)
+    }
+
+    pub(super) fn restore(&self, value: Value) -> BuiltinResult<Value> {
         if self.owner.is_none() {
-            return Ok(None);
+            return Ok(value);
         }
-        let native =
-            self.native_tensor(tensor::tensor_values_f64(tensor), tensor.shape().to_vec())?;
-        self.upload(&native, &[])?
-            .map(|output| self.adopt(output))
-            .transpose()
+        let protected = self.originals.iter().collect::<Vec<_>>();
+        gpu_helpers::restore_class_preserving_value_protecting(
+            protected[0],
+            value,
+            "polyval",
+            &protected,
+        )
     }
 
     pub(super) fn try_evaluate(
