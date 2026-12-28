@@ -97,7 +97,12 @@ impl ProgramExecutionResponse {
         drop(encoder);
         let encoded = encoded.and_then(|()| pieces.finish_piece());
         if pieces.exceeded {
-            let bytes = value_bytes.max(pieces.stored_bytes);
+            // Compressing can add a little. The person knows the size of the values.
+            let bytes = if value_bytes > budget.scratch_bytes {
+                value_bytes
+            } else {
+                pieces.stored_bytes
+            };
             return Ok(too_large(bytes, budget.scratch_bytes, "disk space"));
         }
         encoded?;
@@ -244,6 +249,10 @@ impl PieceWriter<'_> {
     fn finish_piece(&mut self) -> std::io::Result<()> {
         if self.piece.len() == HEADER_BYTES {
             return Ok(());
+        }
+        // The encoder writes once more when it is dropped. That isn't another piece.
+        if self.exceeded {
+            return Err(std::io::Error::other("the result exceeds its storage"));
         }
         self.stored_bytes += self.piece.len() as u64;
         self.exceeded = self.stored_bytes > self.scratch_bytes;

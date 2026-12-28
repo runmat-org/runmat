@@ -185,6 +185,27 @@ fn a_result_beyond_the_budget_names_its_size_and_the_limit() {
 }
 
 #[test]
+fn a_piece_that_does_not_fit_counts_once() {
+    let mut writer = PieceWriter {
+        access: access("run-1"),
+        value_bytes: 0,
+        scratch_bytes: 1_000,
+        stored_bytes: 0,
+        exceeded: false,
+        piece: Vec::new(),
+        references: Vec::new(),
+        store: &mut |_| panic!("a piece beyond the budget was stored"),
+    };
+    writer.begin();
+    writer.write_all(&[7; 2_000]).unwrap();
+    for _ in 0..2 {
+        assert!(writer.finish_piece().is_err());
+    }
+    assert!(writer.exceeded);
+    assert_eq!(writer.stored_bytes, 2_000 + HEADER_BYTES as u64);
+}
+
+#[test]
 fn missing_exchanged_or_changed_pieces_are_refused() {
     let (response, pieces) = store(vec![row(ElementType::F64, 16_000_000)], AMPLE);
     assert!(pieces.len() > 1);
