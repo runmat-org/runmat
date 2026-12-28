@@ -30,7 +30,7 @@ fn plot_contract_preserves_unknown_series_and_checks_output_arity() {
         .map(|entry| entry.identity.name)
         .collect::<Vec<_>>();
     names.sort_unstable();
-    assert_eq!(names, ["fplot", "geoplot", "plot"]);
+    assert_eq!(names, ["fplot", "fplot3", "geoplot", "plot"]);
     for count in [0, 1, 2, 3] {
         let request = CallRequest {
             arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
@@ -48,6 +48,18 @@ fn plot_contract_preserves_unknown_series_and_checks_output_arity() {
             .push(ValueFact::unknown(DynamicReason::RuntimeValue));
         let projected = crate::infer_catalog_call(&GEOPLOT_CATALOG_ENTRY, &geographic);
         assert_eq!(!projected.diagnostics.is_empty(), count > 1);
+        let mut curve = geographic.clone();
+        assert!(!crate::infer_catalog_call(&FPLOT3_CATALOG_ENTRY, &curve)
+            .diagnostics
+            .is_empty());
+        curve
+            .arguments
+            .push(ValueFact::unknown(DynamicReason::RuntimeValue));
+        let spatial = crate::infer_catalog_call(&FPLOT3_CATALOG_ENTRY, &curve);
+        assert_eq!(!spatial.diagnostics.is_empty(), count > 1);
+        if count == 1 {
+            assert_eq!(spatial.outputs[0].shape, ShapeFact::Scalar);
+        }
         let sampled = crate::infer_catalog_call(&FPLOT_CATALOG_ENTRY, &request);
         assert_eq!(!sampled.diagnostics.is_empty(), count > 2);
         let inferred = crate::infer_catalog_call(&PLOT_CATALOG_ENTRY, &request);
