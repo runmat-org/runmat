@@ -114,13 +114,22 @@ pub fn patch_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResul
     gate_typed_integer_axes_alias(args.view())?;
     let (axes_target, args) =
         split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_patch_invalid)?;
-    let mut plot = Some(parse_patch_plot_view(args.view()).map_err(map_patch_invalid)?);
-    apply_axes_target(axes_target, BUILTIN_NAME).map_err(map_patch_invalid)?;
+    let plot = parse_patch_plot_view(args.view()).map_err(map_patch_invalid)?;
+    render_patch(axes_target, plot, BUILTIN_NAME)
+}
+
+pub(super) fn render_patch(
+    axes_target: super::op_common::AxesTarget,
+    plot: PatchPlot,
+    builtin: &'static str,
+) -> BuiltinResult<f64> {
+    let mut plot = Some(plot);
+    apply_axes_target(axes_target, builtin).map_err(map_patch_invalid)?;
     let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(None));
     let plot_index_slot = std::rc::Rc::clone(&plot_index_out);
     let figure_handle = crate::builtins::plotting::current_figure_handle();
     let render_result = render_active_plot(
-        BUILTIN_NAME,
+        builtin,
         PlotRenderOptions::default(),
         move |figure, axes| {
             let patch = plot.take().expect("patch plot consumed once");
@@ -565,7 +574,10 @@ fn is_rgb_triplet_tensor(tensor: &Tensor) -> bool {
     }
 }
 
-fn numeric_tensor_for_plot(value: Value, context: &'static str) -> BuiltinResult<Tensor> {
+pub(super) fn numeric_tensor_for_plot(
+    value: Value,
+    context: &'static str,
+) -> BuiltinResult<Tensor> {
     match value {
         Value::GpuTensor(handle) => gather_tensor_from_gpu(handle, context),
         Value::Num(value) => Tensor::new(vec![value], vec![1, 1])
@@ -687,6 +699,10 @@ fn apply_edge_color(opts: &mut PatchOptions, value: &Value) -> BuiltinResult<()>
             source,
         )
     })? {
+        if text.trim().eq_ignore_ascii_case("flat") {
+            opts.edge_color_mode = PatchEdgeColorMode::Flat;
+            return Ok(());
+        }
         if text.trim().eq_ignore_ascii_case("none") {
             opts.edge_color_mode = PatchEdgeColorMode::None;
             return Ok(());

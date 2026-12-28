@@ -13,3 +13,6 @@ mod signatures;
 
 mod descriptor;
 pub use descriptor::TRIPLOT_DESCRIPTOR;
+
+mod surfaces;
+pub use surfaces::{TRIMESH_CATALOG_ENTRY, TRISURF_CATALOG_ENTRY};

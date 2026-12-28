@@ -9035,6 +9035,9 @@ __runmat_wasm_register_builtin_pie_builtin();
     // @runmat-wasm-registration-v2	builtin	fplot	some	default	crate::builtins::plotting::plot::function
     crate :: builtins :: plotting :: plot :: function ::
 __runmat_wasm_register_builtin_fplot_builtin();
+    // @runmat-wasm-registration-v2	builtin	fplot3	some	default	crate::builtins::plotting::plot::function
+    crate :: builtins :: plotting :: plot :: function ::
+__runmat_wasm_register_builtin_fplot3_builtin();
     // @runmat-wasm-registration-v2	builtin	plot	some	default	crate::builtins::plotting::plot
     crate :: builtins :: plotting :: plot ::
 __runmat_wasm_register_builtin_plot_builtin_registered();
@@ -9257,6 +9260,12 @@ __runmat_wasm_register_builtin_textscatter3_builtin();
     // @runmat-wasm-registration-v2	builtin	title	some	default	crate::builtins::plotting::title
     crate :: builtins :: plotting :: title ::
 __runmat_wasm_register_builtin_title_outputs_builtin();
+    // @runmat-wasm-registration-v2	builtin	trimesh	some	default	crate::builtins::plotting::triangular
+    crate :: builtins :: plotting :: triangular ::
+__runmat_wasm_register_builtin_trimesh_builtin();
+    // @runmat-wasm-registration-v2	builtin	trisurf	some	default	crate::builtins::plotting::triangular
+    crate :: builtins :: plotting :: triangular ::
+__runmat_wasm_register_builtin_trisurf_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::plotting::triplot
     crate :: builtins :: plotting :: triplot ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();

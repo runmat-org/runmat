@@ -1,5 +1,5 @@
 mod function;
-pub use function::FPLOT_CATALOG_ENTRY;
+pub use function::{FPLOT_CATALOG_ENTRY, FPLOT3_CATALOG_ENTRY};
 mod contract;
 mod declarations;
 mod documentation;

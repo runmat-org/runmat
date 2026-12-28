@@ -248,6 +248,8 @@ pub(crate) mod text;
 pub(crate) mod textscatter;
 #[path = "ops/title.rs"]
 pub(crate) mod title;
+#[path = "ops/triangular.rs"]
+pub(crate) mod triangular;
 #[path = "ops/triplot.rs"]
 pub(crate) mod triplot;
 #[path = "ops/view.rs"]

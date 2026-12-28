@@ -70,6 +70,7 @@ pub(super) fn parse_patch_face_color_mode(value: &str) -> PatchFaceColorMode {
 pub(super) fn parse_patch_edge_color_mode(value: &str) -> PatchEdgeColorMode {
     match value {
         "None" => PatchEdgeColorMode::None,
+        "Flat" => PatchEdgeColorMode::Flat,
         _ => PatchEdgeColorMode::Color,
     }
 }

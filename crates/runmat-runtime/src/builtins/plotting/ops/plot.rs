@@ -1012,6 +1012,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn fplot3_samples_three_coordinates_on_one_parameter_grid() {
+        let _guard = setup_plot_tests();
+        let inputs = [
+            Value::FunctionHandle("abs".into()),
+            Value::FunctionHandle("floor".into()),
+            Value::FunctionHandle("ceil".into()),
+            Value::Tensor(tensor_from(&[-0.5, 0.5])),
+            Value::String("r--".into()),
+            Value::String("MeshDensity".into()),
+            Value::Num(3.0),
+        ];
+        let run = |values: &[Value]| {
+            let args = crate::call::BuiltinArguments::from_borrowed(values, None).unwrap();
+            block_on(function::fplot3_builtin(None, args))
+        };
+        let error = run(&inputs[1..]).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:fplot3:InvalidInput"));
+        run(&inputs).unwrap();
+        let fig = clone_figure(current_figure_handle()).unwrap();
+        let PlotElement::Line3(line) = fig.plots().next().unwrap() else {
+            panic!("expected spatial curve");
+        };
+        let (x, y, z) = line.host_xyz_f64().unwrap().unwrap();
+        assert_eq!(x, vec![0.5, 0.0, 0.5]);
+        assert_eq!(y, vec![-1.0, 0.0, 0.0]);
+        assert_eq!(z, vec![0.0, 0.0, 1.0]);
+        assert_eq!(line.line_style, LineStyle::Dashed);
+    }
+
+    #[test]
     fn plot_builtin_accepts_matching_numel_vectors_with_different_shapes() {
         let _guard = setup_plot_tests();
         let cases = [

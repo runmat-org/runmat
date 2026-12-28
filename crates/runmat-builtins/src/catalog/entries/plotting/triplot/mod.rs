@@ -49,4 +49,8 @@ pub const TRIPLOT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: true,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&TRIPLOT_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &TRIPLOT_CATALOG_ENTRY,
+    &TRIMESH_CATALOG_ENTRY,
+    &TRISURF_CATALOG_ENTRY,
+];

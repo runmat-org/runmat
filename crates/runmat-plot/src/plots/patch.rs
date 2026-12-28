@@ -53,6 +53,7 @@ pub enum PatchColorSourceKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatchEdgeColorMode {
     Color,
+    Flat,
     None,
 }
 
@@ -597,16 +598,42 @@ impl PatchPlot {
         )
     }
 
+    // A flat edge takes the color of its starting vertex, including the
+    // closing edge. The thin and tessellated paths share this lookup.
+    fn segment_color(&self, face_index: usize, vertex_index: usize) -> Vec4 {
+        if let (PatchEdgeColorMode::Flat, Some(layout), Some(data)) = (
+            self.edge_color_mode,
+            self.color_layout,
+            self.c_data.as_ref(),
+        ) {
+            return layout.color_for(
+                data,
+                face_index,
+                vertex_index,
+                PatchFaceColorMode::Flat,
+                &PatchColorContext {
+                    colormap: &self.color_map,
+                    colormap_length: self.color_map_length,
+                    limits: self.color_limits,
+                    mapping: self.color_mapping,
+                    alpha: self.edge_alpha,
+                    source_indices: self.color_source_indices.as_deref(),
+                },
+            );
+        }
+        self.effective_edge_color()
+    }
+
     fn generate_edge_vertices(&mut self) -> &Vec<Vertex> {
         if self.dirty || self.edge_vertices.is_none() {
             let mut out = Vec::new();
             if self.edge_color_mode != PatchEdgeColorMode::None {
-                let color = self.effective_edge_color();
-                for face in &self.faces {
+                for (face_index, face) in self.faces.iter().enumerate() {
                     if face.len() < 2 {
                         continue;
                     }
                     for pos in 0..face.len() {
+                        let color = self.segment_color(face_index, face[pos]);
                         let a = self.vertices[face[pos]];
                         let b = self.vertices[face[(pos + 1) % face.len()]];
                         out.push(Vertex::new(a, color));
@@ -693,7 +720,7 @@ impl PatchPlot {
         let viewport_px = viewport.pixels;
         let bounds = self.bounds();
         let line_width = self.line_width.max(0.0);
-        if line_width == 0.0 {
+        if line_width == 0.0 || self.edge_color_mode == PatchEdgeColorMode::None {
             return None;
         }
 
@@ -710,8 +737,22 @@ impl PatchPlot {
             let half_width_data = (width_px * 0.5) * data_per_px;
             let style = StrokeStyle3D::new(half_width_data, LineStyle::Solid, StrokeCap3D::Butt);
             let mut tri_vertices = Vec::new();
-            for face in &self.faces {
+            for (face_index, face) in self.faces.iter().enumerate() {
                 if face.len() < 2 {
+                    continue;
+                }
+                if self.edge_color_mode == PatchEdgeColorMode::Flat {
+                    for (pos, &idx) in face.iter().enumerate() {
+                        let segment = [
+                            self.vertices[idx],
+                            self.vertices[face[(pos + 1) % face.len()]],
+                        ];
+                        tri_vertices.extend(tessellate_polyline(
+                            &segment,
+                            self.segment_color(face_index, idx),
+                            style,
+                        ));
+                    }
                     continue;
                 }
                 let mut polyline = Vec::with_capacity(face.len() + 1);
@@ -1075,6 +1116,20 @@ mod tests {
         patch
             .set_face_color_mode_checked(PatchFaceColorMode::Flat)
             .unwrap();
+        patch.set_edge_color_mode(PatchEdgeColorMode::Flat);
+        let edges = patch.edge_render_data().unwrap().vertices;
+        assert_eq!(edges[0].color, [1., 0., 0., 1.]);
+        assert_eq!(edges[2].color, [0., 1., 0., 1.]);
+        assert_eq!(edges[4].color, [0., 0., 1., 1.]);
+        patch.set_line_width(3.);
+        let thick = patch
+            .edge_render_data_with_viewport(Some((500, 500)))
+            .unwrap();
+        assert!(thick.vertices.iter().any(|v| v.color == edges[2].color));
+        patch.set_edge_color_mode(PatchEdgeColorMode::None);
+        assert!(patch
+            .edge_render_data_with_viewport(Some((500, 500)))
+            .is_none());
         let flat = patch.render_data();
         assert!(flat
             .vertices

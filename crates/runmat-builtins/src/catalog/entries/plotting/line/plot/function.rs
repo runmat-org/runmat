@@ -103,3 +103,54 @@ pub const FPLOT_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     integer_capabilities:&[],
     ..PLOT_CATALOG_ENTRY
 };
+
+const Z: BuiltinParamDescriptor = param(
+    "fz",
+    BuiltinParamType::Callable,
+    Required,
+    "Third coordinate of a parametric curve.",
+);
+fn infer_curve(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use super::super::super::coordinate_inference::{infer, Handles};
+    infer(request, entry, Handles::Scalar)
+}
+const fn curve(
+    label: &'static str,
+    inputs: &'static [BuiltinParamDescriptor],
+) -> BuiltinSignatureDescriptor {
+    BuiltinSignatureDescriptor {
+        label,
+        inputs,
+        outputs: &[param(
+            "h",
+            BuiltinParamType::NumericScalar,
+            Required,
+            "Line handle.",
+        )],
+    }
+}
+pub const FPLOT3_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {name:"fplot3"},
+    descriptor: &BuiltinDescriptor {
+        signatures: &[
+            curve("fplot3(f,g,fz,interval,...)", &[F,G,Z,LIMIT,STYLE]),
+            curve("fplot3(ax,f,g,fz,interval,...)", &[AX,F,G,Z,LIMIT,STYLE]),
+        ],
+        errors: &[BuiltinErrorDescriptor {code:"RM-FPLOT3-INPUT",identifier:Some("RunMat:fplot3:InvalidInput"),when:"A coordinate function, interval or line option is invalid.",message:"Invalid parametric curve arguments"}, COORDINATE_ERROR_TOO_MANY_OUTPUTS],
+        output_mode:BuiltinOutputMode::Fixed, completion_policy:BuiltinCompletionPolicy::Public,
+    },
+    contract: BuiltinContractDeclaration {
+        inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_curve)),
+        ..FPLOT_CATALOG_ENTRY.contract
+    },
+    documentation: BuiltinDocumentation {
+        authority:BuiltinDocumentationAuthority::Catalog, title: Some("fplot3"), slug:Some("fplot3"),
+        keywords:&["parametric","curve","3D"], related:&["fplot","plot3"],
+        summary:"Plot a three-dimensional parametric curve.",
+        description:"Supply functions for x, y and z in that order. RunMat samples them on a uniform grid over the specified interval. Use MeshDensity to set the sample count.",
+        examples:&[BuiltinExample::checked("Draw a helix","h = fplot3(@cos,@sin,@(t) t,[0 2*pi]);","assert(isgraphics(h));",BuiltinExampleHarness::BrowserGraphics)],
+        status:Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    ..FPLOT_CATALOG_ENTRY
+};

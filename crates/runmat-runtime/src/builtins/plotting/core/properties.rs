@@ -7617,6 +7617,10 @@ fn apply_patch_property(
                                 patch.set_edge_color_mode(
                                     runmat_plot::plots::PatchEdgeColorMode::None,
                                 );
+                            } else if text.trim().eq_ignore_ascii_case("flat") {
+                                patch.set_edge_color_mode(
+                                    runmat_plot::plots::PatchEdgeColorMode::Flat,
+                                );
                             } else if let Ok(c) =
                                 parse_color_value(&LineStyleParseOptions::generic(builtin), value)
                             {
@@ -9054,6 +9058,7 @@ fn patch_edge_color_property(
 ) -> Value {
     match mode {
         runmat_plot::plots::PatchEdgeColorMode::None => Value::String("none".into()),
+        runmat_plot::plots::PatchEdgeColorMode::Flat => Value::String("flat".into()),
         runmat_plot::plots::PatchEdgeColorMode::Color => rgb_triplet_value(color),
     }
 }
