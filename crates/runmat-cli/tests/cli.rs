@@ -1415,19 +1415,28 @@ fn test_repl_shell_escape_reports_empty_command_and_continues(
 }
 
 #[test]
-fn test_script_leading_bang_is_not_repl_shell_escape() {
+fn test_script_shell_command_requires_its_own_line() {
     let temp_dir = TempDir::new().unwrap();
     let script_path = temp_dir.path().join("bang_script.m");
-    fs::write(&script_path, "!echo runmat-script-should-not-shell").unwrap();
-
-    let output = run_runmat(&["run", script_path.to_str().unwrap()]);
-    assert!(!output.status.success());
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        !stdout.contains("runmat-script-should-not-shell"),
-        "script execution unexpectedly treated leading bang as shell escape:\n{stdout}"
+    let args = ["run", script_path.to_str().unwrap()];
+    fs::write(
+        &script_path,
+        "  !echo runmat-script-marker\ndisp('after');\n",
+    )
+    .unwrap();
+    let output = run_runmat(&args);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["runmat-script-marker", "after"]
     );
+
+    fs::write(&script_path, "x=1; !echo misplaced-marker").unwrap();
+    let misplaced = run_runmat(&args);
+    assert!(!misplaced.status.success(), "{misplaced:?}");
+    assert!(!String::from_utf8_lossy(&misplaced.stdout).contains("misplaced-marker"));
 }
 
 #[test]
