@@ -204,21 +204,29 @@ fn automatic_function_statement_preserves_explicit_and_lexical_output_use() {
     let decoded = crate::decode_interpreter_script_v2(&encoded).expect("decode statement pair");
     assert_eq!(decoded.instructions, statement.instructions);
 
-    for (callable, workspace) in [("sin", "sin"), ("throw", "sin")] {
+    // A matching dynamic name is valid for a zero-output statement. A
+    // one-output automatic call must select an eligible method instead.
+    for (callable, requested, valid) in [("sin", 0, true), ("sin", 1, false), ("throw", 0, false)] {
         let mut instructions = statement.instructions.clone();
-        let (name, workspace_name) = instructions
+        let (name, workspace_name, outputs) = instructions
             .iter_mut()
             .find_map(|instruction| match instruction {
                 Instr::CallAutomaticStatement {
                     identity: runmat_types::CallableIdentity::DynamicName(name),
                     workspace_name,
+                    requested_outputs,
                     ..
-                } => Some((name, workspace_name)),
+                } => Some((name, workspace_name, requested_outputs)),
                 _ => None,
             })
             .expect("dynamic automatic statement");
         name.0 = callable.into();
-        *workspace_name = Some(workspace.into());
+        *workspace_name = Some("sin".into());
+        *outputs = requested;
+        if valid {
+            crate::bytecode::validate_sequence_register_flow(&instructions).unwrap();
+            continue;
+        }
         assert!(
             crate::bytecode::validate_sequence_register_flow(&instructions)
                 .expect_err("invalid automatic callable identity")

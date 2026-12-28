@@ -55,6 +55,11 @@ fn staged_parent_lists_round_trip_only_under_their_exact_pair() {
             ..FunctionBytecode::default()
         },
     )]));
+    assert_eq!(
+        registry.artifact_revision,
+        InstructionWireRevision::DirectSuperclasses
+    );
+    registry.artifact_revision = InstructionWireRevision::AutomaticStatement;
     assert!(encode_interpreter_program_v2(&registry).is_err());
     registry.artifact_revision = InstructionWireRevision::DirectSuperclasses;
     let bytes = encode_interpreter_program_v2(&registry).unwrap();

@@ -37,7 +37,9 @@ fn retained_builtin_selects_real_numeric_worker_program_and_keeps_runtime_failur
                     callable: runmat_execution::ProgramCallable::builtin(name).unwrap(),
                     context: runmat_execution::ProgramInvocationContext::Direct,
                     arguments,
-                    requested_outputs: 1,
+                    // Requesting an output from error fails arity admission
+                    // before the worker can raise the supplied identifier.
+                    requested_outputs: usize::from(name == "logical"),
                     region_owner: None,
                 },
                 retry: runmat_execution::RetryPolicy::Never,
