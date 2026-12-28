@@ -204,10 +204,17 @@ fn a_failed_replay_leaves_no_proof() {
         .catalog
         .objects
         .iter()
-        .find(|reference| reference.id != completion.root.id)
+        .find(|reference| reference.value_schema == "runmat.analysis.output-set.v1")
         .unwrap()
         .logical_digest;
     study.objects.flip(changed);
+    // The replay itself fails. The catalog also lists objects it never reads, such as the root
+    // and the usage records; a change in one of those is refused after a replay that matched.
+    assert!(matches!(
+        source.completed.replay_once(&source),
+        Err(retained::ReplayFailure::Import(_))
+    ));
+    assert!(!source.completed.is_replayed());
     assert!(source.authenticate_original(&completion).is_err());
     assert!(!source.completed.is_replayed());
     study.objects.flip(changed);
