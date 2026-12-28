@@ -8,7 +8,7 @@ use runmat_node_agent::allocation::{maximum_run_processes, WorkerRetirementScope
 use runmat_process_host::is_process_alive;
 
 mod support;
-use support::{launch, Run};
+use support::{launch, waiting, Run};
 
 const THREADS: &str = "RUNMAT_TEST_THREADS";
 const LONG: Duration = Duration::from_secs(600);
@@ -127,11 +127,12 @@ async fn a_worker_starts_its_threads_while_its_user_runs_many_others() {
 #[tokio::test]
 async fn a_run_with_too_many_processes_ends_and_its_neighbour_does_not() {
     let limit = maximum_run_processes();
+    let half = limit / 2 + 5;
     // Every second process loses its parent and leaves the process group of the run.
-    let crowd = format!(
-        "set -m\nfor i in $(seq {}); do sleep 300 & echo $!; ( sleep 300 & echo $! ); done\necho complete\nwait",
-        limit / 2 + 5
-    );
+    let crowd = waiting(
+        2 * half,
+        &format!("set -m\nfor i in $(seq {half}); do waiting & ( waiting & ); done"),
+    ) + "echo complete\nwait";
     let small = "sleep 300 & echo $!\necho complete\nwait";
     let mut neighbour = launch(AllocationRole::Worker, LONG, small).await;
     let beside = printed(&neighbour).await;
@@ -147,7 +148,7 @@ async fn a_run_with_too_many_processes_ends_and_its_neighbour_does_not() {
     };
     assert_eq!(alive(&children), 0);
     let log = std::fs::read_to_string(&crowded.sandbox.stderr).unwrap();
-    let count = 2 * (limit / 2 + 5) + 1;
+    let count = 2 * half + 1;
     assert!(
         log.contains(&format!(
             "run {} was ended: it had {count} processes at once, and one run may have {limit}",

@@ -162,3 +162,35 @@ pub async fn launch_in(
     .unwrap();
     (sandbox, directory)
 }
+
+const WAITS: &str = "RUNMAT_TEST_WAITS";
+
+/// Not a test of its own: a process that waits, launched by [`waiting`].
+#[test]
+fn waiting_process() {
+    if std::env::var_os(WAITS).is_some() {
+        let line = format!("\nwaiting {}\n", std::process::id());
+        std::io::Write::write_all(&mut std::io::stdout(), line.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_secs(300));
+    }
+}
+
+/// A script that runs `start` and prints the numbers of the `count` processes that `start` starts
+/// with `waiting`, once all of them run.
+///
+/// They run this test program, because an orphan is recognized by its environment and macOS hides
+/// the environment of its own programs, such as `sleep`.
+pub fn waiting(count: u64, start: &str) -> String {
+    let program = std::env::current_exe().unwrap();
+    format!(
+        r#"export {WAITS}=1
+running=$(mktemp)
+waiting() {{ exec '{}' --exact support::waiting_process --nocapture >> "$running"; }}
+{start}
+until [ "$(grep -c '^waiting ' "$running")" -ge {count} ]; do sleep 0.05; done
+sed -n 's/^waiting //p' "$running"
+rm "$running"
+"#,
+        program.display()
+    )
+}

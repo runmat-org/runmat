@@ -8,18 +8,18 @@ use runmat_node_agent::allocation::{AllocationProcesses, WorkerRetirementScope};
 use runmat_process_host::is_process_alive;
 
 mod support;
-use support::{add, launch, Run};
+use support::{add, launch, waiting, Run};
 
 /// Start a child in the group of the run, one in its own group, and one in its own group whose
 /// parent has ended.
-const FAMILY: &str = "sleep 300 & echo $!
+const FAMILY: &str = "waiting &
 set -m
-sleep 300 & echo $!
-( sleep 300 & echo $! )
-echo complete";
+waiting &
+( waiting & )";
 
 async fn family(role: AllocationRole, wall: Duration, last: &str) -> (Run, Vec<u32>) {
-    let run = launch(role, wall, &format!("{FAMILY}\n{last}")).await;
+    let script = waiting(3, FAMILY) + "echo complete\n" + last;
+    let run = launch(role, wall, &script).await;
     loop {
         let printed = std::fs::read_to_string(&run.sandbox.stdout).unwrap();
         if printed.contains("complete") {
