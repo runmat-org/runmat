@@ -163,11 +163,7 @@ pub(crate) async fn std_with_nan_policy(
             return Err(std_invalid_input("std requires floating point data"));
         }
         if !matrix.is_complex() && parsed.weights.is_none() {
-            let axes = if matrix.shape() == [0, 0] && matches!(parsed.axes, StdAxes::Default) {
-                vec![0, 1]
-            } else {
-                resolve_axes(&matrix.shape(), &parsed.axes)?.0
-            };
+            let axes = resolve_axes(&matrix.shape(), &parsed.axes)?.0;
             return reduce(
                 &matrix,
                 &axes,
@@ -506,6 +502,7 @@ fn std_host(value: Value, args: &ParsedArguments) -> BuiltinResult<Value> {
 
 fn resolve_axes(shape: &[usize], axes: &StdAxes) -> BuiltinResult<(Vec<usize>, bool)> {
     match axes {
+        StdAxes::Default if shape == [0, 0] => Ok((vec![0, 1], true)),
         StdAxes::Default => {
             if is_scalar_shape(shape) {
                 Ok((Vec::new(), true))

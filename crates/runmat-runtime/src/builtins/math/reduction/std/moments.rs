@@ -80,11 +80,7 @@ pub(in crate::builtins::math::reduction) fn reduce(
         }
     };
     let shape = tensor.shape();
-    let output_shape = if shape == [0, 0] && dims == [0] {
-        vec![1, 1]
-    } else {
-        reduced_shape(shape, dims)
-    };
+    let output_shape = reduced_shape(shape, dims);
     let weight_scale = if let Some(w) = weights {
         if dims.len() != 1 || shape.get(dims[0]).copied() != Some(w.len()) {
             return Err(invalid("weights must match the selected dimension"));

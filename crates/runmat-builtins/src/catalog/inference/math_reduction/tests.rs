@@ -55,7 +55,59 @@ fn request(shape: ShapeFact, literals: Vec<LiteralValue>) -> runmat_types::CallR
 }
 
 #[test]
+fn empty_reductions_distinguish_default_from_explicit_axes() {
+    for name in ["sum", "prod", "mean", "median", "std", "var", "all", "any"] {
+        let entry = crate::builtin_catalog_entry_by_name(name).unwrap();
+        for (rows, cols) in [(0, 0), (0, 3), (3, 0)] {
+            for axis in [None, Some(1), Some(2)] {
+                let mut literals = vec![LiteralValue::Unknown];
+                if let Some(dim) = axis {
+                    if matches!(name, "std" | "var") {
+                        literals.push(LiteralValue::Number(0.0));
+                    }
+                    literals.push(LiteralValue::Number(dim as f64));
+                }
+                let req = request(ShapeFact::from(vec![Some(rows), Some(cols)]), literals);
+                let result = crate::infer_catalog_call(entry, &req);
+                let expected = match axis {
+                    None if rows == 0 && cols == 0 => [1, 1],
+                    Some(2) => [rows, 1],
+                    _ => [1, cols],
+                };
+                assert!(
+                    result.diagnostics.is_empty(),
+                    "{name} {axis:?}: {:?}",
+                    result.diagnostics
+                );
+                assert_eq!(
+                    result.outputs[0].shape.known_dims(),
+                    Some(expected.map(Some).to_vec()),
+                    "{name} {rows}x{cols} {axis:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn logical_reductions_preserve_rank_and_reduce_known_dimensions() {
+    for name in ["all", "any"] {
+        let entry = crate::builtin_catalog_entry_by_name(name).unwrap();
+        for (rows, cols) in [(4, 0), (1, 0)] {
+            let mut req = request(
+                ShapeFact::from(vec![Some(rows), Some(cols)]),
+                vec![LiteralValue::Unknown, LiteralValue::Number(2.0)],
+            );
+            req.arguments[0].storage = StorageFact::Sparse;
+            let result = crate::infer_catalog_call(entry, &req);
+            assert!(result.diagnostics.is_empty());
+            assert_eq!(result.outputs[0].storage, StorageFact::Sparse);
+            assert_eq!(
+                result.outputs[0].shape.known_dims().unwrap(),
+                [Some(rows), Some(1)]
+            );
+        }
+    }
     let shape = ShapeFact::from(vec![Some(2), Some(3), Some(4)]);
     let default = infer_logical(
         &request(shape.clone(), vec![LiteralValue::Unknown]),

@@ -220,6 +220,7 @@ fn inferred_shape(source: &[Option<usize>], axes: KnownAxes) -> Option<Vec<Optio
         KnownAxes::All => Some(vec![Some(1), Some(1)]),
         KnownAxes::Dim(dimension) => reduce_known_dimensions(source, &[dimension]),
         KnownAxes::Vec(dimensions) => reduce_known_dimensions(source, &dimensions),
+        KnownAxes::Default if source == [Some(0), Some(0)] => Some(vec![Some(1), Some(1)]),
         KnownAxes::Default => {
             let mut shape = source.to_vec();
             for (index, dimension) in source.iter().enumerate() {

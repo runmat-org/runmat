@@ -43,10 +43,14 @@ pub(super) fn infer_logical(
     // Options still diagnose with unknown input shape; all still proves scalar.
     let selector = options::analyze(request, &mut diagnostics);
     let shape = reduced_shape(&input.shape, selector);
-    let storage = match shape.element_count() {
-        Some(1) => StorageFact::Scalar,
-        Some(_) => StorageFact::Dense,
-        None => StorageFact::Unknown,
+    let storage = match input.storage {
+        StorageFact::Sparse => StorageFact::Sparse,
+        StorageFact::Unknown | StorageFact::Opaque => StorageFact::Unknown,
+        _ => match shape.element_count() {
+            Some(1) => StorageFact::Scalar,
+            Some(_) => StorageFact::Dense,
+            None => StorageFact::Unknown,
+        },
     };
     finish_fixed(
         entry,
@@ -69,6 +73,7 @@ fn reduced_shape(input: &ShapeFact, selector: options::Selector) -> ShapeFact {
     };
     let selected = match selector {
         Selector::Dimensions(selected) => selected,
+        Selector::Default if dimensions == [Some(0), Some(0)] => return ShapeFact::Scalar,
         Selector::Default => {
             let mut selected = 0;
             for (index, dimension) in dimensions.iter().enumerate() {

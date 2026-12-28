@@ -402,6 +402,7 @@ fn var_host(value: Value, args: &ParsedArguments) -> BuiltinResult<Value> {
 
 fn resolve_axes(shape: &[usize], axes: &VarAxes) -> BuiltinResult<(Vec<usize>, bool)> {
     match axes {
+        VarAxes::Default if shape == [0, 0] => Ok((vec![0, 1], true)),
         VarAxes::Default => {
             if is_scalar_shape(shape) {
                 Ok((Vec::new(), true))
