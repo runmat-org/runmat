@@ -84,7 +84,9 @@ fn the_time_the_server_waits_for_a_report_does_not_end_a_solve() {
 #[tokio::test]
 async fn after_an_outage_the_first_answer_counts_and_a_refusal_stops_the_run() {
     let (server, handle) = scripted(vec![
-        Step::Down(Duration::from_secs(2)),
+        // Windows tries a refused connection again for about two seconds. The report sent after
+        // one second must have failed before the server is back.
+        Step::Down(Duration::from_millis(3500)),
         Step::Answer("403 Forbidden", r#"{"error":{"code":"org.forbidden"}}"#),
         Step::Serve,
     ])

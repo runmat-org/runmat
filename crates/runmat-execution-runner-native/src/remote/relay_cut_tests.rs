@@ -120,14 +120,17 @@ impl Relay {
             (name, _) => format!("{name}/driver"),
         };
         let (mut sink, mut source) = socket.split();
+        // The server reads nothing from a side before the other one has joined.
+        let mut joined = false;
         loop {
             tokio::select! {
+                () = self.first_joining(&peer), if !joined => joined = true,
                 message = outgoing.recv() => match message {
                     Some(message) => if sink.send(message).await.is_err() { break },
                     // Cut: the socket is dropped without a close message.
                     None => break,
                 },
-                message = source.next() => match message {
+                message = source.next(), if joined => match message {
                     Some(Ok(message @ Message::Binary(_))) => {
                         if let Some((_, peer)) = self.places.lock().unwrap().open.get(&peer) {
                             let _ = peer.send(message);
@@ -191,6 +194,13 @@ impl Relay {
             .get(place)
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Waits until `place` was taken for the first time.
+    async fn first_joining(&self, place: &str) {
+        while self.accepted(place) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     fn url(&self, place: &str) -> String {
@@ -301,10 +311,10 @@ impl Fixture {
     }
 
     async fn connect(&self, name: &str) -> Arc<RelayRemoteWorkerChannel> {
-        // As on the server, the worker is there first.
-        while self.relay.accepted(&format!("{name}/worker")) == 0 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        // As on the server, the worker is there first. What it sends right away must arrive
+        // however long the main program takes to join.
+        self.relay.first_joining(&format!("{name}/worker")).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
         RelayRemoteWorkerChannel::connect_within(
             &self.relay.url(&format!("{name}/driver")),
             &[],
@@ -688,10 +698,9 @@ async fn a_pass_over_the_allocations_keeps_the_faults_of_one_worker_to_itself() 
     };
     let client = async {
         for name in ["steady/worker", "late/worker"] {
-            while fixture.relay.accepted(name) == 0 {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            fixture.relay.first_joining(name).await;
         }
+        tokio::time::sleep(Duration::from_millis(200)).await;
         let context = WorkerAuthorizationContext {
             authority: &authority,
             run_key: &fixture.key,

@@ -437,7 +437,7 @@ mod tests {
         let prefix = sandbox_prefix(Path::new("/state"));
         let text = |entries: &[&str]| entries.iter().map(|e| e.to_string()).collect::<Vec<_>>();
         let sandbox = format!("{prefix}lease-1/endpoint-identity.json");
-        let elsewhere = sandbox.replace("/state/", "/state-of-another/");
+        let elsewhere = sandbox.replace("/state", "/state-of-another");
         let number = format!("{DRIVER_NONCE}=7");
         let environment = text(&["HOME=/", &sandbox, &number]);
         let driver = HiddenMode::ExecutionDriver.marker();
