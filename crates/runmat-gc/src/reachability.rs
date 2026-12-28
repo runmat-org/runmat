@@ -123,9 +123,13 @@ fn snapshot<'a>(
             return None;
         }
     }
-    crate::visit_current_thread_retained_values(&excluded, &mut |value| {
-        starts[0].extend(crate::gc_handles_in_value(value));
-        (starts[0].len() <= MAX_TRACED_EDGES).then_some(())
+    // Explicit roots already seed the traversal above. Visiting them again
+    // through the shared registry would also read other threads' values.
+    crate::ROOT_SCANNER.with(|scanner| {
+        scanner.visit_retained_values(&excluded, &mut |value| {
+            starts[0].extend(crate::gc_handles_in_value(value));
+            (starts[0].len() <= MAX_TRACED_EDGES).then_some(())
+        })
     })?;
     for registration in sources {
         let mut handles = Vec::new();
