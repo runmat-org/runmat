@@ -163,6 +163,7 @@ fn a_refused_run_stays_refused_where_design_values_may_run_outside_code() {
         functions: None,
         outside_code: true,
         on_disk: Some(folder.path()),
+        reads: None,
     };
     let files = futures::executor::block_on(crate::context::ComputationFiles::open(
         std::sync::Arc::new(runmat_filesystem::NativeFsProvider),
