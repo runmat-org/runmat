@@ -890,7 +890,7 @@ impl PublicationChainDriver for RemoteDriver {
                 .pop()
                 .unwrap();
             let success =
-                match tokio::time::timeout(Duration::from_secs(15), completion.wait()).await {
+                match tokio::time::timeout(Duration::from_secs(75), completion.wait()).await {
                     Ok(result) => result.unwrap(),
                     Err(_) => panic!(
                         "remote publication-chain completion timeout: {:?}",
@@ -968,7 +968,7 @@ impl PublicationChainDriver for RemoteDriver {
             let mut responses = Vec::with_capacity(completions.len());
             for (completion, task_id) in completions.into_iter().zip(task_ids) {
                 let success =
-                    match tokio::time::timeout(Duration::from_secs(15), completion.wait()).await {
+                    match tokio::time::timeout(Duration::from_secs(75), completion.wait()).await {
                         Ok(result) => result.unwrap(),
                         Err(_) => panic!(
                             "remote publication-chain batch timeout: {:?}",

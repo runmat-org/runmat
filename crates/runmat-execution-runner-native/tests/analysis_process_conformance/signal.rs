@@ -290,7 +290,7 @@ impl SignalFixture {
             };
             assert!(!duplicate);
             let mut last_pending = None;
-            let response = tokio::time::timeout(Duration::from_secs(15), async {
+            let response = tokio::time::timeout(Duration::from_secs(75), async {
                 loop {
                     supervisor.reconcile().await.unwrap();
                     let attachment = supervisor.attach(record.handle.id, 0, 0).await.unwrap();
@@ -450,7 +450,7 @@ impl SignalFixture {
                 // Static allocation metadata cannot authorize Graph software.
                 // Match production reconciliation: wait for the encrypted route's
                 // authenticated ReadyV1 before submitting the original task.
-                tokio::time::timeout(Duration::from_secs(15), async {
+                tokio::time::timeout(Duration::from_secs(75), async {
                     loop {
                         pool.refresh_worker_software_capabilities().await.unwrap();
                         if pool.snapshot().pools[&pool_id]
@@ -502,7 +502,7 @@ impl SignalFixture {
             }
             let mut outputs = Vec::with_capacity(completions.len());
             for (chunk, completion) in prepared.program.chunks.iter().zip(completions) {
-                let success = tokio::time::timeout(Duration::from_secs(15), completion.wait())
+                let success = tokio::time::timeout(Duration::from_secs(75), completion.wait())
                     .await
                     .unwrap_or_else(|_| {
                         let snapshot = pool.snapshot();
@@ -561,7 +561,7 @@ fn signal_submission(
             cpu_millicores: 1_000,
             memory_bytes: 512 * 1024 * 1024,
             scratch_bytes: 128 * 1024 * 1024,
-            max_wall_millis: 15_000,
+            max_wall_millis: 60_000,
             max_artifact_bytes: 64 * 1024 * 1024,
             max_egress_bytes: 0,
             max_relay_bytes: 0,

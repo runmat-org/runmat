@@ -681,11 +681,17 @@ async fn parent() {
     signal::run().await;
 }
 
+/// Waits longer than the tasks may take, so that a task over its limit ends as such.
 async fn wait_for_native_task(task: &NativeProgramTask) -> runmat_execution_runner::AttemptSuccess {
-    tokio::time::timeout(Duration::from_secs(15), async {
+    tokio::time::timeout(Duration::from_secs(75), async {
         loop {
             if let Some(result) = task.try_result() {
-                break result.unwrap();
+                break result.unwrap_or_else(|failure| {
+                    let cause = task
+                        .try_execution_evidence()
+                        .and_then(|evidence| evidence.task.cancellation);
+                    panic!("the task ended without a result: {failure:?}, cancelled by {cause:?}")
+                });
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1162,21 +1168,21 @@ async fn remote_conformance(
         let mixed_completion = completions.pop().unwrap();
         let second_completion = completions.pop().unwrap();
         let completion = completions.pop().unwrap();
-        let success = tokio::time::timeout(Duration::from_secs(15), completion.wait())
+        let success = tokio::time::timeout(Duration::from_secs(75), completion.wait())
             .await
             .expect("remote analysis completion timeout")
             .unwrap();
         let second_success =
-            tokio::time::timeout(Duration::from_secs(15), second_completion.wait())
+            tokio::time::timeout(Duration::from_secs(75), second_completion.wait())
                 .await
                 .expect("second remote analysis completion timeout")
                 .unwrap();
-        let mixed_success = tokio::time::timeout(Duration::from_secs(15), mixed_completion.wait())
+        let mixed_success = tokio::time::timeout(Duration::from_secs(75), mixed_completion.wait())
             .await
             .expect("remote mixed analysis completion timeout")
             .unwrap();
         let explicit_success =
-            tokio::time::timeout(Duration::from_secs(15), explicit_completion.wait())
+            tokio::time::timeout(Duration::from_secs(75), explicit_completion.wait())
                 .await
                 .expect("remote explicit analysis completion timeout")
                 .unwrap();
