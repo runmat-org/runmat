@@ -24,6 +24,9 @@ pub(super) fn capture_binding_before_later_preparation(
         return;
     }
     let snapshot = ctx.fresh_temp(span);
+    if matches!(operand, MirOperand::FunctionHandle(_)) {
+        ctx.record_closure_snapshot(snapshot);
+    }
     let original = std::mem::replace(operand, MirOperand::Local(snapshot));
     temps.push(MirStmt {
         kind: MirStmtKind::Assign {

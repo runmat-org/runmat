@@ -22,7 +22,8 @@ pub(crate) fn lower_stmt_with_replacements(
     prepared_assignment: Option<&crate::MirPreparedAssignment>,
 ) -> Result<Vec<MirStmt>, HirError> {
     runmat_gc_api::safepoint_poll();
-    Ok(match &stmt.kind {
+    let before = ctx.closure_snapshot_count();
+    let mut statements = match &stmt.kind {
         HirStmtKind::Assign(place, expr, suppressed) => {
             let mut stmts = Vec::new();
             let retained = prepared_assignment.filter(|prepared| prepared.source_statement == stmt.id);
@@ -295,7 +296,9 @@ pub(crate) fn lower_stmt_with_replacements(
                 stmt.kind
             )))
         }
-    })
+    };
+    ctx.release_closure_snapshots(before, &mut statements, stmt.span);
+    Ok(statements)
 }
 
 pub(super) fn assignment_target_requires_preparation(target: &runmat_hir::HirPlace) -> bool {

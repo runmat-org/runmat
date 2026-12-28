@@ -10,6 +10,7 @@ pub(crate) struct MirLoweringContext {
     external_async_functions: HashSet<FunctionId>,
     next_local: usize,
     temp_locals: RefCell<Vec<MirLocal>>,
+    closure_snapshots: RefCell<Vec<MirLocalId>>,
     function: runmat_types::ProgramFunctionId,
     active_spmd_regions: RefCell<Vec<runmat_types::ParallelRegionId>>,
     next_distributed_value: Cell<u32>,
@@ -26,6 +27,7 @@ impl Default for MirLoweringContext {
             external_async_functions: HashSet::new(),
             next_local: 0,
             temp_locals: RefCell::new(Vec::new()),
+            closure_snapshots: RefCell::default(),
             function: runmat_types::ProgramFunctionId(0),
             active_spmd_regions: RefCell::new(Vec::new()),
             next_distributed_value: Cell::new(0),
@@ -186,6 +188,42 @@ impl MirLoweringContext {
 
         self.next_local = locals.len();
         locals
+    }
+
+    pub(super) fn record_closure_snapshot(&self, local: MirLocalId) {
+        self.closure_snapshots.borrow_mut().push(local);
+    }
+
+    pub(super) fn closure_snapshot_count(&self) -> usize {
+        self.closure_snapshots.borrow().len()
+    }
+
+    pub(super) fn release_closure_snapshots(
+        &self,
+        start: usize,
+        statements: &mut Vec<crate::MirStmt>,
+        span: Span,
+    ) {
+        // A snapshot made before later argument preparation owns the capture
+        // only through this statement. Release it after the consumer and its
+        // output, leaving any copies made by the callee intact.
+        // A scalar overwrite retires the hidden slot without allocating a
+        // replacement array or exposing a new binding to the workspace.
+        let mut snapshots = self.closure_snapshots.borrow_mut();
+        while snapshots.len() > start {
+            let local = snapshots
+                .pop()
+                .expect("snapshot above the statement boundary");
+            statements.push(crate::MirStmt {
+                kind: crate::MirStmtKind::Assign {
+                    place: crate::MirPlace::Local(local),
+                    value: crate::MirRvalue::Use(crate::MirOperand::Constant(
+                        crate::MirConstant::Bool(false),
+                    )),
+                },
+                span,
+            });
+        }
     }
 
     pub(crate) fn fresh_temp(&self, span: Span) -> MirLocalId {

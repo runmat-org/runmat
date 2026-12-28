@@ -341,7 +341,7 @@ fn timer_member_method_start_works_through_vm() {
         marks = containers.Map();
         marks("count") = 0;
         guard = onCleanup(@() record_release(marks));
-        t = timer('TimerFcn', @(src, evt) class(guard));
+        t = timer('TimerFcn', @(src, evt) class(guard), 'StartDelay', zeros(1));
         clear guard
         t.start();
         wait(t);
