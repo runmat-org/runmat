@@ -1126,7 +1126,11 @@ impl RuntimeContext {
     pub(crate) fn for_interrupted_cleanup(self) -> Self {
         let token = self.cancellation().for_interrupted_cleanup();
         let mut callback = self.with_cancellation_token(token);
-        callback.fields_mut().interrupted_cleanup = true;
+        // The interrupted frame closes before the host drains its callback.
+        // Keep the session base workspace and the closure's lexical captures.
+        let fields = callback.fields_mut();
+        fields.services = fields.services.clone().without_workspace();
+        fields.interrupted_cleanup = true;
         callback
     }
 
