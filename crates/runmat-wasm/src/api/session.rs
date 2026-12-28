@@ -1819,11 +1819,8 @@ impl RunMatWasm {
         .map_err(|error| js_error(&error.to_string()))?
         .map_err(|reason| js_error(&reason))?;
         self.ensure_not_disposed()?;
-        serde::Serialize::serialize(
-            &origin,
-            &serde_wasm_bindgen::Serializer::json_compatible(),
-        )
-        .map_err(|error| js_error(&error.to_string()))
+        serde::Serialize::serialize(&origin, &serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(|error| js_error(&error.to_string()))
     }
 
     #[wasm_bindgen(js_name = resetSession)]
