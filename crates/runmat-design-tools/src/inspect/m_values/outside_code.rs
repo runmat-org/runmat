@@ -28,7 +28,7 @@ pub struct OutsideCodeUse {
     pub kind: OutsideCodeKind,
     /// The function called, as the code names it: `pyrun`, `py.math.pow`.
     pub function: String,
-    /// The file the call is in, spelled as in the sources given. None outside those.
+    /// The file the call is in, as people write its path. None outside the sources given.
     pub file: Option<String>,
     /// Counts from 1.
     pub line: Option<usize>,

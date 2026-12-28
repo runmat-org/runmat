@@ -325,7 +325,11 @@ fn size_error_in(temp: &Path, how: &str, body: &str) -> Option<String> {
     let errors = check["diagnostics"].as_array().unwrap();
     errors.iter().find(|e| e["subject"] == "let.size").map(|e| {
         let message = e["message"].as_str().unwrap();
-        message.replace(&source_path(&root), "")
+        // Windows starts a resolved path with `\\?\`. People don't read that.
+        assert!(!message.contains("//?/"), "{message}");
+        assert!(!message.contains(r"\\?\"), "{message}");
+        let shown = runmat_filesystem::ordinary_host_path(&root);
+        message.replace(&source_path(&shown), "")
     })
 }
 
@@ -388,6 +392,9 @@ fn a_function_beside_the_part_reads_a_file_however_the_folder_is_written() {
         let wrong = "assert(sum(readmatrix('wind.txt')) == 4); v = 3;";
         let error = size_error_in(&temp, "volatile ", wrong).expect("the file holds a 3");
         assert!(error.contains("size.m:2: "), "{temp:?}: {error}");
+        let missing = "v = sum(readmatrix('calm.txt'));";
+        let error = size_error_in(&temp, "volatile ", missing).expect("there is no such file");
+        assert!(error.contains("RunMat looked for "), "{temp:?}: {error}");
     }
 }
 

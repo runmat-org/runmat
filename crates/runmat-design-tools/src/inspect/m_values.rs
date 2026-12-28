@@ -6,6 +6,7 @@
 //! function returns. Each call runs in a fresh session, so no state carries between calls.
 
 mod outside_code;
+mod shown_paths;
 
 use crate::{call, Files, ToolError};
 use outside_code::{ask, for_the_person, scope_decision};
@@ -169,6 +170,19 @@ impl SessionRunner {
     }
 
     fn compute(
+        &self,
+        sources: &[(String, String)],
+        function: &str,
+        arguments: &[f64],
+        outside_code: OutsideCode,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<f64>, ValueError> {
+        self.answer(sources, function, arguments, outside_code, stop)
+            .map_err(shown_paths::in_error)
+    }
+
+    /// The numbers, or the error with paths as the session has them.
+    fn answer(
         &self,
         sources: &[(String, String)],
         function: &str,
