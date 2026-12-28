@@ -114,6 +114,12 @@ fn infer_curve(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfere
     use super::super::super::coordinate_inference::{infer, Handles};
     infer(request, entry, Handles::Scalar)
 }
+const CURVE_OUTPUTS: &[BuiltinParamDescriptor] = &[param(
+    "h",
+    BuiltinParamType::NumericScalar,
+    Required,
+    "Line handle.",
+)];
 const fn curve(
     label: &'static str,
     inputs: &'static [BuiltinParamDescriptor],
@@ -121,12 +127,7 @@ const fn curve(
     BuiltinSignatureDescriptor {
         label,
         inputs,
-        outputs: &[param(
-            "h",
-            BuiltinParamType::NumericScalar,
-            Required,
-            "Line handle.",
-        )],
+        outputs: CURVE_OUTPUTS,
     }
 }
 pub const FPLOT3_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
