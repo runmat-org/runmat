@@ -9107,6 +9107,12 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	quiver3	some	default	crate::builtins::plotting::quiver3
     crate :: builtins :: plotting :: quiver3 ::
 __runmat_wasm_register_builtin_quiver3_builtin();
+    // @runmat-wasm-registration-v2	builtin	xregion	some	default	crate::builtins::plotting::regions
+    crate :: builtins :: plotting :: regions ::
+__runmat_wasm_register_builtin_xregion_builtin();
+    // @runmat-wasm-registration-v2	builtin	yregion	some	default	crate::builtins::plotting::regions
+    crate :: builtins :: plotting :: regions ::
+__runmat_wasm_register_builtin_yregion_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::plotting::ribbon
     crate :: builtins :: plotting :: ribbon ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();
@@ -9245,9 +9251,18 @@ __runmat_wasm_register_builtin_surfl_builtin();
     // @runmat-wasm-registration-v2	builtin	surf	some	default	crate::builtins::plotting::surf
     crate :: builtins :: plotting :: surf ::
 __runmat_wasm_register_builtin_surf_builtin();
+    // @runmat-wasm-registration-v2	builtin	meshz	some	default	crate::builtins::plotting::surf::curtains
+    crate :: builtins :: plotting :: surf :: curtains ::
+__runmat_wasm_register_builtin_meshz_builtin();
+    // @runmat-wasm-registration-v2	builtin	waterfall	some	default	crate::builtins::plotting::surf::curtains
+    crate :: builtins :: plotting :: surf :: curtains ::
+__runmat_wasm_register_builtin_waterfall_builtin();
     // @runmat-wasm-registration-v2	builtin	surfc	some	default	crate::builtins::plotting::surfc
     crate :: builtins :: plotting :: surfc ::
 __runmat_wasm_register_builtin_surfc_builtin();
+    // @runmat-wasm-registration-v2	builtin	surfnorm	some	default	crate::builtins::plotting::surfnorm
+    crate :: builtins :: plotting :: surfnorm ::
+__runmat_wasm_register_builtin_surfnorm_builtin();
     // @runmat-wasm-registration-v2	builtin	text	some	default	crate::builtins::plotting::text
     crate :: builtins :: plotting :: text ::
 __runmat_wasm_register_builtin_text_builtin();

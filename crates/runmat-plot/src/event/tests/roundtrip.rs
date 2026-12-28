@@ -1065,6 +1065,7 @@ fn hidden_lines_stay_out_of_the_legend_after_scene_roundtrip() {
 fn figure_scene_rejects_unknown_reference_line_orientation() {
     let mut scene = FigureScene::capture(&Figure::new());
     scene.plots.push(ScenePlot::ReferenceLine {
+        region: None,
         orientation: "VERTICAL".into(),
         value: 2.0,
         color_rgba: [0.1, 0.2, 0.3, 1.0],

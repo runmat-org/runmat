@@ -2639,7 +2639,8 @@ fn get_plot_child_property(
         super::state::PlotChildHandleState::ContourFill(plot) => {
             get_contour_fill_property(plot, property, builtin, source)
         }
-        super::state::PlotChildHandleState::ReferenceLine(plot) => {
+        super::state::PlotChildHandleState::ConstantRegion(plot)
+        | super::state::PlotChildHandleState::ReferenceLine(plot) => {
             get_reference_line_property(plot, property, builtin, source)
         }
         super::state::PlotChildHandleState::Pie(plot) => {
@@ -2825,6 +2826,20 @@ fn apply_plot_child_property(
         }
         super::state::PlotChildHandleState::ContourFill(plot) => {
             apply_contour_fill_property(authority, plot, key, value, builtin)
+        }
+        super::state::PlotChildHandleState::ConstantRegion(plot) => {
+            super::state::try_update_plot_element_for_property(
+                authority,
+                plot.figure,
+                plot.plot_index,
+                |elem| {
+                    let runmat_plot::plots::figure::PlotElement::ReferenceLine(line) = elem else {
+                        return Err(plotting_error(builtin, "invalid region handle"));
+                    };
+                    super::regions::update(line, key, value, builtin)
+                },
+            )
+            .map_err(|error| map_figure_error(builtin, error))?
         }
         super::state::PlotChildHandleState::ReferenceLine(plot) => {
             apply_reference_line_property(authority, plot, key, value, builtin)
@@ -3626,6 +3641,61 @@ fn get_reference_line_property(
             format!("{builtin}: invalid reference line handle"),
         ));
     };
+    if let Some(region) = line.region {
+        let mut st =
+            child_base_struct("constantregion", line_handle.figure, line_handle.axes_index);
+        let axis = match line.orientation {
+            runmat_plot::plots::ReferenceLineOrientation::Vertical => "x",
+            runmat_plot::plots::ReferenceLineOrientation::Horizontal => "y",
+        };
+        st.insert("InterceptAxis", Value::String(axis.into()));
+        st.insert(
+            "Layer",
+            Value::String(if region.top { "top" } else { "bottom" }.into()),
+        );
+        st.insert(
+            "Value",
+            Value::Tensor(Tensor::new(region.bounds.to_vec(), vec![1, 2]).expect("region bounds")),
+        );
+        st.insert(
+            "FaceColor",
+            if region.face {
+                rgb_triplet_value(line.color)
+            } else {
+                Value::String("none".into())
+            },
+        );
+        st.insert(
+            "EdgeColor",
+            match region.edge {
+                Some([r, g, b]) => rgb_triplet_value(glam::Vec4::new(r, g, b, 1.)),
+                None => Value::String("none".into()),
+            },
+        );
+        st.insert("FaceAlpha", Value::Num(line.color.w as f64));
+        st.insert("EdgeAlpha", Value::Num(region.edge_alpha as f64));
+        st.insert("LineWidth", Value::Num(line.line_width as f64));
+        st.insert(
+            "LineStyle",
+            Value::String(line_style_name(line.line_style).into()),
+        );
+        st.insert(
+            "DisplayName",
+            Value::string(line.display_name.clone().unwrap_or_default()),
+        );
+        st.insert("Visible", Value::String(on_off(line.visible).into()));
+        let props = st.finish();
+        if let Some(name) = property {
+            let key = canonical_property_name(name);
+            return props
+                .fields
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(&key))
+                .map(|(_, v)| v.clone())
+                .ok_or_else(|| plotting_error(builtin, format!("unknown region property {name}")));
+        }
+        return Ok(Value::Struct(props));
+    }
     let orientation = match line.orientation {
         runmat_plot::plots::ReferenceLineOrientation::Vertical => "vertical",
         runmat_plot::plots::ReferenceLineOrientation::Horizontal => "horizontal",
@@ -6915,7 +6985,7 @@ enum SurfacePropertyUpdate {
     Visible(bool),
     Colormap(ColorMap),
     Shading(ShadingMode),
-    Wireframe(bool),
+    Edges(bool, Option<glam::Vec4>),
     FlattenZ(bool),
     Lighting(bool),
     FaceColor(glam::Vec4),
@@ -6966,7 +7036,9 @@ fn apply_surface_property(
                         surface.colormap = colormap.clone()
                     }
                     SurfacePropertyUpdate::Shading(shading) => surface.shading_mode = *shading,
-                    SurfacePropertyUpdate::Wireframe(wireframe) => surface.wireframe = *wireframe,
+                    SurfacePropertyUpdate::Edges(enabled, color) => {
+                        surface.set_edges(*enabled, *color)
+                    }
                     SurfacePropertyUpdate::FlattenZ(flatten_z) => surface.flatten_z = *flatten_z,
                     SurfacePropertyUpdate::Lighting(enabled) => surface.lighting_enabled = *enabled,
                     SurfacePropertyUpdate::FaceColor(color) => {
@@ -7211,28 +7283,11 @@ fn surface_property_update(
             value, builtin,
         )?)),
         "edgecolor" => {
-            let text = value_as_string(value)
-                .map_err(|source| {
-                    crate::builtins::plotting::plotting_error_with_source(
-                        builtin,
-                        source.to_string(),
-                        source,
-                    )
-                })?
-                .ok_or_else(|| {
-                    plotting_error(
-                        builtin,
-                        format!("{builtin}: EdgeColor must be 'auto', 'flat', 'interp', or 'none'"),
-                    )
-                })?;
-            match text.trim().to_ascii_lowercase().as_str() {
-                "none" => Ok(SurfacePropertyUpdate::Wireframe(false)),
-                "auto" | "flat" | "interp" => Ok(SurfacePropertyUpdate::Wireframe(true)),
-                other => Err(plotting_error(
-                    builtin,
-                    format!("{builtin}: unsupported EdgeColor `{other}`"),
-                )),
-            }
+            let (enabled, color) = super::style::surface_edges(
+                &super::style::LineStyleParseOptions::generic(builtin),
+                value,
+            )?;
+            Ok(SurfacePropertyUpdate::Edges(enabled, color))
         }
         "facecolor" | "color" => surface_face_color_update(value, builtin),
         "flattenz" => {
@@ -8925,6 +8980,9 @@ fn surface_face_color_value(surface: &runmat_plot::plots::SurfacePlot) -> Value 
 }
 
 fn surface_edge_color_value(surface: &runmat_plot::plots::SurfacePlot) -> Value {
+    if let Some(color) = surface.edge_color.filter(|_| surface.wireframe) {
+        return rgb_triplet_value(color);
+    }
     Value::String(if surface.wireframe { "flat" } else { "none" }.into())
 }
 

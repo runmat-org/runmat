@@ -44,6 +44,7 @@ pub struct SurfacePlot {
     pub colormap: ColorMap,
     pub shading_mode: ShadingMode,
     pub wireframe: bool,
+    pub edge_color: Option<Vec4>,
     pub alpha: f32,
     /// If true, render Z at 0 (flat), but color-map using Z values
     pub flatten_z: bool,
@@ -551,6 +552,7 @@ impl SurfacePlot {
             colormap: ColorMap::default(),
             shading_mode: ShadingMode::default(),
             wireframe: false,
+            edge_color: None,
             alpha: 1.0,
             flatten_z: false,
             image_mode: false,
@@ -626,6 +628,7 @@ impl SurfacePlot {
             colormap: ColorMap::default(),
             shading_mode: ShadingMode::default(),
             wireframe: false,
+            edge_color: None,
             alpha: 1.0,
             flatten_z: false,
             image_mode: false,
@@ -678,6 +681,7 @@ impl SurfacePlot {
             colormap: ColorMap::default(),
             shading_mode: ShadingMode::default(),
             wireframe: false,
+            edge_color: None,
             alpha: 1.0,
             flatten_z: false,
             image_mode: false,
@@ -901,11 +905,17 @@ impl SurfacePlot {
         self
     }
 
+    pub fn set_edges(&mut self, enabled: bool, color: Option<Vec4>) {
+        self.wireframe = enabled;
+        self.edge_color = color;
+        self.drop_gpu_if_possible();
+        self.vertices = None;
+        self.dirty = true;
+    }
+
     /// Enable/disable wireframe
     pub fn with_wireframe(mut self, enabled: bool) -> Self {
-        self.wireframe = enabled;
-        self.dirty = true;
-        self.drop_gpu_if_possible();
+        self.set_edges(enabled, None);
         self
     }
 
@@ -1159,8 +1169,10 @@ impl SurfacePlot {
                     // Simple normal calculation (can be improved with proper gradients)
                     let normal = Vec3::new(0.0, 0.0, 1.0); // Placeholder
 
-                    // Determine color: explicit grid (RGB) or colormap from Z
-                    let color = if let Some(grid) = &self.color_grid {
+                    // A uniform edge color overrides the mapping without changing CData.
+                    let color = if let Some(edge) = self.edge_color.filter(|_| self.wireframe) {
+                        Vec4::new(edge.x, edge.y, edge.z, self.alpha)
+                    } else if let Some(grid) = &self.color_grid {
                         let c = grid[i][j];
                         Vec4::new(c.x, c.y, c.z, c.w)
                     } else if let Some(source) = &self.source_c {
@@ -1906,7 +1918,7 @@ mod tests {
         let y = vec![0.0, 1.0];
         let z = vec![vec![0.0, 1.0], vec![1.0, 2.0]];
 
-        let surface = SurfacePlot::new(x, y, z)
+        let mut surface = SurfacePlot::new(x, y, z)
             .unwrap()
             .with_colormap(ColorMap::Hot)
             .with_wireframe(true)
@@ -1917,6 +1929,11 @@ mod tests {
         assert!(surface.wireframe);
         assert_eq!(surface.alpha, 0.8);
         assert_eq!(surface.label, Some("Test Surface".to_string()));
+        let mapped = surface.generate_vertices()[0].color;
+        surface.set_edges(true, Some(Vec4::ONE));
+        assert_eq!(surface.generate_vertices()[0].color, [1., 1., 1., 0.8]);
+        surface.set_edges(true, None);
+        assert_eq!(surface.generate_vertices()[0].color, mapped);
     }
 
     #[test]

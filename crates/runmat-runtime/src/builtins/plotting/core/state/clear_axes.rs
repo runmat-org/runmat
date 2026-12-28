@@ -316,6 +316,7 @@ fn remap_indices(child: &mut PlotChildHandleState, mapping: &[Option<usize>]) ->
         | PlotChildHandleState::Contour(state)
         | PlotChildHandleState::ContourFill(state)
         | PlotChildHandleState::ReferenceLine(state)
+        | PlotChildHandleState::ConstantRegion(state)
         | PlotChildHandleState::Pie(state) => remap(&mut state.plot_index),
         PlotChildHandleState::Histogram(state) => remap(&mut state.plot_index),
         PlotChildHandleState::Histogram2(state) => remap(&mut state.plot_index),

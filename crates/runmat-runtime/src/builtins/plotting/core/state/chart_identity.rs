@@ -52,6 +52,7 @@ impl PlotChildHandleState {
             Self::Rectangle(_) => (class::GRAPHICS_RECTANGLE, "rectangle"),
             Self::Contour(_) | Self::ContourFill(_) => (class::GRAPHICS_CONTOUR, "contour"),
             Self::ReferenceLine(_) => (class::GRAPHICS_CONSTANT_LINE, "constantline"),
+            Self::ConstantRegion(_) => (class::GRAPHICS_CONSTANT_REGION, "constantregion"),
             Self::Pie(_) => (class::GRAPHICS_PIE, "pie"),
             Self::Canvas { kind, .. } => (
                 StaticClassIdentity::new(match *kind {

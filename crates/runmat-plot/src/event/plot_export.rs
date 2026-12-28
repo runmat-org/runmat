@@ -284,6 +284,7 @@ impl ScenePlot {
                     colormap: surface.colormap.to_serialized_token(),
                     shading_mode: format!("{:?}", surface.shading_mode),
                     wireframe: surface.wireframe,
+                    edge_color_rgba: surface.edge_color.map(|color| color.to_array()),
                     alpha: surface.alpha,
                     flatten_z: surface.flatten_z,
                     color_mapping: surface.color_mapping,

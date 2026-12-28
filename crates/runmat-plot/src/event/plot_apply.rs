@@ -54,6 +54,7 @@ impl ScenePlot {
                 figure.add_line_plot_on_axes(line, axes_index as usize);
             }
             ScenePlot::ReferenceLine {
+                region,
                 orientation,
                 value,
                 color_rgba,
@@ -74,6 +75,7 @@ impl ScenePlot {
                 );
                 line.label = label;
                 line.display_name = display_name;
+                line.region = region;
                 line.label_orientation = label_orientation;
                 line.visible = visible;
                 line.color_auto = color_auto;
@@ -361,6 +363,7 @@ impl ScenePlot {
                 colormap,
                 shading_mode,
                 wireframe,
+                edge_color_rgba,
                 alpha,
                 flatten_z,
                 image_mode,
@@ -400,7 +403,7 @@ impl ScenePlot {
                 }
                 surface.colormap = parse_colormap(&colormap);
                 surface.shading_mode = parse_shading_mode(&shading_mode);
-                surface.wireframe = wireframe;
+                surface.set_edges(wireframe, edge_color_rgba.map(rgba_to_vec4));
                 surface.alpha = alpha.clamp(0.0, 1.0);
                 surface.flatten_z = flatten_z;
                 surface.image_mode = image_mode;

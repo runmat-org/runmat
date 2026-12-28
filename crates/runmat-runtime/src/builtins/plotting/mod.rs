@@ -198,6 +198,8 @@ pub(crate) mod print;
 pub(crate) mod quiver;
 #[path = "ops/quiver3.rs"]
 pub(crate) mod quiver3;
+#[path = "ops/regions.rs"]
+pub(crate) mod regions;
 #[path = "ops/ribbon.rs"]
 pub(crate) mod ribbon;
 #[path = "ops/scatter.rs"]
@@ -242,6 +244,8 @@ pub(crate) mod matrix_plots;
 pub(crate) mod surf;
 #[path = "ops/surfc.rs"]
 pub(crate) mod surfc;
+#[path = "ops/surfnorm.rs"]
+pub(crate) mod surfnorm;
 #[path = "ops/text.rs"]
 pub(crate) mod text;
 #[path = "ops/textscatter.rs"]

@@ -58,6 +58,7 @@ impl GraphicsType {
             "surface" => Self::Chart(class::GRAPHICS_SURFACE),
             "contour" => Self::Chart(class::GRAPHICS_CONTOUR),
             "constantline" => Self::Chart(class::GRAPHICS_CONSTANT_LINE),
+            "constantregion" => Self::Chart(class::GRAPHICS_CONSTANT_REGION),
             "textscatter" => Self::Chart(class::GRAPHICS_TEXT_SCATTER),
             "wordcloud" => Self::Chart(class::GRAPHICS_WORD_CLOUD),
             "colorbar" => Self::Chart(class::GRAPHICS_COLOR_BAR),

@@ -1305,6 +1305,7 @@ pub enum PlotChildHandleState {
     Contour(SimplePlotHandleState),
     ContourFill(SimplePlotHandleState),
     ReferenceLine(SimplePlotHandleState),
+    ConstantRegion(SimplePlotHandleState),
     Pie(SimplePlotHandleState),
     Canvas {
         figure: FigureHandle,
@@ -1383,6 +1384,7 @@ impl PlotChildHandleState {
             | Self::Contour(state)
             | Self::ContourFill(state)
             | Self::ReferenceLine(state)
+            | Self::ConstantRegion(state)
             | Self::Pie(state) => (state.figure, state.axes_index),
             Self::AnimatedLine(state) => (state.figure, state.axes_index),
             Self::Stem(state) => (state.figure, state.axes_index),
@@ -1426,6 +1428,7 @@ impl PlotChildHandleState {
             | Self::Contour(state)
             | Self::ContourFill(state)
             | Self::ReferenceLine(state)
+            | Self::ConstantRegion(state)
             | Self::Pie(state) => state.plot_index,
             Self::AnimatedLine(state) => state.plot_index,
             Self::Stem(state) => state.plot_index,
@@ -1540,6 +1543,11 @@ impl PlotChildHandleState {
                 plot_index,
             }),
             Self::ReferenceLine(_) => Self::ReferenceLine(SimplePlotHandleState {
+                figure,
+                axes_index,
+                plot_index,
+            }),
+            Self::ConstantRegion(_) => Self::ConstantRegion(SimplePlotHandleState {
                 figure,
                 axes_index,
                 plot_index,
@@ -3744,6 +3752,18 @@ pub fn register_reference_line_handle(
         PlotChildHandleState::ReferenceLine,
     )
 }
+pub fn register_constant_region_handle(
+    figure: FigureHandle,
+    axes_index: usize,
+    plot_index: usize,
+) -> f64 {
+    register_simple_plot_handle(
+        figure,
+        axes_index,
+        plot_index,
+        PlotChildHandleState::ConstantRegion,
+    )
+}
 
 pub fn register_scatter_handle(figure: FigureHandle, axes_index: usize, plot_index: usize) -> f64 {
     register_simple_plot_handle(
@@ -4554,6 +4574,7 @@ fn purge_plot_children_for_figure(reg: &mut PlotRegistry, handle: FigureHandle) 
         | PlotChildHandleState::Contour(plot)
         | PlotChildHandleState::ContourFill(plot)
         | PlotChildHandleState::ReferenceLine(plot)
+        | PlotChildHandleState::ConstantRegion(plot)
         | PlotChildHandleState::Pie(plot) => plot.figure != handle,
         PlotChildHandleState::AnimatedLine(animated) => animated.figure != handle,
         PlotChildHandleState::Stem(stem) => stem.figure != handle,

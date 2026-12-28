@@ -13,7 +13,10 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             0,
         ));
     }
-    let outputs = if !matches!(plot, "pcolor" | "surfl" | "annotation") {
+    let outputs = if !matches!(
+        plot,
+        "pcolor" | "surfl" | "meshz" | "waterfall" | "annotation"
+    ) {
         vec![]
     } else {
         vec![ValueFact::unknown(DynamicReason::RuntimeValue)]
@@ -116,4 +119,65 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PCOLOR_CATALOG_ENTRY,
     &ANNOTATION_CATALOG_ENTRY,
     &SURFL_CATALOG_ENTRY,
+    &MESHZ_CATALOG_ENTRY,
+    &WATERFALL_CATALOG_ENTRY,
 ];
+
+const fn grid_parameter(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        description,
+        ..INPUTS[0]
+    }
+}
+const AX: BuiltinParamDescriptor = grid_parameter("ax", "Target axes.");
+const X: BuiltinParamDescriptor = grid_parameter("X", "Grid or one coordinate for each column.");
+const Y: BuiltinParamDescriptor = grid_parameter("Y", "Grid or one coordinate for each row.");
+const Z: BuiltinParamDescriptor =
+    grid_parameter("Z", "Matrix of heights with at least two rows and columns.");
+const C: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    ..grid_parameter("C", "Color values at grid points.")
+};
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    description: "Graphics property names and values.",
+    ..INPUTS[1]
+};
+const fn grid_form(
+    label: &'static str,
+    inputs: &'static [BuiltinParamDescriptor],
+) -> BuiltinSignatureDescriptor {
+    BuiltinSignatureDescriptor {
+        label,
+        inputs,
+        outputs: &[BuiltinParamDescriptor {
+            name: "h",
+            description: "Graphics handle.",
+            ty: BuiltinParamType::NumericScalar,
+            ..INPUTS[0]
+        }],
+    }
+}
+macro_rules! curtain_plot {
+    ($name:literal,$summary:literal,$kind:literal) => {
+        matrix_plot(&[BuiltinExample::checked("Plot a grid of heights",concat!("h = ",$name,"([1 4 2; 3 2 5]);"),concat!("assert(isgraphics(h, '",$kind,"'));"),BuiltinExampleHarness::BrowserGraphics)],
+            $name,$summary,"Supply Z alone to use column and row indices as coordinates. Pass X and Y before Z to choose coordinates. An optional color array follows Z.",
+            &BuiltinDescriptor{
+                signatures:&[
+                    grid_form(concat!("h = ",$name,"(Z,C,...)"),&[Z,C,OPTIONS]),
+                    grid_form(concat!("h = ",$name,"(X,Y,Z,C,...)"),&[X,Y,Z,C,OPTIONS]),
+                    grid_form(concat!("h = ",$name,"(ax,Z,C,...)"),&[AX,Z,C,OPTIONS]),
+                    grid_form(concat!("h = ",$name,"(ax,X,Y,Z,C,...)"),&[AX,X,Y,Z,C,OPTIONS]),
+                ],output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[COORDINATE_ERROR_TOO_MANY_OUTPUTS]})
+    };
+}
+pub const MESHZ_CATALOG_ENTRY: BuiltinCatalogEntry = curtain_plot!(
+    "meshz",
+    "Draw a mesh with a curtain around its perimeter.",
+    "surface"
+);
+pub const WATERFALL_CATALOG_ENTRY: BuiltinCatalogEntry = curtain_plot!(
+    "waterfall",
+    "Draw each grid row as a patch extending down to the lowest height.",
+    "patch"
+);

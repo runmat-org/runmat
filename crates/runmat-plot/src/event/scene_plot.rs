@@ -35,6 +35,8 @@ pub enum ScenePlot {
         visible: bool,
     },
     ReferenceLine {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        region: Option<crate::plots::reference_line::Region>,
         orientation: String,
         #[serde(deserialize_with = "deserialize_f64_lossy")]
         value: f64,
@@ -229,6 +231,8 @@ pub enum ScenePlot {
         colormap: String,
         shading_mode: String,
         wireframe: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edge_color_rgba: Option<[f32; 4]>,
         alpha: f32,
         flatten_z: bool,
         #[serde(default)]

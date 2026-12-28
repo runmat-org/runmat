@@ -445,6 +445,7 @@ fn legacy_surface_scene_rebuilds_canonical_f64_sources() {
             colormap: "Parula".into(),
             shading_mode: "Smooth".into(),
             wireframe: false,
+            edge_color_rgba: None,
             alpha: 1.0,
             flatten_z: false,
             image_mode: false,

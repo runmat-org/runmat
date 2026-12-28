@@ -3344,7 +3344,24 @@ impl Figure {
     ) {
         use crate::core::{FigureSeriesPrimitive, FigureSeriesPrimitiveKind as Primitive};
         let reference_base_bounds = self.reference_base_bounds_by_axes();
-        for (plot_idx, p) in self.plots.iter_mut().enumerate() {
+        // Preserve plot indices for picking, even when a band paints beneath earlier marks.
+        let mut order = Vec::new();
+        if self
+            .plots
+            .iter()
+            .any(|p| matches!(p,PlotElement::ReferenceLine(line) if line.region.is_some()))
+        {
+            order.extend(0..self.plots.len());
+            order.sort_by_key(|&i| match &self.plots[i] {
+                PlotElement::ReferenceLine(line) => {
+                    line.region.map_or(1, |r| if r.top { 2 } else { 0 })
+                }
+                _ => 1,
+            });
+        }
+        for i in 0..self.plots.len() {
+            let plot_idx = order.get(i).copied().unwrap_or(i);
+            let p = &mut self.plots[plot_idx];
             if !p.is_visible() {
                 continue;
             }
@@ -3485,6 +3502,50 @@ impl Figure {
                         reference_base_bounds.get(axes_index).copied().flatten(),
                         plot,
                     );
+                    if let Some(region) = plot.region {
+                        if region.bounds.iter().any(|v| v.is_nan()) {
+                            continue;
+                        }
+                        let (x, y) = axes_view_bounds
+                            .map(|(a, b, c, d)| ((a, b), (c, d)))
+                            .unwrap_or((x_range, y_range));
+                        if region.face && plot.color.w > 0. {
+                            push(
+                                Primitive::Other,
+                                plot.render_data_with_range(
+                                    x,
+                                    y,
+                                    resolved_viewport.pixels,
+                                    log_axes,
+                                ),
+                            );
+                        }
+                        if let Some([r, g, b]) = region.edge {
+                            if plot.line_style != crate::plots::line::LineStyle::None
+                                && region.edge_alpha > 0.
+                            {
+                                for v in region.bounds.into_iter().filter(|v| v.is_finite()) {
+                                    let edge = ReferenceLine::new(plot.orientation, v)
+                                        .expect("finite boundary")
+                                        .with_style(
+                                            glam::Vec4::new(r, g, b, region.edge_alpha),
+                                            plot.line_width,
+                                            plot.line_style,
+                                        );
+                                    push(
+                                        Primitive::Other,
+                                        edge.render_data_with_range(
+                                            x,
+                                            y,
+                                            resolved_viewport.pixels,
+                                            log_axes,
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     push(
                         Primitive::Other,
                         plot.render_data_with_range(
@@ -3584,7 +3645,7 @@ impl Figure {
             .or_else(|| meta.and_then(|m| m.x_limits))
             .or_else(|| base.map(|b| (b.min.x as f64, b.max.x as f64)))
             .unwrap_or(match line.orientation {
-                ReferenceLineOrientation::Vertical => (line.value - 0.5, line.value + 0.5),
+                ReferenceLineOrientation::Vertical => (line.span().0 - 0.5, line.span().1 + 0.5),
                 ReferenceLineOrientation::Horizontal => (0.0, 1.0),
             });
         let y_range = y_limits
@@ -3592,7 +3653,7 @@ impl Figure {
             .or_else(|| base.map(|b| (b.min.y as f64, b.max.y as f64)))
             .unwrap_or(match line.orientation {
                 ReferenceLineOrientation::Vertical => (0.0, 1.0),
-                ReferenceLineOrientation::Horizontal => (line.value - 0.5, line.value + 0.5),
+                ReferenceLineOrientation::Horizontal => (line.span().0 - 0.5, line.span().1 + 0.5),
             });
         (
             normalize_reference_range(x_range),
@@ -4162,7 +4223,12 @@ impl PlotElement {
             PlotElement::Scatter3(plot) => plot.visible,
             PlotElement::Contour(plot) => plot.visible,
             PlotElement::ContourFill(plot) => plot.visible,
-            PlotElement::ReferenceLine(plot) => plot.visible,
+            PlotElement::ReferenceLine(plot) => {
+                plot.visible
+                    && plot
+                        .region
+                        .is_none_or(|r| !r.bounds.iter().any(|v| v.is_nan()))
+            }
         }
     }
 

@@ -36,6 +36,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         !(known_control
                             || known_app_control
                             || identity.is(standard::GRAPHICS_LINE)
+                            || identity.is(standard::GRAPHICS_CONSTANT_REGION)
                             || identity.is(standard::FIGURE)
                             || identity.is(standard::UI_AXES))
                     }

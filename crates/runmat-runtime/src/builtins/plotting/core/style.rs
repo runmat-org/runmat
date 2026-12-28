@@ -272,6 +272,7 @@ impl SurfaceStyleDefaults {
 
 #[derive(Clone, Debug)]
 pub struct SurfaceStyle {
+    pub edge_color: Option<Vec4>,
     pub colormap: ColorMap,
     pub shading: ShadingMode,
     pub wireframe: bool,
@@ -288,6 +289,7 @@ impl SurfaceStyle {
             colormap: defaults.colormap,
             shading: defaults.shading,
             wireframe: defaults.wireframe,
+            edge_color: None,
             alpha: defaults.alpha,
             flatten_z: defaults.flatten_z,
             lighting_enabled: defaults.lighting_enabled,
@@ -299,7 +301,7 @@ impl SurfaceStyle {
     pub fn apply_to_plot(&self, plot: &mut SurfacePlot) {
         plot.colormap = self.colormap.clone();
         plot.shading_mode = self.shading;
-        plot.wireframe = self.wireframe;
+        plot.set_edges(self.wireframe, self.edge_color);
         plot.alpha = self.alpha;
         plot.flatten_z = self.flatten_z;
         plot.lighting_enabled = self.lighting_enabled;
@@ -1262,33 +1264,24 @@ fn apply_edge_color_option(
     value: &Value,
     style: &mut SurfaceStyle,
 ) -> BuiltinResult<()> {
-    if let Some(text) = value_as_string(value).map_err(|source| {
-        crate::builtins::plotting::plotting_error_with_source(
-            opts.builtin_name,
-            source.to_string(),
-            source,
-        )
-    })? {
-        let lower = text.trim().to_ascii_lowercase();
-        return match lower.as_str() {
-            "none" => {
-                style.wireframe = false;
-                Ok(())
-            }
-            "auto" | "flat" | "interp" => {
-                style.wireframe = true;
-                Ok(())
-            }
-            _ => Err(ctx_err(
-                opts,
-                "EdgeColor only supports 'auto', 'flat', or 'none' in this build",
-            )),
-        };
+    (style.wireframe, style.edge_color) = surface_edges(opts, value)?;
+    Ok(())
+}
+
+pub(super) fn surface_edges(
+    opts: &LineStyleParseOptions,
+    value: &Value,
+) -> BuiltinResult<(bool, Option<Vec4>)> {
+    if let Some(text) =
+        value_as_string(value).map_err(|source| ctx_err(opts, source.to_string()))?
+    {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "none" => return Ok((false, None)),
+            "auto" | "flat" | "interp" => return Ok((true, None)),
+            _ => {}
+        }
     }
-    Err(ctx_err(
-        opts,
-        "EdgeColor does not support custom RGB values yet",
-    ))
+    Ok((true, Some(parse_color_value(opts, value)?)))
 }
 
 fn parse_surface_bool(

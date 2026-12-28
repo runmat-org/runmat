@@ -52,6 +52,7 @@ impl TypeName {
             "rectangle" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_RECTANGLE)),
             "contour" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_CONTOUR)),
             "constantline" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_CONSTANT_LINE)),
+            "constantregion" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_CONSTANT_REGION)),
             "pie" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_PIE)),
             "textscatter" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_TEXT_SCATTER)),
             "wordcloud" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_WORD_CLOUD)),

@@ -33,6 +33,8 @@ use crate::{BuiltinResult, RuntimeError};
 
 #[path = "surf/color_input.rs"]
 mod color_input;
+#[path = "surf/curtains.rs"]
+pub(crate) mod curtains;
 
 const BUILTIN_NAME: &str = "surf";
 
