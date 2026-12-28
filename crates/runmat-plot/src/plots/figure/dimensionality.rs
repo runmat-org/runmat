@@ -6,6 +6,7 @@ impl PlotElement {
         match self {
             Self::Surface(surface) => !surface.image_mode,
             Self::Mesh(_) | Self::Line3(_) | Self::Scatter3(_) => true,
+            Self::Stem(stem) => stem.heights().is_some(),
             Self::Patch(patch) => {
                 if patch.force_3d() {
                     return true;

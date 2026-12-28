@@ -148,6 +148,12 @@ pub enum ScenePlot {
         x_source: Option<SceneNumericData>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         y_source: Option<SceneNumericData>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_source: Option<SceneNumericData>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        marker_style: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        marker_edge_color: Option<[f32; 4]>,
         #[serde(deserialize_with = "deserialize_f64_lossy")]
         baseline: f64,
         color_rgba: [f32; 4],

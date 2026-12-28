@@ -534,6 +534,7 @@ fn axes_has_3d_content(figure: &Figure, axes_index: usize) -> bool {
                 && match plot {
                     PlotElement::Surface(surface) => !surface.image_mode,
                     PlotElement::Mesh(_) => true,
+                    PlotElement::Stem(stem) => stem.heights().is_some(),
                     PlotElement::Patch(patch) => {
                         patch.force_3d() || patch.vertices().iter().any(|p| p.z.abs() > 1e-6)
                     }

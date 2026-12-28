@@ -66,6 +66,7 @@ pub(crate) fn update_stem_plot_for_property(
     match plot {
         runmat_plot::plots::figure::PlotElement::Stem(stem) => {
             updater(stem);
+            stem.invalidate_geometry();
             state.revision = state.revision.wrapping_add(1);
             Ok(())
         }

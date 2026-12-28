@@ -1482,6 +1482,7 @@ impl Figure {
                 continue;
             }
             match plot {
+                PlotElement::Stem(stem) if stem.heights().is_some() => return (x, y),
                 PlotElement::Line(_)
                 | PlotElement::Scatter(_)
                 | PlotElement::Stairs(_)

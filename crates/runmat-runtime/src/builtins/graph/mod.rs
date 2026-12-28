@@ -2,6 +2,8 @@
 // Projection schema: runmat-builtin-module-composition-projection/v6
 
 mod domain;
+#[cfg(feature = "plot-core")]
+pub(crate) use domain::layout_for_plot;
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::domain::{

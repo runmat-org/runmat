@@ -916,7 +916,7 @@ fn numeric_tensor(value: &Value, name: &str) -> BuiltinResult<Tensor> {
     numeric_tensor_from_value(value, name)
 }
 
-fn numeric_tensor_from_value(value: &Value, name: &str) -> BuiltinResult<Tensor> {
+pub(super) fn numeric_tensor_from_value(value: &Value, name: &str) -> BuiltinResult<Tensor> {
     match value {
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             crate::builtins::datetime::serials_from_datetime_value(value)

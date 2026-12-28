@@ -18,6 +18,9 @@ pub struct StemPlot {
     pub y: Vec<f64>,
     pub x_source: Option<NumericPlotData>,
     pub y_source: Option<NumericPlotData>,
+    // Retain typed heights independently of the rendering coordinates.
+    z: Vec<f64>,
+    z_source: Option<NumericPlotData>,
     pub baseline: f64,
     pub color: Vec4,
     pub line_width: f32,
@@ -86,6 +89,8 @@ impl StemPlot {
             y,
             x_source: Some(x_source),
             y_source: Some(y_source),
+            z: Vec::new(),
+            z_source: None,
             baseline: 0.0,
             color: Vec4::new(0.0, 0.447, 0.741, 1.0),
             line_width: 1.0,
@@ -129,6 +134,75 @@ impl StemPlot {
         Ok(plot)
     }
 
+    pub fn with_heights(mut self, heights: NumericPlotData) -> Result<Self, String> {
+        if heights.is_empty()
+            || heights.len() != self.x.len()
+            || self
+                .x_source
+                .as_ref()
+                .is_none_or(|x| x.shape() != heights.shape())
+            || self
+                .y_source
+                .as_ref()
+                .is_none_or(|y| y.shape() != heights.shape())
+        {
+            return Err("stem3: X, Y and Z must have the same nonempty shape".into());
+        }
+        self.z = heights.materialize_f64();
+        self.z_source = Some(heights);
+        self.invalidate_geometry();
+        Ok(self)
+    }
+
+    pub fn heights(&self) -> Option<&NumericPlotData> {
+        self.z_source.as_ref()
+    }
+
+    pub fn set_coordinate(
+        &mut self,
+        coordinate: usize,
+        data: NumericPlotData,
+    ) -> Result<(), String> {
+        let source = match coordinate {
+            0 => &mut self.x_source,
+            1 => &mut self.y_source,
+            2 => &mut self.z_source,
+            _ => return Err("invalid stem coordinate".into()),
+        };
+        if source
+            .as_ref()
+            .is_none_or(|old| old.shape() != data.shape())
+        {
+            return Err("stem data must match the existing grid shape".into());
+        }
+        let values = data.materialize_f64();
+        *source = Some(data);
+        match coordinate {
+            0 => self.x = values,
+            1 => self.y = values,
+            _ => self.z = values,
+        }
+        self.invalidate_geometry();
+        Ok(())
+    }
+
+    pub fn invalidate_geometry(&mut self) {
+        self.bounds = None;
+        self.dirty = true;
+        self.marker_dirty = true;
+    }
+
+    fn endpoints(&self, i: usize) -> Option<(Vec3, Vec3)> {
+        let x = self.x[i] as f32;
+        let y = self.y[i] as f32;
+        let b = self.baseline as f32;
+        let (start, end) = match self.z.get(i) {
+            Some(&z) => (Vec3::new(x, y, b), Vec3::new(x, y, z as f32)),
+            None => (Vec3::new(x, b, 0.), Vec3::new(x, y, 0.)),
+        };
+        (start.is_finite() && end.is_finite()).then_some((start, end))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn from_gpu_buffer(
         color: Vec4,
@@ -146,6 +220,8 @@ impl StemPlot {
             y: Vec::new(),
             x_source: None,
             y_source: None,
+            z: Vec::new(),
+            z_source: None,
             baseline,
             color,
             line_width,
@@ -241,7 +317,7 @@ impl StemPlot {
                 .map(|v| *v as f32)
                 .filter(|v| v.is_finite())
                 .collect();
-            if self.baseline_visible && !finite_x.is_empty() {
+            if self.z_source.is_none() && self.baseline_visible && !finite_x.is_empty() {
                 let min_x = finite_x.iter().copied().fold(f32::INFINITY, f32::min);
                 let max_x = finite_x.iter().copied().fold(f32::NEG_INFINITY, f32::max);
                 vertices.push(Vertex::new(
@@ -254,15 +330,32 @@ impl StemPlot {
                 ));
             }
             for i in 0..self.x.len() {
-                let x = self.x[i] as f32;
-                let y = self.y[i] as f32;
-                let b = self.baseline as f32;
-                if !x.is_finite() || !y.is_finite() {
+                let Some((start, end)) = self.endpoints(i) else {
                     continue;
-                }
-                if include_segment(i, self.line_style) {
-                    vertices.push(Vertex::new(Vec3::new(x, b, 0.0), self.color));
-                    vertices.push(Vertex::new(Vec3::new(x, y, 0.0), self.color));
+                };
+                if self.z_source.is_some()
+                    && matches!(
+                        self.line_style,
+                        LineStyle::Dashed | LineStyle::DashDot | LineStyle::Dotted
+                    )
+                {
+                    // Subdivide each stem so a dash pattern never skips whole samples.
+                    let steps = 17;
+                    for k in 0..steps {
+                        if include_segment(k, self.line_style) {
+                            vertices.push(Vertex::new(
+                                start.lerp(end, k as f32 / steps as f32),
+                                self.color,
+                            ));
+                            vertices.push(Vertex::new(
+                                start.lerp(end, (k + 1) as f32 / steps as f32),
+                                self.color,
+                            ));
+                        }
+                    }
+                } else if include_segment(i, self.line_style) {
+                    vertices.push(Vertex::new(start, self.color));
+                    vertices.push(Vertex::new(end, self.color));
                 }
             }
             self.vertices = Some(vertices);
@@ -308,14 +401,12 @@ impl StemPlot {
         }
         if self.marker_dirty || self.marker_vertices.is_none() {
             let mut vertices = Vec::new();
-            for (&x, &y) in self.x.iter().zip(self.y.iter()) {
-                let x = x as f32;
-                let y = y as f32;
-                if !x.is_finite() || !y.is_finite() {
+            for i in 0..self.x.len() {
+                let Some((_, tip)) = self.endpoints(i) else {
                     continue;
-                }
+                };
                 vertices.push(Vertex {
-                    position: [x, y, 0.0],
+                    position: tip.to_array(),
                     color: marker.face_color.to_array(),
                     normal: [0.0, 0.0, marker.size],
                     tex_coords: [0.0, 0.0],
@@ -329,7 +420,11 @@ impl StemPlot {
             return None;
         }
         Some(RenderData {
-            pipeline_type: PipelineType::Points,
+            pipeline_type: if self.z_source.is_some() {
+                PipelineType::Scatter3
+            } else {
+                PipelineType::Points
+            },
             vertices: vertices.clone(),
             indices: None,
             gpu_vertices: None,
@@ -362,17 +457,13 @@ impl StemPlot {
             return bounds;
         }
         if self.dirty || self.bounds.is_none() {
-            let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, 0.0);
-            let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, 0.0);
-            for (&x, &y) in self.x.iter().zip(self.y.iter()) {
-                let (x, y) = (x as f32, y as f32);
-                if !x.is_finite() || !y.is_finite() {
-                    continue;
+            let mut min = Vec3::splat(f32::INFINITY);
+            let mut max = Vec3::splat(f32::NEG_INFINITY);
+            for i in 0..self.x.len() {
+                if let Some((start, end)) = self.endpoints(i) {
+                    min = min.min(start).min(end);
+                    max = max.max(start).max(end);
                 }
-                min.x = min.x.min(x);
-                max.x = max.x.max(x);
-                min.y = min.y.min(y.min(self.baseline as f32));
-                max.y = max.y.max(y.max(self.baseline as f32));
             }
             if !min.x.is_finite() {
                 min = Vec3::ZERO;
@@ -435,6 +526,32 @@ impl StemPlot {
 
         let bounds = self.bounds();
         let thick = self.line_width > 1.0;
+        if self.z_source.is_some() {
+            use crate::geometry::stroke3d::{tessellate_polyline_tube, StrokeCap3D, StrokeStyle3D};
+            let mut render = self.render_data();
+            if let Some(vp) = viewport_px.filter(|_| thick) {
+                let radius = crate::core::data_units_per_px_3d_camera(&bounds, vp, None)
+                    * self.line_width
+                    * 0.5;
+                let mut points = Vec::with_capacity(render.vertices.len() / 2 * 3);
+                for pair in render.vertices.chunks_exact(2) {
+                    points.extend([
+                        Vec3::from_array(pair[0].position),
+                        Vec3::from_array(pair[1].position),
+                        Vec3::NAN,
+                    ]);
+                }
+                render.vertices = tessellate_polyline_tube(
+                    &points,
+                    self.color,
+                    StrokeStyle3D::new(radius, LineStyle::Solid, StrokeCap3D::Butt),
+                    8,
+                );
+                render.pipeline_type = PipelineType::Triangles;
+                render.draw_calls[0].vertex_count = render.vertices.len();
+            }
+            return render;
+        }
         let (vertices, pipeline_type) = match viewport_px {
             // Widths are in pixels and log axes are nonlinear, so build in pixel space.
             Some(viewport_px) if thick || log_axes != (false, false) => {
@@ -477,9 +594,15 @@ impl StemPlot {
     }
 
     pub fn estimated_memory_usage(&self) -> usize {
-        self.vertices
-            .as_ref()
-            .map_or(0, |v| v.len() * std::mem::size_of::<Vertex>())
+        self.z.len() * std::mem::size_of::<f64>()
+            + self
+                .z_source
+                .as_ref()
+                .map_or(0, NumericPlotData::estimated_byte_len)
+            + self
+                .vertices
+                .as_ref()
+                .map_or(0, |v| v.len() * std::mem::size_of::<Vertex>())
             + self
                 .marker_vertices
                 .as_ref()
@@ -488,13 +611,16 @@ impl StemPlot {
 
     pub(crate) fn retained_snapshot_bytes(&self) -> Option<usize> {
         let mut total = self.label.as_ref().map_or(0, String::capacity);
-        for values in [&self.x, &self.y] {
+        for values in [&self.x, &self.y, &self.z] {
             crate::plots::clone_budget::add(
                 &mut total,
                 crate::plots::clone_budget::vec::<f64>(values.capacity())?,
             )?;
         }
-        for source in [&self.x_source, &self.y_source].into_iter().flatten() {
+        for source in [&self.x_source, &self.y_source, &self.z_source]
+            .into_iter()
+            .flatten()
+        {
             crate::plots::clone_budget::add(&mut total, source.retained_snapshot_bytes()?)?;
         }
         for vertices in [&self.vertices, &self.marker_vertices]

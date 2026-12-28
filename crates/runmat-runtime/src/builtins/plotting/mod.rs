@@ -200,6 +200,8 @@ pub(crate) mod quiver;
 pub(crate) mod quiver3;
 #[path = "ops/regions.rs"]
 pub(crate) mod regions;
+#[path = "ops/rendererinfo.rs"]
+pub(crate) mod rendererinfo;
 #[path = "ops/ribbon.rs"]
 pub(crate) mod ribbon;
 #[path = "ops/scatter.rs"]
@@ -240,6 +242,10 @@ pub(crate) mod suptitle;
 pub(crate) mod slice;
 #[path = "ops/matrix_plots.rs"]
 pub(crate) mod matrix_plots;
+#[path = "ops/stem3.rs"]
+pub(crate) mod stem3;
+#[path = "ops/streams.rs"]
+pub(crate) mod streams;
 #[path = "ops/surf.rs"]
 pub(crate) mod surf;
 #[path = "ops/surfc.rs"]
@@ -254,6 +260,8 @@ pub(crate) mod textscatter;
 pub(crate) mod title;
 #[path = "ops/triangular.rs"]
 pub(crate) mod triangular;
+#[path = "ops/treeplot.rs"]
+pub(crate) mod treeplot;
 #[path = "ops/triplot.rs"]
 pub(crate) mod triplot;
 #[path = "ops/view.rs"]

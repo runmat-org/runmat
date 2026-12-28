@@ -234,6 +234,9 @@ impl ScenePlot {
                 y,
                 x_source,
                 y_source,
+                z_source,
+                marker_style,
+                marker_edge_color,
                 baseline,
                 color_rgba,
                 line_width,
@@ -254,6 +257,9 @@ impl ScenePlot {
                     )?,
                     _ => StemPlot::new(x, y)?,
                 };
+                if let Some(z) = z_source {
+                    stem = stem.with_heights(NumericPlotData::try_from(z)?)?;
+                }
                 stem = stem
                     .with_style(
                         rgba_to_vec4(color_rgba),
@@ -264,12 +270,14 @@ impl ScenePlot {
                     .with_baseline_style(rgba_to_vec4(baseline_color_rgba), baseline_visible);
                 if marker_size > 0.0 {
                     stem.set_marker(Some(crate::plots::line::LineMarkerAppearance {
-                        kind: crate::plots::scatter::MarkerStyle::Circle,
+                        kind: parse_marker_style(marker_style.as_deref().unwrap_or("Circle")),
                         size: marker_size,
-                        edge_color: rgba_to_vec4(marker_color_rgba),
+                        edge_color: rgba_to_vec4(marker_edge_color.unwrap_or(marker_color_rgba)),
                         face_color: rgba_to_vec4(marker_color_rgba),
                         filled: marker_filled,
                     }));
+                } else {
+                    stem.set_marker(None);
                 }
                 stem.label = label;
                 stem.set_visible(visible);

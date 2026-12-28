@@ -76,6 +76,14 @@ mod parsing;
 mod paths;
 mod tree_layout;
 
+/// Use exactly the same parent validation and node coordinates as treelayout.
+#[cfg(feature = "plot-core")]
+pub(crate) fn layout_for_plot(value: &Value) -> BuiltinResult<(Vec<usize>, Vec<f64>, Vec<f64>)> {
+    let parents = parsing::numeric_vector(value, "treeplot")?;
+    let (x, y) = tree_layout::tree_coordinates(&parents)?;
+    Ok((parents, x, y))
+}
+
 #[cfg(test)]
 mod tests;
 

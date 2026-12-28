@@ -4738,6 +4738,14 @@ fn get_stem_property(
             st.insert("Children", handles_value(Vec::new()));
             st.insert("XData", x_data.clone());
             st.insert("YData", y_data.clone());
+            if let Some(z) = stem.heights() {
+                st.insert("ZData", numeric_plot_data_value(z));
+            }
+            st.insert("Visible", Value::String(on_off(stem.visible).into()));
+            st.insert(
+                "DisplayName",
+                Value::String(stem.label.clone().unwrap_or_default().into()),
+            );
             st.insert("BaseValue", Value::Num(stem.baseline));
             st.insert("BaseLine", Value::Bool(stem.baseline_visible));
             st.insert("LineWidth", Value::Num(stem.line_width as f64));
@@ -4752,7 +4760,14 @@ fn get_stem_property(
                     Value::String(marker_style_name(marker.kind).into()),
                 );
                 st.insert("MarkerSize", Value::Num(marker.size as f64));
-                st.insert("MarkerFaceColor", rgb_triplet_value(marker.face_color));
+                st.insert(
+                    "MarkerFaceColor",
+                    if marker.filled {
+                        rgb_triplet_value(marker.face_color)
+                    } else {
+                        Value::String("none".into())
+                    },
+                );
                 st.insert("MarkerEdgeColor", rgb_triplet_value(marker.edge_color));
                 st.insert("Filled", Value::Bool(marker.filled));
             }
@@ -4766,6 +4781,14 @@ fn get_stem_property(
         Some("children") => Ok(handles_value(Vec::new())),
         Some("xdata") => Ok(x_data),
         Some("ydata") => Ok(y_data),
+        Some("zdata") => Ok(stem
+            .heights()
+            .map(numeric_plot_data_value)
+            .unwrap_or_else(empty_handle_value)),
+        Some("visible") => Ok(Value::String(on_off(stem.visible).into())),
+        Some("displayname") => Ok(Value::String(
+            stem.label.clone().unwrap_or_default().into(),
+        )),
         Some("basevalue") => Ok(Value::Num(stem.baseline)),
         Some("baseline") => Ok(Value::Bool(stem.baseline_visible)),
         Some("linewidth") => Ok(Value::Num(stem.line_width as f64)),
@@ -4784,6 +4807,7 @@ fn get_stem_property(
         Some("markerfacecolor") => Ok(stem
             .marker
             .as_ref()
+            .filter(|m| m.filled)
             .map(|m| rgb_triplet_value(m.face_color))
             .unwrap_or_else(|| Value::String("none".into()))),
         Some("markeredgecolor") => Ok(stem
@@ -5634,11 +5658,39 @@ fn apply_stem_property(
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     let text_input = ValidatedStyleValue::new(value, builtin)?;
+    let coordinate = match key {
+        "xdata" => Some(0),
+        "ydata" => Some(1),
+        "zdata" => Some(2),
+        _ => None,
+    };
+    if let Some(index) = coordinate {
+        let data = line_numeric_data(value, key, builtin)?;
+        let mut result = Ok(());
+        super::state::update_stem_plot_for_property(
+            authority,
+            stem_handle.figure,
+            stem_handle.plot_index,
+            |stem| result = stem.set_coordinate(index, data),
+        )
+        .map_err(|err| map_figure_error(builtin, err))?;
+        return result.map_err(|err| plotting_error(builtin, format!("{builtin}: {err}")));
+    }
     super::state::update_stem_plot_for_property(
         authority,
         stem_handle.figure,
         stem_handle.plot_index,
         |stem| match key {
+            "displayname" => {
+                if let Some(s) = text_input.text() {
+                    stem.label = Some(s.to_string());
+                }
+            }
+            "visible" => {
+                if let Some(v) = value_as_bool(value) {
+                    stem.set_visible(v);
+                }
+            }
             "basevalue" => {
                 if let Some(v) = value_as_f64(value) {
                     stem.baseline = v;
@@ -5661,6 +5713,14 @@ fn apply_stem_property(
             }
             "color" => {
                 if let Ok(c) = parse_color_value(&LineStyleParseOptions::generic(builtin), value) {
+                    if let Some(marker) = &mut stem.marker {
+                        if marker.edge_color == stem.color {
+                            marker.edge_color = c;
+                        }
+                        if marker.face_color == stem.color {
+                            marker.face_color = c;
+                        }
+                    }
                     stem.color = c;
                 }
             }
@@ -5677,9 +5737,15 @@ fn apply_stem_property(
                 }
             }
             "markerfacecolor" => {
-                if let Ok(c) = parse_color_value(&LineStyleParseOptions::generic(builtin), value) {
-                    if let Some(marker) = &mut stem.marker {
+                if let Some(marker) = &mut stem.marker {
+                    if text_input.text().is_some_and(|s| s.eq_ignore_ascii_case("none")) {
+                        marker.filled = false;
+                        marker.face_color.w = 0.0;
+                    } else if let Ok(c) =
+                        parse_color_value(&LineStyleParseOptions::generic(builtin), value)
+                    {
                         marker.face_color = c;
+                        marker.filled = true;
                     }
                 }
             }

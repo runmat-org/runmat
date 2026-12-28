@@ -9113,6 +9113,9 @@ __runmat_wasm_register_builtin_xregion_builtin();
     // @runmat-wasm-registration-v2	builtin	yregion	some	default	crate::builtins::plotting::regions
     crate :: builtins :: plotting :: regions ::
 __runmat_wasm_register_builtin_yregion_builtin();
+    // @runmat-wasm-registration-v2	builtin	rendererinfo	some	default	crate::builtins::plotting::rendererinfo
+    crate :: builtins :: plotting :: rendererinfo ::
+__runmat_wasm_register_builtin_rendererinfo_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::plotting::ribbon
     crate :: builtins :: plotting :: ribbon ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();
@@ -9248,6 +9251,18 @@ __runmat_wasm_register_builtin_alpha_builtin();
     // @runmat-wasm-registration-v2	builtin	surfl	some	default	crate::builtins::plotting::matrix_plots
     crate :: builtins :: plotting :: matrix_plots ::
 __runmat_wasm_register_builtin_surfl_builtin();
+    // @runmat-wasm-registration-v2	builtin	stem3	some	default	crate::builtins::plotting::stem3
+    crate :: builtins :: plotting :: stem3 ::
+__runmat_wasm_register_builtin_stem3_builtin();
+    // @runmat-wasm-registration-v2	builtin	stream2	some	default	crate::builtins::plotting::streams
+    crate :: builtins :: plotting :: streams ::
+__runmat_wasm_register_builtin_stream2_builtin();
+    // @runmat-wasm-registration-v2	builtin	stream3	some	default	crate::builtins::plotting::streams
+    crate :: builtins :: plotting :: streams ::
+__runmat_wasm_register_builtin_stream3_builtin();
+    // @runmat-wasm-registration-v2	builtin	streamline	some	default	crate::builtins::plotting::streams
+    crate :: builtins :: plotting :: streams ::
+__runmat_wasm_register_builtin_streamline_builtin();
     // @runmat-wasm-registration-v2	builtin	surf	some	default	crate::builtins::plotting::surf
     crate :: builtins :: plotting :: surf ::
 __runmat_wasm_register_builtin_surf_builtin();
@@ -9281,6 +9296,9 @@ __runmat_wasm_register_builtin_trimesh_builtin();
     // @runmat-wasm-registration-v2	builtin	trisurf	some	default	crate::builtins::plotting::triangular
     crate :: builtins :: plotting :: triangular ::
 __runmat_wasm_register_builtin_trisurf_builtin();
+    // @runmat-wasm-registration-v2	builtin	treeplot	some	default	crate::builtins::plotting::treeplot
+    crate :: builtins :: plotting :: treeplot ::
+__runmat_wasm_register_builtin_treeplot_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::plotting::triplot
     crate :: builtins :: plotting :: triplot ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();
