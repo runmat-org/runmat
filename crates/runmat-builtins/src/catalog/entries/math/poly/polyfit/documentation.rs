@@ -5,13 +5,13 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("polyfit"),
     slug: Some("polyfit"),
     summary: "Fit least-squares polynomial coefficients and return fit diagnostics.",
-    description: "`polyfit(X,Y,n)` fits a degree-`n` polynomial using Householder QR. One or two outputs use the original X coordinates; requesting the third output fits in centered, scaled coordinates and returns that transformation as mu. Optional weights scale each residual.",
+    description: "`polyfit(X,Y,n)` fits a degree-`n` polynomial using Householder QR. One or two outputs use the original X coordinates; requesting the third output fits in centered, scaled coordinates and returns that transformation as mu. RunMat mode also accepts observation weights.",
     keywords: &["polyfit", "polynomial", "least-squares", "Householder QR", "gpu"],
     related: &["polyval", "roots", "mldivide", "polyder", "polyint"],
     sections: &[
         BuiltinDocumentationSection { heading: "Samples and weighted fitting", paragraphs: &[
             "X must be real and Y may be real or complex. Both must be nonempty coefficient-style vectors with the same number of elements; row, column, and singleton-extended vector shapes are accepted. The current runtime does not flatten arbitrary matrices or N-D arrays with multiple nonsingleton dimensions.",
-            "The optional fourth argument is a finite, real, nonnegative weight vector with one element per X/Y sample. It may differ from X in row/column orientation; the runtime checks element count rather than identical shape. Zero weights remove a sample's contribution to the weighted residual norm.",
+            "In RunMat mode, the optional fourth argument is a finite, real, nonnegative weight vector with one element per X/Y sample. It may differ from X in row/column orientation; the runtime checks element count rather than identical shape. Zero weights remove a sample's contribution to the weighted residual norm.",
             "Fixed-width integer X, Y, and weights are separately gated RunMat extensions and require exact binary64 representability. Degree is an exact, nonnegative structural integer control; logical scalar degree and logical sample/weight arrays are also admitted by the current runtime.",
         ] },
         BuiltinDocumentationSection { heading: "Outputs and evaluation", paragraphs: &[

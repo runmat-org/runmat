@@ -188,7 +188,14 @@ pub const POLYFIT_INTEGER_WEIGHTS_EXTENSION: BuiltinExtensionDescriptor =
         description: "polyfit accepts typed-integer observation weights as a RunMat extension",
         error_identifier: Some("RunMat:compatibility:PolyfitIntegerWeightsExtension"),
     };
-pub const POLYFIT_EXTENSIONS: [BuiltinExtensionDescriptor; 3] = [
+pub const POLYFIT_WEIGHTS_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
+    id: "polyfit-weights",
+    mode: BuiltinExtensionMode::RunMatOnly,
+    description: "polyfit accepts positional observation weights as a RunMat extension",
+    error_identifier: Some("RunMat:compatibility:PolyfitWeightsExtension"),
+};
+pub const POLYFIT_EXTENSIONS: [BuiltinExtensionDescriptor; 4] = [
+    POLYFIT_WEIGHTS_EXTENSION,
     POLYFIT_INTEGER_X_EXTENSION,
     POLYFIT_INTEGER_Y_EXTENSION,
     POLYFIT_INTEGER_WEIGHTS_EXTENSION,

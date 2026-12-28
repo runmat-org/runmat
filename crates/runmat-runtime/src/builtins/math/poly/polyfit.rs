@@ -184,6 +184,12 @@ async fn evaluate_requested(
         .iter()
         .position(|p| p.name == "weights")
         .and_then(|index| rest.get(index - 3));
+    if weights.is_some() {
+        crate::compatibility::ensure_builtin_extension_enabled(
+            &runmat_builtins::POLYFIT_WEIGHTS_EXTENSION,
+            BUILTIN_NAME,
+        )?;
+    }
     let deg = parse_degree(&degree)?;
     gpu_helpers::require_resident_compute_values(&[&x, &y, weights.unwrap_or(&x)], false, || {
         polyfit_internal_error("polyfit: no exact owner for resident input")

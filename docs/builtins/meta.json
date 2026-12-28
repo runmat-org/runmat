@@ -241552,6 +241552,12 @@
       ],
       "extensions": [
         {
+          "id": "polyfit-weights",
+          "mode": "RunMatOnly",
+          "description": "polyfit accepts positional observation weights as a RunMat extension",
+          "error_identifier": "RunMat:compatibility:PolyfitWeightsExtension"
+        },
+        {
           "id": "polyfit-integer-x",
           "mode": "RunMatOnly",
           "description": "polyfit accepts typed-integer sample locations as a RunMat extension",

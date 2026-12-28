@@ -476,6 +476,20 @@ fn weighted_fit_matches_unweighted_when_weights_equal() {
         &[],
     )
     .expect("polyfit");
+    {
+        let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
+        let err = evaluate(
+            Value::Tensor(x.clone()),
+            Value::Tensor(y.clone()),
+            Value::Num(2.0),
+            &[Value::Tensor(weights.clone())],
+        )
+        .expect_err("MATLAB mode rejects positional weights");
+        assert_eq!(
+            err.identifier(),
+            runmat_builtins::POLYFIT_WEIGHTS_EXTENSION.error_identifier
+        );
+    }
     let eval_weighted = evaluate(
         Value::Tensor(x),
         Value::Tensor(y),

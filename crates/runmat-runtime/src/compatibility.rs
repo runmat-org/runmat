@@ -1545,6 +1545,7 @@ mod tests {
             ("pol2cart", "pol2cart-integer-z"),
             ("polarplot", "polarplot-complex-integer-z"),
             ("polyder", "polyder-integer-coefficients"),
+            ("polyfit", "polyfit-weights"),
             ("polyfit", "polyfit-integer-weights"),
             ("polyfit", "polyfit-integer-x"),
             ("polyfit", "polyfit-integer-y"),
