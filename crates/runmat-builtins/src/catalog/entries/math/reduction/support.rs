@@ -17,17 +17,12 @@ pub(super) use dispersion_inference::{
     admitted_std_controls, admitted_var_controls, inferred_dispersion_shape,
 };
 pub use dispersion_options::{DispersionControl, DispersionNormalization};
-pub(super) use max_inference::{
-    admitted_max_pairwise_options, admitted_max_reduction_controls, inferred_empty_max_shape,
-    inferred_max_shape,
-};
+pub(super) use max_inference::{admitted_max_pairwise_options, admitted_max_reduction_controls};
 pub(super) use mean_inference::{admitted_mean_controls, inferred_mean_shape};
 pub use mean_options::{MeanControl, MeanOutputClass};
 pub(super) use median_inference::{admitted_median_controls, inferred_median_shape};
 pub use median_options::MedianControl;
-pub(super) use min_inference::{
-    admitted_min_pairwise_options, admitted_min_reduction_controls, inferred_min_shape,
-};
+pub(super) use min_inference::{admitted_min_pairwise_options, admitted_min_reduction_controls};
 pub use min_options::{MinComparisonMethod, MinControl};
 pub use missing_policy::ReductionNaN;
 pub(super) use numeric_inference::LiteralReductionOutput;

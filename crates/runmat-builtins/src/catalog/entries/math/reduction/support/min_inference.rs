@@ -1,10 +1,9 @@
 use super::numeric_inference::{
-    admitted_literal_controls, inferred_shape_fact, EmptyAxesPolicy, KnownControls,
-    LiteralReductionControl,
+    admitted_literal_controls, EmptyAxesPolicy, KnownControls, LiteralReductionControl,
 };
 use super::{MinComparisonMethod, MinControl};
 use crate::ResolveContext;
-use runmat_types::{LiteralValue, ShapeFact};
+use runmat_types::LiteralValue;
 
 pub(crate) fn admitted_min_reduction_controls(
     argument_count: usize,
@@ -19,10 +18,6 @@ pub(crate) fn admitted_min_reduction_controls(
         option_start,
         EmptyAxesPolicy::Default,
     )
-}
-
-pub(crate) fn inferred_min_shape(source: &ShapeFact, controls: &KnownControls) -> ShapeFact {
-    inferred_shape_fact(source, controls)
 }
 
 pub(crate) fn admitted_min_pairwise_options(

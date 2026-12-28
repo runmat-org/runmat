@@ -321,19 +321,38 @@ fn same_class_single_pairwise_preserves_class_with_unknown_or_scalar_shape() {
 }
 
 #[test]
-fn empty_all_and_resident_results_are_conservative() {
-    let empty = call(
-        numeric(
-            NumericClass::UInt64,
-            ShapeFact::from(vec![Some(0), Some(2)]),
+fn empty_extrema_preserve_zero_axes_and_resident_results_are_conservative() {
+    for (selector, expected) in [
+        (LiteralValue::String("all".into()), [1, 0, 1]),
+        (LiteralValue::Number(1.0), [1, 0, 4]),
+        (LiteralValue::Number(2.0), [2, 0, 4]),
+        (
+            LiteralValue::Vector(vec![LiteralValue::Number(2.0), LiteralValue::Number(3.0)]),
+            [2, 0, 1],
         ),
-        vec![LiteralValue::Empty, LiteralValue::String("all".into())],
-        2,
-    );
-    assert!(matches!(
-        empty.outputs[0].certainty,
-        CertaintyFact::Dynamic(_)
-    ));
+    ] {
+        let empty = call(
+            numeric(
+                NumericClass::UInt64,
+                ShapeFact::from(vec![Some(2), Some(0), Some(4)]),
+            ),
+            vec![LiteralValue::Empty, selector],
+            2,
+        );
+        assert_eq!(
+            empty.outputs[0].shape,
+            ShapeFact::from(expected.map(Some).to_vec())
+        );
+        assert_eq!(empty.outputs[1].shape, empty.outputs[0].shape);
+        assert_eq!(
+            empty.outputs[0].numeric().unwrap().class,
+            NumericClass::UInt64
+        );
+        assert_eq!(
+            empty.outputs[1].numeric().unwrap().class,
+            NumericClass::Double
+        );
+    }
 
     let mut resident = numeric(
         NumericClass::Double,

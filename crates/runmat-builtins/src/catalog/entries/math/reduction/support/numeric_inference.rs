@@ -47,8 +47,35 @@ pub(crate) struct KnownControls {
 }
 
 impl KnownControls {
-    pub(crate) fn selects_all(&self) -> bool {
-        matches!(self.axes, KnownAxes::All)
+    // An empty slice has no extremum or index. Both outputs keep zero
+    // extents, even when every axis is selected.
+    pub(crate) fn extrema_shape(
+        &self,
+        source: &runmat_types::ShapeFact,
+    ) -> runmat_types::ShapeFact {
+        use runmat_types::ShapeFact;
+        if source.element_count().is_some_and(|count| count > 0) {
+            return inferred_shape_fact(source, self);
+        }
+        let Some(mut dims) = source.known_dims() else {
+            return source.clone();
+        };
+        let default = dims.iter().position(|&extent| extent != Some(1));
+        if matches!(self.axes, KnownAxes::Default) && default.is_some_and(|i| dims[i].is_none()) {
+            return ShapeFact::Ranked { rank: dims.len() };
+        }
+        for (index, extent) in dims.iter_mut().enumerate() {
+            let selected = match &self.axes {
+                KnownAxes::Default => default == Some(index),
+                KnownAxes::Dim(dim) => *dim == index + 1,
+                KnownAxes::Vec(axes) => axes.contains(&(index + 1)),
+                KnownAxes::All => true,
+            };
+            if selected {
+                *extent = extent.map(|n| n.min(1));
+            }
+        }
+        ShapeFact::from(dims)
     }
 }
 

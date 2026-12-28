@@ -1,10 +1,10 @@
 use super::super::max::{MaxComparisonMethod, MaxControl};
 use super::numeric_inference::{
-    admitted_literal_controls_with_axis_policy, inferred_shape_fact, AxisSelectionPolicy,
-    EmptyAxesPolicy, KnownControls, LiteralReductionControl,
+    admitted_literal_controls_with_axis_policy, AxisSelectionPolicy, EmptyAxesPolicy,
+    KnownControls, LiteralReductionControl,
 };
 use crate::ResolveContext;
-use runmat_types::{LiteralValue, ShapeFact};
+use runmat_types::LiteralValue;
 
 pub(crate) fn admitted_max_reduction_controls(
     argument_count: usize,
@@ -20,26 +20,6 @@ pub(crate) fn admitted_max_reduction_controls(
         EmptyAxesPolicy::Default,
         AxisSelectionPolicy::Once,
     )
-}
-
-pub(crate) fn inferred_max_shape(source: &ShapeFact, controls: &KnownControls) -> ShapeFact {
-    inferred_shape_fact(source, controls)
-}
-
-pub(crate) fn inferred_empty_max_shape(
-    source: &ShapeFact,
-    controls: &KnownControls,
-    native_integer: bool,
-) -> ShapeFact {
-    if controls.selects_all() && !native_integer {
-        // Floating/complex host empty-all currently attempts a nonempty output
-        // shape and can reject; do not invent a scalar or zero extent.
-        ShapeFact::Unknown
-    } else {
-        // Empty integer extrema and all other successful empty host modes
-        // preserve the source shape exactly.
-        source.clone()
-    }
 }
 
 pub(crate) fn admitted_max_pairwise_options(

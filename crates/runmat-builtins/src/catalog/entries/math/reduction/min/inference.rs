@@ -1,6 +1,6 @@
 use super::super::support::{
     admitted_min_pairwise_options, admitted_min_reduction_controls, has_literal_zero_axis,
-    inferred_min_shape, is_empty_placeholder,
+    is_empty_placeholder,
 };
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
@@ -127,13 +127,7 @@ fn reduction_outputs(
     else {
         return dynamic_pair();
     };
-    // For empty all-dimensional reductions, the runtime returns an empty
-    // array, not a scalar. A selector-dependent output cannot be certified
-    // from the generic nonempty reduction rule.
-    if input.shape.element_count() == Some(0) {
-        return dynamic_pair();
-    }
-    let shape = inferred_min_shape(&input.shape, &controls);
+    let shape = controls.extrema_shape(&input.shape);
     let mut minimum = ValueFact::proven(output_kind, shape.clone(), StorageFact::Unknown);
     let mut index = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {

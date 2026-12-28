@@ -116,7 +116,9 @@ fn empty_reduction_preserves_known_numeric_classes_and_successful_shapes() {
         vec![LiteralValue::Empty, LiteralValue::String("all".into())],
         2,
     );
-    assert_eq!(integer_all.outputs[0].shape, shape);
+    let reduced = ShapeFact::from(vec![Some(0), Some(1)]);
+    assert_eq!(integer_all.outputs[0].shape, reduced);
+    assert_eq!(integer_all.outputs[1].shape, reduced);
     assert_eq!(
         integer_all.outputs[0].numeric().unwrap().class,
         NumericClass::UInt64
@@ -139,28 +141,12 @@ fn empty_reduction_preserves_known_numeric_classes_and_successful_shapes() {
         floating_all.outputs[1].numeric().unwrap().class,
         NumericClass::Double
     );
-    assert_eq!(floating_all.outputs[0].shape, ShapeFact::Unknown);
+    assert_eq!(floating_all.outputs[0].shape, reduced);
+    assert_eq!(floating_all.outputs[1].shape, reduced);
 }
 
 #[test]
-fn empty_all_preserves_integer_class_and_resident_results_are_conservative() {
-    let empty = call(
-        numeric(
-            NumericClass::UInt64,
-            ShapeFact::from(vec![Some(0), Some(2)]),
-        ),
-        vec![LiteralValue::Empty, LiteralValue::String("all".into())],
-        2,
-    );
-    assert_eq!(
-        empty.outputs[0].shape,
-        ShapeFact::from(vec![Some(0), Some(2)])
-    );
-    assert_eq!(
-        empty.outputs[0].numeric().unwrap().class,
-        NumericClass::UInt64
-    );
-
+fn resident_results_are_conservative() {
     let mut resident = numeric(
         NumericClass::Double,
         ShapeFact::from(vec![Some(3), Some(1)]),

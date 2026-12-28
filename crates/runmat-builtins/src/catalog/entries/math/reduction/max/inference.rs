@@ -1,6 +1,6 @@
 use super::super::support::{
     admitted_max_pairwise_options, admitted_max_reduction_controls, has_literal_zero_axis,
-    inferred_empty_max_shape, inferred_max_shape, is_empty_placeholder,
+    is_empty_placeholder,
 };
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
@@ -142,12 +142,7 @@ fn reduction_outputs(
     else {
         return dynamic_pair();
     };
-    let shape = if input.shape.element_count() == Some(0) {
-        let native_integer = matches!(&input.kind, ValueKindFact::Numeric(numeric) if numeric.class.integer_class().is_some());
-        inferred_empty_max_shape(&input.shape, &controls, native_integer)
-    } else {
-        inferred_max_shape(&input.shape, &controls)
-    };
+    let shape = controls.extrema_shape(&input.shape);
     let mut maximum = ValueFact::proven(output_kind, shape.clone(), StorageFact::Unknown);
     let mut index = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
