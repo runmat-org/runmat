@@ -49,11 +49,10 @@ async fn check_source_with_settings(
     cluster: bool,
 ) -> Result<NativeCheckedFeaSource> {
     let project = crate::commands::package::resolve_for_source(path, cli).await?;
-    let source_root = project
-        .as_ref()
-        .map(|project| project.resolved.frozen.workspace_root.clone())
-        .unwrap_or_else(|| source_parent(path));
-    let physical_path = absolute_entry_path(&source_root, path);
+    let physical_path = match project.as_ref() {
+        Some(project) => path_in_project(&project.resolved.frozen.workspace_root, path)?,
+        None => path.to_path_buf(),
+    };
     let mut session = crate::commands::session::create_session(
         false,
         false,
@@ -81,18 +80,28 @@ async fn check_source_with_settings(
     })
 }
 
-fn source_parent(path: &Path) -> PathBuf {
-    path.parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf()
-}
-
-fn absolute_entry_path(source_root: &Path, path: &Path) -> PathBuf {
-    if path.is_absolute() || path.starts_with(source_root) {
-        path.to_path_buf()
-    } else {
-        source_root.join(path)
+/// The study at `path` as a file below `project_root`, whose links are resolved. A relative path
+/// starts at the current folder.
+fn path_in_project(project_root: &Path, path: &Path) -> Result<PathBuf> {
+    let current = std::env::current_dir()?;
+    let in_project_root =
+        std::fs::canonicalize(&current).is_ok_and(|current| current == project_root);
+    if path.is_absolute() || in_project_root {
+        let named = project_root.join(path);
+        if runmat_runtime::analysis::logical_source_path(project_root, &named).is_ok() {
+            return Ok(named);
+        }
+    }
+    // Named from another folder, or through a link to the project's folder or to one above it.
+    let named = current.join(path);
+    let unreadable = |error| anyhow::anyhow!("cannot read FEA source {}: {error}", path.display());
+    std::fs::metadata(&named).map_err(unreadable)?;
+    match (named.parent(), named.file_name()) {
+        (Some(folder), Some(name)) => {
+            let folder = std::fs::canonicalize(folder).map_err(unreadable)?;
+            Ok(folder.join(name))
+        }
+        _ => Ok(named),
     }
 }
 

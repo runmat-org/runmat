@@ -1077,6 +1077,89 @@ fn strip_ansi(bytes: &[u8]) -> Vec<u8> {
     output
 }
 
+/// Folder `at/real` of a new folder holds a project with the study `src/main.fea`.
+fn project_with_a_study() -> TempDir {
+    let temp = TempDir::new().unwrap();
+    let project = temp.path().join("at/real");
+    fs::create_dir_all(project.join("src/geometry")).unwrap();
+    fs::write(
+        project.join("runmat.toml"),
+        "[package]\nname = \"beam\"\nversion = \"0.1.0\"\n\n[sources]\nroots = [\"src\"]\n",
+    )
+    .unwrap();
+    let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/simulation/examples");
+    for (from, to) in [
+        ("cantilever-static.fea", "main.fea"),
+        (
+            "cantilever-static.materials.module",
+            "cantilever-static.materials.module",
+        ),
+        ("geometry/cantilever.step", "geometry/cantilever.step"),
+    ] {
+        fs::copy(examples.join(from), project.join("src").join(to)).unwrap();
+    }
+    temp
+}
+
+fn check_study_from(temp: &TempDir, folder: &str, study: &str) -> (bool, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
+    local_offline::configure(&mut command, temp.path());
+    let output = command
+        .current_dir(temp.path().join(folder))
+        .args(["check", study])
+        .env_remove("RUNMAT_CONFIG")
+        .env("RUNMAT_PACKAGE_CACHE_DIR", temp.path().join("cache"))
+        .output()
+        .unwrap();
+    let shown = [output.stdout, output.stderr].concat();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&shown).into_owned(),
+    )
+}
+
+fn assert_study_checks_from(temp: &TempDir, folder: &str, study: &str) {
+    let (checks, shown) = check_study_from(temp, folder, study);
+    assert!(checks, "{study} from {folder}: {shown}");
+}
+
+#[test]
+fn a_relative_study_path_starts_at_the_current_folder() {
+    let temp = project_with_a_study();
+    for (folder, study) in [
+        ("at/real", "src/main.fea"),
+        ("at/real", "src/../src/main.fea"),
+        ("at/real/src", "main.fea"),
+        ("at/real/src", "../src/main.fea"),
+        ("at", "real/src/main.fea"),
+        (".", "at/real/src/main.fea"),
+    ] {
+        assert_study_checks_from(&temp, folder, study);
+    }
+    // A missing study is named as it was typed.
+    let (checks, shown) = check_study_from(&temp, "at", "real/src/missing.fea");
+    assert!(!checks, "{shown}");
+    assert!(
+        shown.contains("cannot read FEA source real/src/missing.fea"),
+        "{shown}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_study_checks_through_a_linked_folder() {
+    let temp = project_with_a_study();
+    std::os::unix::fs::symlink(temp.path().join("at/real"), temp.path().join("link")).unwrap();
+    let absolute = |folder: &str| {
+        let path = temp.path().join(folder).join("src/main.fea");
+        path.to_str().unwrap().to_owned()
+    };
+    assert_study_checks_from(&temp, ".", &absolute("at/real"));
+    assert_study_checks_from(&temp, ".", &absolute("link"));
+    assert_study_checks_from(&temp, ".", "link/src/main.fea");
+    assert_study_checks_from(&temp, "link", "src/main.fea");
+}
+
 /// The homepage "Physics simulation as code" figure: `runmat check cantilever.fea` on the
 /// cantilever-static study with the traction authored in N and no `load_case` line.
 // witness: FEA-PUBLIC-LANGUAGE-001/located_diagnostics @
