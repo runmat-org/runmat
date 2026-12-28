@@ -144,6 +144,7 @@ const PROPS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
     ..input("props", "Region property names and values.")
 };
+const GRID_OUTPUTS: &[BuiltinParamDescriptor] = &[input("h", "ConstantRegion handles.")];
 const fn signature(
     label: &'static str,
     inputs: &'static [BuiltinParamDescriptor],
@@ -151,7 +152,7 @@ const fn signature(
     BuiltinSignatureDescriptor {
         label,
         inputs,
-        outputs: &[input("h", "ConstantRegion handles.")],
+        outputs: GRID_OUTPUTS,
     }
 }
 macro_rules! region {

@@ -27,6 +27,11 @@ const PROPS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ..matrix("props", "Surface property names and values.")
 };
 
+const GRID_OUTPUTS: &[BuiltinParamDescriptor] = &[
+    matrix("Nx", "X components of the vertex normals."),
+    matrix("Ny", "Y components of the vertex normals."),
+    matrix("Nz", "Z components of the vertex normals."),
+];
 const fn signature(
     label: &'static str,
     inputs: &'static [BuiltinParamDescriptor],
@@ -34,11 +39,7 @@ const fn signature(
     BuiltinSignatureDescriptor {
         label,
         inputs,
-        outputs: &[
-            matrix("Nx", "X components of the vertex normals."),
-            matrix("Ny", "Y components of the vertex normals."),
-            matrix("Nz", "Z components of the vertex normals."),
-        ],
+        outputs: GRID_OUTPUTS,
     }
 }
 

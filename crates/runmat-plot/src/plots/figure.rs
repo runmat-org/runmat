@@ -3866,7 +3866,7 @@ impl Figure {
             }
             if let PlotElement::ReferenceLine(line) = plot {
                 if let Some(label) = line.label.as_ref().filter(|l| !l.trim().is_empty()) {
-                    if line.visible {
+                    if line.visible && line.region.is_none() {
                         out.push((
                             line.orientation,
                             line.value,
@@ -3891,7 +3891,7 @@ impl Figure {
             .enumerate()
             .filter(|(i, _)| *self.plot_axes_indices.get(*i).unwrap_or(&0) == axes_index)
             .filter_map(|(_, plot)| match plot {
-                PlotElement::ReferenceLine(line) if line.visible => {
+                PlotElement::ReferenceLine(line) if line.visible && line.region.is_none() => {
                     Some((line.orientation, line.value))
                 }
                 _ => None,

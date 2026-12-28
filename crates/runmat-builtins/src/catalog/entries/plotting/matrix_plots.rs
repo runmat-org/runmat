@@ -143,6 +143,12 @@ const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Graphics property names and values.",
     ..INPUTS[1]
 };
+const GRID_OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "h",
+    description: "Graphics handle.",
+    ty: BuiltinParamType::NumericScalar,
+    ..INPUTS[0]
+}];
 const fn grid_form(
     label: &'static str,
     inputs: &'static [BuiltinParamDescriptor],
@@ -150,12 +156,7 @@ const fn grid_form(
     BuiltinSignatureDescriptor {
         label,
         inputs,
-        outputs: &[BuiltinParamDescriptor {
-            name: "h",
-            description: "Graphics handle.",
-            ty: BuiltinParamType::NumericScalar,
-            ..INPUTS[0]
-        }],
+        outputs: GRID_OUTPUTS,
     }
 }
 macro_rules! curtain_plot {
