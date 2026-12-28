@@ -115,6 +115,7 @@ impl RuntimeContext {
         // Do not clone a caller's constructor/Value payload merely to clear it.
         let mut selected = RuntimeContext::from_fields(RuntimeContextFields {
             profiler_parent: None,
+            interrupted_cleanup: false,
             cleanup_completion: None,
             acceleration_policy: self.acceleration_policy,
             dense_evd_thread_limit: self.dense_evd_thread_limit,
@@ -203,6 +204,7 @@ impl RuntimeContext {
         // capture/reconstruction decision, rather than inheriting a drainer.
         let RuntimeContextFields {
             profiler_parent: _,
+            interrupted_cleanup: _,
             cleanup_completion: _,
             acceleration_policy,
             dense_evd_thread_limit,
@@ -305,6 +307,7 @@ impl RuntimeContext {
                 }
                 Ok(RuntimeContext::from_fields(RuntimeContextFields {
                     profiler_parent: None,
+                    interrupted_cleanup: false,
                     cleanup_completion: None,
                     acceleration_policy,
                     dense_evd_thread_limit,
