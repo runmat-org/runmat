@@ -1,8 +1,7 @@
 //! Legacy generators selected by `rng(seed, 'v4' | 'v5uniform' | 'v5normal')`.
 //!
 //! - v4: the Park–Miller multiplicative congruential generator
-//!   x(n) = 16807 x(n-1) mod (2^31 - 1); seed 0 selects 931316785, MATLAB 4's
-//!   documented initial state.
+//!   x(n) = 16807 x(n-1) mod (2^31 - 1); seed 0 selects the fifth state from 1.
 //! - v5uniform: Marsaglia–Zaman subtract-with-borrow with lags 27 and 12 on
 //!   53-bit fractions, combined by exclusive or with a 32-bit xorshift
 //!   register that fills the low-order bits.
@@ -13,7 +12,7 @@ use super::{expect_len, pair, push_pair, splitmix64};
 
 const MCG_MODULUS: u64 = 2_147_483_647;
 const MCG_MULTIPLIER: u64 = 16_807;
-const MCG_V4_INITIAL: u32 = 931_316_785;
+const MCG_V4_INITIAL: u32 = 1_144_108_930;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Mcg16807 {

@@ -94,8 +94,10 @@ fn threefry_matches_random123_known_answers() {
 #[test]
 fn v4_is_park_miller_from_the_matlab_4_initial_state() {
     let mut generator = Mcg16807::seed(0);
-    let first = (931_316_785u64 * 16_807) % 2_147_483_647;
-    assert_eq!(generator.next_f64(), first as f64 / 2_147_483_647.0);
+    // Check outputs independently of the constant used for initialization.
+    for expected in [0.21895918632809036, 0.04704461621448613, 0.678864716868319] {
+        assert_eq!(generator.next_f64(), expected);
+    }
     // Park and Miller's check: 10000 steps from 1 reach 1043618065.
     let mut check = Mcg16807::seed(1);
     for _ in 0..10_000 {
