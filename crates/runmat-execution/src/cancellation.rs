@@ -124,6 +124,34 @@ impl CancellationToken {
         self
     }
 
+    /// Give a cleanup callback a bounded opportunity to unwind after a user
+    /// interrupt. The interrupted command keeps its original token. Other
+    /// cancellation sources and earlier deadlines still apply.
+    pub fn for_interrupted_cleanup(&self) -> Self {
+        let mut cleanup = CancellationSource::new().token();
+        for state in self.states() {
+            if state.cancelled.load(Ordering::Acquire)
+                && matches!(state.listeners().reason, Some(CancellationReason::User))
+            {
+                continue;
+            }
+            cleanup = cleanup.or(&Self {
+                states: TokenStates::Single(Arc::clone(state)),
+                interrupts: Arc::from([]),
+                deadline_unix_ms: None,
+            });
+        }
+        for flag in self.interrupts.iter() {
+            if !flag.load(Ordering::Acquire) {
+                cleanup = cleanup.with_source(Arc::clone(flag));
+            }
+        }
+        let deadline = runmat_time::unix_timestamp_ms().saturating_add(5000);
+        cleanup
+            .with_deadline(self.deadline_unix_ms)
+            .with_deadline(Some(u64::try_from(deadline).unwrap_or(u64::MAX)))
+    }
+
     /// Tighten the deadline. A child can never extend or clear a parent deadline.
     pub fn with_deadline(mut self, deadline_unix_ms: Option<u64>) -> Self {
         self.deadline_unix_ms = match (self.deadline_unix_ms, deadline_unix_ms) {

@@ -31,6 +31,15 @@ fn generation_identity_is_distinct_from_cancellation_state() {
     assert!(!combined.same_generation(&second.token().or(&token)));
     first.cancel(CancellationReason::User);
     assert!(token.same_generation(&first.token()));
+
+    let cleanup = combined.for_interrupted_cleanup();
+    assert!(!cleanup.is_cancelled());
+    assert!(cleanup.deadline_unix_ms().is_some());
+    assert_eq!(combined.stop_reason(), Some(CancellationReason::User));
+    let expired = combined.with_deadline(Some(0)).for_interrupted_cleanup();
+    assert_eq!(expired.stop_reason(), Some(CancellationReason::Deadline));
+    second.cancel(CancellationReason::Shutdown);
+    assert_eq!(cleanup.stop_reason(), Some(CancellationReason::Shutdown));
 }
 
 #[test]
