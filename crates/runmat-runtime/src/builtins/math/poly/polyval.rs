@@ -1,6 +1,6 @@
 //! MATLAB-compatible `polyval` builtin with GPU-aware semantics for RunMat.
 
-use num_complex::Complex64;
+use num_complex::{Complex32, Complex64};
 #[cfg(test)]
 use runmat_accelerate_api::HostTensorView;
 use runmat_builtins::PolyfitStatField;
@@ -12,7 +12,7 @@ use runmat_builtins::{
     POLYVAL_INTEGER_POINTS_EXTENSION,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{ComplexTensor, LogicalArray, Tensor, Value};
+use runmat_value::{ComplexTensor, LogicalArray, NumericDType, Tensor, Value};
 
 use super::normalization;
 use crate::builtins::common::spec::{
@@ -203,41 +203,72 @@ async fn evaluate_view(
         ));
     }
 
-    if inputs.data.is_empty() {
-        let y = zeros_like(&inputs.shape, prefer_gpu_output, &residency)?;
-        let delta = if want_delta {
-            Some(zeros_like(&inputs.shape, prefer_gpu_output, &residency)?)
-        } else {
-            None
-        };
-        return Ok(PolyvalEval::new(y, delta));
-    }
-
-    if coeffs.is_empty() {
-        let zeros = zeros_like(&inputs.shape, prefer_gpu_output, &residency)?;
-        let delta = if want_delta {
-            Some(zeros_like(&inputs.shape, prefer_gpu_output, &residency)?)
-        } else {
-            None
-        };
-        return Ok(PolyvalEval::new(zeros, delta));
-    }
-
-    let output_real = coeff_real && inputs.all_real;
-    let values = evaluate_polynomial(&coeffs, &inputs.data);
-    let result_value = finalize_values(
-        &values,
-        &inputs.shape,
-        prefer_gpu_output,
-        output_real && values_are_real(&values),
-        &residency,
-    )?;
+    let operands = [&coefficients, &points];
+    let single = !prefer_gpu_output
+        && operands.iter().any(|value| match value {
+            Value::Tensor(t) => t.numeric_dtype() == NumericDType::F32,
+            Value::ComplexTensor(t) => t.numeric_dtype() == NumericDType::F32,
+            _ => false,
+        });
+    let complex = if prefer_gpu_output {
+        !(coeff_real && inputs.all_real)
+    } else {
+        operands
+            .iter()
+            .any(|value| matches!(value, Value::Complex(..) | Value::ComplexTensor(_)))
+    };
+    let result_value = match (single, complex) {
+        (true, false) => single_tensor(
+            evaluate_polynomial(&coeffs, &inputs.data, |v| v.re as f32),
+            &inputs.shape,
+        )?,
+        (true, true) => {
+            let data = evaluate_polynomial(&coeffs, &inputs.data, |v| {
+                Complex32::new(v.re as f32, v.im as f32)
+            })
+            .map(|v| (v.re, v.im))
+            .collect();
+            Value::ComplexTensor(
+                ComplexTensor::from_f32(data, inputs.shape.clone()).map_err(polyval_error)?,
+            )
+        }
+        (false, false) => finalize_real(
+            evaluate_polynomial(&coeffs, &inputs.data, |v| v.re).collect(),
+            &inputs.shape,
+            prefer_gpu_output,
+            &residency,
+        )?,
+        (false, true) => {
+            let mut values = evaluate_polynomial(&coeffs, &inputs.data, |v| v);
+            if inputs.data.len() == 1 {
+                let v = values.next().expect("one query point");
+                Value::Complex(v.re, v.im)
+            } else {
+                let data = values.map(|v| (v.re, v.im)).collect();
+                Value::ComplexTensor(
+                    ComplexTensor::new(data, inputs.shape.clone()).map_err(polyval_error)?,
+                )
+            }
+        }
+    };
 
     let delta_value = if want_delta {
         let stats = stats.expect("delta requires stats");
-        let delta = compute_prediction_interval(&coeffs, &inputs.data, &stats)?;
-        let prefer = prefer_gpu_output && stats.is_real;
-        Some(finalize_delta(delta, &inputs.shape, prefer, &residency)?)
+        let delta = if coeffs.is_empty() {
+            vec![0.0; inputs.data.len()]
+        } else {
+            compute_prediction_interval(&coeffs, &inputs.data, &stats)?
+        };
+        Some(if single {
+            single_tensor(delta.into_iter().map(|v| v as f32), &inputs.shape)?
+        } else {
+            finalize_real(
+                delta,
+                &inputs.shape,
+                prefer_gpu_output && stats.is_real,
+                &residency,
+            )?
+        })
     } else {
         None
     };
@@ -822,16 +853,31 @@ fn apply_mu(values: &mut [Complex64], mu: Mu) -> BuiltinResult<()> {
     Ok(())
 }
 
-fn evaluate_polynomial(coeffs: &[Complex64], inputs: &[Complex64]) -> Vec<Complex64> {
-    let mut outputs = Vec::with_capacity(inputs.len());
-    for &x in inputs {
-        let mut acc = Complex64::new(0.0, 0.0);
-        for &c in coeffs {
-            acc = acc * x + c;
-        }
-        outputs.push(acc);
-    }
-    outputs
+// Round each Horner step in the arithmetic class of the operands. Starting
+// with the leading coefficient also avoids a spurious 0 * Inf for constants.
+fn evaluate_polynomial<'a, T>(
+    coeffs: &'a [Complex64],
+    inputs: &'a [Complex64],
+    convert: impl Fn(Complex64) -> T + 'a,
+) -> impl Iterator<Item = T> + 'a
+where
+    T: Copy + Default + std::ops::Mul<Output = T> + std::ops::Add<Output = T> + 'a,
+{
+    inputs.iter().map(move |&point| {
+        let x = convert(point);
+        coeffs
+            .iter()
+            .copied()
+            .map(&convert)
+            .reduce(|acc, c| acc * x + c)
+            .unwrap_or_default()
+    })
+}
+
+fn single_tensor(data: impl Iterator<Item = f32>, shape: &[usize]) -> BuiltinResult<Value> {
+    Tensor::from_f32(data.collect(), shape.to_vec())
+        .map(Value::Tensor)
+        .map_err(polyval_error)
 }
 
 fn compute_prediction_interval(
@@ -898,36 +944,6 @@ fn solve_row_against_upper(row: &[Complex64], matrix: &Matrix) -> BuiltinResult<
     Ok(result)
 }
 
-fn finalize_values(
-    data: &[Complex64],
-    shape: &[usize],
-    prefer_gpu: bool,
-    real_only: bool,
-    residency: &resident::Request,
-) -> BuiltinResult<Value> {
-    if real_only {
-        let real_data: Vec<f64> = data.iter().map(|c| c.re).collect();
-        finalize_real(real_data, shape, prefer_gpu, residency)
-    } else if data.len() == 1 {
-        let value = data[0];
-        Ok(Value::Complex(value.re, value.im))
-    } else {
-        let complex_data: Vec<(f64, f64)> = data.iter().map(|c| (c.re, c.im)).collect();
-        let tensor = ComplexTensor::new(complex_data, shape.to_vec())
-            .map_err(|e| polyval_error(format!("polyval: failed to build complex tensor: {e}")))?;
-        Ok(Value::ComplexTensor(tensor))
-    }
-}
-
-fn finalize_delta(
-    data: Vec<f64>,
-    shape: &[usize],
-    prefer_gpu: bool,
-    residency: &resident::Request,
-) -> BuiltinResult<Value> {
-    finalize_real(data, shape, prefer_gpu, residency)
-}
-
 fn finalize_real(
     data: Vec<f64>,
     shape: &[usize],
@@ -942,22 +958,6 @@ fn finalize_real(
         }
     }
     Ok(tensor::tensor_into_value(tensor))
-}
-
-fn zeros_like(
-    shape: &[usize],
-    prefer_gpu: bool,
-    residency: &resident::Request,
-) -> BuiltinResult<Value> {
-    let len = if shape.contains(&0) {
-        0
-    } else {
-        shape
-            .iter()
-            .try_fold(1usize, |n, d| n.checked_mul(*d))
-            .ok_or_else(|| polyval_error("polyval: output shape overflow"))?
-    };
-    finalize_real(vec![0.0; len], shape, prefer_gpu, residency)
 }
 
 fn ensure_vector_shape(name: &str, shape: &[usize]) -> BuiltinResult<()> {
@@ -1055,10 +1055,6 @@ async fn is_empty_value(value: &Value) -> BuiltinResult<bool> {
     }
 }
 
-fn values_are_real(values: &[Complex64]) -> bool {
-    values.iter().all(|c| c.im == 0.0)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -1109,6 +1105,17 @@ pub(crate) mod tests {
             Value::Num(n) => assert!((n - (2.0 * 16.0 - 12.0 + 5.0)).abs() < 1e-12),
             other => panic!("expected scalar, got {other:?}"),
         }
+
+        // A double recurrence followed by a single cast would give 1.
+        let p = Tensor::from_f32(vec![16777216., 1., -16777216.], vec![1, 3]).unwrap();
+        let Value::Tensor(y) = polyval_builtin(Value::Tensor(p), Value::Num(1.), vec![]).unwrap()
+        else {
+            panic!("single result expected")
+        };
+        assert_eq!(y.numeric_dtype(), NumericDType::F32);
+        assert_eq!(y.materialize_f64(), vec![0.]);
+        let constant = polyval_builtin(Value::Num(2.), Value::Num(f64::INFINITY), vec![]).unwrap();
+        assert_eq!(constant, Value::Num(2.));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1129,6 +1136,20 @@ pub(crate) mod tests {
                 assert_eq!(tensor.materialize_f64(), expected);
             }
             other => panic!("expected tensor output, got {other:?}"),
+        }
+
+        for shape in [vec![2, 2, 2], vec![2, 0]] {
+            let n = shape.iter().product::<usize>();
+            let x = Tensor::from_f32(vec![3.; n], shape.clone()).unwrap();
+            let p = Tensor::new(vec![2., 1.], vec![2, 1]).unwrap();
+            let Value::Tensor(y) =
+                polyval_builtin(Value::Tensor(p), Value::Tensor(x), vec![]).unwrap()
+            else {
+                panic!("single tensor expected")
+            };
+            assert_eq!(y.shape(), shape);
+            assert_eq!(y.numeric_dtype(), NumericDType::F32);
+            assert_eq!(y.materialize_f64(), vec![7.; n]);
         }
     }
 
@@ -1152,6 +1173,17 @@ pub(crate) mod tests {
             }
             other => panic!("expected complex tensor, got {other:?}"),
         }
+
+        let p = ComplexTensor::from_f32(vec![(1., 1.), (2., -1.)], vec![1, 2]).unwrap();
+        let x = Tensor::from_f32(vec![1., 2.], vec![2, 1]).unwrap();
+        let Value::ComplexTensor(y) =
+            polyval_builtin(Value::ComplexTensor(p), Value::Tensor(x), vec![]).unwrap()
+        else {
+            panic!("complex single expected")
+        };
+        assert_eq!(y.numeric_dtype(), NumericDType::F32);
+        assert_eq!(y.shape(), [2, 1]);
+        assert_eq!(y.materialize_f64(), vec![(3., 0.), (4., 1.)]);
     }
 
     #[test]
@@ -1310,7 +1342,7 @@ pub(crate) mod tests {
         let eval = futures::executor::block_on(evaluate(
             Value::Tensor(coeffs),
             Value::Tensor(points),
-            &[stats],
+            std::slice::from_ref(&stats),
             true,
         ))
         .expect("polyval");
@@ -1322,6 +1354,22 @@ pub(crate) mod tests {
             }
             other => panic!("expected tensor delta, got {other:?}"),
         }
+
+        let p = Tensor::from_f32(vec![1., -3., 2.], vec![1, 3]).unwrap();
+        let x = Tensor::from_f32(vec![0., 1.], vec![2, 1]).unwrap();
+        let result =
+            block_on(evaluate(Value::Tensor(p), Value::Tensor(x), &[stats], true)).unwrap();
+        let (Value::Tensor(y), Value::Tensor(delta)) = result.into_pair().unwrap() else {
+            panic!("single values and intervals expected")
+        };
+        assert_eq!(y.numeric_dtype(), NumericDType::F32);
+        assert_eq!(y.materialize_f64(), vec![2., 0.]);
+        assert_eq!(delta.numeric_dtype(), NumericDType::F32);
+        assert_eq!(delta.shape(), [2, 1]);
+        assert_eq!(
+            delta.materialize_f64(),
+            vec![std::f32::consts::SQRT_2 as f64, 2.]
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1509,8 +1557,8 @@ pub(crate) mod tests {
             .iter()
             .map(|&x| Complex64::new(x, 0.0))
             .collect();
-        let expected_vals = evaluate_polynomial(&coeff_complex, &point_complex);
-        let expected: Vec<f64> = expected_vals.iter().map(|c| c.re).collect();
+        let expected: Vec<f64> =
+            evaluate_polynomial(&coeff_complex, &point_complex, |v| v.re).collect();
 
         assert_eq!(gathered.shape(), [4, 1]);
         assert_eq!(gathered.materialize_f64(), expected);

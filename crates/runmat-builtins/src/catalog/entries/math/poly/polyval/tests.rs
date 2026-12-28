@@ -42,6 +42,23 @@ fn host_real_output_preserves_query_geometry() {
         NumericClass::Double
     );
     assert_eq!(result.outputs[0].residency, ResidencyFact::Host);
+
+    for shape in [ShapeFact::Scalar, ShapeFact::from(vec![Some(2), Some(0)])] {
+        let mut points = numeric(shape.clone());
+        points.kind = ValueKindFact::Numeric(NumericFact {
+            class: NumericClass::Single,
+            domain: NumericDomain::Real,
+        });
+        let result = crate::infer_catalog_call(
+            &POLYVAL_CATALOG_ENTRY,
+            &request(vec![numeric(ShapeFact::Scalar), points], 1),
+        );
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let y = &result.outputs[0];
+        assert_eq!(y.shape, shape);
+        assert_eq!(y.storage, StorageFact::Dense);
+        assert_eq!(y.numeric().unwrap().class, NumericClass::Single);
+    }
 }
 
 #[test]
@@ -129,6 +146,34 @@ fn host_complex_operands_prove_complex_double_output() {
         NumericDomain::Complex
     );
     assert_eq!(result.outputs[0].residency, ResidencyFact::Host);
+
+    let mut p = numeric(ShapeFact::Scalar);
+    p.kind = ValueKindFact::Numeric(NumericFact {
+        class: NumericClass::Single,
+        domain: NumericDomain::Complex,
+    });
+    let result = crate::infer_catalog_call(
+        &POLYVAL_CATALOG_ENTRY,
+        &request(
+            vec![
+                p,
+                numeric(ShapeFact::Scalar),
+                ValueFact::unknown(DynamicReason::RuntimeValue),
+            ],
+            2,
+        ),
+    );
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    assert_eq!(result.outputs.len(), 2);
+    for (output, domain) in result
+        .outputs
+        .iter()
+        .zip([NumericDomain::Complex, NumericDomain::Real])
+    {
+        assert_eq!(output.numeric().unwrap().class, NumericClass::Single);
+        assert_eq!(output.numeric().unwrap().domain, domain);
+        assert_eq!(output.storage, StorageFact::Dense);
+    }
 }
 
 #[test]

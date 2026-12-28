@@ -198,50 +198,48 @@ fn numeric_output(
     let mut result = ValueFact::unknown(DynamicReason::RuntimeValue);
     let Some(points) = points else { return result };
     result.shape = points.shape.clone();
+    let Some(coefficients) = coefficients else {
+        return result;
+    };
+    let operands = [coefficients, points];
+    if !operands.iter().all(|value| {
+        matches!(value.residency, ResidencyFact::Host)
+            && matches!(
+                value.kind,
+                ValueKindFact::Numeric(_) | ValueKindFact::Logical
+            )
+    }) {
+        return result;
+    }
+    let single = operands.iter().any(|value| {
+        value
+            .numeric()
+            .is_some_and(|n| n.class == NumericClass::Single)
+    });
+    let complex = !delta
+        && operands.iter().any(|value| {
+            value
+                .numeric()
+                .is_some_and(|n| n.domain == NumericDomain::Complex)
+        });
+    result.kind = ValueKindFact::Numeric(NumericFact {
+        class: if single {
+            NumericClass::Single
+        } else {
+            NumericClass::Double
+        },
+        domain: if complex {
+            NumericDomain::Complex
+        } else {
+            NumericDomain::Real
+        },
+    });
+    result.residency = ResidencyFact::Host;
     result.storage = match points.shape.element_count() {
-        Some(1) => StorageFact::Scalar,
+        Some(1) if !single => StorageFact::Scalar,
         Some(_) => StorageFact::Dense,
+        None if single => StorageFact::Dense,
         None => StorageFact::Unknown,
     };
-    if let Some(coefficients) = coefficients {
-        if matches!(coefficients.residency, ResidencyFact::Host)
-            && matches!(points.residency, ResidencyFact::Host)
-        {
-            let domain = if delta || (real_or_logical(coefficients) && real_or_logical(points)) {
-                Some(NumericDomain::Real)
-            } else if complex_numeric(coefficients) || complex_numeric(points) {
-                Some(NumericDomain::Complex)
-            } else {
-                None
-            };
-            if let Some(domain) = domain {
-                result.kind = ValueKindFact::Numeric(NumericFact {
-                    class: NumericClass::Double,
-                    domain,
-                });
-                result.residency = ResidencyFact::Host;
-            }
-        }
-    }
     result
-}
-
-fn real_or_logical(value: &ValueFact) -> bool {
-    matches!(
-        value.kind,
-        ValueKindFact::Numeric(NumericFact {
-            domain: NumericDomain::Real,
-            ..
-        }) | ValueKindFact::Logical
-    )
-}
-
-fn complex_numeric(value: &ValueFact) -> bool {
-    matches!(
-        value.kind,
-        ValueKindFact::Numeric(NumericFact {
-            domain: NumericDomain::Complex,
-            ..
-        })
-    )
 }
