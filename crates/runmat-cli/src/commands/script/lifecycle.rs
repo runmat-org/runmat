@@ -34,7 +34,7 @@ pub(super) fn complete(
 
 #[cfg(test)]
 mod tests {
-    use super::complete;
+    use super::{complete, RuntimeError};
     use runmat_core::abi::{DiagnosticSeverity, ExecutionOutcome};
 
     #[test]
