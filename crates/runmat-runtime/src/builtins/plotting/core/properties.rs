@@ -4090,14 +4090,19 @@ fn get_function_surface_property(
             function_surface.y_range.0,
             function_surface.y_range.1,
         ])),
-        Some("xdata") => Ok(tensor_from_vec(surface.x_data.clone())),
-        Some("ydata") => Ok(tensor_from_vec(surface.y_data.clone())),
-        Some("zdata") => Ok(surface
-            .z_data
-            .clone()
-            .map(tensor_from_matrix)
-            .unwrap_or_else(|| tensor_from_vec(Vec::new()))),
+        Some("xdata") => Ok(surface_x_data_value(surface)),
+        Some("ydata") => Ok(surface_y_data_value(surface)),
+        Some("zdata") => Ok(surface_z_data_value(surface)),
         Some("facealpha") => Ok(Value::Num(surface.alpha as f64)),
+        Some("facecolor") | Some("color") => Ok(surface_face_color_value(surface)),
+        Some("edgecolor") => Ok(surface_edge_color_value(surface)),
+        Some("shading") => Ok(Value::String(
+            surface_shading_name(surface.shading_mode).into(),
+        )),
+        Some("lighting") => Ok(Value::String(
+            surface_lighting_name(surface.lighting_enabled).into(),
+        )),
+        Some("visible") => Ok(Value::Bool(surface.visible)),
         Some("displayname") => Ok(Value::string(surface.label.clone().unwrap_or_default())),
         Some(other) => Err(plotting_error(
             builtin,
@@ -7255,7 +7260,8 @@ fn apply_function_surface_property(
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     match key {
-        "facealpha" | "displayname" => {
+        "facealpha" | "alpha" | "displayname" | "label" | "facecolor" | "color" | "edgecolor"
+        | "lighting" | "visible" | "colormap" => {
             let surface_handle = super::state::SimplePlotHandleState {
                 figure: function_surface.figure,
                 axes_index: function_surface.axes_index,
@@ -7266,9 +7272,14 @@ fn apply_function_surface_property(
         "meshdensity" | "xrange" | "yrange" | "function" | "xfunction" | "yfunction"
         | "zfunction" => Err(plotting_error(
             builtin,
-            format!("{builtin}: changing {key} after fsurf sampling is not supported yet"),
+            format!(
+                "{builtin}: changing {key} after function surface sampling is not supported yet"
+            ),
         )),
-        _ => Ok(()),
+        _ => Err(plotting_error(
+            builtin,
+            format!("{builtin}: unsupported function surface property `{key}`"),
+        )),
     }
 }
 

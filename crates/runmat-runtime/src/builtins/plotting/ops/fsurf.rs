@@ -1411,6 +1411,16 @@ mod tests {
 
             let ty = get_builtin(vec![Value::Num(handle), Value::String("Type".into())]).unwrap();
             assert_eq!(ty, Value::String("functionsurface".into()));
+            let read = |key: &str| {
+                get_builtin(vec![Value::Num(handle), Value::String(key.into())]).unwrap()
+            };
+            assert_eq!(
+                read("EdgeColor"),
+                Value::String(if wireframe { "flat" } else { "none" }.into())
+            );
+            for key in ["XData", "YData", "ZData"] {
+                assert!(matches!(read(key), Value::Tensor(t) if t.shape() == [2, 2]));
+            }
             let fig = clone_figure(current_figure_handle()).unwrap();
             assert_eq!(fig.plot_axes_indices()[0], 1);
             let PlotElement::Surface(surface) = fig.plots().next().unwrap() else {
