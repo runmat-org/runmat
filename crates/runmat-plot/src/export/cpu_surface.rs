@@ -64,6 +64,7 @@ struct TextAnchor {
 }
 
 struct Canvas {
+    font: &'static ab_glyph::FontRef<'static>,
     width: u32,
     height: u32,
     pixels: Vec<u8>,
@@ -84,6 +85,7 @@ impl Canvas {
         }
         let depth = vec![f32::INFINITY; (width.max(1) * height.max(1)) as usize];
         Self {
+            font: export_font(None),
             width: width.max(1),
             height: height.max(1),
             pixels,
@@ -794,17 +796,41 @@ fn project_axes_3d(pos: Vec3, axes: &AxesView, color: [u8; 4]) -> Option<ScreenV
 }
 
 // Use the same bundled proportional face as egui, including for headless builds.
-fn export_font() -> &'static ab_glyph::FontRef<'static> {
-    static FONT: std::sync::OnceLock<ab_glyph::FontRef<'static>> = std::sync::OnceLock::new();
-    FONT.get_or_init(|| {
-        ab_glyph::FontRef::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT)
-            .expect("bundled Ubuntu Light font")
-    })
+/// Resolve the same named faces as the overlay without relying on host fonts.
+fn export_font(name: Option<&str>) -> &'static ab_glyph::FontRef<'static> {
+    static FONTS: std::sync::OnceLock<[ab_glyph::FontRef<'static>; 5]> = std::sync::OnceLock::new();
+    let faces = FONTS.get_or_init(|| {
+        let [regular, medium, semibold] = crate::ui_font_data::faces();
+        [
+            epaint_default_fonts::UBUNTU_LIGHT,
+            epaint_default_fonts::HACK_REGULAR,
+            regular,
+            medium,
+            semibold,
+        ]
+        .map(|bytes| ab_glyph::FontRef::try_from_slice(bytes).expect("bundled plot font"))
+    });
+    let index = [
+        "proportional",
+        "monospace",
+        "Inter",
+        "Inter Medium",
+        "Inter SemiBold",
+    ]
+    .iter()
+    .position(|family| family.eq_ignore_ascii_case(name.unwrap_or_default()))
+    .unwrap_or(0);
+    &faces[index]
 }
 
-fn layout_text(text: &str, scale: u32, mut visit: impl FnMut(ab_glyph::Glyph)) -> (i32, i32) {
+fn layout_text(
+    font: &ab_glyph::FontRef<'_>,
+    text: &str,
+    scale: u32,
+    mut visit: impl FnMut(ab_glyph::Glyph),
+) -> (i32, i32) {
     use ab_glyph::{Font, ScaleFont};
-    let face = export_font().as_scaled(8.0 * scale.max(1) as f32 + 5.0);
+    let face = font.as_scaled(8.0 * scale.max(1) as f32 + 5.0);
     let mut x = 0.;
     let mut previous = None;
     for ch in text.chars() {
@@ -819,8 +845,8 @@ fn layout_text(text: &str, scale: u32, mut visit: impl FnMut(ab_glyph::Glyph)) -
     (x.ceil() as i32, face.height().ceil() as i32)
 }
 
-fn text_size(text: &str, scale: u32) -> (i32, i32) {
-    layout_text(text, scale, |_| {})
+fn text_size(font: &ab_glyph::FontRef<'_>, text: &str, scale: u32) -> (i32, i32) {
+    layout_text(font, text, scale, |_| {})
 }
 
 fn draw_text(canvas: &mut Canvas, x: i32, y: i32, text: &str, scale: u32, color: [u8; 4]) {
@@ -848,12 +874,13 @@ fn draw_tick_text(
     angle_degrees: f64,
 ) {
     use ab_glyph::Font;
-    let (w, h) = text_size(text, scale);
+    let font = canvas.font;
+    let (w, h) = text_size(font, text, scale);
     let (sin, cos) = (angle_degrees as f32).to_radians().sin_cos();
     // Snap the anchor once so rounding across zero cannot split a glyph.
     let origin = Vec2::new(w as f32 * anchor.frac_x, h as f32 * anchor.frac_y).round();
-    layout_text(text, scale, |glyph| {
-        if let Some(outline) = export_font().outline_glyph(glyph) {
+    layout_text(font, text, scale, |glyph| {
+        if let Some(outline) = font.outline_glyph(glyph) {
             let bounds = outline.px_bounds();
             outline.draw(|x, y, coverage| {
                 let p = Vec2::new(bounds.min.x + x as f32, bounds.min.y + y as f32) - origin;
@@ -873,7 +900,7 @@ fn draw_text_centered(
     scale: u32,
     color: [u8; 4],
 ) {
-    let text_w = text_size(text, scale).0;
+    let text_w = text_size(canvas.font, text, scale).0;
     let x = center_x - text_w / 2;
     draw_text(canvas, x, y, text, scale, color);
 }
@@ -1577,6 +1604,7 @@ fn draw_legend_for_axes(canvas: &mut Canvas, figure: &Figure, index: usize, axes
         .take(max_entries)
         .map(|entry| {
             text_size(
+                canvas.font,
                 if entry.label.is_empty() {
                     "Series"
                 } else {
@@ -1837,6 +1865,11 @@ pub async fn render_figure_rgba_bytes(
         if !figure.axes_is_live(index) {
             continue;
         }
+        canvas.font = export_font(
+            figure
+                .axes_metadata(index)
+                .and_then(|meta| meta.ruler.font_name.as_deref()),
+        );
         if axes.has_3d_content {
             draw_3d_axes_decorations(&mut canvas, axes);
         } else {
@@ -1844,6 +1877,7 @@ pub async fn render_figure_rgba_bytes(
         }
     }
 
+    canvas.font = export_font(None);
     for (axes_index, rd) in render_items.iter() {
         if !figure.axes_is_live(*axes_index) {
             continue;
@@ -2322,6 +2356,18 @@ mod tests {
 
     #[test]
     fn headless_axes_keep_frame_grid_and_tick_labels_inside_image() {
+        let render = |name: Option<&str>| {
+            let mut figure = Figure::new().with_title("Wide W, narrow i");
+            figure.update_axes_ruler_style(0, |style| style.font_name = name.map(str::to_owned));
+            pollster::block_on(render_figure_rgba_bytes(
+                figure, 320, 240, None, None, None, None,
+            ))
+            .unwrap()
+        };
+        let default = render(None);
+        assert!(default == render(Some("Unavailable family")));
+        assert!(default != render(Some("monospace")));
+        assert!(default != render(Some("Inter")));
         for (width, height) in [(640, 480), (768, 512), (1280, 720)] {
             let mut figure = Figure::new()
                 .with_title("Range against speed")
