@@ -756,6 +756,15 @@ mod tests {
             tensor(&[1.0, 2.0, 3.0, 4.0], 1, 4),
         ])
         .unwrap();
+        let error = set_builtin(vec![
+            Value::Num(handle),
+            Value::String("XData".into()),
+            tensor(&[4.0, 3.0, 2.0, 1.0], 1, 4),
+            Value::String("NoSuchProperty".into()),
+            Value::Num(1.0),
+        ])
+        .expect_err("unknown properties must reject the entire update");
+        assert!(error.message.contains("unsupported line property"));
         let x = get_builtin(vec![Value::Num(handle), Value::String("XData".into())]).unwrap();
         let Value::Tensor(x) = x else {
             panic!("expected XData tensor");

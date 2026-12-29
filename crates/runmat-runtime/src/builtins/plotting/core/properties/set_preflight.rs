@@ -54,8 +54,18 @@ pub(super) fn prepare_line_data_updates(
             "ydata" => prepared.y = Some(line_numeric_data(value, "YData", builtin)?),
             "handlevisibility" => {
                 parse_handle_visibility(&LineStyleParseOptions::generic(builtin), value)?;
+                prepared.style_indices.push(index);
             }
-            _ => prepared.style_indices.push(index),
+            "color" | "linewidth" | "linestyle" | "displayname" | "marker" | "markersize"
+            | "markerfacecolor" | "markeredgecolor" | "filled" | "visible" => {
+                prepared.style_indices.push(index);
+            }
+            other => {
+                return Err(plotting_error(
+                    builtin,
+                    format!("{builtin}: unsupported line property `{other}`"),
+                ))
+            }
         }
     }
     Ok(prepared)
