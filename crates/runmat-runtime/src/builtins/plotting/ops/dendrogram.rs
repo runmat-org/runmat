@@ -478,22 +478,18 @@ pub async fn dendrogram_builtin(
         .ok_or_else(|| invalid("expected a linkage matrix"))?;
     let tree = Tree::read(&numeric_tensor_for_plot(data.clone(), NAME)?)?;
     let opts = Options::parse(rest, tree.merges.len() + 1, tree.max)?;
-    let target = match (split.target, opts.parent) {
-        (Some(_), Some(_)) => return Err(invalid("specify either axes or Parent")),
-        (_, Some(figure)) => {
-            let axes = state::current_axes_handle_for_figure(figure)
-                .map_err(|e| map_figure_error(NAME, e))?;
-            Some(state::decode_axes_handle(axes).map_err(|e| map_figure_error(NAME, e))?)
-        }
-        (target, None) => target,
-    };
+    if split.target.is_some() && opts.parent.is_some() {
+        return Err(invalid("specify either axes or Parent"));
+    }
     let layout = tree.layout(&opts)?;
     let lines = tree.lines(&opts, &layout, &work)?;
     let ticks = (1..=opts.leaves).map(|i| i as f64).collect();
     let labels = layout.labels;
     let mut location = None;
     work.check()?;
-    if let Some((figure, index)) = target {
+    if let Some(parent) = opts.parent {
+        state::select_current_figure_if_exists(parent).map_err(|e| map_figure_error(NAME, e))?;
+    } else if let Some((figure, index)) = split.target {
         state::select_axes_for_figure(figure, index).map_err(|e| map_figure_error(NAME, e))?;
     }
     let figure = state::current_figure_handle();
