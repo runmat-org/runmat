@@ -4011,11 +4011,40 @@ fn get_bar_property(
             format!("{builtin}: invalid bar handle"),
         ));
     };
+    bar_property_with_values(bar_handle, property, builtin, bar, bar.values())
+}
+
+fn bar_property_with_values(
+    bar_handle: &super::state::SimplePlotHandleState,
+    property: Option<&str>,
+    builtin: &'static str,
+    bar: &runmat_plot::plots::BarChart,
+    values: Option<&[f64]>,
+) -> BuiltinResult<Value> {
+    let x = || {
+        tensor_from_vec(if let Some(positions) = bar.positions() {
+            positions.to_vec()
+        } else if let Some(edges) = bar.histogram_bin_edges() {
+            edges.windows(2).map(|e| e[0].midpoint(e[1])).collect()
+        } else {
+            (1..=bar.bar_count()).map(|i| i as f64).collect()
+        })
+    };
+    let y = || {
+        values.map(|v| tensor_from_vec(v.to_vec())).ok_or_else(|| {
+            plotting_error(
+                builtin,
+                format!("{builtin}: bar source data requires async property access"),
+            )
+        })
+    };
     match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = child_base_struct("bar", bar_handle.figure, bar_handle.axes_index);
             st.insert("FaceColor", rgb_triplet_value(bar.color));
             st.insert("LineStyle", Value::from(line_style_name(bar.outline_style)));
+            st.insert("XData", x());
+            st.insert("YData", y()?);
             st.insert("BarWidth", Value::Num(bar.bar_width as f64));
             if let Some(label) = bar.label.clone() {
                 st.insert("DisplayName", Value::string(label));
@@ -4030,6 +4059,8 @@ fn get_bar_property(
         Some("children") => Ok(handles_value(Vec::new())),
         Some("facecolor") | Some("color") => Ok(rgb_triplet_value(bar.color)),
         Some("linestyle") => Ok(Value::from(line_style_name(bar.outline_style))),
+        Some("xdata") => Ok(x()),
+        Some("ydata") => y(),
         Some("barwidth") => Ok(Value::Num(bar.bar_width as f64)),
         Some("displayname") => Ok(Value::string(bar.label.clone().unwrap_or_default())),
         Some(other) => Err(plotting_error(

@@ -254,6 +254,9 @@ fn bar_compiled_integer_matrix_returns_one_handle_per_series() {
         h = bar(int16([1 2; 3 4; 5 6]), uint8(1), 'LineWidth', uint16(2)); \
         if numel(h) ~= 2; error('bar matrix handle count mismatch'); end; \
         if ~isgraphics(h(1)) || ~isgraphics(h(2)); error('bar matrix handles invalid'); end; \
+        assert(isequal(get(h(1), 'XData'), [1 2 3])); \
+        assert(isequal(get(h(1), 'YData'), [1 3 5])); \
+        props = get(h(2)); assert(isequal(props.YData, [2 4 6])); \
         if ~strcmp(get(h(1), 'Type'), 'bar') || ~strcmp(get(h(2), 'Type'), 'bar'); error('bar handle type mismatch'); end;";
     execute_source(input).expect("execute integer matrix bar script");
 }

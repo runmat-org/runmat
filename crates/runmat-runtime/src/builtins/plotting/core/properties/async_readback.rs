@@ -46,6 +46,7 @@ pub async fn get_properties_async(
     if !matches!(
         state.as_ref(),
         PlotChildHandleState::Line(_)
+            | PlotChildHandleState::Bar(_)
             | PlotChildHandleState::Scatter(_)
             | PlotChildHandleState::Bubble(_)
             | PlotChildHandleState::Scatter3(_)
@@ -124,6 +125,21 @@ async fn get_child_properties_from_source(
     source: PropertyReadSource<'_>,
 ) -> BuiltinResult<Value> {
     match (child, plot) {
+        (PlotChildHandleState::Bar(state), Some(PlotElement::Bar(bar))) => {
+            if bar.values().is_none()
+                && matches!(
+                    property.map(canonical_property_name).as_deref(),
+                    None | Some("ydata")
+                )
+            {
+                let values = bar
+                    .export_scene_values()
+                    .await
+                    .map_err(|err| map_figure_error(builtin, err))?;
+                return bar_property_with_values(state, property, builtin, bar, Some(&values));
+            }
+            bar_property_with_values(state, property, builtin, bar, bar.values())
+        }
         (PlotChildHandleState::Line(state), Some(PlotElement::Line(line))) => {
             if let SourcePropertyRead::Ready(value) =
                 line_property_without_data(state, property, builtin, line)?
@@ -159,6 +175,7 @@ async fn get_child_properties_from_source(
         }
         (
             PlotChildHandleState::Line(_)
+            | PlotChildHandleState::Bar(_)
             | PlotChildHandleState::Scatter(_)
             | PlotChildHandleState::Bubble(_)
             | PlotChildHandleState::Scatter3(_)
