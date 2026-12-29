@@ -278,11 +278,36 @@ pub async fn render_figure_rgba_bytes_with_axes_cameras(
 }
 
 #[cfg(feature = "plot-core")]
+fn snapshot_theme() -> runmat_plot::styling::PlotThemeConfig {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::web::current_plot_theme_config()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        runmat_plot::styling::export_theme_config()
+    }
+}
+
+#[cfg(feature = "plot-core")]
+/// Save a figure with the active host palette or a light background in a headless session.
 pub async fn render_figure_snapshot(
     handle: FigureHandle,
     width: u32,
     height: u32,
     textmark: Option<String>,
+) -> BuiltinResult<Vec<u8>> {
+    render_figure_snapshot_with_theme(handle, width, height, textmark, snapshot_theme()).await
+}
+
+#[cfg(feature = "plot-core")]
+/// Set the palette for this snapshot without changing the host or other figures.
+pub async fn render_figure_snapshot_with_theme(
+    handle: FigureHandle,
+    width: u32,
+    height: u32,
+    textmark: Option<String>,
+    theme: runmat_plot::styling::PlotThemeConfig,
 ) -> BuiltinResult<Vec<u8>> {
     const SNAPSHOT_CONTEXT: &str = "renderFigureImage";
     use runmat_plot::export::image::{ImageExportSettings, ImageExporter};
@@ -323,7 +348,7 @@ pub async fn render_figure_snapshot(
                 SNAPSHOT_CONTEXT,
             )
         })?;
-    exporter.set_theme_config(super::web::current_plot_theme_config());
+    exporter.set_theme_config(theme);
     exporter.set_textmark(textmark.as_deref());
 
     let mut figure = figure;
@@ -402,7 +427,7 @@ pub async fn render_figure_snapshot_with_camera_state(
                 SNAPSHOT_CONTEXT,
             )
         })?;
-    exporter.set_theme_config(super::web::current_plot_theme_config());
+    exporter.set_theme_config(snapshot_theme());
     exporter.set_textmark(textmark.as_deref());
 
     let mut figure = figure;

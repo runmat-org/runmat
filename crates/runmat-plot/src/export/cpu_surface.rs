@@ -55,7 +55,7 @@ struct ScreenVertex {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct BitmapTextAnchor {
+struct TextAnchor {
     x: i32,
     y: i32,
     frac_x: f32,
@@ -67,10 +67,16 @@ struct Canvas {
     height: u32,
     pixels: Vec<u8>,
     depth: Vec<f32>,
+    palette: Box<dyn crate::styling::config::PlotTheme>,
 }
 
 impl Canvas {
-    fn new(width: u32, height: u32, background: [u8; 4]) -> Self {
+    fn new(
+        width: u32,
+        height: u32,
+        background: [u8; 4],
+        palette: Box<dyn crate::styling::config::PlotTheme>,
+    ) -> Self {
         let mut pixels = vec![0u8; (width.max(1) * height.max(1) * 4) as usize];
         for px in pixels.chunks_exact_mut(4) {
             px.copy_from_slice(&background);
@@ -80,6 +86,7 @@ impl Canvas {
             width: width.max(1),
             height: height.max(1),
             pixels,
+            palette,
             depth,
         }
     }
@@ -449,7 +456,7 @@ fn compute_plot_rect(
     } else {
         62 + rotation_margin(y_tick_label_rotation, 24)
     };
-    let right = 24;
+    let right = 36;
     let top = if has_3d { 34 } else { 40 };
     let bottom = if has_3d {
         48
@@ -457,15 +464,15 @@ fn compute_plot_rect(
         54 + rotation_margin(x_tick_label_rotation, 32)
     };
 
-    let px = vx + left.min(vw.saturating_sub(2));
-    let py = vy + top.min(vh.saturating_sub(2));
-    let pw = vw
-        .saturating_sub(left + right)
-        .max(vw.saturating_sub(2).max(1));
-    let ph = vh
-        .saturating_sub(top + bottom)
-        .max(vh.saturating_sub(2).max(1));
-    (px, py, pw.max(1), ph.max(1))
+    // On small tiles scale both opposing margins together.
+    let inset = |size: u32, a: u32, b: u32| {
+        let limit = size / 2;
+        let total = (a + b).min(limit);
+        (a * total / (a + b), size.saturating_sub(total).max(1))
+    };
+    let (dx, pw) = inset(vw, left, right);
+    let (dy, ph) = inset(vh, top, bottom);
+    (vx + dx, vy + dy, pw, ph)
 }
 
 fn square_plot_rect(rect: (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
@@ -487,8 +494,8 @@ fn project_2d(
     let yr = (y_max - y_min).max(1e-6);
     let tx = ((pos.x - x_min) / xr).clamp(0.0, 1.0);
     let ty = ((pos.y - y_min) / yr).clamp(0.0, 1.0);
-    let sx = plot_rect.0 as f32 + tx * plot_rect.2.max(1) as f32;
-    let sy = plot_rect.1 as f32 + (1.0 - ty) * plot_rect.3.max(1) as f32;
+    let sx = plot_rect.0 as f32 + tx * plot_rect.2.saturating_sub(1) as f32;
+    let sy = plot_rect.1 as f32 + (1.0 - ty) * plot_rect.3.saturating_sub(1) as f32;
     ScreenVertex {
         x: sx,
         y: sy,
@@ -785,117 +792,75 @@ fn project_axes_3d(pos: Vec3, axes: &AxesView, color: [u8; 4]) -> Option<ScreenV
         .and_then(|camera| project_3d(pos, axes.plot_rect, camera, color))
 }
 
-fn draw_bitmap_text(canvas: &mut Canvas, x: i32, y: i32, text: &str, scale: u32, color: [u8; 4]) {
-    let mut cursor_x = x;
-    let sc = scale.max(1) as i32;
-    let fallback = BASIC_FONTS.get('?').unwrap_or([0u8; 8]);
-
-    for ch in text.chars() {
-        let glyph = BASIC_FONTS
-            .get(ch)
-            .or_else(|| BASIC_FONTS.get(' '))
-            .unwrap_or(fallback);
-        for (row, bits) in glyph.iter().enumerate() {
-            for col in 0..8i32 {
-                if ((bits >> col) & 1) == 0 {
-                    continue;
-                }
-                for sy in 0..sc {
-                    for sx in 0..sc {
-                        canvas.blend_pixel(
-                            cursor_x + col * sc + sx,
-                            y + row as i32 * sc + sy,
-                            color,
-                            0.0,
-                            false,
-                        );
-                    }
-                }
-            }
-        }
-        cursor_x += 8 * sc + sc;
-    }
+// Use the same bundled proportional face as egui, including for headless builds.
+fn export_font() -> &'static ab_glyph::FontRef<'static> {
+    static FONT: std::sync::OnceLock<ab_glyph::FontRef<'static>> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        ab_glyph::FontRef::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT)
+            .expect("bundled Ubuntu Light font")
+    })
 }
 
-fn bitmap_text_size(text: &str, scale: u32) -> (i32, i32) {
-    let sc = scale.max(1) as i32;
-    ((text.chars().count() as i32) * (8 * sc + sc), 8 * sc)
+fn layout_text(text: &str, scale: u32, mut visit: impl FnMut(ab_glyph::Glyph)) -> (i32, i32) {
+    use ab_glyph::{Font, ScaleFont};
+    let face = export_font().as_scaled(8.0 * scale.max(1) as f32 + 5.0);
+    let mut x = 0.;
+    let mut previous = None;
+    for ch in text.chars() {
+        let id = face.glyph_id(ch);
+        if let Some(prev) = previous {
+            x += face.kern(prev, id);
+        }
+        visit(id.with_scale_and_position(face.scale(), ab_glyph::point(x, face.ascent())));
+        x += face.h_advance(id);
+        previous = Some(id);
+    }
+    (x.ceil() as i32, face.height().ceil() as i32)
 }
 
-fn draw_bitmap_text_rotated(
-    canvas: &mut Canvas,
-    anchor: BitmapTextAnchor,
-    text: &str,
-    scale: u32,
-    color: [u8; 4],
-    angle_degrees: f64,
-) {
-    if angle_degrees.abs() <= f64::EPSILON {
-        draw_bitmap_text(canvas, anchor.x, anchor.y, text, scale, color);
-        return;
-    }
+fn text_size(text: &str, scale: u32) -> (i32, i32) {
+    layout_text(text, scale, |_| {})
+}
 
-    let sc = scale.max(1) as i32;
-    let (text_w, text_h) = bitmap_text_size(text, scale);
-    let local_anchor = Vec2::new(text_w as f32 * anchor.frac_x, text_h as f32 * anchor.frac_y);
-    let fallback = BASIC_FONTS.get('?').unwrap_or([0u8; 8]);
-    let sin = (angle_degrees as f32).to_radians().sin();
-    let cos = (angle_degrees as f32).to_radians().cos();
-    let mut cursor_x = 0i32;
-
-    for ch in text.chars() {
-        let glyph = BASIC_FONTS
-            .get(ch)
-            .or_else(|| BASIC_FONTS.get(' '))
-            .unwrap_or(fallback);
-        for (row, bits) in glyph.iter().enumerate() {
-            for col in 0..8i32 {
-                if ((bits >> col) & 1) == 0 {
-                    continue;
-                }
-                for sy in 0..sc {
-                    for sx in 0..sc {
-                        let local_x = cursor_x + col * sc + sx;
-                        let local_y = row as i32 * sc + sy;
-                        let local = Vec2::new(local_x as f32, local_y as f32) - local_anchor;
-                        let rx = local.x * cos - local.y * sin;
-                        let ry = local.x * sin + local.y * cos;
-                        canvas.blend_pixel(
-                            anchor.x + rx.round() as i32,
-                            anchor.y + ry.round() as i32,
-                            color,
-                            0.0,
-                            false,
-                        );
-                    }
-                }
-            }
-        }
-        cursor_x += 8 * sc + sc;
-    }
+fn draw_text(canvas: &mut Canvas, x: i32, y: i32, text: &str, scale: u32, color: [u8; 4]) {
+    draw_tick_text(
+        canvas,
+        TextAnchor {
+            x,
+            y,
+            frac_x: 0.,
+            frac_y: 0.,
+        },
+        text,
+        scale,
+        color,
+        0.,
+    );
 }
 
 fn draw_tick_text(
     canvas: &mut Canvas,
-    anchor: BitmapTextAnchor,
+    anchor: TextAnchor,
     text: &str,
     scale: u32,
     color: [u8; 4],
     angle_degrees: f64,
 ) {
-    let (text_w, text_h) = bitmap_text_size(text, scale);
-    if angle_degrees.abs() <= f64::EPSILON {
-        draw_bitmap_text(
-            canvas,
-            anchor.x - (text_w as f32 * anchor.frac_x).round() as i32,
-            anchor.y - (text_h as f32 * anchor.frac_y).round() as i32,
-            text,
-            scale,
-            color,
-        );
-    } else {
-        draw_bitmap_text_rotated(canvas, anchor, text, scale, color, angle_degrees);
-    }
+    use ab_glyph::Font;
+    let (w, h) = text_size(text, scale);
+    let (sin, cos) = (angle_degrees as f32).to_radians().sin_cos();
+    let origin = Vec2::new(w as f32 * anchor.frac_x, h as f32 * anchor.frac_y);
+    layout_text(text, scale, |glyph| {
+        if let Some(outline) = export_font().outline_glyph(glyph) {
+            let bounds = outline.px_bounds();
+            outline.draw(|x, y, coverage| {
+                let p = Vec2::new(bounds.min.x + x as f32, bounds.min.y + y as f32) - origin;
+                let px = anchor.x + (p.x * cos - p.y * sin).round() as i32;
+                let py = anchor.y + (p.x * sin + p.y * cos).round() as i32;
+                canvas.blend_pixel(px, py, with_alpha(color, coverage), 0., false);
+            });
+        }
+    });
 }
 
 fn draw_text_centered(
@@ -906,17 +871,16 @@ fn draw_text_centered(
     scale: u32,
     color: [u8; 4],
 ) {
-    let sc = scale.max(1) as i32;
-    let text_w = (text.chars().count() as i32) * (8 * sc + sc);
+    let text_w = text_size(text, scale).0;
     let x = center_x - text_w / 2;
-    draw_bitmap_text(canvas, x, y, text, scale, color);
+    draw_text(canvas, x, y, text, scale, color);
 }
 
 fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
-    let frame_color = [162, 170, 184, 255];
-    let grid_color = [104, 114, 130, 110];
-    let minor_grid_color = [104, 114, 130, 56];
-    let text_color = [212, 220, 234, 255];
+    let frame_color = to_u8_rgba(canvas.palette.get_axis_color().to_array());
+    let grid_color = to_u8_rgba(canvas.palette.get_grid_color().to_array());
+    let minor_grid_color = with_alpha(grid_color, 0.5);
+    let text_color = to_u8_rgba(canvas.palette.get_text_color().to_array());
 
     let (px, py, pw, ph) = axes.plot_rect;
     let left = px as i32;
@@ -963,119 +927,45 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
         Some((top as f32 + t * (bottom - top) as f32).round() as i32)
     };
 
-    if axes.show_minor_grid {
-        let subdivisions = 5;
-        for i in 0..=(6 * subdivisions) {
-            if i % subdivisions == 0 {
-                continue;
+    // Project each tick once so grid lines and labels share the exact pixel.
+    let ticks =
+        |explicit: Option<&[f64]>, min: f32, max: f32, project: &dyn Fn(f32) -> Option<i32>| {
+            let values = explicit.map(<[f64]>::to_vec).unwrap_or_else(|| {
+                crate::core::plot_renderer::plot_utils::generate_major_ticks(min as f64, max as f64)
+            });
+            values
+                .into_iter()
+                .filter_map(|v| project(v as f32).map(|p| (v, p)))
+                .collect::<Vec<_>>()
+        };
+    let x_ticks = ticks(axes.x_ticks.as_deref(), x_min, x_max, &data_to_x);
+    let y_ticks = ticks(axes.y_ticks.as_deref(), y_min, y_max, &data_to_y);
+    for (vertical, marks, enabled) in [
+        (true, &x_ticks, axes.grid_directions[0]),
+        (false, &y_ticks, axes.grid_directions[1]),
+    ] {
+        let mut stroke = |pos: f32, color: [u8; 4], width: f32| {
+            let vertex = |x, y| ScreenVertex { x, y, z: 0., color };
+            let (a, b) = if vertical {
+                (vertex(pos, top as f32), vertex(pos, bottom as f32))
+            } else {
+                (vertex(left as f32, pos), vertex(right as f32, pos))
+            };
+            canvas.draw_line(a, b, width, 0, false);
+        };
+        if axes.show_minor_grid {
+            for pair in marks.windows(2) {
+                let start = pair[0].1 as f32;
+                let end = pair[1].1 as f32;
+                for i in 1..5 {
+                    stroke(start + (end - start) * i as f32 / 5., minor_grid_color, 0.8);
+                }
             }
-            let t = i as f32 / (6 * subdivisions) as f32;
-            let x = (left as f32 + t * (right - left) as f32).round() as i32;
-            let y = (top as f32 + t * (bottom - top) as f32).round() as i32;
-
-            canvas.draw_line(
-                ScreenVertex {
-                    x: x as f32,
-                    y: top as f32,
-                    z: 0.0,
-                    color: minor_grid_color,
-                },
-                ScreenVertex {
-                    x: x as f32,
-                    y: bottom as f32,
-                    z: 0.0,
-                    color: minor_grid_color,
-                },
-                0.8,
-                0,
-                false,
-            );
-            canvas.draw_line(
-                ScreenVertex {
-                    x: left as f32,
-                    y: y as f32,
-                    z: 0.0,
-                    color: minor_grid_color,
-                },
-                ScreenVertex {
-                    x: right as f32,
-                    y: y as f32,
-                    z: 0.0,
-                    color: minor_grid_color,
-                },
-                0.8,
-                0,
-                false,
-            );
         }
-    }
-
-    if axes.grid_directions[0] {
-        let x_grid: Vec<i32> = axes
-            .x_ticks
-            .as_ref()
-            .map(|ticks| {
-                ticks
-                    .iter()
-                    .filter_map(|value| data_to_x(*value as f32))
-                    .collect()
-            })
-            .unwrap_or_else(|| {
-                (0..=6)
-                    .map(|i| {
-                        let t = i as f32 / 6.0;
-                        (left as f32 + t * (right - left) as f32).round() as i32
-                    })
-                    .collect()
-            });
-        for x in x_grid {
-            let gv = ScreenVertex {
-                x: x as f32,
-                y: top as f32,
-                z: 0.0,
-                color: grid_color,
-            };
-            let gv2 = ScreenVertex {
-                x: x as f32,
-                y: bottom as f32,
-                z: 0.0,
-                color: grid_color,
-            };
-            canvas.draw_line(gv, gv2, 1.0, 0, false);
-        }
-    }
-    if axes.grid_directions[1] {
-        let y_grid: Vec<i32> = axes
-            .y_ticks
-            .as_ref()
-            .map(|ticks| {
-                ticks
-                    .iter()
-                    .filter_map(|value| data_to_y(*value as f32))
-                    .collect()
-            })
-            .unwrap_or_else(|| {
-                (0..=6)
-                    .map(|i| {
-                        let t = i as f32 / 6.0;
-                        (top as f32 + t * (bottom - top) as f32).round() as i32
-                    })
-                    .collect()
-            });
-        for y in y_grid {
-            let gh = ScreenVertex {
-                x: left as f32,
-                y: y as f32,
-                z: 0.0,
-                color: grid_color,
-            };
-            let gh2 = ScreenVertex {
-                x: right as f32,
-                y: y as f32,
-                z: 0.0,
-                color: grid_color,
-            };
-            canvas.draw_line(gh, gh2, 1.0, 0, false);
+        if enabled {
+            for &(_, pos) in marks {
+                stroke(pos as f32, grid_color, 1.);
+            }
         }
     }
 
@@ -1116,60 +1006,31 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
     let y_tick_formatter = crate::core::plot_renderer::plot_utils::TickLabelFormatter::new(
         axes.y_tick_format.as_deref(),
     );
-    let x_ticks = axes
-        .x_ticks
-        .as_ref()
-        .map(|ticks| ticks.iter().map(|value| *value as f32).collect::<Vec<_>>())
-        .unwrap_or_else(|| {
-            (0..=4)
-                .map(|i| x_min + (i as f32 / 4.0) * (x_max - x_min))
-                .collect()
-        });
-    for xv in x_ticks {
-        if xv < x_min || xv > x_max {
-            continue;
-        }
-        let t = (xv - x_min) / (x_max - x_min).max(f32::EPSILON);
-        let x = (left as f32 + t * (right - left) as f32).round() as i32;
+    for (xv, x) in x_ticks {
         draw_tick_text(
             canvas,
-            BitmapTextAnchor {
+            TextAnchor {
                 x,
                 y: bottom + 6 + tick_sc,
                 frac_x: 0.5,
                 frac_y: 0.0,
             },
-            &x_tick_formatter.format(xv as f64),
+            &x_tick_formatter.format(xv),
             axes.tick_scale,
             with_alpha(text_color, 0.9),
             axes.x_tick_label_rotation,
         );
     }
-    let y_ticks = axes
-        .y_ticks
-        .as_ref()
-        .map(|ticks| ticks.iter().map(|value| *value as f32).collect::<Vec<_>>())
-        .unwrap_or_else(|| {
-            (0..=4)
-                .map(|i| y_max - (i as f32 / 4.0) * (y_max - y_min))
-                .collect()
-        });
-    for yv in y_ticks {
-        if yv < y_min || yv > y_max {
-            continue;
-        }
-        let t = (y_max - yv) / (y_max - y_min).max(f32::EPSILON);
-        let t = axes.y_direction.orient(t, 0., 1.);
-        let y = (top as f32 + t * (bottom - top) as f32).round() as i32;
+    for (yv, y) in y_ticks {
         draw_tick_text(
             canvas,
-            BitmapTextAnchor {
+            TextAnchor {
                 x: left - 8 * tick_sc,
                 y,
                 frac_x: 1.0,
                 frac_y: 0.5,
             },
-            &y_tick_formatter.format(yv as f64),
+            &y_tick_formatter.format(yv),
             axes.tick_scale,
             with_alpha(text_color, 0.9),
             axes.y_tick_label_rotation,
@@ -1212,14 +1073,18 @@ fn draw_axes_titles_and_labels(canvas: &mut Canvas, axes: &AxesView, text_color:
         );
     }
     if let Some(y_label) = &axes.y_label {
-        let label_sc = axes.label_scale as i32;
-        draw_bitmap_text(
+        draw_tick_text(
             canvas,
-            axes.viewport.0 as i32 + 6,
-            (axes.viewport.1 + axes.viewport.3 / 2).saturating_sub((8 * label_sc) as u32) as i32,
+            TextAnchor {
+                x: axes.viewport.0 as i32 + 13,
+                y: (axes.plot_rect.1 + axes.plot_rect.3 / 2) as i32,
+                frac_x: 0.5,
+                frac_y: 0.5,
+            },
             y_label,
             axes.label_scale,
             text_color,
+            -90.,
         );
     }
 }
@@ -1316,7 +1181,7 @@ fn draw_3d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
     let axis_x_color = [235, 80, 80, 230];
     let axis_y_color = [90, 220, 120, 230];
     let axis_z_color = [90, 160, 255, 230];
-    let text_color = [212, 220, 234, 255];
+    let text_color = to_u8_rgba(canvas.palette.get_text_color().to_array());
 
     let (bmin, bmax) = axes.bounds_3d;
     let Some(_) = axes.camera_3d.as_ref() else {
@@ -1427,7 +1292,7 @@ fn draw_3d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
         project_axes_3d(x_end, axes, axis_x_color),
     ) {
         canvas.draw_line(o, xp, 1.8, 0, false);
-        draw_bitmap_text(
+        draw_text(
             canvas,
             xp.x as i32 + 6,
             xp.y as i32 + 2,
@@ -1441,7 +1306,7 @@ fn draw_3d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
         project_axes_3d(y_end, axes, axis_y_color),
     ) {
         canvas.draw_line(o, yp, 1.8, 0, false);
-        draw_bitmap_text(
+        draw_text(
             canvas,
             yp.x as i32 + 6,
             yp.y as i32 + 2,
@@ -1455,7 +1320,7 @@ fn draw_3d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
         project_axes_3d(z_end, axes, axis_z_color),
     ) {
         canvas.draw_line(o, zp, 1.8, 0, false);
-        draw_bitmap_text(
+        draw_text(
             canvas,
             zp.x as i32 + 6,
             zp.y as i32 + 2,
@@ -1634,7 +1499,7 @@ fn draw_3d_orientation_gizmo(canvas: &mut Canvas, axes: &AxesView) {
         );
 
         let label_pos = end + d * (10.0 * scale);
-        draw_bitmap_text(
+        draw_text(
             canvas,
             label_pos.x as i32 - 3,
             label_pos.y as i32 - 3,
@@ -1662,7 +1527,7 @@ fn draw_legend_for_axes(canvas: &mut Canvas, figure: &Figure, axes: &AxesView) {
         .iter()
         .take(max_entries)
         .map(|entry| {
-            bitmap_text_size(
+            text_size(
                 if entry.label.is_empty() {
                     "Series"
                 } else {
@@ -1678,11 +1543,24 @@ fn draw_legend_for_axes(canvas: &mut Canvas, figure: &Figure, axes: &AxesView) {
         .max(92)
         .min((axes.viewport.2 as i32 - 2 * pad).max(92));
     let legend_h = row_h * max_entries as i32 + 10;
-    let x = (axes.viewport.0 + axes.viewport.2) as i32 - legend_w - pad;
-    let y = axes.viewport.1 as i32 + 12;
+    let x = (axes.plot_rect.0 + axes.plot_rect.2) as i32 - legend_w - pad;
+    let y = axes.plot_rect.1 as i32 + pad;
 
-    canvas.fill_rect(x, y, legend_w, legend_h, [8, 14, 24, 220]);
-    canvas.stroke_rect(x, y, legend_w, legend_h, [36, 52, 74, 245], 1.0);
+    canvas.fill_rect(
+        x,
+        y,
+        legend_w,
+        legend_h,
+        to_u8_rgba(canvas.palette.get_background_color().to_array()),
+    );
+    canvas.stroke_rect(
+        x,
+        y,
+        legend_w,
+        legend_h,
+        to_u8_rgba(canvas.palette.get_axis_color().to_array()),
+        1.0,
+    );
 
     for (i, entry) in entries.into_iter().take(max_entries).enumerate() {
         let yy = y + 6 + i as i32 * row_h + row_h / 2;
@@ -1720,7 +1598,8 @@ fn draw_legend_for_axes(canvas: &mut Canvas, figure: &Figure, axes: &AxesView) {
         } else {
             entry.label
         };
-        draw_bitmap_text(canvas, x + 34, yy - 4, &label, 1, [220, 228, 239, 255]);
+        let color = to_u8_rgba(canvas.palette.get_text_color().to_array());
+        draw_text(canvas, x + 34, yy - 7, &label, 1, color);
     }
 }
 
@@ -1735,20 +1614,16 @@ pub async fn render_figure_rgba_bytes(
 ) -> Result<Vec<u8>, String> {
     let width = width.max(1);
     let height = height.max(1);
-    let theme = if figure.theme_mode.is_auto() {
-        theme
-    } else {
-        Some(theme.unwrap_or_default().for_figure(figure.theme_mode))
-    };
+    let palette = theme
+        .unwrap_or_else(crate::styling::export_theme_config)
+        .for_figure(figure.theme_mode)
+        .build_theme();
     let bg = if is_default_figure_bg(figure.background_color) {
-        theme
-            .as_ref()
-            .map(|cfg| cfg.build_theme().get_background_color())
-            .unwrap_or_else(|| Vec4::new(1.0, 1.0, 1.0, 1.0))
+        palette.get_background_color()
     } else {
         figure.background_color
     };
-    let mut canvas = Canvas::new(width, height, to_u8_rgba(bg.to_array()));
+    let mut canvas = Canvas::new(width, height, to_u8_rgba(bg.to_array()), palette);
 
     let viewports = crate::core::axes_layout::figure_viewports_px(&figure, width, height);
     let axes_count = viewports.len();
@@ -1967,7 +1842,7 @@ fn draw_colorbar_for_axes(canvas: &mut Canvas, axes: &AxesView) {
 
     let bar_width = 12_i32;
     let pad = 8_i32;
-    let x = (axes.plot_rect.0 + pw) as i32 - bar_width - pad;
+    let x = (axes.plot_rect.0 + pw) as i32 + pad;
     let y = py as i32 + pad;
     let h = ph as i32 - 2 * pad;
     if h <= 0 {
@@ -2395,6 +2270,48 @@ mod tests {
     }
 
     #[test]
+    fn headless_axes_keep_frame_grid_and_tick_labels_inside_image() {
+        for (width, height) in [(640, 480), (768, 512), (1280, 720)] {
+            let mut figure = Figure::new()
+                .with_title("Range against speed")
+                .with_labels("Speed", "Range");
+            figure.add_line_plot(
+                crate::plots::LinePlot::new(vec![0., 10., 20.], vec![0., 17., 3.]).unwrap(),
+            );
+            figure.set_axes_limits(0, Some((0., 20.)), Some((0., 20.)));
+            figure.set_axes_grid_enabled(0, true);
+            figure.set_axes_box_enabled(0, true);
+            figure.set_axes_legend_enabled(0, false);
+            let vp = crate::core::axes_layout::figure_viewports_px(&figure, width, height)[0];
+            let (l, t, w, h) = compute_plot_rect(vp, false, 0., 0.);
+            let (r, b) = (l + w - 1, t + h - 1);
+            assert!(l > 0 && t > 0 && r < width - 1 && b < height - 1);
+            let rgba = pollster::block_on(render_figure_rgba_bytes(
+                figure, width, height, None, None, None, None,
+            ))
+            .unwrap();
+            let ink = |x: u32, y: u32| {
+                let i = ((width * y + x) * 4) as usize;
+                rgba[i..i + 3] != rgba[..3]
+            };
+            for (x, y) in [(l, t), (r, t), (l, b), (r, b)] {
+                assert!(ink(x, y), "missing border at {x},{y}");
+            }
+            for v in crate::core::plot_renderer::plot_utils::generate_major_ticks(0., 20.) {
+                if v <= 0. || v >= 20. {
+                    continue;
+                }
+                let x = (l as f64 + v / 20. * (w - 1) as f64).round() as u32;
+                let y = (t as f64 + (20. - v) / 20. * (h - 1) as f64).round() as u32;
+                assert!((t..b).filter(|&py| ink(x, py)).count() > h as usize / 2);
+                assert!((l..r).filter(|&px| ink(px, y)).count() > w as usize / 2);
+                assert!((x - 6..=x + 6).any(|px| (b + 5..b + 24).any(|py| ink(px, py))));
+                assert!((y - 6..=y + 6).any(|py| (l - 32..l - 5).any(|px| ink(px, py))));
+            }
+        }
+    }
+
+    #[test]
     fn cpu_export_respects_explicit_axes_minor_grid_override() {
         let mut figure = Figure::new();
         figure.minor_grid_enabled = true;
@@ -2440,7 +2357,7 @@ mod tests {
         ))
         .expect("CPU render should succeed");
 
-        let background = [255, 255, 255, 255];
+        let background = &rgba[..4];
         let non_background = rgba
             .chunks_exact(4)
             .filter(|pixel| *pixel != background)

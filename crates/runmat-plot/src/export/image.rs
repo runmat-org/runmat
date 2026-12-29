@@ -74,7 +74,7 @@ impl ImageExporter {
     pub async fn with_settings(settings: ImageExportSettings) -> Result<Self, String> {
         Ok(Self {
             settings,
-            theme: None,
+            theme: Some(crate::styling::export_theme_config()),
             textmark: None,
         })
     }

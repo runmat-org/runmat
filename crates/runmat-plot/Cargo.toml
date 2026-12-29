@@ -36,6 +36,8 @@ unicode-segmentation = { version = "1.13", optional = true }
 # Image processing for export
 image = { version = "0.24", features = ["png", "jpeg"] }
 font8x8 = "0.3"
+ab_glyph = "0.2"
+epaint_default_fonts = "0.31.1"
 rfd = { version = "0.15", optional = true }
 
 

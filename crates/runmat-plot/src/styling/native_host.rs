@@ -43,6 +43,16 @@ impl NativeHostTheme {
     }
 }
 
+pub(super) fn export_config() -> PlotThemeConfig {
+    let startup = std::env::var("RUNMAT_PLOT_THEME").ok();
+    HOST_THEME.current(Some(
+        startup
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("light"),
+    ))
+}
+
 /// Return the application theme, or the native startup default before an
 /// application publishes one.
 pub fn current_native_plot_theme_config() -> PlotThemeConfig {
