@@ -14847,6 +14847,328 @@
       ]
     },
     {
+      "name": "bar3",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "bar3(z,...)",
+          "inputs": [
+            {
+              "name": "values",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bar lengths with one series per column, or a vector for one series."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Width, group style and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        },
+        {
+          "label": "bar3(y,z,...)",
+          "inputs": [
+            {
+              "name": "positions",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Distinct positions for the rows."
+            },
+            {
+              "name": "values",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bar lengths with one series per column, or a vector for one series."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Width, group style and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        },
+        {
+          "label": "bar3(ax,z,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "values",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bar lengths with one series per column, or a vector for one series."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Width, group style and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        },
+        {
+          "label": "bar3(ax,y,z,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "positions",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Distinct positions for the rows."
+            },
+            {
+              "name": "values",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bar lengths with one series per column, or a vector for one series."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Width, group style and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BAR3.INVALID_ARGUMENT",
+          "identifier": "RunMat:bar3:InvalidArgument",
+          "when": "Geometry, dimensions or chart options are invalid.",
+          "message": "bar3: invalid argument"
+        },
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "bar3h",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "bar3h(y,...)",
+          "inputs": [
+            {
+              "name": "values",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bar lengths with one series per column, or a vector for one series."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Width, group style and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        },
+        {
+          "label": "bar3h(z,y,...)",
+          "inputs": [
+            {
+              "name": "positions",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Distinct positions for the rows."
+            },
+            {
+              "name": "values",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bar lengths with one series per column, or a vector for one series."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Width, group style and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        },
+        {
+          "label": "bar3h(ax,y,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "values",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bar lengths with one series per column, or a vector for one series."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Width, group style and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        },
+        {
+          "label": "bar3h(ax,z,y,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "positions",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Distinct positions for the rows."
+            },
+            {
+              "name": "values",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bar lengths with one series per column, or a vector for one series."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Width, group style and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BAR3H.INVALID_ARGUMENT",
+          "identifier": "RunMat:bar3h:InvalidArgument",
+          "when": "Geometry, dimensions or chart options are invalid.",
+          "message": "bar3h: invalid argument"
+        },
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
       "name": "barh",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -32191,6 +32513,419 @@
         "kind": "NotApplicable",
         "notes": "Transaction id, status, commit, abort, and delete-array consume a managed receiver and text controls; they do not consume or return an integer-class payload."
       }
+    },
+    {
+      "name": "compass",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "h = compass(Z,LineSpec)",
+          "inputs": [
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real and imaginary components of the arrows."
+            },
+            {
+              "name": "LineSpec",
+              "ty": "StyleSpec",
+              "arity": "Optional",
+              "default": null,
+              "description": "Arrow line, marker and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = compass(U,V,LineSpec)",
+          "inputs": [
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Horizontal components."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertical components."
+            },
+            {
+              "name": "LineSpec",
+              "ty": "StyleSpec",
+              "arity": "Optional",
+              "default": null,
+              "description": "Arrow line, marker and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = compass(ax,Z,LineSpec)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real and imaginary components of the arrows."
+            },
+            {
+              "name": "LineSpec",
+              "ty": "StyleSpec",
+              "arity": "Optional",
+              "default": null,
+              "description": "Arrow line, marker and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = compass(ax,U,V,LineSpec)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Horizontal components."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertical components."
+            },
+            {
+              "name": "LineSpec",
+              "ty": "StyleSpec",
+              "arity": "Optional",
+              "default": null,
+              "description": "Arrow line, marker and color."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.COMPASS.INVALID_ARGUMENT",
+          "identifier": "RunMat:compass:InvalidArgument",
+          "when": "Coordinates, style or target are invalid.",
+          "message": "compass: invalid argument"
+        },
+        {
+          "code": "RM.COMPASS.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:compass:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "compass: too many outputs"
+        }
+      ]
+    },
+    {
+      "name": "compassplot",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "h = compassplot(Z,...)",
+          "inputs": [
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real and imaginary components of the arrows."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = compassplot(theta,rho,...)",
+          "inputs": [
+            {
+              "name": "theta",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Angles in radians."
+            },
+            {
+              "name": "rho",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Arrow radii."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = compassplot(tbl,thetavar,rhovar,...)",
+          "inputs": [
+            {
+              "name": "tbl",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Source table."
+            },
+            {
+              "name": "thetavar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Angle variables."
+            },
+            {
+              "name": "rhovar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Radius variables."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = compassplot(ax,Z,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real and imaginary components of the arrows."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = compassplot(ax,theta,rho,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "theta",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Angles in radians."
+            },
+            {
+              "name": "rho",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Arrow radii."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = compassplot(ax,tbl,thetavar,rhovar,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "tbl",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Source table."
+            },
+            {
+              "name": "thetavar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Angle variables."
+            },
+            {
+              "name": "rhovar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Radius variables."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.COMPASSPLOT.INVALID_ARGUMENT",
+          "identifier": "RunMat:compassplot:InvalidArgument",
+          "when": "Coordinates, style or target are invalid.",
+          "message": "compassplot: invalid argument"
+        },
+        {
+          "code": "RM.COMPASSPLOT.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:compassplot:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "compassplot: too many outputs"
+        }
+      ]
     },
     {
       "name": "complex",
@@ -115750,6 +116485,195 @@
         "kind": "NotApplicable",
         "notes": "This RunMat-native FEA API accepts object, text, or enum inputs rather than numeric data; nested typed objects retain their already-defined numeric contracts and no provider gather occurs."
       }
+    },
+    {
+      "name": "feather",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "h = feather(Z,LineSpec,...)",
+          "inputs": [
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real and imaginary components of the arrows."
+            },
+            {
+              "name": "LineSpec",
+              "ty": "StyleSpec",
+              "arity": "Optional",
+              "default": null,
+              "description": "Arrow line, marker and color."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = feather(U,V,LineSpec,...)",
+          "inputs": [
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Horizontal components."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertical components."
+            },
+            {
+              "name": "LineSpec",
+              "ty": "StyleSpec",
+              "arity": "Optional",
+              "default": null,
+              "description": "Arrow line, marker and color."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = feather(ax,Z,LineSpec,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real and imaginary components of the arrows."
+            },
+            {
+              "name": "LineSpec",
+              "ty": "StyleSpec",
+              "arity": "Optional",
+              "default": null,
+              "description": "Arrow line, marker and color."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        },
+        {
+          "label": "h = feather(ax,U,V,LineSpec,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Horizontal components."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertical components."
+            },
+            {
+              "name": "LineSpec",
+              "ty": "StyleSpec",
+              "arity": "Optional",
+              "default": null,
+              "description": "Arrow line, marker and color."
+            },
+            {
+              "name": "props",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Appearance properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handles."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.FEATHER.INVALID_ARGUMENT",
+          "identifier": "RunMat:feather:InvalidArgument",
+          "when": "Coordinates, style or target are invalid.",
+          "message": "feather: invalid argument"
+        },
+        {
+          "code": "RM.FEATHER.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:feather:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "feather: too many outputs"
+        }
+      ]
     },
     {
       "name": "feature",
@@ -218929,6 +219853,70 @@
       ]
     },
     {
+      "name": "normplot",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "normplot(x)",
+          "inputs": [
+            {
+              "name": "x",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Sample vector or matrix with one sample per column."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Handles to the data, quartile fits and extrapolations, in that order."
+            }
+          ]
+        },
+        {
+          "label": "normplot(ax,x)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "x",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Sample vector or matrix with one sample per column."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Handles to the data, quartile fits and extrapolations, in that order."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
       "name": "normrnd",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -298468,6 +299456,104 @@
           "backend": "HostOnly",
           "overload": "ScalarOnly",
           "notes": "Integer flags control host semantic test discovery. Other direct integer arguments are invalid targets or option payloads, and resident numeric values reject before provider access."
+        }
+      ]
+    },
+    {
+      "name": "tetramesh",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "tetramesh(T,X,C,...)",
+          "inputs": [
+            {
+              "name": "T",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Four one-based vertex indices per tetrahedron."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Three coordinates per vertex."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "One colormap index per tetrahedron."
+            },
+            {
+              "name": "properties",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        },
+        {
+          "label": "tetramesh(TR,C,...)",
+          "inputs": [
+            {
+              "name": "TR",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A triangulation with points and connectivity."
+            },
+            {
+              "name": "C",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "One colormap index per tetrahedron."
+            },
+            {
+              "name": "properties",
+              "ty": "NameValuePairs",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Patch property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One handle per series or tetrahedron."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TETRAMESH.INVALID_ARGUMENT",
+          "identifier": "RunMat:tetramesh:InvalidArgument",
+          "when": "Geometry, dimensions or chart options are invalid.",
+          "message": "tetramesh: invalid argument"
+        },
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
         }
       ]
     },
