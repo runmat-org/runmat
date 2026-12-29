@@ -296,11 +296,15 @@ impl Parser {
     fn parse_for(&mut self) -> Result<Stmt, SyntaxError> {
         let start = self.tokens[self.pos].position;
         self.consume(&Token::For);
+        let parenthesized = self.consume(&Token::LParen);
         let var = self.expect_ident()?;
         if !self.consume(&Token::Assign) {
             return Err(self.error("expected '='"));
         }
         let expr = self.parse_expr()?;
+        if parenthesized && !self.consume(&Token::RParen) {
+            return Err(self.error("expected ')' after for control"));
+        }
         let body = self.parse_block(|t| matches!(t, Token::End))?;
         if !self.consume(&Token::End) {
             return Err(self.error("expected 'end'"));
