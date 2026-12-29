@@ -219,7 +219,16 @@ async fn invoke<W: Write + 'static>(
     let invocation = lane
         .invoke(&path, inputs, request.requested_outputs as usize, services)
         .await
-        .map_err(|error| wire_error("RunMat:MEX:Invocation", error.to_string(), None))?;
+        .map_err(|error| match error {
+            runmat_mex::MexLoadError::Invocation {
+                identifier,
+                message,
+                ..
+            } if super::protocol::validate_name(&identifier, "error identifier").is_ok() => {
+                wire_error(&identifier, message, None)
+            }
+            other => wire_error("RunMat:MEX:Invocation", other.to_string(), None),
+        })?;
     let mut outputs = Vec::with_capacity(invocation.outputs.len());
     for output in &invocation.outputs {
         let value = value_context

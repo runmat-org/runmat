@@ -484,7 +484,7 @@ fn validate_identity(identity: u64, kind: &str) -> Result<(), MexProtocolError> 
     }
 }
 
-fn validate_name(value: &str, kind: &str) -> Result<(), MexProtocolError> {
+pub(super) fn validate_name(value: &str, kind: &str) -> Result<(), MexProtocolError> {
     if value.is_empty()
         || value.len() > 32 * 1024
         || value.chars().any(|character| character.is_control())

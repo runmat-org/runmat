@@ -88,7 +88,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
     fputs("mex-stderr\n", stderr);
     fflush(stderr);
     if (nrhs != 1 || nlhs != 1 || !mxIsUint64(prhs[0])) {
-        mexErrMsgTxt("expected one uint64 input and output");
+        mexErrMsgIdAndTxt("Example:Input", "expected one uint64 input and output");
     }
     mxArray *arguments[2];
     arguments[0] = mxDuplicateArray(prhs[0]);
@@ -121,7 +121,10 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
     fs::remove_file(&artifact.manifest).unwrap();
     fs::write(
         directory.path().join("main.m"),
-        "x = isolated_bridge(uint64(1:20000)); disp(x(1)); disp(x(20000)); clear mex; z = isolated_bridge(uint64(5)); disp(z); clear mex; eval('disp(cleared_value)');",
+        "x = isolated_bridge(uint64(1:20000)); disp(x(1)); disp(x(20000)); \
+        try; bad = isolated_bridge(1); error('expected rejection'); catch err; \
+        assert(strcmp(err.identifier,'Example:Input')); assert(strcmp(err.message,'expected one uint64 input and output')); end; \
+        clear mex; z = isolated_bridge(uint64(5)); disp(z); clear mex; eval('disp(cleared_value)');",
     )
     .unwrap();
 
@@ -140,6 +143,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
             "mex-stdout",
             "2",
             "20001",
+            "mex-stdout",
             "mex-stdout",
             "6",
             "mex-clear-stdout",

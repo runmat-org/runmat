@@ -334,12 +334,16 @@ impl IsolatedMexClient {
         } else {
             wait.await
         };
-        if outcome.as_ref().is_err_and(|error| {
-            matches!(
-                error.identifier.as_str(),
-                "RunMat:MEX:Timeout" | "RunMat:MEX:Cancelled" | "RunMat:MEX:HostCrashed"
-            )
-        }) && self.child.terminate_tree().await.is_ok()
+        // A completed gateway reply can use the same identifier as a
+        // transport failure. Only an outstanding call requires termination.
+        if self.pending_invocation.is_some()
+            && outcome.as_ref().is_err_and(|error| {
+                matches!(
+                    error.identifier.as_str(),
+                    "RunMat:MEX:Timeout" | "RunMat:MEX:Cancelled" | "RunMat:MEX:HostCrashed"
+                )
+            })
+            && self.child.terminate_tree().await.is_ok()
         {
             self.pending_invocation = None;
         }
