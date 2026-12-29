@@ -1222,13 +1222,16 @@ fn parse_if_else_statement() {
 
 #[test]
 fn parse_for_loop() {
-    let program = parse("for i=1:3; x=i; end").unwrap();
-    assert_program_eq(parse("for (i=1:3); x=i; end").unwrap(), program.clone());
+    let plain = "for i=1:3; x=i; end";
+    assert_program_eq(
+        parse("for (i=1:3); x=i; end").unwrap(),
+        parse(plain).unwrap(),
+    );
     assert!(parse("for (i=1:size(a,1))\n x=i; end").is_ok());
     assert!(parse("for (i=1:3; x=i; end").is_err());
     assert!(parse("for (i=1:3,2); x=i; end").is_err());
     assert_program_eq(
-        program,
+        parse(plain).unwrap(),
         Program {
             sections: vec![],
             body: vec![Stmt::For {
