@@ -140,7 +140,7 @@ pub async fn normplot_builtin(
     )?;
     super::xlabel::xlabel_builtin(decorate(Value::string("Data".to_owned()))?)?;
     super::ylabel::ylabel_builtin(decorate(Value::string("Probability".to_owned()))?)?;
-    super::title::title_builtin(decorate(Value::string(
+    super::title::title_outputs_builtin(decorate(Value::string(
         "Normal Probability Plot".to_owned(),
     ))?)?;
     Ok(super::plot::line_handles_value(h))
