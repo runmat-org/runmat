@@ -61,8 +61,9 @@ fn coordinates(v: &Value, name: &'static str) -> BuiltinResult<Tensor> {
                 _ => Err(plotting_error(name, "missing category coordinates")),
             }
         }
-        Value::Tensor(t) => Ok(t.clone()),
-        Value::Num(_) | Value::Int(_) => Tensor::try_from(v).map_err(|e| plotting_error(name, e)),
+        Value::Tensor(_) | Value::Num(_) | Value::Int(_) => {
+            super::patch::numeric_tensor_for_plot(v.clone(), name)
+        }
         _ => Err(plotting_error(name, "expected real region coordinates")),
     }
 }

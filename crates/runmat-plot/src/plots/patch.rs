@@ -941,10 +941,62 @@ fn triangulate_face(
             Ok(())
         }
         _ => {
+            if let Some(result) = triangulate_profile(vertices, face, base, out_indices) {
+                return result;
+            }
             let projected = project_face_to_2d(vertices, face)?;
             ear_clip_projected_face(&projected, base, out_indices)
         }
     }
+}
+
+/// A waterfall profile that touches its baseline forms several adjoining
+/// polygons. Clip each above-baseline span independently. Keep the original
+/// indices for edge drawing, color lookup and round trips through Faces.
+fn triangulate_profile(
+    vertices: &[Vec3],
+    face: &[usize],
+    base: u32,
+    out: &mut Vec<u32>,
+) -> Option<Result<(), String>> {
+    let last = face.len() - 1;
+    let point = |i: usize| vertices[face[i]];
+    let floor = point(0).z;
+    if point(last).z != floor
+        || point(0).truncate() != point(1).truncate()
+        || point(last).truncate() != point(last - 1).truncate()
+        || face.iter().any(|&i| vertices[i].z < floor)
+    {
+        return None;
+    }
+    let coordinate = (0..2).find(|&axis| {
+        let increasing = point(1)[axis] < point(last - 1)[axis];
+        (2..last).all(|i| {
+            let a = point(i - 1)[axis];
+            let b = point(i)[axis];
+            if increasing {
+                a < b
+            } else {
+                a > b
+            }
+        })
+    })?;
+    let mut start = 0;
+    for i in 1..=last {
+        if point(i).z != floor {
+            continue;
+        }
+        if i > start + 1 {
+            let projected: Vec<_> = (start..=i)
+                .map(|k| Vec2::new(point(k)[coordinate], point(k).z))
+                .collect();
+            if let Err(e) = ear_clip_projected_face(&projected, base + start as u32, out) {
+                return Some(Err(e));
+            }
+        }
+        start = i;
+    }
+    Some(Ok(()))
 }
 
 fn project_face_to_2d(vertices: &[Vec3], face: &[usize]) -> Result<Vec<Vec2>, String> {
@@ -1296,6 +1348,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(patch.faces(), &[vec![0, 1, 2]]);
+
+        // The ends coincide with the floor and the middle touches it again.
+        let profile = [
+            Vec3::ZERO,
+            Vec3::ZERO,
+            Vec3::new(1., 0., 2.),
+            Vec3::new(2., 0., 0.),
+            Vec3::new(3., 0., 1.),
+            Vec3::new(4., 0., 0.),
+            Vec3::new(4., 0., 0.),
+        ];
+        let mut indices = Vec::new();
+        triangulate_face(&profile, &[0, 1, 2, 3, 4, 5, 6], 10, &mut indices).unwrap();
+        assert_eq!(indices, [11, 12, 13, 13, 14, 15]);
     }
 
     fn triangle_area_sum(vertices: &[Vertex], indices: &[u32]) -> f32 {
