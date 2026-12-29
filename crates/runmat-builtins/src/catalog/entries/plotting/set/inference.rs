@@ -30,6 +30,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                             !standard::is_graphics_property_control(identity)
                                 && !identity.is(standard::GRAPHICS_LINE)
                                 && !identity.is(standard::GRAPHICS_CONSTANT_REGION)
+                                && !identity.is(standard::GRAPHICS_POLAR_COMPASS)
                         }
                         (Some(_), Some(false)) => true,
                         _ => false,

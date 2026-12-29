@@ -100,6 +100,7 @@ impl BuiltinObjectArrayFamily {
                     standard::GRAPHICS_CONTOUR,
                     standard::GRAPHICS_CONSTANT_LINE,
                     standard::GRAPHICS_CONSTANT_REGION,
+                    standard::GRAPHICS_POLAR_COMPASS,
                     standard::GRAPHICS_TEXT,
                     standard::GRAPHICS_LEGEND,
                     standard::GRAPHICS_NUMERIC_RULER,

@@ -41,6 +41,16 @@ pub enum DateCoordinates {
     },
 }
 
+/// Polar coordinates retained separately from the tessellated arrow paths.
+#[derive(Debug, Clone)]
+pub struct CompassCoordinates {
+    pub theta: Vec<f64>,
+    pub radius: Vec<f64>,
+    pub series: usize,
+    pub theta_variable: Option<String>,
+    pub radius_variable: Option<String>,
+}
+
 /// High-performance GPU-accelerated line plot
 #[derive(Debug, Clone)]
 pub struct LinePlot {
@@ -49,6 +59,7 @@ pub struct LinePlot {
     source_x: Option<NumericPlotData>,
     pub geographic: Option<std::sync::Arc<GeographicCoordinates>>,
     /// Original dates for XData. The renderer uses elapsed seconds in source_x.
+    pub compass: Option<std::sync::Arc<CompassCoordinates>>,
     pub datetime_x: Option<std::sync::Arc<DateCoordinates>>,
     source_y: Option<NumericPlotData>,
 
@@ -325,6 +336,7 @@ impl LinePlot {
 
         Ok(Self {
             geographic: None,
+            compass: None,
             datetime_x: None,
             source_x: Some(x_data),
             source_y: Some(y_data),
@@ -364,6 +376,7 @@ impl LinePlot {
     ) -> Self {
         Self {
             geographic: None,
+            compass: None,
             datetime_x: None,
             source_x: None,
             source_y: None,
@@ -404,6 +417,7 @@ impl LinePlot {
     ) -> Self {
         Self {
             geographic: None,
+            compass: None,
             datetime_x: None,
             source_x: None,
             source_y: None,

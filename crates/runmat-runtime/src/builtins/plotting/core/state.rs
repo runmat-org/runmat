@@ -1306,6 +1306,7 @@ pub enum PlotChildHandleState {
     ContourFill(SimplePlotHandleState),
     ReferenceLine(SimplePlotHandleState),
     ConstantRegion(SimplePlotHandleState),
+    PolarCompassPlot(SimplePlotHandleState),
     Pie(SimplePlotHandleState),
     Canvas {
         figure: FigureHandle,
@@ -1385,6 +1386,7 @@ impl PlotChildHandleState {
             | Self::ContourFill(state)
             | Self::ReferenceLine(state)
             | Self::ConstantRegion(state)
+            | Self::PolarCompassPlot(state)
             | Self::Pie(state) => (state.figure, state.axes_index),
             Self::AnimatedLine(state) => (state.figure, state.axes_index),
             Self::Stem(state) => (state.figure, state.axes_index),
@@ -1429,6 +1431,7 @@ impl PlotChildHandleState {
             | Self::ContourFill(state)
             | Self::ReferenceLine(state)
             | Self::ConstantRegion(state)
+            | Self::PolarCompassPlot(state)
             | Self::Pie(state) => state.plot_index,
             Self::AnimatedLine(state) => state.plot_index,
             Self::Stem(state) => state.plot_index,
@@ -1548,6 +1551,11 @@ impl PlotChildHandleState {
                 plot_index,
             }),
             Self::ConstantRegion(_) => Self::ConstantRegion(SimplePlotHandleState {
+                figure,
+                axes_index,
+                plot_index,
+            }),
+            Self::PolarCompassPlot(_) => Self::PolarCompassPlot(SimplePlotHandleState {
                 figure,
                 axes_index,
                 plot_index,
@@ -3764,6 +3772,18 @@ pub fn register_constant_region_handle(
         PlotChildHandleState::ConstantRegion,
     )
 }
+pub fn register_polar_compass_handle(
+    figure: FigureHandle,
+    axes_index: usize,
+    plot_index: usize,
+) -> f64 {
+    register_simple_plot_handle(
+        figure,
+        axes_index,
+        plot_index,
+        PlotChildHandleState::PolarCompassPlot,
+    )
+}
 
 pub fn register_scatter_handle(figure: FigureHandle, axes_index: usize, plot_index: usize) -> f64 {
     register_simple_plot_handle(
@@ -4575,6 +4595,7 @@ fn purge_plot_children_for_figure(reg: &mut PlotRegistry, handle: FigureHandle) 
         | PlotChildHandleState::ContourFill(plot)
         | PlotChildHandleState::ReferenceLine(plot)
         | PlotChildHandleState::ConstantRegion(plot)
+        | PlotChildHandleState::PolarCompassPlot(plot)
         | PlotChildHandleState::Pie(plot) => plot.figure != handle,
         PlotChildHandleState::AnimatedLine(animated) => animated.figure != handle,
         PlotChildHandleState::Stem(stem) => stem.figure != handle,

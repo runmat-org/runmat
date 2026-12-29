@@ -53,6 +53,7 @@ impl PlotChildHandleState {
             Self::Contour(_) | Self::ContourFill(_) => (class::GRAPHICS_CONTOUR, "contour"),
             Self::ReferenceLine(_) => (class::GRAPHICS_CONSTANT_LINE, "constantline"),
             Self::ConstantRegion(_) => (class::GRAPHICS_CONSTANT_REGION, "constantregion"),
+            Self::PolarCompassPlot(_) => (class::GRAPHICS_POLAR_COMPASS, "polarcompassplot"),
             Self::Pie(_) => (class::GRAPHICS_PIE, "pie"),
             Self::Canvas { kind, .. } => (
                 StaticClassIdentity::new(match *kind {

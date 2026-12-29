@@ -2577,6 +2577,52 @@ fn get_plot_child_property(
         super::state::PlotChildHandleState::Histogram2(hist) => {
             get_histogram2_property(hist, property, builtin)
         }
+        super::state::PlotChildHandleState::PolarCompassPlot(handle) => {
+            let plot = get_simple_plot_from_source(handle, builtin, source)?;
+            let runmat_plot::plots::figure::PlotElement::Line(line) = plot.as_ref() else {
+                return Err(plotting_error(builtin, "invalid compass handle"));
+            };
+            let data = line
+                .compass
+                .as_deref()
+                .ok_or_else(|| plotting_error(builtin, "missing compass coordinates"))?;
+            let mut st = child_base_struct("polarcompassplot", handle.figure, handle.axes_index);
+            st.insert("ThetaData", tensor_from_vec(data.theta.clone()));
+            st.insert("RData", tensor_from_vec(data.radius.clone()));
+            st.insert(
+                "ThetaVariable",
+                Value::string(data.theta_variable.clone().unwrap_or_default()),
+            );
+            st.insert(
+                "RVariable",
+                Value::string(data.radius_variable.clone().unwrap_or_default()),
+            );
+            st.insert("SeriesIndex", Value::Num(data.series as f64));
+            st.insert("Color", rgb_triplet_value(line.color));
+            st.insert("LineWidth", Value::Num(line.line_width as f64));
+            st.insert(
+                "LineStyle",
+                Value::String(line_style_name(line.line_style).into()),
+            );
+            st.insert(
+                "DisplayName",
+                Value::string(line.label.clone().unwrap_or_default()),
+            );
+            st.insert("Visible", Value::String(on_off(line.visible).into()));
+            let props = st.finish();
+            if let Some(name) = property {
+                let key = canonical_property_name(name);
+                return props
+                    .fields
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(&key))
+                    .map(|(_, v)| v.clone())
+                    .ok_or_else(|| {
+                        plotting_error(builtin, format!("unknown compass property {name}"))
+                    });
+            }
+            Ok(Value::Struct(props))
+        }
         super::state::PlotChildHandleState::Line(plot) => {
             get_line_property(plot, property, builtin, source)
         }
@@ -2752,6 +2798,9 @@ fn apply_plot_child_property(
         super::state::PlotChildHandleState::Histogram2(hist) => {
             apply_histogram2_property(authority, hist, key, value, builtin)
         }
+        super::state::PlotChildHandleState::PolarCompassPlot(plot) => {
+            apply_compass_properties(authority, plot, &[(key.to_owned(), value)], builtin)
+        }
         super::state::PlotChildHandleState::Line(plot) => {
             apply_line_property(authority, plot, key, value, builtin)
         }
@@ -2917,6 +2966,9 @@ fn apply_plot_child_properties(
         ));
     }
     match state {
+        super::state::PlotChildHandleState::PolarCompassPlot(plot) => {
+            apply_compass_properties(authority, plot, &pairs, builtin)
+        }
         super::state::PlotChildHandleState::Line(plot) => {
             apply_line_properties(authority, plot, &pairs, builtin)
         }
@@ -4786,9 +4838,7 @@ fn get_stem_property(
             .map(numeric_plot_data_value)
             .unwrap_or_else(empty_handle_value)),
         Some("visible") => Ok(Value::String(on_off(stem.visible).into())),
-        Some("displayname") => Ok(Value::String(
-            stem.label.clone().unwrap_or_default().into(),
-        )),
+        Some("displayname") => Ok(Value::String(stem.label.clone().unwrap_or_default().into())),
         Some("basevalue") => Ok(Value::Num(stem.baseline)),
         Some("baseline") => Ok(Value::Bool(stem.baseline_visible)),
         Some("linewidth") => Ok(Value::Num(stem.line_width as f64)),
@@ -5738,7 +5788,10 @@ fn apply_stem_property(
             }
             "markerfacecolor" => {
                 if let Some(marker) = &mut stem.marker {
-                    if text_input.text().is_some_and(|s| s.eq_ignore_ascii_case("none")) {
+                    if text_input
+                        .text()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("none"))
+                    {
                         marker.filled = false;
                         marker.face_color.w = 0.0;
                     } else if let Ok(c) =
@@ -6308,6 +6361,29 @@ fn update_property_plot(
         }
     };
     result.map_err(|err| map_figure_error(builtin, err))
+}
+
+fn apply_compass_properties(
+    authority: &super::state::PropertyMutationTarget,
+    plot: &super::state::SimplePlotHandleState,
+    pairs: &[(String, &Value)],
+    builtin: &'static str,
+) -> BuiltinResult<()> {
+    super::state::try_update_plot_element_for_property(
+        authority,
+        plot.figure,
+        plot.plot_index,
+        |elem| {
+            let runmat_plot::plots::figure::PlotElement::Line(line) = elem else {
+                return Err(plotting_error(builtin, "invalid compass handle"));
+            };
+            let mut next = line.clone();
+            super::arrows::update(&mut next, pairs, builtin)?;
+            *line = next;
+            Ok(())
+        },
+    )
+    .map_err(|e| map_figure_error(builtin, e))?
 }
 
 fn apply_line_properties(

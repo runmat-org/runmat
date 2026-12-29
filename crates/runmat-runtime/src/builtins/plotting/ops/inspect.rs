@@ -306,6 +306,7 @@ pub(super) fn graphics_class(kind: &str) -> String {
         "hgtransform" => "Transform",
         "constantline" => "ConstantLine",
         "constantregion" => "ConstantRegion",
+        "polarcompassplot" => "PolarCompassPlot",
         "numericruler" => "NumericRuler",
         "uicontrol" => "UIControl",
         "uipanel" => "Panel",

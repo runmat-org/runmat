@@ -9116,6 +9116,24 @@ __runmat_wasm_register_builtin_yregion_builtin();
     // @runmat-wasm-registration-v2	builtin	rendererinfo	some	default	crate::builtins::plotting::rendererinfo
     crate :: builtins :: plotting :: rendererinfo ::
 __runmat_wasm_register_builtin_rendererinfo_builtin();
+    // @runmat-wasm-registration-v2	builtin	compass	some	default	crate::builtins::plotting::arrows
+    crate :: builtins :: plotting :: arrows ::
+__runmat_wasm_register_builtin_compass_builtin();
+    // @runmat-wasm-registration-v2	builtin	compassplot	some	default	crate::builtins::plotting::arrows
+    crate :: builtins :: plotting :: arrows ::
+__runmat_wasm_register_builtin_compassplot_builtin();
+    // @runmat-wasm-registration-v2	builtin	feather	some	default	crate::builtins::plotting::arrows
+    crate :: builtins :: plotting :: arrows ::
+__runmat_wasm_register_builtin_feather_builtin();
+    // @runmat-wasm-registration-v2	builtin	bar3	some	default	crate::builtins::plotting::solids
+    crate :: builtins :: plotting :: solids ::
+__runmat_wasm_register_builtin_bar3_builtin();
+    // @runmat-wasm-registration-v2	builtin	bar3h	some	default	crate::builtins::plotting::solids
+    crate :: builtins :: plotting :: solids ::
+__runmat_wasm_register_builtin_bar3h_builtin();
+    // @runmat-wasm-registration-v2	builtin	tetramesh	some	default	crate::builtins::plotting::solids
+    crate :: builtins :: plotting :: solids ::
+__runmat_wasm_register_builtin_tetramesh_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::plotting::ribbon
     crate :: builtins :: plotting :: ribbon ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();

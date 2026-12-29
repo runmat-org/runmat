@@ -59,6 +59,7 @@ impl GraphicsType {
             "contour" => Self::Chart(class::GRAPHICS_CONTOUR),
             "constantline" => Self::Chart(class::GRAPHICS_CONSTANT_LINE),
             "constantregion" => Self::Chart(class::GRAPHICS_CONSTANT_REGION),
+            "polarcompassplot" => Self::Chart(class::GRAPHICS_POLAR_COMPASS),
             "textscatter" => Self::Chart(class::GRAPHICS_TEXT_SCATTER),
             "wordcloud" => Self::Chart(class::GRAPHICS_WORD_CLOUD),
             "colorbar" => Self::Chart(class::GRAPHICS_COLOR_BAR),

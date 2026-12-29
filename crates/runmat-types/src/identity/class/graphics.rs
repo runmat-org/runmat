@@ -120,6 +120,8 @@ pub const GRAPHICS_PATCH: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.primitive.Patch");
 pub const GRAPHICS_CONTOUR: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.primitive.Contour");
+pub const GRAPHICS_POLAR_COMPASS: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.graphics.chart.primitive.PolarCompassPlot");
 pub const GRAPHICS_CONSTANT_REGION: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.decoration.ConstantRegion");
 pub const GRAPHICS_CONSTANT_LINE: StaticClassIdentity =

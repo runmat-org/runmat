@@ -202,6 +202,10 @@ pub(crate) mod quiver3;
 pub(crate) mod regions;
 #[path = "ops/rendererinfo.rs"]
 pub(crate) mod rendererinfo;
+#[path = "ops/arrows.rs"]
+pub(crate) mod arrows;
+#[path = "ops/solids.rs"]
+pub(crate) mod solids;
 #[path = "ops/ribbon.rs"]
 pub(crate) mod ribbon;
 #[path = "ops/scatter.rs"]

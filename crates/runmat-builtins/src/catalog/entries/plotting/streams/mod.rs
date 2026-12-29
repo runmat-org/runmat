@@ -153,15 +153,24 @@ const H: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     ..param("h", "Line handles.")
 };
+// Computing vertices never opens a figure or invokes a graphics callback.
+const VERTEX_CONTRACT: BuiltinContractDeclaration = BuiltinContractDeclaration {
+    purity: BuiltinPurity::Pure,
+    async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+    effects: &[runmat_types::EffectKind::MayThrow],
+    capabilities: &[],
+    ..super::surf::SURF_CATALOG_ENTRY.contract
+};
+
 macro_rules! entry {
  ($name:literal,$summary:literal,$example:literal,$check:literal,$plot:expr,$forms:expr)=>{BuiltinCatalogEntry{
     identity:BuiltinCatalogIdentity{name:$name},provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
     descriptor:&BuiltinDescriptor{signatures:$forms,output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[COORDINATE_ERROR_TOO_MANY_OUTPUTS]},
     documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),slug:Some($name),summary:$summary,
     description:"Pass one array per vector component and one starting coordinate per dimension. Prepend monotonic meshgrid arrays to set the coordinates. The default step is 0.1 and each path stops after at most 10000 vertices.",
-    examples:&[BuiltinExample::checked("Follow a constant field",$example,$check,BuiltinExampleHarness::BrowserGraphics)],
+    examples:&[BuiltinExample::checked("Follow a constant field",$example,$check,if $plot { BuiltinExampleHarness::BrowserGraphics } else { BuiltinExampleHarness::Portable })],
     status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
-    contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..super::surf::SURF_CATALOG_ENTRY.contract},
+    contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..if $plot { super::surf::SURF_CATALOG_ENTRY.contract } else { VERTEX_CONTRACT }},
     integer_capabilities:&[],extensions:&[],suppress_auto_output:$plot,..super::surf::SURF_CATALOG_ENTRY
  }};
 }
