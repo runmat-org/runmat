@@ -849,7 +849,8 @@ fn draw_tick_text(
     use ab_glyph::Font;
     let (w, h) = text_size(text, scale);
     let (sin, cos) = (angle_degrees as f32).to_radians().sin_cos();
-    let origin = Vec2::new(w as f32 * anchor.frac_x, h as f32 * anchor.frac_y);
+    // Snap the anchor once so rounding across zero cannot split a glyph.
+    let origin = Vec2::new(w as f32 * anchor.frac_x, h as f32 * anchor.frac_y).round();
     layout_text(text, scale, |glyph| {
         if let Some(outline) = export_font().outline_glyph(glyph) {
             let bounds = outline.px_bounds();
@@ -1510,11 +1511,18 @@ fn draw_3d_orientation_gizmo(canvas: &mut Canvas, axes: &AxesView) {
     }
 }
 
-fn draw_legend_for_axes(canvas: &mut Canvas, figure: &Figure, axes: &AxesView) {
-    if !figure.legend_is_visible() {
+fn draw_legend_for_axes(canvas: &mut Canvas, figure: &Figure, index: usize, axes: &AxesView) {
+    let visible = if index == figure.active_axes_index {
+        figure.legend_is_visible()
+    } else {
+        figure
+            .axes_metadata(index)
+            .is_some_and(|meta| meta.legend_enabled && meta.legend_style.visible)
+    };
+    if !visible {
         return;
     }
-    let entries = figure.legend_entries();
+    let entries = figure.legend_entries_for_axes(index);
     if entries.is_empty() {
         return;
     }
@@ -1809,10 +1817,8 @@ pub async fn render_figure_rgba_bytes(
         }
         if axes.has_3d_content {
             draw_3d_orientation_gizmo(&mut canvas, axes);
-            if axes_views.len() == 1 {
-                draw_legend_for_axes(&mut canvas, &figure, axes);
-            }
         }
+        draw_legend_for_axes(&mut canvas, &figure, index, axes);
         draw_colorbar_for_axes(&mut canvas, axes);
     }
 
@@ -2276,12 +2282,14 @@ mod tests {
                 .with_title("Range against speed")
                 .with_labels("Speed", "Range");
             figure.add_line_plot(
-                crate::plots::LinePlot::new(vec![0., 10., 20.], vec![0., 17., 3.]).unwrap(),
+                crate::plots::LinePlot::new(vec![0., 10., 20.], vec![0., 17., 3.])
+                    .unwrap()
+                    .with_label("Calculated range"),
             );
             figure.set_axes_limits(0, Some((0., 20.)), Some((0., 20.)));
             figure.set_axes_grid_enabled(0, true);
             figure.set_axes_box_enabled(0, true);
-            figure.set_axes_legend_enabled(0, false);
+            figure.set_axes_legend_enabled(0, true);
             let vp = crate::core::axes_layout::figure_viewports_px(&figure, width, height)[0];
             let (l, t, w, h) = compute_plot_rect(vp, false, 0., 0.);
             let (r, b) = (l + w - 1, t + h - 1);
@@ -2294,6 +2302,11 @@ mod tests {
                 let i = ((width * y + x) * 4) as usize;
                 rgba[i..i + 3] != rgba[..3]
             };
+            // The legend's top edge spans the otherwise empty upper right corner.
+            assert!(
+                (r - 80..r - 15).all(|x| ink(x, t + 10)),
+                "missing 2D legend"
+            );
             for (x, y) in [(l, t), (r, t), (l, b), (r, b)] {
                 assert!(ink(x, y), "missing border at {x},{y}");
             }
