@@ -177,13 +177,19 @@ pub(super) fn fit_distribution(
 
 pub(super) fn fit_normal(sample: &WeightedSample) -> BuiltinResult<Vec<f64>> {
     let mu = weighted_mean(sample);
+    // Uncensored fitdist uses unbiased variance, including in log space.
+    // mle uses the population denominator even for those two families.
+    let denominator = match sample.purpose {
+        FitPurpose::Fitdist => (sample.total_weight - 1.).max(1.),
+        FitPurpose::Mle => sample.total_weight,
+    };
     let variance = sample
         .values
         .iter()
         .zip(sample.weights.iter())
         .map(|(value, weight)| weight * (value - mu).powi(2))
         .sum::<f64>()
-        / sample.total_weight;
+        / denominator;
     if variance < 0.0 {
         return Err(sample.purpose.numerical("normal variance is invalid"));
     }

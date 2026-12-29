@@ -15,7 +15,7 @@ fn fitdist_normal_fits_and_evaluates_object_methods() {
     );
     let values = numeric_vector_property(FITDIST_NAME, &object, "ParameterValues").unwrap();
     assert!((values[0] - 2.0).abs() < 1.0e-12);
-    assert!((values[1] - (2.0_f64 / 3.0).sqrt()).abs() < 1.0e-12);
+    assert!((values[1] - 1.0).abs() < 1.0e-12);
 
     let density = block_on(pdf_builtin(
         pd.clone(),
@@ -26,7 +26,7 @@ fn fitdist_normal_fits_and_evaluates_object_methods() {
     let Value::Num(density) = density else {
         panic!("expected scalar pdf");
     };
-    assert!(density > 0.0);
+    assert!((density - 1.0 / std::f64::consts::TAU.sqrt()).abs() < 1.0e-12);
 
     let p = block_on(cdf_builtin(
         pd.clone(),
@@ -44,7 +44,7 @@ fn fitdist_normal_fits_and_evaluates_object_methods() {
         )]),
     ))
     .unwrap();
-    assert!(matches!(upper, Value::Num(value) if value > 0.0 && value < 1.0e-20));
+    assert!(matches!(upper, Value::Num(value) if (value - 6.22096057427178e-16).abs() < 1.0e-22));
 
     let fitted = admit_icdf_probability_distribution(&pd).unwrap();
     let x = block_on(icdf_probability_distribution(fitted, Value::Num(0.5), None)).unwrap();

@@ -9134,6 +9134,15 @@ __runmat_wasm_register_builtin_bar3h_builtin();
     // @runmat-wasm-registration-v2	builtin	tetramesh	some	default	crate::builtins::plotting::solids
     crate :: builtins :: plotting :: solids ::
 __runmat_wasm_register_builtin_tetramesh_builtin();
+    // @runmat-wasm-registration-v2	builtin	dendrogram	some	default	crate::builtins::plotting::dendrogram
+    crate :: builtins :: plotting :: dendrogram ::
+__runmat_wasm_register_builtin_dendrogram_builtin();
+    // @runmat-wasm-registration-v2	builtin	gscatter	some	default	crate::builtins::plotting::gscatter
+    crate :: builtins :: plotting :: gscatter ::
+__runmat_wasm_register_builtin_gscatter_builtin();
+    // @runmat-wasm-registration-v2	builtin	histfit	some	default	crate::builtins::plotting::histfit
+    crate :: builtins :: plotting :: histfit ::
+__runmat_wasm_register_builtin_histfit_builtin();
     // @runmat-wasm-registration-v2	builtin	normplot	some	default	crate::builtins::plotting::normplot
     crate :: builtins :: plotting :: normplot ::
 __runmat_wasm_register_builtin_normplot_builtin();

@@ -172,11 +172,11 @@ fn fitlm_surface_executes_from_scripts() {
 #[test]
 fn fitdist_surface_executes_from_scripts() {
     let vars = execute_source(
-        "pd = fitdist([1; 2; 3], 'Normal'); vals = pd.ParameterValues; mu = vals(1); sigma = vals(2); y = pdf(pd, 2); p = cdf(pd, 2); x = icdf(pd, 0.5); r = random(pd, [2 3]); yn = pdf('Normal', 0, 0, 1); pn = cdf('Poisson', 2, 3); rn = random('Weibull', 2, 3, 2, 2); sz = size(r); rows = sz(1); cols = sz(2);",
+        "pd = fitdist([1; 2; 3], 'Normal'); vals = pd.ParameterValues; mu = vals(1); sigma = vals(2); assert(abs(sigma-1)<1e-12); y = pdf(pd, 2); p = cdf(pd, 2); x = icdf(pd, 0.5); r = random(pd, [2 3]); yn = pdf('Normal', 0, 0, 1); pn = cdf('Poisson', 2, 3); rn = random('Weibull', 2, 3, 2, 2); sz = size(r); rows = sz(1); cols = sz(2);",
     )
     .expect("fitdist script");
     assert!(has_num(&vars, 2.0));
-    assert!(has_num(&vars, (2.0_f64 / 3.0).sqrt()));
+    assert!(has_num(&vars, 1.0));
     assert!(has_num(&vars, 0.5));
     assert!(has_tensor_shape(&vars, &[2, 3]));
     assert!(has_tensor_shape(&vars, &[2, 2]));

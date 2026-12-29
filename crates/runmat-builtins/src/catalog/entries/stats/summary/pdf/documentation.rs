@@ -20,7 +20,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ] },
     ],
     examples: &[
-        BuiltinExample { id: "example-1", title: "Evaluate a fitted normal density", program: "pd = fitdist([1;2;3], \"Normal\"); y = pdf(pd, 2)", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(abs(y-1/sqrt(4*pi/3))<1e-12);" } },
+        BuiltinExample { id: "example-1", title: "Evaluate a fitted normal density", program: "pd = fitdist([1;2;3], \"Normal\"); y = pdf(pd, 2)", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(abs(y-1/sqrt(2*pi))<1e-12);" } },
         BuiltinExample { id: "example-2", title: "Evaluate a named normal density", program: "y = pdf(\"Normal\", 0, 0, 1)", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(abs(y-1/sqrt(2*pi))<1e-12);" } },
     ],
     example_exemption: None,

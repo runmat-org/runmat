@@ -82,6 +82,15 @@ impl PreparedPlotTarget {
         Ok((line, color))
     }
 
+    pub(crate) fn register_bar(&self, axes: usize, plot: usize) -> Result<f64, FigureError> {
+        self.register_child(
+            axes,
+            plot,
+            |element| matches!(element, PlotElement::Bar(_)),
+            PlotChildHandleState::Bar,
+        )
+    }
+
     pub(crate) fn register_line(&self, axes: usize, plot: usize) -> Result<f64, FigureError> {
         self.register_child(
             axes,

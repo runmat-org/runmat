@@ -1225,6 +1225,29 @@ fn build_histogram_chart(
     build_histogram_chart_with_bins(&data, &bins, normalization, weights, total_weight)
 }
 
+/// Build a frequency chart with data-space positions for an overlaid density.
+pub(super) fn frequency_chart(data: &[f64], count: usize) -> BuiltinResult<(BarChart, f64)> {
+    let stats = HistDataStats::from_samples(data);
+    let bins = realize_bins(
+        &HistBinOptions::new(HistBinSpec::Count(count)),
+        data.len(),
+        Some(&stats),
+        data.first().copied(),
+    )?;
+    let mut counts = vec![0.; count];
+    for &x in data {
+        let index = bins.edges[1..]
+            .partition_point(|&edge| edge <= x)
+            .min(count - 1);
+        counts[index] += 1.;
+    }
+    let mut bar = build_hist_cpu_chart(&bins, counts)?;
+    bar.set_positions(bins.centers);
+    bar.set_histogram_bin_edges(bins.edges);
+    bar.set_bar_width(1.);
+    Ok((bar, bins.widths[0]))
+}
+
 fn build_histogram_chart_with_bins(
     data: &[f64],
     bins: &RealizedBins,

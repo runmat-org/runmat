@@ -10,6 +10,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["pdf", "cdf", "icdf", "random"],
     sections: &[
         BuiltinDocumentationSection { heading: "Families and data", paragraphs: &[
+            "Normal fits use the sample standard deviation. Lognormal fits use the sample standard deviation of the natural logarithms.",
             "Supported fitted families are Normal, Exponential, Lognormal, Gamma, Weibull, and Poisson. The short names norm, exp, logn, gam, wbl, and poiss are accepted.",
             "Observations must form a real numeric or logical vector. Logical values are evaluated as 0 or 1. NaN observations are omitted; infinite observations are rejected. Exponential data must be nonnegative, Lognormal, Gamma, and Weibull data positive, and Poisson data nonnegative integers.",
             "`fitdist(x,distname,\"Frequency\",w)` applies one finite nonnegative integer-valued count per observation. Logical Frequency values are evaluated as 0 or 1. Zero-frequency observations do not contribute to the fit.",
@@ -21,7 +22,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ] },
     ],
     examples: &[
-        BuiltinExample { id: "example-1", title: "Fit a normal distribution and evaluate it", program: "pd = fitdist([1;2;3], \"Normal\"); y = pdf(pd, 2); p = cdf(pd, 2); x = icdf(pd, 0.5)", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(abs(pd.mu-2)<1e-12); assert(abs(y-1/sqrt(4*pi/3))<1e-12); assert(abs(p-0.5)<1e-12); assert(abs(x-2)<1e-12);" } },
+        BuiltinExample { id: "example-1", title: "Fit a normal distribution and evaluate it", program: "pd = fitdist([1;2;3], \"Normal\"); y = pdf(pd, 2); p = cdf(pd, 2); x = icdf(pd, 0.5)", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(abs(pd.mu-2)<1e-12); assert(abs(y-1/sqrt(2*pi))<1e-12); assert(abs(p-0.5)<1e-12); assert(abs(x-2)<1e-12);" } },
         BuiltinExample { id: "example-2", title: "Fit with observation frequencies", program: "pd = fitdist([1;2], \"Exponential\", \"Frequency\", [1;3])", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(abs(pd.mu-1.75)<1e-12); assert(pd.NumObservations==4);" } },
     ],
     example_exemption: None,

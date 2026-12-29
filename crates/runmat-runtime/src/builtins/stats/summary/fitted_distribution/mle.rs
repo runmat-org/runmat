@@ -1005,6 +1005,58 @@ fn tensor(data: Vec<f64>, shape: Vec<usize>) -> BuiltinResult<Tensor> {
     Tensor::new(data, shape).map_err(|message| internal_for("mle", format!("mle: {message}")))
 }
 
+/// Evaluate a fitted curve without constructing a public distribution object.
+/// Families shared with fitdist use its variance convention. The other families
+/// use the same model for both parameter estimation and density evaluation.
+pub(crate) async fn fitted_density(
+    runtime: Option<&RuntimeContext>,
+    data: &[f64],
+    name: &str,
+    points: &[f64],
+) -> BuiltinResult<Vec<f64>> {
+    let args = BuiltinArguments::from_borrowed(
+        &[Value::from("Distribution"), Value::string(name.to_owned())],
+        runtime,
+    )?;
+    let options = parse_options(&args)?;
+    let check = || {
+        if runtime.is_some_and(RuntimeContext::is_cancelled) {
+            return Err(ExecutionServiceError::Cancelled.into_runtime_error_in_context(runtime));
+        }
+        Ok(())
+    };
+    let model = match options.family {
+        MleFamily::Shared(kind) => {
+            let sample = parse_weighted_sample(data, None, FitPurpose::Fitdist, check)?;
+            let parameters = fit_parameters(kind, &sample, check)?;
+            return Ok(points
+                .iter()
+                .map(|&x| pdf_scalar_raw(kind, &parameters, x))
+                .collect());
+        }
+        MleFamily::Closed(kind) => families::Family::closed(kind, options.mu)
+            .ok_or_else(|| MLE.invalid("unsupported histogram distribution"))?,
+        MleFamily::Optimized(family) => families::Family::Optimized {
+            family,
+            theta: options.theta,
+        },
+        MleFamily::Stable => families::Family::Stable,
+    };
+    let observations = Observations {
+        values: std::borrow::Cow::Borrowed(data),
+        two_column: false,
+    };
+    let fit = fit_value(runtime, 1, observations, options).await?;
+    let parameters = host_values(&fit, "parameters")?;
+    points
+        .iter()
+        .map(|&x| {
+            check()?;
+            Ok(model.log_density(x, &parameters).exp())
+        })
+        .collect()
+}
+
 fn option_text(value: &Value, role: &str) -> BuiltinResult<String> {
     scalar_keyword_of(value, "mle")?.ok_or_else(|| MLE.invalid(format_args!("{role} must be text")))
 }

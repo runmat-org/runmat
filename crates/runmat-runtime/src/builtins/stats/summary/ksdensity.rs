@@ -23,7 +23,7 @@ async fn ksdensity_builtin(
 ) -> BuiltinResult<Value> {
     evaluate(runtime.as_ref(), args).await
 }
-async fn evaluate(
+pub(crate) async fn evaluate(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {

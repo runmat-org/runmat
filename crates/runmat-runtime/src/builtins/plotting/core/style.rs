@@ -766,7 +766,7 @@ fn parse_marker_string(
     Err(ctx_err(opts, format!("unsupported Marker `{value}`")))
 }
 
-fn marker_kind_from_token(token: char) -> Option<MarkerKind> {
+pub(super) fn marker_kind_from_token(token: char) -> Option<MarkerKind> {
     match token {
         'o' | 'O' => Some(MarkerKind::Circle),
         '+' => Some(MarkerKind::Plus),
