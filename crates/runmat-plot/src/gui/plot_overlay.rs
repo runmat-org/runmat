@@ -187,6 +187,16 @@ impl PlotOverlay {
         style.font_size.unwrap_or(default_size) * scale.max(0.75)
     }
 
+    fn axes_family(ctx: &egui::Context, renderer: &PlotRenderer, index: usize) -> egui::FontFamily {
+        renderer
+            .overlay_ruler_style_for_axes(index)
+            .font_name
+            .as_deref()
+            .map_or(egui::FontFamily::Proportional, |name| {
+                crate::overlay::resolve_font_family(ctx, name)
+            })
+    }
+
     fn axes_tick_font_size(
         plot_renderer: &PlotRenderer,
         axes_index: Option<usize>,
@@ -214,12 +224,14 @@ impl PlotOverlay {
         font_size: f32,
         color: Color32,
         scale: f32,
+        family: egui::FontFamily,
     ) -> crate::overlay::text_markup::MarkupBase {
         let mut base = crate::overlay::text_markup::MarkupBase::new(
             font_size,
             color,
             Self::style_is_bold(style),
         );
+        base.family = family;
         base.italic = style
             .font_angle
             .as_deref()
@@ -244,6 +256,7 @@ impl PlotOverlay {
         font_size: f32,
         color: Color32,
         style: &TextStyle,
+        family: egui::FontFamily,
     ) -> Rect {
         crate::overlay::text_markup::paint_text(
             painter,
@@ -256,6 +269,7 @@ impl PlotOverlay {
                 font_size,
                 color,
                 style.font_size.map_or(1.0, |points| font_size / points),
+                family,
             ),
         )
     }
@@ -389,12 +403,20 @@ impl PlotOverlay {
 
     /// Width of a tick label as the painter lays it out (interpreter markup
     /// included). Without a frame context it falls back to an estimate.
-    fn tick_label_width(&self, text: &str, font_size: f32, interpreter: TextInterpreter) -> f32 {
+    fn tick_label_width(
+        &self,
+        text: &str,
+        font_size: f32,
+        interpreter: TextInterpreter,
+        family: &egui::FontFamily,
+    ) -> f32 {
         let ctx = self.text_measure.borrow();
         let Some(ctx) = ctx.as_ref() else {
             return Self::approx_text_width_points(text, font_size);
         };
-        let base = crate::overlay::text_markup::MarkupBase::new(font_size, Color32::WHITE, false);
+        let mut base =
+            crate::overlay::text_markup::MarkupBase::new(font_size, Color32::WHITE, false);
+        base.family = family.clone();
         let markup = crate::overlay::text_markup::parsed(ctx, text, interpreter);
         let (galley, _) = crate::overlay::text_markup::layout(
             ctx,
@@ -485,7 +507,15 @@ impl PlotOverlay {
     ) -> f32 {
         let tick_font_size = Self::axes_tick_font_size(plot_renderer, Some(axes_index), scale);
         let interpreter = plot_renderer.overlay_tick_label_interpreter_for_axes(axes_index);
-        let measure = |label: &str| self.tick_label_width(label, tick_font_size, interpreter);
+        let family = self
+            .text_measure
+            .borrow()
+            .as_ref()
+            .map_or(egui::FontFamily::Proportional, |ctx| {
+                Self::axes_family(ctx, plot_renderer, axes_index)
+            });
+        let measure =
+            |label: &str| self.tick_label_width(label, tick_font_size, interpreter, &family);
 
         let y_log = plot_renderer.overlay_y_log_for_axes(axes_index);
         let bar_categories = plot_renderer.overlay_categorical_labels_for_axes(axes_index);
@@ -545,9 +575,15 @@ impl PlotOverlay {
         // Labels end `y_tick_label_gap` from the axis (right-aligned), so the
         // band is that gap, the widest drawn label, and a margin.
         let y_tick_zone = Self::y_tick_label_gap(scale) + label_width + 4.0 * scale;
-        // The rotated title needs one line of its own (13pt text) plus a gap from the tick labels.
+        // Reserve a line for the rotated title and a gap from the tick labels.
         let y_label_zone = if has_y_label {
-            Self::Y_LABEL_FONT_POINTS * scale * 1.25 + 6.0 * scale
+            plot_renderer
+                .overlay_y_label_style_for_axes(axes_index)
+                .and_then(|s| s.font_size)
+                .unwrap_or(Self::Y_LABEL_FONT_POINTS)
+                * scale
+                * 1.25
+                + 6.0 * scale
         } else {
             4.0 * scale
         };
@@ -1827,6 +1863,7 @@ impl PlotOverlay {
                     title,
                     Some(plot_renderer.overlay_sg_title_style()),
                     config.font_scale,
+                    egui::FontFamily::Proportional,
                 );
             }
         }
@@ -2042,6 +2079,7 @@ impl PlotOverlay {
                                 .map(String::as_str),
                             plot_renderer.overlay_subtitle_style_for_axes(i),
                             config.font_scale,
+                            Self::axes_family(ui.ctx(), plot_renderer, i),
                         );
                     }
                     // `axis off` hides the orientation triad, axis ticks and their labels.
@@ -2162,6 +2200,7 @@ impl PlotOverlay {
                             .map(String::as_str),
                         plot_renderer.overlay_subtitle_style_for_axes(i),
                         config.font_scale,
+                        Self::axes_family(ui.ctx(), plot_renderer, i),
                     );
                 }
                 if !matches!(
@@ -2196,6 +2235,7 @@ impl PlotOverlay {
                             y_label,
                             plot_renderer.overlay_y_label_style_for_axes(i),
                             config.font_scale,
+                            Self::axes_family(ui.ctx(), plot_renderer, i),
                         );
                     }
                 }
@@ -2273,6 +2313,7 @@ impl PlotOverlay {
                         .map(String::as_str),
                     plot_renderer.overlay_subtitle_style_for_axes(0),
                     config.font_scale,
+                    Self::axes_family(ui.ctx(), plot_renderer, 0),
                 );
             }
             if matches!(
@@ -2379,6 +2420,7 @@ impl PlotOverlay {
                         y_label,
                         plot_renderer.overlay_y_label_style_for_axes(0),
                         config.font_scale,
+                        Self::axes_family(ui.ctx(), plot_renderer, 0),
                     );
                 }
                 self.draw_cell_labels(ui, centered_plot_rect, plot_renderer, 0, config.font_scale);
@@ -2828,7 +2870,10 @@ impl PlotOverlay {
             let tick_length = 6.0 * scale;
             let label_offset = 15.0 * scale;
             let tick_font_size = Self::axes_tick_font_size(plot_renderer, axes_index, scale);
-            let tick_font = FontId::proportional(tick_font_size);
+            let tick_font = FontId::new(
+                tick_font_size,
+                Self::axes_family(ui.ctx(), plot_renderer, axes_index.unwrap_or(0)),
+            );
             let axis_color = self.theme_axis_color();
             let label_color = self.theme_text_color();
             let ruler = RulerPaint::new(
@@ -3612,11 +3657,10 @@ impl PlotOverlay {
         let lens = frame.lens;
 
         let scale = font_scale.max(0.75);
-        let font = FontId::proportional(Self::axes_tick_font_size(
-            plot_renderer,
-            Some(axes_index),
-            scale,
-        ));
+        let font = FontId::new(
+            Self::axes_tick_font_size(plot_renderer, Some(axes_index), scale),
+            Self::axes_family(ui.ctx(), plot_renderer, axes_index),
+        );
         // Clip to this axes' rectangle: projected 3D labels must not spill into
         // neighboring subplots when the camera puts them outside the panel.
         let painter = &ui.painter().with_clip_rect(plot_rect);
@@ -3646,6 +3690,7 @@ impl PlotOverlay {
                     Self::style_font_size(&style, 12.0, scale),
                     Self::style_color(&style, col_x),
                     &style,
+                    font.family.clone(),
                 );
             }
         }
@@ -3665,6 +3710,7 @@ impl PlotOverlay {
                     Self::style_font_size(&style, 12.0, scale),
                     Self::style_color(&style, col_y),
                     &style,
+                    font.family.clone(),
                 );
             }
         }
@@ -3683,6 +3729,7 @@ impl PlotOverlay {
                     Self::style_font_size(&style, 12.0, scale),
                     Self::style_color(&style, col_z),
                     &style,
+                    font.family.clone(),
                 );
             }
         }
@@ -3716,6 +3763,7 @@ impl PlotOverlay {
         title: &str,
         style: Option<&TextStyle>,
         scale: f32,
+        family: egui::FontFamily,
     ) {
         let scale = scale.max(0.75);
         let style = style.cloned().unwrap_or_default();
@@ -3733,6 +3781,7 @@ impl PlotOverlay {
                 font_size,
                 Self::style_color(&style, self.theme_text_color()),
                 &style,
+                family.clone(),
             );
         }
     }
@@ -3752,6 +3801,7 @@ impl PlotOverlay {
         subtitle: Option<&str>,
         subtitle_style: Option<&TextStyle>,
         scale: f32,
+        family: egui::FontFamily,
     ) {
         let title = title.filter(|text| Self::has_visible_text(Some(text)));
         let subtitle = subtitle.filter(|text| Self::has_visible_text(Some(text)));
@@ -3780,6 +3830,7 @@ impl PlotOverlay {
                 Self::style_font_size(&first_style, 16.0, scale),
                 Self::style_color(&first_style, self.theme_text_color()),
                 &first_style,
+                family.clone(),
             );
             Self::paint_styled_text(
                 ui.painter(),
@@ -3789,9 +3840,10 @@ impl PlotOverlay {
                 Self::style_font_size(&second_style, 13.0, scale),
                 Self::style_color(&second_style, self.theme_text_color()),
                 &second_style,
+                family,
             );
         } else {
-            self.draw_title_in_rect(ui, rect, first_text, first_style, scale);
+            self.draw_title_in_rect(ui, rect, first_text, first_style, scale, family);
         }
     }
 
@@ -4327,8 +4379,6 @@ impl PlotOverlay {
     ) {
         let scale = scale.max(0.75);
         let text_color = self.theme_text_color();
-        // Size and color stay the axes label defaults; the label's
-        // Interpreter, FontWeight and FontAngle apply.
         let style = plot_renderer
             .overlay_x_label_style_for_axes(axes_index)
             .cloned()
@@ -4342,7 +4392,13 @@ impl PlotOverlay {
             Align2::CENTER_CENTER,
             label,
             Self::style_interpreter(&style),
-            &Self::style_markup_base(&style, 14.0 * scale, text_color, scale),
+            &Self::style_markup_base(
+                &style,
+                Self::style_font_size(&style, 14.0, scale),
+                text_color,
+                scale,
+                Self::axes_family(ui.ctx(), plot_renderer, axes_index),
+            ),
         );
     }
 
@@ -4353,6 +4409,7 @@ impl PlotOverlay {
         label: &str,
         style: Option<&TextStyle>,
         scale: f32,
+        family: egui::FontFamily,
     ) {
         let scale = scale.max(0.75);
         let text_color = self.theme_text_color();
@@ -4362,7 +4419,13 @@ impl PlotOverlay {
         let (galley, bold) = crate::overlay::text_markup::layout(
             ui.ctx(),
             &markup,
-            &Self::style_markup_base(&style, Self::Y_LABEL_FONT_POINTS * scale, text_color, scale),
+            &Self::style_markup_base(
+                &style,
+                Self::style_font_size(&style, Self::Y_LABEL_FONT_POINTS, scale),
+                text_color,
+                scale,
+                family,
+            ),
             egui::Align::Center,
             f32::INFINITY,
         );
@@ -4513,6 +4576,7 @@ impl PlotOverlay {
                     font_size,
                     color,
                     style.font_size.map_or(1.0, |points| font_size / points),
+                    egui::FontFamily::Proportional,
                 );
                 Self::paint_rotated_text(
                     &painter,
@@ -4526,7 +4590,16 @@ impl PlotOverlay {
                 );
                 continue;
             }
-            Self::paint_styled_text(&painter, screen, anchor, &text, font_size, color, &style);
+            Self::paint_styled_text(
+                &painter,
+                screen,
+                anchor,
+                &text,
+                font_size,
+                color,
+                &style,
+                egui::FontFamily::Proportional,
+            );
         }
     }
 

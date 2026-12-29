@@ -2190,8 +2190,8 @@ fn apply_axes_property_with_runtime(
             )
             .map_err(|err| map_figure_error(builtin, err))
         }
-        "color" | "xcolor" | "ycolor" | "xdir" | "tickdir" | "gridlinestyle" | "linewidth"
-        | "positionconstraint" => {
+        "color" | "xcolor" | "ycolor" | "xdir" | "tickdir" | "fontname" | "gridlinestyle"
+        | "linewidth" | "positionconstraint" => {
             let edit = axes_stored::ruler_edit(key, value, text_input, builtin)?;
             super::state::set_ruler_style_for_axes_for_property(authority, handle, axes_index, edit)
                 .map_err(|err| map_figure_error(builtin, err))

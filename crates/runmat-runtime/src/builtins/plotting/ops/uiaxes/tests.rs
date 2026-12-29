@@ -294,6 +294,14 @@ fn uiaxes_ruler_style_and_language_properties_round_trip() {
         assert_eq!(as_text(get("XDir")), "normal");
         assert_eq!(as_text(get("TickDir")), "out");
         assert_eq!(as_text(get("GridLineStyle")), "-");
+        assert_eq!(as_text(get("FontName")), "Helvetica");
+        set("FontName", Value::from("Times New Roman")).unwrap();
+        set("FontSize", Value::Num(12.)).unwrap();
+        for bad in [Value::from(" "), Value::Num(1.)] {
+            assert!(set("FontName", bad).is_err());
+        }
+        assert_eq!(as_text(get("FontName")), "Times New Roman");
+        assert_eq!(get("FontSize"), Value::Num(12.));
         for style in ["--", ":", "-.", "none", "-"] {
             set("GridLineStyle", Value::from(style)).unwrap();
             assert_eq!(as_text(get("GridLineStyle")), style);

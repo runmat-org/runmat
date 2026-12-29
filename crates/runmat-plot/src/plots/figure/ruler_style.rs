@@ -64,6 +64,10 @@ pub struct AxesRulerStyle {
     pub line_width: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tick_dir: Option<TickDirection>,
+    /// Requested family. Resolve it in the rendering context so a missing
+    /// font on one device does not change the name saved with the figure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_name: Option<String>,
     /// Major grid stroke. Unset means solid, whereas LineStyle::None hides the lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid_line_style: Option<crate::plots::LineStyle>,
@@ -127,6 +131,7 @@ mod tests {
             x_direction: YDirection::Reverse,
             color: Some([0.9, 0.9, 0.8, 1.0]),
             tick_dir: Some(TickDirection::Both),
+            font_name: Some("Times New Roman".into()),
             grid_line_style: Some(crate::plots::LineStyle::DashDot),
             inner_constraint: true,
             ..Default::default()

@@ -45,6 +45,7 @@ pub(crate) enum AxesStoredProperty {
     YColor,
     XDir,
     TickDir,
+    FontName,
     GridLineStyle,
     LineWidth,
     PositionConstraint,
@@ -141,6 +142,7 @@ impl AxesStoredProperty {
             "ycolor" => Self::YColor,
             "xdir" => Self::XDir,
             "tickdir" => Self::TickDir,
+            "fontname" => Self::FontName,
             "gridlinestyle" => Self::GridLineStyle,
             "linewidth" => Self::LineWidth,
             "positionconstraint" => Self::PositionConstraint,
@@ -220,6 +222,7 @@ impl AxesStoredProperty {
             Self::YColor => rgb(meta.ruler.y_color.unwrap_or(DEFAULT_RULER_COLOR)),
             Self::XDir => text(meta.ruler.x_direction.as_str()),
             Self::TickDir => text(meta.ruler.tick_dir.unwrap_or_default().as_str()),
+            Self::FontName => text(meta.ruler.font_name.as_deref().unwrap_or("Helvetica")),
             Self::GridLineStyle => text(line_style_name(
                 meta.ruler.grid_line_style.unwrap_or_default(),
             )),
@@ -305,6 +308,18 @@ pub(super) fn ruler_edit(
                     YDirection::Normal
                 }
             })
+        }
+        "fontname" => {
+            let name = input
+                .text()
+                .filter(|s| !s.trim().is_empty() && !s.contains(char::is_control))
+                .ok_or_else(|| {
+                    plotting_error(
+                        builtin,
+                        format!("{builtin}: FontName must be a nonempty font family name"),
+                    )
+                })?;
+            Box::new(move |style| style.font_name = Some(name))
         }
         "gridlinestyle" => {
             let name = choice("GridLineStyle", &["-", "--", ":", "-.", "none"])?;
@@ -467,6 +482,7 @@ impl AxesStoredProperty {
             | Self::YColor
             | Self::XDir
             | Self::TickDir
+            | Self::FontName
             | Self::GridLineStyle
             | Self::LineWidth
             | Self::PositionConstraint => {
