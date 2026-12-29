@@ -9134,6 +9134,9 @@ __runmat_wasm_register_builtin_bar3h_builtin();
     // @runmat-wasm-registration-v2	builtin	tetramesh	some	default	crate::builtins::plotting::solids
     crate :: builtins :: plotting :: solids ::
 __runmat_wasm_register_builtin_tetramesh_builtin();
+    // @runmat-wasm-registration-v2	builtin	normplot	some	default	crate::builtins::plotting::normplot
+    crate :: builtins :: plotting :: normplot ::
+__runmat_wasm_register_builtin_normplot_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::plotting::ribbon
     crate :: builtins :: plotting :: ribbon ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();

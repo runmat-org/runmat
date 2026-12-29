@@ -206,6 +206,8 @@ pub(crate) mod rendererinfo;
 pub(crate) mod arrows;
 #[path = "ops/solids.rs"]
 pub(crate) mod solids;
+#[path = "ops/normplot.rs"]
+pub(crate) mod normplot;
 #[path = "ops/ribbon.rs"]
 pub(crate) mod ribbon;
 #[path = "ops/scatter.rs"]
