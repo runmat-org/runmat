@@ -34,6 +34,7 @@ pub(super) struct BoundedScanGeometry {
     pub(super) rows: usize,
     pub(super) columns: usize,
     pub(super) delimiter: Delimiter,
+    header_lines: usize,
     source_digest: [u8; 32],
 }
 
@@ -88,7 +89,11 @@ pub(super) async fn scan_utf8(
     let mut sample = SampleRows::new(resources.samples.take());
     while sample.count < sample.lines.len() {
         let Some(number) = reader
-            .next(cooperation, path, options.num_header_lines)
+            .next(
+                cooperation,
+                path,
+                options.num_header_lines.unwrap_or_default(),
+            )
             .await?
         else {
             break;
@@ -117,7 +122,27 @@ pub(super) async fn scan_utf8(
     // validation on this same opened handle before reporting it.
     let mut semantic_error = None;
     let sample_text = sample.text.as_str();
-    for index in 0..sample.count {
+    let first = sample.lines[0];
+    let second = sample.lines[1];
+    let header = sample.count >= 2
+        && numeric::has_header(
+            [
+                &sample_text[first.start..first.end],
+                &sample_text[second.start..second.end],
+            ],
+            &delimiter,
+            options,
+            cooperation,
+            path,
+            resources.field.as_mut(),
+        )
+        .await?;
+    let header_lines = if header {
+        first.number
+    } else {
+        options.num_header_lines.unwrap_or_default()
+    };
+    for index in usize::from(header)..sample.count {
         let line = sample.lines[index];
         let number = line.number;
         let text = &sample_text[line.start..line.end];
@@ -146,7 +171,11 @@ pub(super) async fn scan_utf8(
     }
     drop(sample);
     while let Some(number) = reader
-        .next(cooperation, path, options.num_header_lines)
+        .next(
+            cooperation,
+            path,
+            options.num_header_lines.unwrap_or_default(),
+        )
         .await?
     {
         if semantic_error.is_none() {
@@ -182,6 +211,7 @@ pub(super) async fn scan_utf8(
         rows,
         columns,
         delimiter,
+        header_lines,
         source_digest,
     })
 }

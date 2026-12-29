@@ -361,3 +361,52 @@ fn unquote(token: &str) -> &str {
     }
     token
 }
+
+// Only infer a header when every field is a label and the next record
+// confirms the same width with numeric data. Never discard a mixed row.
+pub(super) async fn has_header(
+    lines: [&str; 2],
+    delimiter: &Delimiter,
+    options: &ReadMatrixOptions,
+    cooperation: &mut TabularCooperation<'_>,
+    path: &impl TabularReadPath,
+    mut scratch: Option<&mut crate::context::host_effect::ExactHostEffectBytes>,
+) -> BuiltinResult<bool> {
+    if options.num_header_lines.is_some() {
+        return Ok(false);
+    }
+    let mut width = 0;
+    for (row, line) in lines.into_iter().enumerate() {
+        let mut matches = true;
+        let mut numeric = false;
+        let count = scan::for_each_field_ref(
+            line,
+            delimiter,
+            cooperation,
+            path,
+            scratch.as_deref_mut(),
+            |i, field| {
+                let column = options.column_from_source(i);
+                let token = unquote(field.as_str().trim()).trim();
+                let missing = token.is_empty() || options.is_missing_token_for(token, column);
+                let number = !missing
+                    && normalize_numeric_token(token, options, column)
+                        .parse::<f64>()
+                        .is_ok();
+                numeric |= number;
+                matches &= if row == 0 {
+                    !missing && !number && token.chars().any(char::is_alphabetic)
+                } else {
+                    missing || number
+                };
+                Ok(())
+            },
+        )
+        .await?;
+        if !matches || count == 0 || (row == 1 && (width != count || !numeric)) {
+            return Ok(false);
+        }
+        width = count;
+    }
+    Ok(true)
+}

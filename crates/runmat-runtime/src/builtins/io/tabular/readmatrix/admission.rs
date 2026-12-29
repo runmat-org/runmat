@@ -56,7 +56,7 @@ impl From<NumericScalar> for ScalarFact {
 #[derive(serde::Serialize)]
 struct ControlFacts<'a> {
     delimiter: Option<&'a Delimiter>,
-    num_header_lines: usize,
+    num_header_lines: Option<usize>,
     decimal_separator: char,
     thousands_separator: Option<char>,
     treat_as_missing: &'a BTreeSet<String>,
@@ -97,7 +97,7 @@ pub(super) fn default_controls_digest() -> Digest {
     let missing = BTreeSet::new();
     digest_serializable(&ControlFacts {
         delimiter: None,
-        num_header_lines: 0,
+        num_header_lines: None,
         decimal_separator: '.',
         thousands_separator: None,
         treat_as_missing: &missing,

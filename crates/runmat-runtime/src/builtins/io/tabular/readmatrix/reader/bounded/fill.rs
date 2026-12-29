@@ -70,7 +70,7 @@ pub(in crate::builtins::io::tabular::readmatrix::reader) async fn fill_utf8(
     let mut data_row = 0usize;
     let mut semantic_error = None;
     while let Some(line_number) = reader
-        .next(cooperation, path, options.num_header_lines)
+        .next(cooperation, path, geometry.header_lines)
         .await?
     {
         let selected =

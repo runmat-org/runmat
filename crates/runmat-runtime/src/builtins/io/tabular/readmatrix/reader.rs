@@ -200,7 +200,7 @@ pub(super) async fn read_strings(
     drop(bytes);
     let lines = collect_data_lines(
         strip_utf8_bom(&decoded),
-        options.num_header_lines,
+        options.num_header_lines.unwrap_or_default(),
         cooperation,
         path,
     )
@@ -302,8 +302,13 @@ async fn read_numeric_matrix_from_bytes(
     let decoded = decode_text_bytes(&bytes, &options.encoding)?;
     drop(bytes);
     let text = strip_utf8_bom(&decoded);
-    let mut data_lines =
-        collect_data_lines(text, options.num_header_lines, cooperation, path).await?;
+    let mut data_lines = collect_data_lines(
+        text,
+        options.num_header_lines.unwrap_or_default(),
+        cooperation,
+        path,
+    )
+    .await?;
 
     if data_lines.is_empty() {
         return Tensor::new(Vec::new(), vec![0, 0]).map_err(|e| {
@@ -328,7 +333,17 @@ async fn read_numeric_matrix_from_bytes(
     let mut rows: Vec<Vec<Cow<'_, str>>> = Vec::new();
     let mut max_cols = 0usize;
 
-    for (line_number, text) in &data_lines {
+    let header = data_lines.len() >= 2
+        && numeric::has_header(
+            [data_lines[0].1, data_lines[1].1],
+            &delimiter,
+            options,
+            cooperation,
+            path,
+            None,
+        )
+        .await?;
+    for (line_number, text) in &data_lines[usize::from(header)..] {
         let fields = split_fields(text, &delimiter, cooperation, path).await?;
         if fields.is_empty() {
             continue;

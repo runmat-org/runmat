@@ -628,7 +628,7 @@ fn retained_seekable_utf8_scan_decodes_multibyte_header_across_chunk() {
         .path(file)
         .expect("selected native source");
     let options = ReadMatrixOptions {
-        num_header_lines: 1,
+        num_header_lines: Some(1),
         delimiter: Some(Delimiter::Char(',')),
         ..ReadMatrixOptions::default()
     };
@@ -775,7 +775,7 @@ fn retained_seekable_utf8_scan_preserves_bom_range_and_exact_wide_integer() {
         .expect("selected native source");
     let mut options = ReadMatrixOptions {
         encoding: "utf-8".into(),
-        num_header_lines: 1,
+        num_header_lines: Some(1),
         delimiter: Some(Delimiter::Char(',')),
         ..ReadMatrixOptions::default()
     };

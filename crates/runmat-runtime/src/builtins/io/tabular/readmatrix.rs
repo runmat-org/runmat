@@ -330,7 +330,7 @@ fn apply_decoded_control(
     match control {
         ReadMatrixControl::Delimiter => options.delimiter = Some(parse_delimiter(&value)?),
         ReadMatrixControl::NumHeaderLines => {
-            options.num_header_lines = value_to_usize(&value, "NumHeaderLines")?;
+            options.num_header_lines = Some(value_to_usize(&value, "NumHeaderLines")?);
         }
         ReadMatrixControl::DecimalSeparator => {
             options.decimal_separator = parse_separator_char(&value, "DecimalSeparator")?;
@@ -652,7 +652,7 @@ struct ReadMatrixOptions {
     variable_options: Vec<VariableImportOptions>,
     variable_source_origin: Option<usize>,
     delimiter: Option<Delimiter>,
-    num_header_lines: usize,
+    num_header_lines: Option<usize>,
     decimal_separator: char,
     thousands_separator: Option<char>,
     treat_as_missing: BTreeSet<String>,
@@ -669,7 +669,7 @@ impl Default for ReadMatrixOptions {
             variable_options: Vec::new(),
             variable_source_origin: None,
             delimiter: None,
-            num_header_lines: 0,
+            num_header_lines: None,
             decimal_separator: '.',
             thousands_separator: None,
             treat_as_missing: BTreeSet::new(),

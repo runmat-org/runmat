@@ -562,20 +562,31 @@ fn readmatrix_skips_header_lines() {
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     let path = unique_path("readmatrix_header");
     fs::write(&path, "time,value\n0,10\n1,12\n").expect("write sample file");
-    let args = vec![Value::from("NumHeaderLines"), Value::Int(IntValue::I32(1))];
-    let result = block_on(readmatrix_builtin(
-        None,
-        Value::from(path.to_string_lossy().to_string()),
-        crate::builtins::common::test_support::builtin_arguments(args),
-    ))
-    .expect("readmatrix");
-    match result {
-        Value::Tensor(t) => {
-            assert_eq!(t.shape(), vec![2, 2]);
-            assert_eq!(values(&t), vec![0.0, 1.0, 10.0, 12.0]);
-        }
-        other => panic!("expected tensor result, got {other:?}"),
-    }
+    let read = |args| {
+        block_on(readmatrix_builtin(
+            None,
+            Value::from(path.to_string_lossy().to_string()),
+            crate::builtins::common::test_support::builtin_arguments(args),
+        ))
+    };
+    let count = |n| vec![Value::from("NumHeaderLines"), Value::Int(IntValue::I32(n))];
+    let check = |args| {
+        let Value::Tensor(t) = read(args).expect("readmatrix") else {
+            panic!("expected numeric matrix")
+        };
+        assert_eq!(t.shape(), vec![2, 2]);
+        assert_eq!(values(&t), vec![0.0, 1.0, 10.0, 12.0]);
+    };
+    check(count(1));
+    check(vec![]);
+    assert!(read(count(0)).unwrap_err().message().contains("time"));
+    fs::write(&path, "\n\"time, s\",value\n0,10\n1,12\n").unwrap();
+    check(vec![]);
+    fs::write(&path, "0,10\n1,12\n").unwrap();
+    check(vec![]);
+    check(count(0));
+    fs::write(&path, "0,bad\n1,12\n").unwrap();
+    assert!(read(vec![]).unwrap_err().message().contains("bad"));
     let _ = fs::remove_file(&path);
 }
 
