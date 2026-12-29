@@ -3758,7 +3758,7 @@ impl PlotOverlay {
 
     fn draw_title_in_rect(
         &self,
-        ui: &mut egui::Ui,
+        ui: &egui::Ui,
         rect: Rect,
         title: &str,
         style: Option<&TextStyle>,
@@ -3794,7 +3794,7 @@ impl PlotOverlay {
     #[allow(clippy::too_many_arguments)]
     fn draw_title_block_in_rect(
         &self,
-        ui: &mut egui::Ui,
+        ui: &egui::Ui,
         rect: Rect,
         title: Option<&str>,
         title_style: Option<&TextStyle>,
@@ -4404,7 +4404,7 @@ impl PlotOverlay {
 
     fn draw_y_label_in_rect(
         &self,
-        ui: &mut egui::Ui,
+        ui: &egui::Ui,
         rect: Rect,
         label: &str,
         style: Option<&TextStyle>,
