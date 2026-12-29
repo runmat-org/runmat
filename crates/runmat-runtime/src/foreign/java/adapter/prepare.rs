@@ -4,6 +4,7 @@ use runmat_value::IntValue;
 
 pub(super) enum JavaOutput {
     Value,
+    Array(usize),
     Assigned(ForeignRef),
     Empty,
     Classpath(Vec<Value>),
@@ -183,9 +184,14 @@ impl JavaAdapter {
                 let dimensions = arguments
                     .map(rooted_java_dimension)
                     .collect::<Result<Vec<_>, _>>()?;
+                // Java rows can be ragged. MATLAB reports just the fixed
+                // outer length as an N-by-1 column even for nested arrays.
+                let &length = dimensions.first().ok_or_else(|| {
+                    invalid_conversion("Java array requires at least one dimension")
+                })?;
                 (
                     JavaLaneCall::NewArray { class, dimensions },
-                    JavaOutput::Value,
+                    JavaOutput::Array(length),
                 )
             }
             "classpath" => (

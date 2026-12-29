@@ -283,8 +283,12 @@ impl JavaAdapter {
     ) -> Result<crate::execution::RootedValueSequence, RuntimeError> {
         match (output, result) {
             (JavaOutput::Value, JavaLaneResult::Value(value)) => {
-                self.root_single(self.value_from_java(value)?)
+                self.root_single(self.value_from_java(value, None)?)
             }
+            (
+                JavaOutput::Array(length),
+                JavaLaneResult::Value(value @ JavaValue::Object { .. }),
+            ) => self.root_single(self.value_from_java(value, Some(length))?),
             (
                 JavaOutput::Assigned(reference),
                 JavaLaneResult::Empty | JavaLaneResult::Value(JavaValue::Null),
@@ -474,7 +478,7 @@ impl JavaAdapter {
             crate::execution::RootedValuesBuilder::with_capacity(invocation.arguments.len());
         for value in invocation.arguments {
             arguments
-                .push(self.value_from_java(value).map_err(callback_error)?)
+                .push(self.value_from_java(value, None).map_err(callback_error)?)
                 .map_err(|error| JavaInvocationError::Callback(error.to_string()))?;
         }
         let requested_outputs = usize::from(invocation.returns_value);

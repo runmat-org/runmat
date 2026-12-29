@@ -117,6 +117,9 @@ pub fn stored_dimensions_borrowed(value: &Value) -> ValueDimensions<'_> {
         // A Composite has one entry per worker of its pool, as a 1-by-N
         // cell array does (MATLAB R2026a Composite).
         Value::Composite(handle) => ValueDimensions::Inline([1, handle.gang.labs.0 as usize]),
+        Value::Foreign(reference) => {
+            ValueDimensions::Inline([reference.column_length().unwrap_or(1), 1])
+        }
         _ => ValueDimensions::Inline([1, 1]),
     }
 }
@@ -200,6 +203,7 @@ pub async fn value_numel(value: &Value) -> Result<usize, RuntimeError> {
             .copied()
             .fold(1usize, |acc, dim| acc.saturating_mul(dim)),
         Value::Composite(handle) => handle.gang.labs.0 as usize,
+        Value::Foreign(reference) => reference.column_length().unwrap_or(1),
         Value::Object(object) => match object.half_array() {
             Some(half) => half.len(),
             None => value_dimensions_borrowed(value)?

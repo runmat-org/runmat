@@ -5,6 +5,7 @@ use super::{tensor, RuntimeError, Value};
 pub fn value_shape_2d(value: &Value) -> (usize, usize) {
     match value {
         Value::Tensor(t) => dense_matrix_dimensions(t.shape()),
+        Value::Foreign(reference) => (reference.column_length().unwrap_or(1), 1),
         Value::SparseTensor(t) => (t.rows, t.cols),
         Value::ComplexTensor(t) => (t.rows(), t.cols()),
         Value::SymbolicArray(array) => (array.rows, array.cols),
@@ -44,6 +45,7 @@ fn dense_matrix_dimensions(shape: &[usize]) -> (usize, usize) {
 pub fn value_is_empty(value: &Value) -> bool {
     match value {
         Value::Tensor(t) => t.is_empty(),
+        Value::Foreign(reference) => reference.column_length() == Some(0),
         Value::SparseTensor(t) => t.rows == 0 || t.cols == 0,
         Value::ComplexTensor(t) => tensor::complex_tensor_element_len(t) == 0,
         Value::LogicalArray(a) => a.data.is_empty(),

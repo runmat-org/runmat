@@ -17,6 +17,9 @@ pub trait ForeignResourceRelease: std::fmt::Debug + Send + Sync {
 #[derive(Debug)]
 struct ForeignLease {
     key: ForeignResourceKey,
+    // Immutable geometry belongs to the live resource. It is neither part of
+    // its identity nor reconstructable from a detached handle.
+    column_length: Option<usize>,
     release: Arc<dyn ForeignResourceRelease>,
 }
 
@@ -82,8 +85,31 @@ impl ForeignRef {
         lifetime: ForeignLifetime,
         release: Arc<dyn ForeignResourceRelease>,
     ) -> Self {
+        Self::managed_with_column_length(
+            key,
+            type_identity,
+            ownership,
+            affinity,
+            lifetime,
+            release,
+            None,
+        )
+    }
+
+    /// Register a fixed-length column at lease creation. Clones and upgraded
+    /// weak references see the same length without consulting the host.
+    pub fn managed_with_column_length(
+        key: ForeignResourceKey,
+        type_identity: ForeignTypeIdentity,
+        ownership: ForeignOwnership,
+        affinity: ForeignAffinity,
+        lifetime: ForeignLifetime,
+        release: Arc<dyn ForeignResourceRelease>,
+        column_length: Option<usize>,
+    ) -> Self {
         let lease = Arc::new(ForeignLease {
             key: key.clone(),
+            column_length,
             release,
         });
         Self::from_parts(
@@ -124,6 +150,10 @@ impl ForeignRef {
             handle: self.handle,
             generation: self.generation,
         }
+    }
+
+    pub fn column_length(&self) -> Option<usize> {
+        self.lease.as_ref()?.column_length
     }
 
     pub fn is_managed(&self) -> bool {
@@ -260,7 +290,7 @@ mod tests {
     #[test]
     fn weak_upgrade_shares_one_managed_lease() {
         let release = Arc::new(CountingRelease(AtomicUsize::new(0)));
-        let reference = ForeignRef::managed(
+        let reference = ForeignRef::managed_with_column_length(
             ForeignResourceKey {
                 host_identity: "host-a".into(),
                 handle: 19,
@@ -275,9 +305,12 @@ mod tests {
             ForeignAffinity::OriginProcess,
             ForeignLifetime::Session,
             release.clone(),
+            Some(3),
         );
         let weak = reference.downgrade().unwrap();
         let upgraded = weak.upgrade().unwrap();
+        assert!(reference.shares_managed_lease(&upgraded));
+        assert_eq!(upgraded.column_length(), Some(3));
         assert_eq!(
             reference.host_identity.as_ptr(),
             upgraded.host_identity.as_ptr()

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::{cell::RefCell, future::Future};
 
 use runmat_java::{JavaDiscoveryRequest, JvmConfig, JAVA_ADAPTER_ID};
+use runmat_runtime::builtins::common::shape::{value_dimensions_borrowed, value_numel};
 use runmat_runtime::context::{
     ForeignCall, RuntimeCallRequest, RuntimeCallService, RuntimeContext, RuntimeServicePorts,
 };
@@ -158,6 +159,13 @@ fn java_objects_round_trip_through_runtime_owned_foreign_handles() {
         panic!("identity-returning Java method must return a foreign reference");
     };
     assert!(reference.is_same_resource(returned));
+    // StringBuilder.length() is a method, not the shape of the receiver.
+    assert_eq!(
+        value_dimensions_borrowed(object.value())
+            .unwrap()
+            .as_slice(),
+        &[1, 1]
+    );
     assert_eq!(
         invoke(
             &context,
@@ -234,6 +242,15 @@ fn wide_unsigned_values_and_java_arrays_cross_the_runtime_boundary_exactly() {
         ],
     )
     .expect("create multidimensional Java array");
+    // Nested Java arrays can be ragged. Only the outer length counts.
+    assert_eq!(
+        value_dimensions_borrowed(array.value()).unwrap().as_slice(),
+        &[2, 1]
+    );
+    assert_eq!(
+        futures::executor::block_on(value_numel(array.value())).unwrap(),
+        2
+    );
     let Value::Foreign(array) = array.value() else {
         panic!("javaArray must preserve the opaque Java array identity");
     };
@@ -250,6 +267,42 @@ fn wide_unsigned_values_and_java_arrays_cross_the_runtime_boundary_exactly() {
         .expect("read Java array length"),
         Value::Int(IntValue::I32(2))
     );
+
+    for n in [0, 3] {
+        let vector = invoke(
+            &context,
+            "new_array",
+            vec![Value::from("java.lang.String"), Value::Num(n as f64)],
+        )
+        .unwrap();
+        let copy = vector.value().clone();
+        assert_eq!(
+            value_dimensions_borrowed(&copy).unwrap().as_slice(),
+            &[n, 1]
+        );
+        assert_eq!(futures::executor::block_on(value_numel(&copy)).unwrap(), n);
+        if n > 0 {
+            let updated = invoke(
+                &context,
+                "set_item",
+                vec![copy.clone(), Value::Num(2.), Value::String("beta".into())],
+            )
+            .unwrap();
+            assert_eq!(
+                value_dimensions_borrowed(updated.value())
+                    .unwrap()
+                    .as_slice(),
+                &[n, 1]
+            );
+            assert!(
+                matches!((&copy,updated.value()),(Value::Foreign(a),Value::Foreign(b)) if a.shares_managed_lease(b))
+            );
+            assert_eq!(
+                invoke(&context, "get_item", vec![copy, Value::Num(2.)]).unwrap(),
+                Value::String("beta".into())
+            );
+        }
+    }
 }
 
 #[test]

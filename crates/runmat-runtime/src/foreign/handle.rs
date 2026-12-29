@@ -176,6 +176,15 @@ impl ForeignHandleRegistry {
         host_identity: &str,
         metadata: ForeignResourceMetadata,
     ) -> Result<ForeignRef, RuntimeError> {
+        self.register_resource_with_column_length(host_identity, metadata, None)
+    }
+
+    pub(super) fn register_resource_with_column_length(
+        &self,
+        host_identity: &str,
+        metadata: ForeignResourceMetadata,
+        column_length: Option<usize>,
+    ) -> Result<ForeignRef, RuntimeError> {
         let key = {
             let mut state = self.state.lock().map_err(|_| {
                 foreign_error(
@@ -214,7 +223,7 @@ impl ForeignHandleRegistry {
                 generation: host.generation,
             }
         };
-        Ok(ForeignRef::managed(
+        Ok(ForeignRef::managed_with_column_length(
             key,
             metadata.type_identity,
             metadata.ownership,
@@ -223,6 +232,7 @@ impl ForeignHandleRegistry {
             Arc::new(RegistryLeaseRelease {
                 state: Arc::downgrade(&self.state),
             }),
+            column_length,
         ))
     }
 

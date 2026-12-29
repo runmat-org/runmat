@@ -291,13 +291,18 @@ impl JavaAdapter {
             )),
         }
     }
-    fn value_from_java(&self, value: JavaValue) -> Result<Value, RuntimeError> {
+    fn value_from_java(
+        &self,
+        value: JavaValue,
+        column_length: Option<usize>,
+    ) -> Result<Value, RuntimeError> {
         value_from_java_parts(
             &self.handles,
             &self.host_identity,
             &self.resources,
             &self.java_to_foreign,
             value,
+            column_length,
         )
     }
 
@@ -558,6 +563,7 @@ fn value_from_java_parts(
     resources: &RefCell<BTreeMap<u64, JavaObjectHandle>>,
     java_to_foreign: &RefCell<BTreeMap<JavaObjectHandle, WeakForeignRef>>,
     value: JavaValue,
+    column_length: Option<usize>,
 ) -> Result<Value, RuntimeError> {
     if let JavaValue::Array {
         component,
@@ -578,6 +584,7 @@ fn value_from_java_parts(
                         resources,
                         java_to_foreign,
                         value,
+                        None,
                     )?)
                     .map_err(|error| error.into_runtime_error())?;
             }
@@ -602,7 +609,7 @@ fn value_from_java_parts(
     {
         return Ok(Value::Foreign(reference));
     }
-    let reference = handles.register_resource(
+    let reference = handles.register_resource_with_column_length(
         host_identity,
         ForeignResourceMetadata {
             type_identity: ForeignTypeIdentity {
@@ -614,6 +621,7 @@ fn value_from_java_parts(
             affinity: ForeignAffinity::OriginProcess,
             lifetime: ForeignLifetime::Session,
         },
+        column_length,
     )?;
     resources.borrow_mut().insert(reference.handle, handle);
     if let Some(weak) = reference.downgrade() {
