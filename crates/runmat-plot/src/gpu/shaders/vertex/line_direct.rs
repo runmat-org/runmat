@@ -27,6 +27,8 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) world_position: vec3<f32>,
+    @location(2) grid_distance: f32,
+    @location(3) @interpolate(flat) grid_style: f32,
 }
 
 fn transform_axis(value: f32, is_log: u32) -> f32 {
@@ -68,12 +70,26 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     // Create final clip position
     out.clip_position = vec4<f32>(ndc_pos.x, ndc_pos.y, 0.0, 1.0);
     out.world_position = input.position;
+    out.grid_distance = input.tex_coords.x;
+    out.grid_style = input.tex_coords.y;
     out.color = input.color;
 
     return out;
 }
 
 fn fragment_color(input: VertexOutput) -> vec4<f32> {
+    // The grid buffer supplies pixel distance and a negative line style code.
+    // Match the one-pixel dash lengths used by cpu_surface::dash_segments.
+    let style = input.grid_style;
+    if (style < 0.0) {
+        let d = input.grid_distance;
+        if (style == -1.0 && d % 12.0 >= 6.0) { discard; }
+        if (style == -2.0 && d % 6.5 >= 1.5) { discard; }
+        if (style == -3.0) {
+            let phase = d % 15.5;
+            if (phase >= 6.0 && (phase < 10.0 || phase >= 11.5)) { discard; }
+        }
+    }
     return input.color;
 }
 

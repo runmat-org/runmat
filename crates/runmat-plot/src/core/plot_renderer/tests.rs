@@ -342,6 +342,32 @@ fn log_grid_values_follow_decades_inside_limits() {
         vec![20.0, 30.0, 40.0]
     );
     assert!(PlotRenderer::log_grid_values(-1.0, 100.0, false).is_empty());
+
+    let mut lines = Vec::new();
+    PlotRenderer::push_vertical_grid_lines_at(
+        &mut lines,
+        &[10.],
+        (1., 100.),
+        (1., 1000.),
+        Vec4::ONE,
+    );
+    PlotRenderer::push_horizontal_grid_lines_at(
+        &mut lines,
+        &[100.],
+        (1., 1000.),
+        (1., 100.),
+        Vec4::ONE,
+    );
+    grid_2d::style_major_grid(
+        &mut lines,
+        crate::plots::LineStyle::Dotted,
+        (640, 480),
+        None,
+    );
+    assert_eq!(lines[0].tex_coords, [0., -2.]);
+    assert_eq!(lines[1].tex_coords, [480., -2.]);
+    assert_eq!(lines[2].tex_coords, [0., -2.]);
+    assert_eq!(lines[3].tex_coords, [640., -2.]);
 }
 use crate::plots::{figure::PlotElement, Figure, PatchPlot};
 

@@ -159,7 +159,8 @@ pub struct LineGpuStyle {
 }
 
 /// Line rendering styles
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum LineStyle {
     None,
     Solid,
@@ -193,6 +194,19 @@ pub enum LineCap {
 impl Default for LineCap {
     fn default() -> Self {
         Self::Butt
+    }
+}
+
+impl LineStyle {
+    /// Stroke patterns used by the CPU export and the direct grid pipeline.
+    pub(crate) fn style_code(self) -> i32 {
+        match self {
+            Self::None => -1,
+            Self::Solid => 0,
+            Self::Dashed => 1,
+            Self::Dotted => 2,
+            Self::DashDot => 3,
+        }
     }
 }
 
@@ -902,13 +916,7 @@ impl LinePlot {
         // - metallic: line style code (-1 none,0 solid,1 dashed,2 dotted,3 dashdot)
         // - emissive.x: cap (0 butt,1 square,2 round)
         // - emissive.y: join (0 miter,1 bevel,2 round)
-        let style_code = match self.line_style {
-            LineStyle::None => -1.0,
-            LineStyle::Solid => 0.0,
-            LineStyle::Dashed => 1.0,
-            LineStyle::Dotted => 2.0,
-            LineStyle::DashDot => 3.0,
-        };
+        let style_code = self.line_style.style_code() as f32;
         let cap_code = match self.line_cap {
             LineCap::Butt => 0.0,
             LineCap::Square => 1.0,
@@ -992,13 +1000,7 @@ impl LinePlot {
         );
         let vertex_count = tris.len();
 
-        let style_code = match self.line_style {
-            LineStyle::None => -1.0,
-            LineStyle::Solid => 0.0,
-            LineStyle::Dashed => 1.0,
-            LineStyle::Dotted => 2.0,
-            LineStyle::DashDot => 3.0,
-        };
+        let style_code = self.line_style.style_code() as f32;
         let cap_code = match self.line_cap {
             LineCap::Butt => 0.0,
             LineCap::Square => 1.0,

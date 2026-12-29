@@ -157,6 +157,7 @@ impl PlotRenderer {
         }
     }
 
+    /// Append minor then major lines and return the first major vertex index.
     pub(super) fn push_polar_grid_lines(
         vertices: &mut Vec<Vertex>,
         radius: f64,
@@ -165,9 +166,9 @@ impl PlotRenderer {
         show_minor: bool,
         major_color: Vec4,
         minor_color: Vec4,
-    ) {
+    ) -> usize {
         if !radius.is_finite() || radius <= 0.0 || !major_step.is_finite() || major_step <= 0.0 {
-            return;
+            return vertices.len();
         }
 
         if show_minor {
@@ -182,6 +183,7 @@ impl PlotRenderer {
                 },
             );
         }
+        let major_start = vertices.len();
         if show_major {
             Self::for_each_grid_position(major_step, radius, major_step, None, |r| {
                 Self::push_circle_grid_line(vertices, r, major_color);
@@ -196,6 +198,7 @@ impl PlotRenderer {
                 }
             }
         }
+        major_start
     }
 
     pub(super) fn push_circle_grid_line(vertices: &mut Vec<Vertex>, radius: f64, color: Vec4) {

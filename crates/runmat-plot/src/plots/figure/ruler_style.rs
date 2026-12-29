@@ -64,6 +64,9 @@ pub struct AxesRulerStyle {
     pub line_width: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tick_dir: Option<TickDirection>,
+    /// Major grid stroke. Unset means solid, whereas LineStyle::None hides the lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_line_style: Option<crate::plots::LineStyle>,
     /// `PositionConstraint` is 'innerposition': Position names the plot box.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub inner_constraint: bool,
@@ -124,6 +127,7 @@ mod tests {
             x_direction: YDirection::Reverse,
             color: Some([0.9, 0.9, 0.8, 1.0]),
             tick_dir: Some(TickDirection::Both),
+            grid_line_style: Some(crate::plots::LineStyle::DashDot),
             inner_constraint: true,
             ..Default::default()
         };

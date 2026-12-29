@@ -45,6 +45,7 @@ pub(crate) enum AxesStoredProperty {
     YColor,
     XDir,
     TickDir,
+    GridLineStyle,
     LineWidth,
     PositionConstraint,
 }
@@ -140,6 +141,7 @@ impl AxesStoredProperty {
             "ycolor" => Self::YColor,
             "xdir" => Self::XDir,
             "tickdir" => Self::TickDir,
+            "gridlinestyle" => Self::GridLineStyle,
             "linewidth" => Self::LineWidth,
             "positionconstraint" => Self::PositionConstraint,
             _ => return None,
@@ -218,6 +220,9 @@ impl AxesStoredProperty {
             Self::YColor => rgb(meta.ruler.y_color.unwrap_or(DEFAULT_RULER_COLOR)),
             Self::XDir => text(meta.ruler.x_direction.as_str()),
             Self::TickDir => text(meta.ruler.tick_dir.unwrap_or_default().as_str()),
+            Self::GridLineStyle => text(line_style_name(
+                meta.ruler.grid_line_style.unwrap_or_default(),
+            )),
             Self::LineWidth => Number(f64::from(
                 meta.ruler.line_width.unwrap_or(DEFAULT_AXES_LINE_WIDTH),
             )),
@@ -300,6 +305,11 @@ pub(super) fn ruler_edit(
                     YDirection::Normal
                 }
             })
+        }
+        "gridlinestyle" => {
+            let name = choice("GridLineStyle", &["-", "--", ":", "-.", "none"])?;
+            let stroke = parse_line_style_name_for_props(name);
+            Box::new(move |style| style.grid_line_style = Some(stroke))
         }
         "tickdir" => {
             let direction =
@@ -457,6 +467,7 @@ impl AxesStoredProperty {
             | Self::YColor
             | Self::XDir
             | Self::TickDir
+            | Self::GridLineStyle
             | Self::LineWidth
             | Self::PositionConstraint => {
                 let mut style = AxesRulerStyle::default();

@@ -30,6 +30,7 @@ struct AxesView {
     tick_scale: u32,
     show_grid: bool,
     grid_directions: [bool; 3],
+    grid_line_style: crate::plots::LineStyle,
     show_minor_grid: bool,
     show_box: bool,
     axes_kind: AxesKind,
@@ -945,27 +946,37 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
         (true, &x_ticks, axes.grid_directions[0]),
         (false, &y_ticks, axes.grid_directions[1]),
     ] {
-        let mut stroke = |pos: f32, color: [u8; 4], width: f32| {
+        let mut stroke = |pos: f32, color: [u8; 4], width: f32, style| {
             let vertex = |x, y| ScreenVertex { x, y, z: 0., color };
             let (a, b) = if vertical {
                 (vertex(pos, top as f32), vertex(pos, bottom as f32))
             } else {
                 (vertex(left as f32, pos), vertex(right as f32, pos))
             };
-            canvas.draw_line(a, b, width, 0, false);
+            canvas.draw_line(a, b, width, style, false);
         };
         if axes.show_minor_grid {
             for pair in marks.windows(2) {
                 let start = pair[0].1 as f32;
                 let end = pair[1].1 as f32;
                 for i in 1..5 {
-                    stroke(start + (end - start) * i as f32 / 5., minor_grid_color, 0.8);
+                    stroke(
+                        start + (end - start) * i as f32 / 5.,
+                        minor_grid_color,
+                        0.8,
+                        0,
+                    );
                 }
             }
         }
-        if enabled {
+        if enabled && axes.grid_line_style != crate::plots::LineStyle::None {
             for &(_, pos) in marks {
-                stroke(pos as f32, grid_color, 1.);
+                stroke(
+                    pos as f32,
+                    grid_color,
+                    1.,
+                    axes.grid_line_style.style_code(),
+                );
             }
         }
     }
@@ -1109,34 +1120,46 @@ fn draw_polar_axes_decorations(
             if i % 5 == 0 {
                 continue;
             }
-            draw_screen_circle(canvas, cx, cy, max_r * i as f32 / 30.0, minor_grid_color);
+            draw_screen_circle(canvas, cx, cy, max_r * i as f32 / 30.0, minor_grid_color, 0);
         }
     }
     if axes.show_grid {
-        for i in 1..=6 {
-            draw_screen_circle(canvas, cx, cy, max_r * i as f32 / 6.0, grid_color);
+        let visible = axes.grid_line_style != crate::plots::LineStyle::None;
+        if visible {
+            for i in 1..=6 {
+                draw_screen_circle(
+                    canvas,
+                    cx,
+                    cy,
+                    max_r * i as f32 / 6.0,
+                    grid_color,
+                    axes.grid_line_style.style_code(),
+                );
+            }
         }
         for i in 0..12 {
             let theta = i as f32 * std::f32::consts::TAU / 12.0;
-            let x = cx + theta.cos() * max_r;
-            let y = cy - theta.sin() * max_r;
-            canvas.draw_line(
-                ScreenVertex {
-                    x: cx,
-                    y: cy,
-                    z: 0.0,
-                    color: grid_color,
-                },
-                ScreenVertex {
-                    x,
-                    y,
-                    z: 0.0,
-                    color: grid_color,
-                },
-                1.0,
-                0,
-                false,
-            );
+            if visible {
+                let x = cx + theta.cos() * max_r;
+                let y = cy - theta.sin() * max_r;
+                canvas.draw_line(
+                    ScreenVertex {
+                        x: cx,
+                        y: cy,
+                        z: 0.0,
+                        color: grid_color,
+                    },
+                    ScreenVertex {
+                        x,
+                        y,
+                        z: 0.0,
+                        color: grid_color,
+                    },
+                    1.0,
+                    axes.grid_line_style.style_code(),
+                    false,
+                );
+            }
             if i % 3 == 0 {
                 let label = format!("{}deg", i * 30);
                 draw_text_centered(
@@ -1152,28 +1175,46 @@ fn draw_polar_axes_decorations(
     }
 
     if axes.show_box {
-        draw_screen_circle(canvas, cx, cy, max_r, frame_color);
+        draw_screen_circle(canvas, cx, cy, max_r, frame_color, 0);
     }
 }
 
-fn draw_screen_circle(canvas: &mut Canvas, cx: f32, cy: f32, radius: f32, color: [u8; 4]) {
-    const SEGMENTS: usize = 96;
+fn draw_screen_circle(
+    canvas: &mut Canvas,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    color: [u8; 4],
+    style: i32,
+) {
     if !radius.is_finite() || radius <= 0.0 {
         return;
     }
-    let mut prev = None;
-    for i in 0..=SEGMENTS {
-        let theta = i as f32 * std::f32::consts::TAU / SEGMENTS as f32;
-        let point = ScreenVertex {
+    // Dash the circumference once so the phase continues across polygon edges.
+    let length = std::f32::consts::TAU * radius;
+    let at = |x| ScreenVertex {
+        x,
+        y: 0.0,
+        z: 0.,
+        color,
+    };
+    let point = |s: f32| {
+        let theta = s / radius;
+        ScreenVertex {
             x: cx + theta.cos() * radius,
             y: cy - theta.sin() * radius,
-            z: 0.0,
+            z: 0.,
             color,
-        };
-        if let Some(prev) = prev {
-            canvas.draw_line(prev, point, 1.0, 0, false);
         }
-        prev = Some(point);
+    };
+    for (a, b) in dash_segments(at(0.), at(length), style, 1.) {
+        let n = (96. * (b.x - a.x) / length).ceil().max(1.) as usize;
+        let mut prev = point(a.x);
+        for i in 1..=n {
+            let next = point(a.x + (b.x - a.x) * i as f32 / n as f32);
+            canvas.draw_capsule_segment(prev, next, 0.5, false);
+            prev = next;
+        }
     }
 }
 
@@ -1760,6 +1801,10 @@ pub async fn render_figure_rgba_bytes(
             label_scale,
             tick_scale,
             show_grid,
+            grid_line_style: figure
+                .axes_metadata(axes_index)
+                .and_then(|m| m.ruler.grid_line_style)
+                .unwrap_or_default(),
             grid_directions: figure
                 .axes_metadata(axes_index)
                 .map(|m| m.major_grid_directions())
@@ -2337,6 +2382,42 @@ mod tests {
         inherited.minor_grid_enabled = true;
         let (_, _, _, _, inherited_minor_grid, _) = get_axes_style_and_display_prefs(&inherited, 0);
         assert!(inherited_minor_grid);
+
+        // Setting the major stroke does not turn minor lines back on.
+        figure.set_axes_limits(0, Some((0., 20.)), Some((0., 20.)));
+        figure.set_axes_grid_directions(0, [true, false, false]);
+        let (l, t, w, h) = compute_plot_rect(
+            crate::core::axes_layout::figure_viewports_px(&figure, 640, 480)[0],
+            false,
+            0.,
+            0.,
+        );
+        let mut count = |style| {
+            figure.update_axes_ruler_style(0, |r| r.grid_line_style = Some(style));
+            let rgba = pollster::block_on(render_figure_rgba_bytes(
+                figure.clone(),
+                640,
+                480,
+                None,
+                None,
+                None,
+                None,
+            ))
+            .unwrap();
+            let x = l + w / 2;
+            (t + 5..t + h - 5)
+                .filter(|y| {
+                    let i = ((y * 640 + x) * 4) as usize;
+                    rgba[i..i + 3] != rgba[..3]
+                })
+                .count()
+        };
+        use crate::plots::LineStyle;
+        assert_eq!(count(LineStyle::None), 0);
+        let dotted = count(LineStyle::Dotted);
+        let dashed = count(LineStyle::Dashed);
+        let solid = count(LineStyle::Solid);
+        assert!(0 < dotted && dotted < dashed && dashed < solid);
     }
 
     #[test]

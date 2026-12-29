@@ -2,6 +2,45 @@
 //! ticks included), and the direct uniforms that map the axes' limits to the viewport.
 
 use super::*;
+use crate::plots::line::LineStyle;
+
+/// Carry distance in screen pixels so that dashes stay fixed when zooming or
+/// changing to log axes. A negative second UV tags a patterned grid stroke.
+/// This keeps two vertices per line even with densely spaced explicit ticks.
+pub(super) fn style_major_grid(
+    vertices: &mut [Vertex],
+    style: LineStyle,
+    size: (u32, u32),
+    polar_radius: Option<f64>,
+) {
+    let code = style.style_code();
+    if code <= 0 {
+        return;
+    }
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let mut previous = None;
+    let mut offset = 0.;
+    for pair in vertices.chunks_exact_mut(2) {
+        let a = pair[0].position;
+        let b = pair[1].position;
+        let length = if let Some(radius) = polar_radius {
+            if previous != Some(a) {
+                offset = 0.;
+            }
+            previous = Some(b);
+            ((b[0] - a[0]) * w).hypot((b[1] - a[1]) * h) / (2. * radius as f32)
+        } else if a[0] == b[0] {
+            h
+        } else {
+            w
+        };
+        pair[0].tex_coords = [offset, -(code as f32)];
+        pair[1].tex_coords = [offset + length, -(code as f32)];
+        if polar_radius.is_some() {
+            offset += length;
+        }
+    }
+}
 
 impl PlotRenderer {
     /// Two triangles covering the axes' 2D view bounds in the axes `Color`.
@@ -47,7 +86,12 @@ impl PlotRenderer {
         (sw, sh): (u32, u32),
         log_flags: [u32; 2],
     ) -> Option<wgpu::Buffer> {
-        let show_major_grid = self.overlay_show_grid_for_axes(axes_index);
+        let style = self
+            .overlay_ruler_style_for_axes(axes_index)
+            .grid_line_style
+            .unwrap_or_default();
+        let show_major_grid =
+            self.overlay_show_grid_for_axes(axes_index) && style != LineStyle::None;
         let show_minor_grid = self.overlay_show_minor_grid_for_axes(axes_index);
         let [show_x, show_y, _] = self
             .last_figure
@@ -108,7 +152,7 @@ impl PlotRenderer {
             if self.overlay_axes_kind_for_axes(axes_index) == AxesKind::Polar {
                 let radius = l.abs().max(r.abs()).max(b.abs()).max(t.abs()).max(1e-6);
                 let step = plot_utils::calculate_tick_interval(radius);
-                Self::push_polar_grid_lines(
+                let start = Self::push_polar_grid_lines(
                     &mut grid_vertices,
                     radius,
                     step,
@@ -117,6 +161,7 @@ impl PlotRenderer {
                     major_col,
                     minor_col,
                 );
+                style_major_grid(&mut grid_vertices[start..], style, (sw, sh), Some(radius));
             } else {
                 if show_minor_grid && x_log {
                     Self::push_vertical_grid_lines_at(
@@ -164,7 +209,9 @@ impl PlotRenderer {
                         Some((y_step, minor_step * 0.25)),
                     );
                 }
-                if let (true, Some(ticks)) = (show_x, explicit_x_ticks.as_ref()) {
+                let start = grid_vertices.len();
+                if let (true, Some(ticks)) = (show_major_grid && show_x, explicit_x_ticks.as_ref())
+                {
                     Self::push_vertical_grid_lines_at(
                         &mut grid_vertices,
                         ticks,
@@ -172,7 +219,7 @@ impl PlotRenderer {
                         (b, t),
                         major_col,
                     );
-                } else if show_x && x_step.is_finite() && x_step > 0.0 {
+                } else if show_major_grid && show_x && x_step.is_finite() && x_step > 0.0 {
                     Self::push_vertical_grid_lines(
                         &mut grid_vertices,
                         (l, r),
@@ -182,7 +229,8 @@ impl PlotRenderer {
                         None,
                     );
                 }
-                if let (true, Some(ticks)) = (show_y, explicit_y_ticks.as_ref()) {
+                if let (true, Some(ticks)) = (show_major_grid && show_y, explicit_y_ticks.as_ref())
+                {
                     Self::push_horizontal_grid_lines_at(
                         &mut grid_vertices,
                         ticks,
@@ -190,7 +238,7 @@ impl PlotRenderer {
                         (l, r),
                         major_col,
                     );
-                } else if show_y && y_step.is_finite() && y_step > 0.0 {
+                } else if show_major_grid && show_y && y_step.is_finite() && y_step > 0.0 {
                     Self::push_horizontal_grid_lines(
                         &mut grid_vertices,
                         (b, t),
@@ -200,6 +248,7 @@ impl PlotRenderer {
                         None,
                     );
                 }
+                style_major_grid(&mut grid_vertices[start..], style, (sw, sh), None);
             }
             if !grid_vertices.is_empty() {
                 grid_vb_opt = Some(

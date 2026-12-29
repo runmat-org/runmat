@@ -293,6 +293,14 @@ fn uiaxes_ruler_style_and_language_properties_round_trip() {
         assert_eq!(get("XColor"), vector(&[0.15, 0.15, 0.15]));
         assert_eq!(as_text(get("XDir")), "normal");
         assert_eq!(as_text(get("TickDir")), "out");
+        assert_eq!(as_text(get("GridLineStyle")), "-");
+        for style in ["--", ":", "-.", "none", "-"] {
+            set("GridLineStyle", Value::from(style)).unwrap();
+            assert_eq!(as_text(get("GridLineStyle")), style);
+        }
+        assert!(set("GridLineStyle", Value::from("..")).is_err());
+        assert!(set("GridLineStyle", Value::Num(1.)).is_err());
+        assert_eq!(as_text(get("GridLineStyle")), "-");
         assert_eq!(get("LineWidth"), Value::Num(0.5));
         assert_eq!(as_text(get("PositionConstraint")), "outerposition");
         // An empty axes reads MATLAB's empty limits, and they set back.
