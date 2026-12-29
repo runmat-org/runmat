@@ -2203,12 +2203,15 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
 #include <stddef.h>
 typedef struct mxArray mxArray;
 extern mxArray *mxCreateDoubleMatrix(size_t,size_t,int);
+extern mxArray *mxCreateNumericMatrix_700(int,int,int,int);
 extern double *mxGetPr(const mxArray *);
 extern void mexErrMsgIdAndTxt(const char *,const char *,...);
 void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
     if (n!=1 || m!=1) mexErrMsgIdAndTxt("Fixture:Arity","expected one input and output");
-    out[0]=mxCreateDoubleMatrix(1,1,0);
-    *mxGetPr(out[0])=*mxGetPr(in[0])+1;
+    double value=*mxGetPr(in[0]);
+    out[0]=value>0 ? mxCreateDoubleMatrix(1,1,0)
+                   : mxCreateNumericMatrix_700(value<0 ? -1 : 1,1,6,0);
+    *mxGetPr(out[0])=value+1;
 }
 "#,
         )
@@ -2248,6 +2251,18 @@ void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
                     .unwrap()
                     .outputs,
                 vec![Value::Num(42.)]
+            );
+            assert!(classic
+                .invoke(&[Value::Num(-1.)], 1, classic.api_mode())
+                .unwrap_err()
+                .to_string()
+                .contains("RunMat:MexDimensions"));
+            assert_eq!(
+                classic
+                    .invoke(&[Value::Num(0.)], 1, classic.api_mode())
+                    .unwrap()
+                    .outputs,
+                vec![Value::Num(1.)]
             );
             drop(classic);
             let cpp = directory.path().join("data_api.mexa64");

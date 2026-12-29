@@ -12,7 +12,7 @@ extern "C" {
     fn dlerror() -> *const c_char;
 }
 const LM_ID_NEWLM: c_long = -1;
-type Open = unsafe extern "C" fn(*const c_char, *const c_char) -> *const c_char;
+type Open = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char) -> *const c_char;
 
 pub(super) enum Gateway {
     Matrix,
@@ -124,9 +124,22 @@ pub(super) fn load(path: &Path) -> Result<Library, MexLoadError> {
         let open = library
             .get::<Open>(b"runmatOpenMatrixModule\0")
             .map_err(|e| fail(e.to_string()))?;
-        let error = open(target.as_ptr(), name.as_ptr());
+        let runtime = std::env::var_os("RUNMAT_MEX_LIBSTDCXX")
+            .map(|path| cpath(Path::new(&path)))
+            .transpose()?;
+        let error = open(
+            target.as_ptr(),
+            name.as_ptr(),
+            runtime.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
+        );
         if !error.is_null() {
-            return Err(fail(CStr::from_ptr(error).to_string_lossy().into_owned()));
+            let mut message = CStr::from_ptr(error).to_string_lossy().into_owned();
+            if message.contains("libstdc++.so.6") && message.contains("GLIBCXX_") {
+                message.push_str(
+                    ". Set RUNMAT_MEX_LIBSTDCXX to the absolute path of a trusted libstdc++.so.6 providing the required version for isolated classic MEX modules.",
+                );
+            }
+            return Err(fail(message));
         }
     }
     Ok(library)
