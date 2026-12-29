@@ -192,6 +192,7 @@ impl ColorMap {
         "magma",
         "turbo",
         "jet",
+        "hsv",
         "hot",
         "cool",
         "spring",
@@ -2073,6 +2074,7 @@ mod tests {
             ("magma", ColorMap::Magma),
             ("turbo", ColorMap::Turbo),
             ("jet", ColorMap::Jet),
+            ("hsv", ColorMap::Hsv),
             ("hot", ColorMap::Hot),
             ("cool", ColorMap::Cool),
             ("spring", ColorMap::Spring),
@@ -2106,8 +2108,8 @@ mod tests {
     fn colormap_from_name_normalizes_and_rejects_unknown_names() {
         assert_eq!(ColorMap::from_name(" Turbo "), Some(ColorMap::Turbo));
         assert_eq!(ColorMap::from_name("GREY"), Some(ColorMap::Gray));
-        assert_eq!(ColorMap::from_name("hsv"), None);
-        assert!(!ColorMap::CANONICAL_NAMES.contains(&"hsv"));
+        assert_eq!(ColorMap::from_name(" HSV "), Some(ColorMap::Hsv));
+        assert!(ColorMap::CANONICAL_NAMES.contains(&"hsv"));
         assert!(!ColorMap::ALIASES.contains(&"hsv"));
         assert_eq!(ColorMap::from_name("not-a-colormap"), None);
     }

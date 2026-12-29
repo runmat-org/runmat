@@ -52,7 +52,7 @@ descriptor:&BuiltinDescriptor{signatures:&[
  BuiltinSignatureDescriptor{label:"normplot(x)",inputs:&[X],outputs:&[H]},
  BuiltinSignatureDescriptor{label:"normplot(ax,x)",inputs:&[AX,X],outputs:&[H]}],
  output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[COORDINATE_ERROR_TOO_MANY_OUTPUTS]},
-documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some("normplot"),slug:Some("normplot"),summary:"Draw a normal probability plot.",description:"Each column contributes a set of sorted observations, a solid line between the first and third quartiles and dashed extensions to the sample extremes. The vertical axis displays probabilities on a normal scale. RunMat skips NaN values and requires at least one finite observation per column.",
+documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some("normplot"),slug:Some("normplot"),keywords:&["normal distribution","quantiles"],summary:"Draw a normal probability plot.",description:"Each column contributes a set of sorted observations, a solid line between the first and third quartiles and dashed extensions to the sample extremes. The vertical axis displays probabilities on a normal scale. RunMat skips NaN values and requires at least one finite observation per column.",
 examples:&[BuiltinExample::checked("Plot two samples","h=normplot([1 2;3 4;5 6]);","assert(numel(h)==6);",BuiltinExampleHarness::BrowserGraphics)],
 status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
 contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..super::surf::SURF_CATALOG_ENTRY.contract},

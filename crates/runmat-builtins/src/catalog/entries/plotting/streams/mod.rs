@@ -53,12 +53,20 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         if n == 0 || (n != data.len() && (!draw || !(data.len() - n).is_multiple_of(2))) {
             return false;
         }
+        // A vertex cell can be followed by arbitrary name/value pairs.
+        // Their names may be unknown until the call executes.
         if draw
             && matches!(
                 data[0].kind,
                 ValueKindFact::Cell(_) | ValueKindFact::Unknown
             )
-            && n == 1
+            && data.len() % 2 == 1
+            && data[1..].iter().step_by(2).all(|v| {
+                matches!(
+                    v.kind,
+                    ValueKindFact::Unknown | ValueKindFact::Character | ValueKindFact::String
+                )
+            })
         {
             return true;
         }
@@ -166,7 +174,7 @@ macro_rules! entry {
  ($name:literal,$summary:literal,$example:literal,$check:literal,$plot:expr,$forms:expr)=>{BuiltinCatalogEntry{
     identity:BuiltinCatalogIdentity{name:$name},provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
     descriptor:&BuiltinDescriptor{signatures:$forms,output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[COORDINATE_ERROR_TOO_MANY_OUTPUTS]},
-    documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),slug:Some($name),summary:$summary,
+    documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),slug:Some($name),keywords:&["vector field","streamlines"],summary:$summary,
     description:"Pass one array per vector component and one starting coordinate per dimension. Prepend monotonic meshgrid arrays to set the coordinates. The default step is 0.1 and each path stops after at most 10000 vertices.",
     examples:&[BuiltinExample::checked("Follow a constant field",$example,$check,if $plot { BuiltinExampleHarness::BrowserGraphics } else { BuiltinExampleHarness::Portable })],
     status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
