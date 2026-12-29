@@ -200635,6 +200635,203 @@
       }
     },
     {
+      "name": "meshz",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "h = meshz(Z,C,...)",
+          "inputs": [
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Matrix of heights with at least two rows and columns."
+            },
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color values at grid points."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Graphics property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "h = meshz(X,Y,Z,C,...)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid or one coordinate for each column."
+            },
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid or one coordinate for each row."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Matrix of heights with at least two rows and columns."
+            },
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color values at grid points."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Graphics property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "h = meshz(ax,Z,C,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Matrix of heights with at least two rows and columns."
+            },
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color values at grid points."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Graphics property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "h = meshz(ax,X,Y,Z,C,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "X",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid or one coordinate for each column."
+            },
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid or one coordinate for each row."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Matrix of heights with at least two rows and columns."
+            },
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color values at grid points."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Graphics property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
       "name": "metaclass",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -258275,6 +258472,48 @@
       ]
     },
     {
+      "name": "rendererinfo",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "info = rendererinfo(target)",
+          "inputs": [
+            {
+              "name": "target",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Axes or standalone visualizations."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "info",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "One renderer structure per target."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.RENDERERINFO.INVALID_ARGUMENT",
+          "identifier": "RunMat:rendererinfo:InvalidArgument",
+          "when": "The target is not a live axes or standalone visualization.",
+          "message": "rendererinfo: invalid target"
+        },
+        {
+          "code": "RM.RENDERERINFO.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:rendererinfo:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "rendererinfo: too many outputs"
+        }
+      ]
+    },
+    {
       "name": "reordercats",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -285199,6 +285438,286 @@
       ]
     },
     {
+      "name": "stem3",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "stem3(Z,...)",
+          "inputs": [
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector or matrix of stem heights."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line specification, filled markers and stem properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Stem chart handle."
+            }
+          ]
+        },
+        {
+          "label": "stem3(X,Y,Z,...)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "X locations matching Z."
+            },
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Y locations matching Z."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector or matrix of stem heights."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line specification, filled markers and stem properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Stem chart handle."
+            }
+          ]
+        },
+        {
+          "label": "stem3(tbl,xvar,yvar,zvar,...)",
+          "inputs": [
+            {
+              "name": "tbl",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Source table or timetable."
+            },
+            {
+              "name": "xvar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Variable for the x-axis."
+            },
+            {
+              "name": "yvar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Variable for the y-axis."
+            },
+            {
+              "name": "zvar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Variable for the heights."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line specification, filled markers and stem properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Stem chart handle."
+            }
+          ]
+        },
+        {
+          "label": "stem3(ax,Z,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector or matrix of stem heights."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line specification, filled markers and stem properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Stem chart handle."
+            }
+          ]
+        },
+        {
+          "label": "stem3(ax,X,Y,Z,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "X",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "X locations matching Z."
+            },
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Y locations matching Z."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector or matrix of stem heights."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line specification, filled markers and stem properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Stem chart handle."
+            }
+          ]
+        },
+        {
+          "label": "stem3(ax,tbl,xvar,yvar,zvar,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "tbl",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Source table or timetable."
+            },
+            {
+              "name": "xvar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Variable for the x-axis."
+            },
+            {
+              "name": "yvar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Variable for the y-axis."
+            },
+            {
+              "name": "zvar",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Variable for the heights."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line specification, filled markers and stem properties."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Stem chart handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.STEM3.INVALID_ARGUMENT",
+          "identifier": "RunMat:stem3:InvalidArgument",
+          "when": "The data sizes, table selectors or appearance options are invalid.",
+          "message": "stem3: invalid input"
+        },
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
       "name": "step",
       "output_mode": "ByRequestedOutputCount",
       "completion_policy": "Public",
@@ -286405,6 +286924,975 @@
         "kind": "NotApplicable",
         "notes": "strcmpi compares text containers. An unsupported direct integer or numeric input returns scalar logical false without provider access; malformed host cell elements are diagnosed by the container validator."
       }
+    },
+    {
+      "name": "stream2",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "stream2(U,V,startX,startY,options)",
+          "inputs": [
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "verts",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of vertex matrices."
+            }
+          ]
+        },
+        {
+          "label": "stream2(X,Y,U,V,startX,startY,options)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along x."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along y."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "verts",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of vertex matrices."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "stream3",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "stream3(U,V,W,startX,startY,startZ,options)",
+          "inputs": [
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "W",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along z."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "startZ",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along z."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "verts",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of vertex matrices."
+            }
+          ]
+        },
+        {
+          "label": "stream3(X,Y,Z,U,V,W,startX,startY,startZ,options)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along x."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along y."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along z."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "W",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along z."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "startZ",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along z."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "verts",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of vertex matrices."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "streamline",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "streamline(verts,properties)",
+          "inputs": [
+            {
+              "name": "verts",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of vertex matrices."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(U,V,startX,startY,options,properties)",
+          "inputs": [
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(X,Y,U,V,startX,startY,options,properties)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along x."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along y."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(U,V,W,startX,startY,startZ,options,properties)",
+          "inputs": [
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "W",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along z."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "startZ",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along z."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(X,Y,Z,U,V,W,startX,startY,startZ,options,properties)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along x."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along y."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along z."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "W",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along z."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "startZ",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along z."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(ax,verts,properties)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "verts",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of vertex matrices."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(ax,U,V,startX,startY,options,properties)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(ax,X,Y,U,V,startX,startY,options,properties)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along x."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along y."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(ax,U,V,W,startX,startY,startZ,options,properties)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "W",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along z."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "startZ",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along z."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        },
+        {
+          "label": "streamline(ax,X,Y,Z,U,V,W,startX,startY,startZ,options,properties)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along x."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along y."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid coordinate along z."
+            },
+            {
+              "name": "U",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along x."
+            },
+            {
+              "name": "V",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along y."
+            },
+            {
+              "name": "W",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vector component along z."
+            },
+            {
+              "name": "startX",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along x."
+            },
+            {
+              "name": "startY",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along y."
+            },
+            {
+              "name": "startZ",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinate along z."
+            },
+            {
+              "name": "options",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "Step size or [step maxvert]."
+            },
+            {
+              "name": "properties",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Line property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Line handles."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
     },
     {
       "name": "strfind",
@@ -291581,6 +293069,237 @@
         }
       ],
       "errors": []
+    },
+    {
+      "name": "surfnorm",
+      "output_mode": "ByRequestedOutputCount",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "surfnorm(Z,...)",
+          "inputs": [
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Heights on a grid of at least three rows and three columns."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Surface property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Nx",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "X components of the vertex normals."
+            },
+            {
+              "name": "Ny",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Y components of the vertex normals."
+            },
+            {
+              "name": "Nz",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Z components of the vertex normals."
+            }
+          ]
+        },
+        {
+          "label": "surfnorm(X,Y,Z,...)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Horizontal coordinates matching Z."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertical coordinates matching Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Heights on a grid of at least three rows and three columns."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Surface property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Nx",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "X components of the vertex normals."
+            },
+            {
+              "name": "Ny",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Y components of the vertex normals."
+            },
+            {
+              "name": "Nz",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Z components of the vertex normals."
+            }
+          ]
+        },
+        {
+          "label": "surfnorm(ax,Z,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Heights on a grid of at least three rows and three columns."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Surface property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Nx",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "X components of the vertex normals."
+            },
+            {
+              "name": "Ny",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Y components of the vertex normals."
+            },
+            {
+              "name": "Nz",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Z components of the vertex normals."
+            }
+          ]
+        },
+        {
+          "label": "surfnorm(ax,X,Y,Z,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "X",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Horizontal coordinates matching Z."
+            },
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Vertical coordinates matching Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Heights on a grid of at least three rows and three columns."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Surface property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Nx",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "X components of the vertex normals."
+            },
+            {
+              "name": "Ny",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Y components of the vertex normals."
+            },
+            {
+              "name": "Nz",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Z components of the vertex normals."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SURFNORM.INVALID_ARGUMENT",
+          "identifier": "RunMat:surfnorm:InvalidArgument",
+          "when": "Coordinates must be real matrices of equal size with at least three rows and columns.",
+          "message": "surfnorm: invalid coordinates"
+        },
+        {
+          "code": "RM.SURFNORM.OUTPUT_COUNT",
+          "identifier": "RunMat:surfnorm:TooManyOutputs",
+          "when": "More than three outputs are requested.",
+          "message": "surfnorm: expected at most three outputs"
+        }
+      ]
     },
     {
       "name": "surrogateopt",
@@ -303245,6 +304964,67 @@
           "backend": "GatherFallback",
           "overload": "StructuralParameter",
           "notes": "Parent indices are decoded exactly and checked for range and cycles. MATLAB documents a parent vector without enumerating fixed-width classes; per-class parity and layout coordinates are unverified."
+        }
+      ]
+    },
+    {
+      "name": "treeplot",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "treeplot(p)",
+          "inputs": [
+            {
+              "name": "p",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One parent index per node. Zero indicates a root."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "treeplot(p,NodeSpec,EdgeSpec)",
+          "inputs": [
+            {
+              "name": "p",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One parent index per node. Zero indicates a root."
+            },
+            {
+              "name": "NodeSpec",
+              "ty": "StyleSpec",
+              "arity": "Required",
+              "default": null,
+              "description": "Node marker and color."
+            },
+            {
+              "name": "EdgeSpec",
+              "ty": "StyleSpec",
+              "arity": "Required",
+              "default": null,
+              "description": "Edge style, marker and color."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TREEPLOT.INVALID_ARGUMENT",
+          "identifier": "RunMat:treeplot:InvalidArgument",
+          "when": "The parent indices or style strings are invalid.",
+          "message": "treeplot: invalid argument"
+        },
+        {
+          "code": "RM.TREEPLOT.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:treeplot:TooManyOutputs",
+          "when": "An output is requested.",
+          "message": "treeplot: too many outputs"
         }
       ]
     },
@@ -315251,6 +317031,203 @@
       ]
     },
     {
+      "name": "waterfall",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "h = waterfall(Z,C,...)",
+          "inputs": [
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Matrix of heights with at least two rows and columns."
+            },
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color values at grid points."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Graphics property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "h = waterfall(X,Y,Z,C,...)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid or one coordinate for each column."
+            },
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid or one coordinate for each row."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Matrix of heights with at least two rows and columns."
+            },
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color values at grid points."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Graphics property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "h = waterfall(ax,Z,C,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Matrix of heights with at least two rows and columns."
+            },
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color values at grid points."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Graphics property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        },
+        {
+          "label": "h = waterfall(ax,X,Y,Z,C,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "X",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid or one coordinate for each column."
+            },
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid or one coordinate for each row."
+            },
+            {
+              "name": "Z",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Matrix of heights with at least two rows and columns."
+            },
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Color values at grid points."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Graphics property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Graphics handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PLOTTING.COORDINATE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:plotting:TooManyOutputs",
+          "when": "More than one output is requested from a coordinate chart constructor.",
+          "message": "plotting: too many output arguments"
+        }
+      ]
+    },
+    {
       "name": "wblinv",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -323017,6 +324994,167 @@
       ]
     },
     {
+      "name": "xregion",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "h = xregion(bounds,...)",
+          "inputs": [
+            {
+              "name": "bounds",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "One interval per column or row."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Region property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "ConstantRegion handles."
+            }
+          ]
+        },
+        {
+          "label": "h = xregion(a,b,...)",
+          "inputs": [
+            {
+              "name": "a",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinates."
+            },
+            {
+              "name": "b",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Ending coordinates."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Region property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "ConstantRegion handles."
+            }
+          ]
+        },
+        {
+          "label": "h = xregion(ax,bounds,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "bounds",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "One interval per column or row."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Region property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "ConstantRegion handles."
+            }
+          ]
+        },
+        {
+          "label": "h = xregion(ax,a,b,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "a",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinates."
+            },
+            {
+              "name": "b",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Ending coordinates."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Region property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "ConstantRegion handles."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.XREGION.INVALID_ARGUMENT",
+          "identifier": "RunMat:xregion:InvalidArgument",
+          "when": "Coordinates or property pairs are invalid.",
+          "message": "xregion: invalid region"
+        },
+        {
+          "code": "RM.XREGION.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:xregion:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "xregion: too many outputs"
+        }
+      ]
+    },
+    {
       "name": "xscale",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -325123,6 +327261,167 @@
           "identifier": "RunMat:datetime:Internal",
           "when": "Internal datetime state is invalid.",
           "message": "datetime: internal operation failed"
+        }
+      ]
+    },
+    {
+      "name": "yregion",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "h = yregion(bounds,...)",
+          "inputs": [
+            {
+              "name": "bounds",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "One interval per column or row."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Region property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "ConstantRegion handles."
+            }
+          ]
+        },
+        {
+          "label": "h = yregion(a,b,...)",
+          "inputs": [
+            {
+              "name": "a",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinates."
+            },
+            {
+              "name": "b",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Ending coordinates."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Region property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "ConstantRegion handles."
+            }
+          ]
+        },
+        {
+          "label": "h = yregion(ax,bounds,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "bounds",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "One interval per column or row."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Region property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "ConstantRegion handles."
+            }
+          ]
+        },
+        {
+          "label": "h = yregion(ax,a,b,...)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "a",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Starting coordinates."
+            },
+            {
+              "name": "b",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Ending coordinates."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Region property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "ConstantRegion handles."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.YREGION.INVALID_ARGUMENT",
+          "identifier": "RunMat:yregion:InvalidArgument",
+          "when": "Coordinates or property pairs are invalid.",
+          "message": "yregion: invalid region"
+        },
+        {
+          "code": "RM.YREGION.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:yregion:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "yregion: too many outputs"
         }
       ]
     },
