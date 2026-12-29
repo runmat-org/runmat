@@ -179,6 +179,14 @@ impl IsolatedMexClient {
         command.arguments = vec![HiddenMode::ExtensionHost.marker().into()];
         command.environment_policy =
             EnvironmentPolicy::Allow(EnvironmentAllowlist::platform_runtime());
+        // Only the isolated extension host consumes the classic gateway's
+        // C++ runtime selection. Keep the general child allowlist unchanged.
+        #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+        if let Ok(runtime) = std::env::var("RUNMAT_MEX_LIBSTDCXX") {
+            command
+                .environment
+                .insert("RUNMAT_MEX_LIBSTDCXX".into(), runtime);
+        }
         command
             .environment
             .insert(MEX_HOST_SECRET_ENV.into(), secret.expose_hex());
