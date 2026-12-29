@@ -128,6 +128,8 @@ pub async fn normplot_builtin(
         v.push(arg);
         BuiltinArguments::from_borrowed(&v, runtime.as_ref())
     };
+    // Only the outer plot returns handles. Axis setters run as statements.
+    let _axis_outputs = crate::output_count::push_output_count(Some(0))?;
     super::yticks::yticks_builtin_registered(
         runtime.clone(),
         decorate(column(ticks.iter().copied().map(score).collect())?)?,
