@@ -283,7 +283,7 @@ pub(in crate::session) fn selected_static_imports_with_preselected_and_linked(
 pub(in crate::session) fn selected_pending_closure_imports_with_preselected_and_linked(
     unit: &crate::ExecutableUnit,
     inherited: &FunctionRegistry,
-    function: runmat_hir::FunctionId,
+    included: &HashSet<runmat_hir::FunctionId>,
     partitioned_siblings: &HashSet<runmat_hir::FunctionId>,
     preselected: &HashMap<runmat_hir::FunctionId, (BoundFunctionBinding, FunctionRegistry)>,
     linked_native: &HashMap<
@@ -300,7 +300,7 @@ pub(in crate::session) fn selected_pending_closure_imports_with_preselected_and_
     selected_static_imports_with_preselected_mode(
         unit,
         inherited,
-        &HashSet::from([function]),
+        included,
         partitioned_siblings,
         preselected,
         linked_native,

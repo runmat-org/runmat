@@ -1569,6 +1569,32 @@ impl FunctionRegistry {
         ) {
             return Err("unnamed selected body is not a closure definition");
         }
+        self.stage_selected_unnamed(function)
+    }
+
+    /// Keep a selected closure's parent by ID only. A parent can be a named
+    /// local function, but this operation must never publish it by name.
+    pub fn insert_selected_lexical_parent(
+        &mut self,
+        child: FunctionId,
+        parent: FunctionBytecode,
+    ) -> Result<(), &'static str> {
+        let child = self.get_current(child).ok_or("missing selected child")?;
+        if child.lexical_parent != Some(parent.function)
+            || child.portable_lexical_parent != Some(parent.portable_function)
+            || child.source_id != parent.source_id
+            || !child
+                .selected_executable_product
+                .as_ref()
+                .zip(parent.selected_executable_product.as_ref())
+                .is_some_and(|(a, b)| std::rc::Rc::ptr_eq(a, b))
+        {
+            return Err("lexical parent does not belong to the selected child");
+        }
+        self.stage_selected_unnamed(parent)
+    }
+
+    fn stage_selected_unnamed(&mut self, function: FunctionBytecode) -> Result<(), &'static str> {
         if self.functions.contains_key(&function.function)
             || self.owner_index_conflicts(&function)
             || function

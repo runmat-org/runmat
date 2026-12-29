@@ -137,19 +137,19 @@ impl ExecutableUnit {
         })
     }
 
-    /// Admit one compiler-proved closure body without making the surrounding
-    /// eval script or its sibling definitions executable in this product.
-    /// MIR/layout remain compiler provenance; the bytecode component has no
-    /// script instruction stream and the registry contains only this body.
+    /// Keep the closure's lexical owners in its revision for authentication.
+    /// The script and siblings remain excluded. Only the requested closure
+    /// can be the entrypoint, even when a parent has a lower function ID.
     pub(crate) fn portable_envelope_for_pending_closure(
         &self,
         function: runmat_hir::FunctionId,
+        included: &std::collections::HashSet<runmat_hir::FunctionId>,
         primary_source: runmat_types::ProgramSourceId,
         interop: runmat_types::InteropManifest,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        let included = std::collections::HashSet::from([function]);
-        self.portable_envelope_with_entrypoint_mode(interop, Some(&included), false, |unit| {
-            super::portable_entrypoint::resolve_current_definition(unit, &included, primary_source)
+        let entry = std::collections::HashSet::from([function]);
+        self.portable_envelope_with_entrypoint_mode(interop, Some(included), false, |unit| {
+            super::portable_entrypoint::resolve_current_definition(unit, &entry, primary_source)
         })
     }
 

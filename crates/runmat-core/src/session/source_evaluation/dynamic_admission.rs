@@ -902,6 +902,14 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
         ) {
             return Err(invalid("pending definition is not a closure body"));
         }
+        let chain = product
+            .pending_lexical_chain(local_function)
+            .map_err(invalid)?;
+        let included = chain.iter().copied().collect::<HashSet<_>>();
+        let execution_chain = chain
+            .iter()
+            .map(|id| product.function_remap.get(id).copied().unwrap_or(*id))
+            .collect::<Vec<_>>();
         let fingerprint = runmat_vm::semantic_definition_fingerprint(local_body)
             .map_err(|error| invalid(error.to_string()))?;
         // Local opcode IDs and the executing registry's IDs are different
@@ -1111,7 +1119,7 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
         let static_imports = selected_pending_closure_imports_with_preselected_and_linked(
             &unit,
             compile_inherited,
-            local_function,
+            &included,
             &partitioned_siblings,
             &preselected,
             &linked_native,
@@ -1127,7 +1135,12 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
             }
         }
         let serialize = |interop| {
-            unit.portable_envelope_for_pending_closure(local_function, ProgramSourceId(0), interop)
+            unit.portable_envelope_for_pending_closure(
+                local_function,
+                &included,
+                ProgramSourceId(0),
+                interop,
+            )
         };
         let selected_native = product
             .selected_native_interop_for(local_function)
@@ -1204,15 +1217,11 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
                 lease.clone(),
             )
             .map_err(|error| invalid(error.to_string()))?;
-        // Authenticate the whole one-pass compiler projection, then select
-        // only the closure body for this function-only executable product.
+        // Authenticate the whole compiler projection before selecting the
+        // closure and its parent chain in the remapped execution domain.
         let admitted = unit.runtime_bytecode(&selected_runtime).map_err(invalid)?;
         let projected = product.project_admitted_bytecode(admitted, compile_inherited)?;
-        let body = projected
-            .function_registry
-            .get_current(execution_function)
-            .ok_or_else(|| invalid("pending closure lost its remapped execution body"))?
-            .clone();
+        let mut selected = projected.function_registry.current_view();
         let source_owner = unit
             .selected_source_owner(&selected_runtime)
             .map_err(invalid)?;
@@ -1265,18 +1274,14 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
             &static_imports.linked_native,
         )
         .map_err(invalid)?;
-        let mut selected = FunctionRegistry::default();
-        // This registry is private to admission. Its temporary name index is
-        // never published; only the validated body moves to the unnamed view.
-        selected.insert_replacing_name(body);
         selected
             .attach_current_selected_executable_product(
-                std::iter::once(execution_function),
+                execution_chain.iter().copied(),
                 selected_product,
             )
             .map_err(invalid_attachment)?;
         selected
-            .attach_current_selected_static_capture(std::iter::once(execution_function), &capture)
+            .attach_current_selected_static_capture(execution_chain.iter().copied(), &capture)
             .map_err(invalid)?;
         let mut active = executing.clone();
         if active.get_current(execution_function).is_none_or(|body| {
@@ -1287,14 +1292,35 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
                 "pending closure differs from its exact running definition",
             ));
         }
-        active.remove(execution_function);
-        let selected_body = selected
-            .get_current(execution_function)
-            .ok_or_else(|| invalid("pending closure lost its selected body"))?
-            .clone();
-        active
-            .insert_selected_unnamed(selected_body)
-            .map_err(invalid)?;
+        // A late revision cannot borrow its lexical parents from the older
+        // executing product. Keep the new definitions private to this view.
+        let mut child = None;
+        for id in execution_chain {
+            let body = selected
+                .get_current(id)
+                .ok_or_else(|| invalid("pending closure lost a selected definition"))?;
+            let previous = active
+                .remove(id)
+                .ok_or_else(|| invalid("pending closure lost an executing definition"))?;
+            if previous.source_id != expected_source
+                || previous.lexical_parent != body.lexical_parent
+                || previous.portable_function != body.portable_function
+            {
+                return Err(invalid(
+                    "pending closure changed its executing lexical chain",
+                ));
+            }
+            if let Some(child_id) = child {
+                active
+                    .insert_selected_lexical_parent(child_id, body.clone())
+                    .map_err(invalid)?;
+            } else {
+                active
+                    .insert_selected_unnamed(body.clone())
+                    .map_err(invalid)?;
+            }
+            child = Some(id);
+        }
         for (binding, view) in preselected.values() {
             active
                 .retain_selected_site_view(view, binding)

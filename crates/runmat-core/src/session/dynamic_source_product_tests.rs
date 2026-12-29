@@ -177,11 +177,17 @@ fn eval_escaped_external_callback_retains_its_selected_target_after_republicatio
     .expect("late selected target source");
     std::fs::write(later.path().join("unreachable_helper.m"), "function y = (")
         .expect("unreachable malformed source");
+    let nested_helper = later.path().join("nested_issuance_helper.m");
+    std::fs::write(
+        &nested_helper,
+        "function y = nested_issuance_helper(x)\n y = x + 17;\nend\n",
+    )
+    .expect("nested late target source");
     let later_root = later.path().to_string_lossy().replace('\'', "''");
     let issue = crate::execute_text_request_for_testing(
         &mut session,
         &format!(
-            "eval('addpath(''{later_root}''); late = @() issuance_helper(); shadow = @(issuance_helper) issuance_helper + 1; if false; never = @() unreachable_helper(); end;'); shadow_value = feval(shadow, 2);"
+            "eval('addpath(''{later_root}''); late = @() issuance_helper(); make_nested = @(x) @() nested_issuance_helper(x); nested = make_nested(5); shadow = @(issuance_helper) issuance_helper + 1; if false; never = @() unreachable_helper(); end;'); shadow_value = feval(shadow, 2);"
         ),
     )
     .expect("late closure source executes");
@@ -191,9 +197,14 @@ fn eval_escaped_external_callback_retains_its_selected_target_after_republicatio
         "function y = issuance_helper()\n y = 19;\nend\n",
     )
     .expect("revised late target source");
+    std::fs::write(
+        &nested_helper,
+        "function y = nested_issuance_helper(x)\n y = x + 19;\nend\n",
+    )
+    .expect("revised nested late target source");
     let invoke = crate::execute_text_request_for_testing(
         &mut session,
-        "clear issuance_helper; latest = issuance_helper(); late_after = feval(late); shadow_after = feval(shadow, 2);",
+        "clear issuance_helper nested_issuance_helper make_nested; latest = issuance_helper(); late_after = feval(late); nested_after = feval(nested); shadow_after = feval(shadow, 2);",
     )
     .expect("late selected closure remains executable");
     assert!(invoke.error.is_none(), "{invoke:?}");
@@ -202,6 +213,7 @@ fn eval_escaped_external_callback_retains_its_selected_target_after_republicatio
         ("shadow_value", 3.0),
         ("latest", 19.0),
         ("late_after", 17.0),
+        ("nested_after", 22.0),
         ("shadow_after", 3.0),
     ] {
         assert_eq!(values.get(name), Some(&Value::Num(expected)), "{name}");

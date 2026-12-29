@@ -98,6 +98,30 @@ fn issued_eval_body_source(
     Ok(crate::BytecodeSourceRef::Runtime(source))
 }
 
+impl DynamicEvalCompileProduct {
+    /// A late closure has a distinct program revision. Its parent references
+    /// must resolve inside that same revision, even when no instruction calls
+    /// the parent. The first element remains the only entrypoint.
+    pub fn pending_lexical_chain(&self, root: FunctionId) -> Result<Vec<FunctionId>, &'static str> {
+        let mut chain = Vec::new();
+        let mut seen = HashSet::new();
+        let mut next = Some(root);
+        while let Some(id) = next {
+            if !seen.insert(id) {
+                return Err("pending closure has cyclic lexical parents");
+            }
+            let body = self
+                .canonical_bytecode
+                .function_registry
+                .get_current(id)
+                .ok_or("pending closure lacks a compiled lexical owner")?;
+            chain.push(id);
+            next = body.lexical_parent;
+        }
+        Ok(chain)
+    }
+}
+
 impl PendingClosurePlan {
     pub(crate) fn from_compiled(
         ast: Rc<runmat_parser::Program>,
@@ -142,10 +166,18 @@ impl PendingClosurePlan {
                 .get_current(execution_id)
                 .ok_or("pending eval closure has no projected execution body")?;
             let mut local_targets = HashSet::new();
-            for (pc, instruction) in body.instructions.iter().enumerate() {
-                for (_, target, kind) in crate::instruction_reference_sites(instruction, pc)? {
-                    if kind == crate::FunctionReferenceKind::Local && target != local_id {
-                        local_targets.insert(target);
+            let chain = product.pending_lexical_chain(local_id)?;
+            for id in &chain {
+                let owner = product
+                    .canonical_bytecode
+                    .function_registry
+                    .get_current(*id)
+                    .ok_or("pending closure lost a compiled lexical owner")?;
+                for (pc, instruction) in owner.instructions.iter().enumerate() {
+                    for (_, target, kind) in crate::instruction_reference_sites(instruction, pc)? {
+                        if kind == crate::FunctionReferenceKind::Local && !chain.contains(&target) {
+                            local_targets.insert(target);
+                        }
                     }
                 }
             }
