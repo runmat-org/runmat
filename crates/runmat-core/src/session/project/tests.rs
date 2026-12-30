@@ -201,6 +201,23 @@ fn started_java_project_replacement_preserves_old_classloader_then_restarts() {
             "import fixture.project.*; v = Value(); assert(isjava(v));",
         );
         assert!(session.java_adapter.is_running());
+        std::fs::write(
+            old_root.join("editPath.m"),
+            concat!(
+                "function editPath(path, add)\n",
+                "if add, javaaddpath(path); else, javarmpath(path); end\n",
+                "end\n",
+            ),
+        )
+        .unwrap();
+        let dir = old_root
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .replace('\'', "''");
+        execute(&mut session, &format!(
+            "addpath('{dir}'); editPath('{dir}',true); assert(any(strcmp(javaclasspath('-dynamic'),'{dir}'))); editPath('{dir}',false); assert(isempty(javaclasspath('-dynamic')));"
+        ));
         execute(&mut session, concat!(
             "import java.util.*;\n",
             "import java.util.*;\n",

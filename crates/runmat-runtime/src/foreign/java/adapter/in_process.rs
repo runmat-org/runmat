@@ -28,10 +28,44 @@ impl Drop for PendingReleases {
     }
 }
 
+type DynamicPaths = Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>;
+
 impl JavaAdapter {
+    fn ordinary_paths(&self, context: &RuntimeContext) -> Option<DynamicPaths> {
+        use crate::user_functions::NativeResolutionScope;
+        if !self
+            .initial_classpath
+            .borrow()
+            .entries(runmat_java::ClasspathLayer::Project)
+            .is_empty()
+        {
+            return None;
+        }
+        match context.native_resolution_scope() {
+            NativeResolutionScope::Session => Some(context.java_dynamic_paths.clone()),
+            NativeResolutionScope::SelectedOrdinary { source_owner, .. }
+                if source_owner.is_bound_in(context) =>
+            {
+                Some(context.java_dynamic_paths.clone())
+            }
+            _ => None,
+        }
+    }
+
+    fn cold_classpath(&self, context: &RuntimeContext) -> ClasspathSnapshot {
+        let mut snapshot = self.initial_classpath.borrow().snapshot();
+        if let Some(paths) = self.ordinary_paths(context) {
+            snapshot.dynamic = paths
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+        }
+        snapshot
+    }
+
     /// A MATLAB package miss must not boot Java just because some other
     /// package is present on the session classpath.
-    fn can_probe_cold_class(&self, name: &str) -> bool {
+    fn can_probe_cold_class(&self, context: &RuntimeContext, name: &str) -> bool {
         if name.starts_with("java.") || name.starts_with("javax.") {
             return true;
         }
@@ -44,9 +78,12 @@ impl JavaAdapter {
             return false;
         }
         let resource = format!("{}.class", name.replace('.', "/"));
-        self.initial_classpath
-            .borrow()
-            .effective_entries()
+        let paths = self.cold_classpath(context);
+        paths
+            .bootstrap
+            .iter()
+            .chain(&paths.project)
+            .chain(&paths.dynamic)
             .any(|entry| {
                 if entry.is_dir() {
                     return entry.join(&resource).is_file();
@@ -54,7 +91,11 @@ impl JavaAdapter {
                 std::fs::File::open(entry)
                     .ok()
                     .and_then(|file| zip::ZipArchive::new(file).ok())
-                    .is_some_and(|archive| archive.file_names().any(|path| path == resource))
+                    .is_some_and(|archive| {
+                        archive
+                            .file_names()
+                            .any(|path| path.is_ok_and(|name| name.as_ref() == resource.as_str()))
+                    })
             })
     }
 
@@ -81,7 +122,7 @@ impl JavaAdapter {
                     if call.symbol == "class_exists" {
                         let name = string_argument_ref(call.arguments.first(), "Java class")?;
                         if !self.is_running()
-                            && (!self.can_probe_cold_class(&name)
+                            && (!self.can_probe_cold_class(&context, &name)
                                 || !matches!(
                                     self.usejava_value(vec![Value::from("jvm")])?,
                                     Value::Bool(true)
@@ -130,7 +171,7 @@ impl JavaAdapter {
                     if matches!(call.symbol.as_str(), "classpath" | "has_classpath")
                         && !self.is_running()
                     {
-                        let snapshot = self.initial_classpath.borrow().snapshot();
+                        let snapshot = self.cold_classpath(&context);
                         let value = if call.symbol == "classpath" {
                             self.classpath_value(call.arguments.first(), snapshot)?
                         } else {
@@ -146,8 +187,24 @@ impl JavaAdapter {
                     let session = self.started_lane()?;
                     self.drain_releases_async(&session, &context).await?;
                     let super::prepare::PreparedJavaCall { command, output } = prepared;
+                    use super::lane_call::JavaLaneCall;
+                    let publish = match &command {
+                        JavaLaneCall::AddClasspath { .. }
+                        | JavaLaneCall::RemoveClasspath { .. }
+                        | JavaLaneCall::SetClasspath { .. } => self.ordinary_paths(&context),
+                        _ => None,
+                    };
                     let result = self
-                        .run_lane(&session, &context, move |owner| command.execute(owner))
+                        .run_lane(&session, &context, move |owner| {
+                            let result = command.execute(owner)?;
+                            if let Some(paths) = publish {
+                                *paths
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                    owner.session().classpath().dynamic;
+                            }
+                            Ok(result)
+                        })
                         .await?;
                     self.complete_java_call(output, result)
                 }
@@ -395,8 +452,21 @@ impl JavaAdapter {
             + 'static,
     ) -> Result<runmat_java::JavaLaneOperation<T>, RuntimeError> {
         let profiling = crate::foreign::native_lane_profiling::NativeLaneProfiling::admit(context);
-        let operation =
-            move |owner: &runmat_java::JavaLaneSession<'_>| profiling.execute(|| operation(owner));
+        let paths = self.ordinary_paths(context);
+        let operation = move |owner: &runmat_java::JavaLaneSession<'_>| {
+            profiling.execute(|| {
+                if let Some(paths) = paths {
+                    let desired = paths
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .clone();
+                    if owner.session().classpath().dynamic != desired {
+                        owner.session().replace_dynamic_classpath(desired)?;
+                    }
+                }
+                operation(owner)
+            })
+        };
         if let Some(authority) = context.java_reentry_for(lane) {
             let admitted = lane
                 .submit_reentry(authority, operation)

@@ -276,6 +276,9 @@ pub struct RuntimeContextFields {
     selected_static_site_resolver: Option<Rc<SelectedStaticSiteResolver>>,
     selected_static_caller: Option<FunctionBindingOrigin>,
     native_resolution_scope: crate::user_functions::NativeResolutionScope,
+    // Ordinary source files share explicit path edits, never loaders or handles.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) java_dynamic_paths: Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
     session_source_lookup: bool,
     pub(super) environment: Rc<std::cell::RefCell<super::environment::EnvironmentState>>,
     // Immutable program selection is retained across invocation projections;
@@ -557,6 +560,8 @@ impl RuntimeContext {
             selected_static_site_resolver: None,
             selected_static_caller: None,
             native_resolution_scope: crate::user_functions::NativeResolutionScope::Session,
+            #[cfg(not(target_arch = "wasm32"))]
+            java_dynamic_paths: Default::default(),
             session_source_lookup: true,
             program_revision: None,
             program_sources: None,
