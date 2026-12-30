@@ -18719,6 +18719,7 @@ fn portable_product_derives_qualified_runtime_and_browser_rejection_contracts() 
     assert_eq!(manifest.adapters[0].adapter.as_str(), "java");
     for source in [
         "import java.util.*; map = HashMap();\n",
+        "import java.util.*; value = Date();\n",
         "import java.lang.*; n = Integer.bitCount(3);\n",
         "import java.lang.Integer; n = Integer.bitCount(3);\n",
     ] {

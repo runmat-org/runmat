@@ -112,6 +112,14 @@ impl Walker<'_> {
             );
         }
         if builtin {
+            // The builtin is a fallback for an unresolved imported constructor.
+            // Keep the authored spelling too, so the host admits the class loader
+            // even when this is the only Java call in the program.
+            if symbol.starts_with(char::is_uppercase)
+                && runmat_builtins::builtin_id_by_name(symbol).is_some_and(|id| id.0 != symbol)
+            {
+                self.named_dynamic(from, Kind::RuntimeCatalog, symbol.into(), detail);
+            }
             self.builtin_reference(
                 from,
                 symbol,
