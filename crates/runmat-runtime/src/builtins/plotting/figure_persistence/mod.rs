@@ -146,18 +146,22 @@ impl DiagnosticFigureSnapshot {
         format: DiagnosticFigureFormat,
         builtin: &'static str,
     ) -> BuiltinResult<Vec<u8>> {
+        self.encode_in_context(Some(runtime), format, builtin).await
+    }
+
+    async fn encode_in_context(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        format: DiagnosticFigureFormat,
+        builtin: &'static str,
+    ) -> BuiltinResult<Vec<u8>> {
         #[cfg(feature = "plot-core")]
         {
             match format {
                 SaveFormat::Fig => {
                     let scene = export_figure_snapshot(self.figure.as_ref(), builtin).await?;
-                    encode_figure_bundle(
-                        Some(runtime),
-                        &[scene],
-                        FigureArchiveProfile::Default,
-                        builtin,
-                    )
-                    .await
+                    encode_figure_bundle(runtime, &[scene], FigureArchiveProfile::Default, builtin)
+                        .await
                 }
                 SaveFormat::Png => {
                     super::render_figure_png_bytes(

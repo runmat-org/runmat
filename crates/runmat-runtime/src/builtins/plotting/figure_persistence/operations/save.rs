@@ -30,19 +30,39 @@ async fn execute_saveas_in_context(
             source,
         )
     })?;
+    // Hold an immutable scene across encoding and I/O. Resolving the figure
+    // number twice could save a different figure after a close and reuse.
+    if let Value::HandleObject(handle) = &args[0] {
+        if let Some(receiver) = crate::object::handle_validity::graphics_handle_lease(handle) {
+            if crate::is_handle_valid(handle)
+                && matches!(
+                    receiver.kind(),
+                    runmat_value::GraphicsReceiverKind::Figure { .. }
+                )
+            {
+                let snapshot = DiagnosticFigureSnapshot::capture(&receiver, SAVEAS)?;
+                let bytes = snapshot
+                    .encode_in_context(runtime, request.format, SAVEAS)
+                    .await?;
+                write_bytes(runtime, &selected, &bytes, SAVEAS).await?;
+                return Ok(true);
+            }
+        }
+    }
+    let figure = parent_figure_from_value(&args[0], SAVEAS)?;
     match request.format {
         SaveFormat::Fig => {
             save_figures(
                 runtime,
                 &selected,
-                &[request.figure],
+                &[figure],
                 FigureArchiveProfile::Default,
                 SAVEAS,
             )
             .await?
         }
         SaveFormat::Png => {
-            let bytes = render_png(request.figure, DEFAULT_WIDTH, DEFAULT_HEIGHT, SAVEAS).await?;
+            let bytes = render_png(figure, DEFAULT_WIDTH, DEFAULT_HEIGHT, SAVEAS).await?;
             write_bytes(runtime, &selected, &bytes, SAVEAS).await?;
         }
     }

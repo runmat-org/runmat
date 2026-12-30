@@ -10,7 +10,6 @@ pub(in super::super) fn parse_saveas_args(
             "expected saveas(fig, filename) or saveas(fig, filename, formattype)",
         ));
     }
-    let figure = parent_figure_from_value(&args[0], SAVEAS)?;
     let filename = scalar_string(&args[1], SAVEAS)?;
     validate_filename(&filename, SAVEAS)?;
     let explicit_format = args
@@ -25,7 +24,6 @@ pub(in super::super) fn parse_saveas_args(
         None => inferred.unwrap_or(SaveFormat::Fig),
     };
     Ok(SaveAsRequest {
-        figure,
         output_path: output_path_for_format(&filename, format, SAVEAS)?,
         format,
     })

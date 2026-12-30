@@ -206,6 +206,11 @@ async fn search(
     )? {
         return Ok(lines);
     }
+    // A single numeric receiver must support the same dot access as the
+    // constructor result. Multiple matches remain a column vector.
+    if let [id] = matches.as_slice() {
+        return Ok(Value::Num(*id));
+    }
     Ok(handle_array(matches))
 }
 
@@ -1018,15 +1023,12 @@ mod tests {
         guard
     }
 
-    fn tensor(value: Value) -> Tensor {
-        match value {
-            Value::Tensor(tensor) => tensor,
-            other => panic!("expected tensor, got {other:?}"),
-        }
-    }
-
     fn handles(value: Value) -> Vec<f64> {
-        tensor(value).materialize_f64()
+        match value {
+            Value::Num(handle) => vec![handle],
+            Value::Tensor(tensor) => tensor.materialize_f64(),
+            other => panic!("expected numeric graphics handles, got {other:?}"),
+        }
     }
 
     fn row(data: &[f64]) -> Value {

@@ -17,7 +17,6 @@ impl SaveFormat {
 
 #[derive(Debug)]
 pub(super) struct SaveAsRequest {
-    pub(super) figure: FigureHandle,
     pub(super) output_path: PathBuf,
     pub(super) format: SaveFormat,
 }
