@@ -40,7 +40,19 @@ pub(in super::super) fn with_figure_mut_for_property<R>(
     handle: impl Into<FigureTarget>,
     f: impl FnOnce(&mut FigureState) -> R,
 ) -> Result<(R, Figure), FigureError> {
-    with_prepared_figure_mut_for_property(property, handle, |_| Ok(()), |state, ()| f(state))
+    with_prepared_figure_mut_for_property(
+        property,
+        handle,
+        |_| Ok(()),
+        |state, ()| {
+            // The transaction advances the scene revision even for changes to
+            // the window alone. Preserve eligibility only while still pristine.
+            if state.revision == state.unclaimed_axes_revision {
+                state.unclaimed_axes_revision = state.revision.wrapping_add(1);
+            }
+            f(state)
+        },
+    )
 }
 
 /// Validate every additional receiver before issuing the scene successor.
