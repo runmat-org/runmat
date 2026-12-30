@@ -2459,12 +2459,20 @@ pub(crate) async fn compile_pending_closure(
     function
         .abi
         .preserve_parent_declarations(&mut lowering_bindings);
+    // An inner callback is issued in its enclosing function's frame. Its
+    // parameters are not script inputs. Replay the original entry declarations
+    // to preserve sibling binding IDs while resolving captures in the live frame.
+    let entry_bindings = if function.nested && !function.siblings.is_empty() {
+        &plan.entry_seeds
+    } else {
+        &lowering_bindings
+    };
     let compiled = compile_dynamic_workspace_eval_inner(DynamicEvalCompileRequest {
         builtin: "eval",
         ast: plan.ast.as_ref(),
         workspace_bindings: &workspace_bindings,
         workspace_value_count,
-        lowering_bindings: &lowering_bindings,
+        lowering_bindings: entry_bindings,
         function_registry: &plan.inherited,
         source_ref: plan.source_ref,
         requested_outputs: plan.requested_outputs,

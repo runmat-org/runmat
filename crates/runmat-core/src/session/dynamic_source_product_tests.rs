@@ -189,7 +189,7 @@ fn eval_escaped_external_callback_retains_its_selected_target_after_republicatio
     let issue = crate::execute_text_request_for_testing(
         &mut session,
         &format!(
-            "eval('addpath(''{later_root}''); late = @() issuance_helper(); make_nested = @(x) @() nested_issuance_helper(x); nested = make_nested(5); map_values = @(n) arrayfun(@(x) nested_issuance_helper(x), 1:n); assert(isequal(map_values(3), [18 19 20])); shadow = @(issuance_helper) issuance_helper + 1; if false; never = @() unreachable_helper(); end;'); shadow_value = feval(shadow, 2);"
+            "unrelated_input = 42; eval('addpath(''{later_root}''); late = @() issuance_helper(); make_nested = @(x) @() nested_issuance_helper(x); nested = make_nested(5); map_values = @(n) arrayfun(@(x) nested_issuance_helper(x), 1:n); assert(isequal(map_values(3), [18 19 20])); shadow = @(issuance_helper) issuance_helper + 1; if false; never = @() unreachable_helper(); end;'); shadow_value = feval(shadow, 2); assert(unrelated_input == 42);"
         ),
     )
     .expect("late closure source executes");

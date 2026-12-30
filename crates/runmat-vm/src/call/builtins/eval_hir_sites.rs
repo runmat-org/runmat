@@ -56,6 +56,7 @@ pub(crate) struct PendingClosurePlan {
     /// inherited collisions and silently move the closure identity.
     pub(crate) inherited: crate::bytecode::FunctionRegistry,
     functions: HashMap<FunctionId, PendingClosureFunction>,
+    pub(super) entry_seeds: HashMap<String, usize>,
     pub(super) local_dependency_inputs: HashSet<String>,
 }
 
@@ -65,6 +66,7 @@ pub(crate) struct PendingClosureFunction {
     pub(crate) abi: ClosureIssuanceAbi,
     pub(crate) execution_owner: std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
     pub(crate) execution_source: Option<crate::BytecodeSourceRef>,
+    pub(super) nested: bool,
     pub(crate) siblings: Vec<PendingClosureSibling>,
 }
 
@@ -166,6 +168,19 @@ impl PendingClosurePlan {
                 .function_registry
                 .get_current(execution_id)
                 .ok_or("pending eval closure has no projected execution body")?;
+            let nested = product
+                .hir
+                .functions
+                .iter()
+                .find(|f| f.id == local_id)
+                .and_then(|f| f.parent)
+                .is_some_and(|parent| {
+                    product
+                        .hir
+                        .functions
+                        .iter()
+                        .any(|f| f.id == parent && f.kind == FunctionKind::Anonymous)
+                });
             let mut local_targets = HashSet::new();
             let chain = product.pending_lexical_chain(local_id)?;
             for id in &chain {
@@ -226,6 +241,7 @@ impl PendingClosurePlan {
                             product.source_ref,
                             &source,
                         )?),
+                        nested,
                         siblings,
                     },
                 )
@@ -260,7 +276,18 @@ impl PendingClosurePlan {
                 );
             }
         }
+        // Incoming declarations were allocated in workspace order. Retain that
+        // order for lowering only, without copying any workspace values.
+        let entry_seeds = product
+            .hir
+            .bindings
+            .iter()
+            .filter(|b| b.role == runmat_hir::BindingRole::IncomingWorkspace)
+            .enumerate()
+            .map(|(i, b)| (b.name.0.clone(), i))
+            .collect();
         Ok(Self {
+            entry_seeds,
             local_dependency_inputs,
             ast,
             source,
