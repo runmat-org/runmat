@@ -114,7 +114,8 @@ fn direct_figure_children<'a>(
     let mut axes = Vec::new();
     // The axes layer precedes the app-control overlay in the Figure. Walk
     // axes in reverse viewport order to return front-to-back children.
-    for index in (0..axes_count(state)).rev() {
+    let count = state.discoverable_axes_count();
+    for index in (0..count).rev() {
         work.check()?;
         let Some(metadata) = state.figure.axes_metadata(index) else {
             continue;
@@ -470,7 +471,7 @@ fn prepare_figure_discovery(
     {
         // Issue through the same ordinary Axes owner that already binds
         // callbacks, never from an alias after the registry has been released.
-        let count = axes_count(state);
+        let count = state.discoverable_axes_count();
         for index in 0..count {
             work.check()?;
             let state = selection

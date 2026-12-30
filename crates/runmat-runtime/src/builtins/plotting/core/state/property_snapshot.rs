@@ -364,12 +364,16 @@ fn figure_snapshot_from_registry(
     };
     let mut axes = axes_handles_from_registry(registry, handle)?;
     axes.extend(super::colorbar::handles_in_registry(registry, handle));
-    let active = registry.figures.get(&handle).and_then(|state| {
-        state
-            .figure
-            .axes_is_live(state.active_axes)
-            .then_some(state.active_axes)
-    });
+    let active = registry
+        .figures
+        .get(&handle)
+        .filter(|state| !state.has_unclaimed_viewport())
+        .and_then(|state| {
+            state
+                .figure
+                .axes_is_live(state.active_axes)
+                .then_some(state.active_axes)
+        });
     let current_axes = active
         .map(|index| graphics_receiver::publish_axes_alias_in_registry(registry, handle, index))
         .transpose()?;

@@ -619,6 +619,26 @@ struct FigureState {
 }
 
 impl FigureState {
+    fn discoverable_axes_count(&self) -> usize {
+        if self.has_unclaimed_viewport() {
+            0
+        } else {
+            axes_count(self)
+        }
+    }
+
+    // The renderer reserves a viewport for implicit plotting. Merely
+    // querying a window must not turn it into a live axes receiver.
+    fn has_unclaimed_viewport(&self) -> bool {
+        self.figure.kind() == FigureKind::Plot
+            && axes_count(self) == 1
+            && self.revision == self.unclaimed_axes_revision
+            && self.tiles.is_none()
+            && self.axes_receivers.is_empty()
+            && self.figure.plots().next().is_none()
+            && !self.figure.axes_use_independent_layout()
+    }
+
     /// App Figures, Figures that host callback-bearing app objects and
     /// Figures with a ThemeChangedFcn outlive the request that created them.
     /// A ThemeChangedFcn waits for a later host palette change, so closing
@@ -5197,7 +5217,7 @@ fn axes_handles_from_registry(
     let count = reg
         .figures
         .get(&handle)
-        .map(axes_count)
+        .map(FigureState::discoverable_axes_count)
         .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
     let mut handles = Vec::new();
     for index in 0..count {
@@ -5286,13 +5306,7 @@ pub(crate) fn create_axes_for_figure_for_property(
             (0..count)
                 .find(|index| !state.figure.axes_is_live(*index))
                 .unwrap_or(count)
-        } else if count == 1
-            && state.revision == state.unclaimed_axes_revision
-            && state.tiles.is_none()
-            && state.axes_receivers.is_empty()
-            && state.figure.plots().next().is_none()
-            && !state.figure.axes_use_independent_layout()
-        {
+        } else if state.has_unclaimed_viewport() {
             // A new scene reserves one viewport for implicit plotting. The
             // first explicit axes can claim it until a receiver is issued.
             0
