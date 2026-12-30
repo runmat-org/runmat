@@ -59,9 +59,10 @@ pub(super) fn prepare(
     let descriptor = if let Some(binding) = bound {
         CallableDescriptor::bound(binding, args, out_count, CallableCallKind::Direct)
     } else {
+        // A two-part name can be a static method on an imported class.
         let unresolved = matches!(&identity,
-            CallableIdentity::DynamicName(name) if !name.0.contains('.'))
-            || matches!(&identity, CallableIdentity::ExternalName(name) if name.0.len() == 1);
+            CallableIdentity::DynamicName(name) if name.0.matches('.').count() <= 1)
+            || matches!(&identity, CallableIdentity::ExternalName(name) if matches!(name.0.len(), 1 | 2));
         let mut descriptor = CallableDescriptor::resolved(
             identity,
             args,
