@@ -118,17 +118,37 @@ impl JavaSession {
         environment: &mut jni::JNIEnv<'local>,
         class_name: &str,
     ) -> Result<JClass<'local>, JavaInvocationError> {
+        self.load_class_with_initialization(environment, class_name, true)
+    }
+
+    fn load_class_with_initialization<'local>(
+        &self,
+        environment: &mut jni::JNIEnv<'local>,
+        class_name: &str,
+        initialize: bool,
+    ) -> Result<JClass<'local>, JavaInvocationError> {
         self.ensure_class_loader(environment)?;
         self.install_context_class_loader(environment)?;
         let loader = self.class_loader.borrow();
-        let Some(loader) = loader.as_ref() else {
-            return environment
-                .find_class(super::conversion::binary_name(class_name))
-                .map_err(|error| jni_error(environment, error));
-        };
-        let loader = environment
-            .new_local_ref(loader.as_obj())
-            .map_err(|error| jni_error(environment, error))?;
+        let loader = match loader.as_ref() {
+            Some(loader) => environment.new_local_ref(loader.as_obj()),
+            None if initialize => {
+                return environment
+                    .find_class(super::conversion::binary_name(class_name))
+                    .map_err(|error| jni_error(environment, error))
+            }
+            // FindClass can initialize classes. An import probe must leave
+            // even static initializers dormant until a class is selected.
+            None => environment
+                .call_static_method(
+                    "java/lang/ClassLoader",
+                    "getSystemClassLoader",
+                    "()Ljava/lang/ClassLoader;",
+                    &[],
+                )
+                .and_then(JValueOwned::l),
+        }
+        .map_err(|error| jni_error(environment, error))?;
         let name = JObject::from(
             environment
                 .new_string(class_name)
@@ -141,7 +161,7 @@ impl JavaSession {
                 "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;",
                 &[
                     JValue::Object(&name),
-                    JValue::Bool(1),
+                    JValue::Bool(u8::from(initialize)),
                     JValue::Object(&loader),
                 ],
             )
@@ -151,8 +171,8 @@ impl JavaSession {
     }
 
     pub fn class_exists(&self, class_name: &str) -> Result<bool, JavaInvocationError> {
-        self.process.with_attached(
-            |environment| match self.load_class(environment, class_name) {
+        self.process.with_attached(|environment| {
+            match self.load_class_with_initialization(environment, class_name, false) {
                 Ok(_) => Ok(true),
                 Err(JavaInvocationError::Exception(exception))
                     if WellKnownJavaClass::from_name(&exception.class_name)
@@ -161,8 +181,8 @@ impl JavaSession {
                     Ok(false)
                 }
                 Err(error) => Err(error),
-            },
-        )
+            }
+        })
     }
 
     fn install_classpath(

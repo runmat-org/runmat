@@ -158,6 +158,59 @@ fn started_java_project_replacement_preserves_old_classloader_then_restarts() {
     std::fs::create_dir_all(&new_root).unwrap();
     let old_jar = jar_with_answer(&home, &old_root, 17);
     let new_jar = jar_with_answer(&home, &new_root, 29);
+    let runtime = project_runtime();
+    {
+        let mut session = RunMatSession::with_options(false, false).expect("Java import session");
+        session
+            .set_java_config(&runmat_config::runtime::JavaConfig {
+                home: Some(home.clone()),
+                classpath: vec![old_jar.clone()],
+                ..Default::default()
+            })
+            .expect("explicit Java classpath");
+        let execute = |session: &mut RunMatSession, text: &str| {
+            let request = crate::abi::ExecutionRequest::for_source(
+                crate::abi::SourceInput::Text {
+                    name: "java-imports.m".into(),
+                    text: text.into(),
+                },
+                session.compat_mode(),
+                crate::abi::HostExecutionPolicy::default(),
+                session.workspace_handle(),
+            );
+            let outcome = runtime
+                .block_on(session.execute_request(request))
+                .result
+                .expect("Java import program");
+            assert!(
+                outcome
+                    .diagnostics
+                    .iter()
+                    .all(|diagnostic| diagnostic.severity != crate::abi::DiagnosticSeverity::Error),
+                "Java import diagnostics: {:?}",
+                outcome.diagnostics
+            );
+        };
+        execute(
+            &mut session,
+            "import unrelated.pkg.*; try; MissingClass(); catch; end;",
+        );
+        assert!(!session.java_adapter.is_running());
+        execute(
+            &mut session,
+            "import fixture.project.*; v = Value(); assert(isjava(v));",
+        );
+        assert!(session.java_adapter.is_running());
+        execute(&mut session, concat!(
+            "import java.util.*;\n",
+            "import java.util.*;\n",
+            "map = HashMap(); assert(map.size() == 0);\n",
+            "import java.sql.*;\n",
+            "ambiguous = false;\n",
+            "try; entry = Date(); catch err; ambiguous = strcmp(err.identifier, 'RunMat:ImportAmbiguous'); end;\n",
+            "assert(ambiguous);\n",
+        ));
+    }
     let old = artifact_project(&old_root, HostCapability::Jvm, &old_jar);
     let next = artifact_project(&new_root, HostCapability::Jvm, &new_jar);
     let mut session = RunMatSession::with_options(false, false).expect("Java project session");
@@ -168,7 +221,6 @@ fn started_java_project_replacement_preserves_old_classloader_then_restarts() {
     session
         .set_java_config(&config)
         .expect("explicit JDK policy");
-    let runtime = project_runtime();
     runtime
         .block_on(session.install_project_handoff(old))
         .expect("install old Java project");

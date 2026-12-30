@@ -463,6 +463,52 @@ pub async fn try_invoke_clib(
     )
 }
 
+/// Probe class membership without constructing anything. Exact imports win
+/// over wildcard imports, and repeated imports select the same class once.
+pub async fn resolve_imported_java_class(
+    context: &crate::context::RuntimeContext,
+    name: &str,
+    imports: &[(Vec<String>, bool)],
+) -> Result<Option<String>, crate::RuntimeError> {
+    if name.is_empty() || name.contains('.') || context.service_ports().foreign().is_none() {
+        return Ok(None);
+    }
+    for wildcard in [false, true] {
+        let mut selected = None;
+        for (path, is_wildcard) in imports {
+            if wildcard != *is_wildcard
+                || path.is_empty()
+                || (!wildcard && path.last().map(String::as_str) != Some(name))
+            {
+                continue;
+            }
+            let mut candidate = path.join(".");
+            if wildcard {
+                candidate.push('.');
+                candidate.push_str(name);
+            }
+            if selected.as_ref() == Some(&candidate)
+                || !is_java_qualified_candidate(&candidate)
+                || !crate::builtins::interop::java::class_exists(Some(context), &candidate).await?
+            {
+                continue;
+            }
+            if let Some(previous) = selected {
+                return Err(crate::build_runtime_error(format!(
+                    "Ambiguous imported class '{name}': {previous}, {candidate}"
+                ))
+                .with_identifier("RunMat:ImportAmbiguous")
+                .build());
+            }
+            selected = Some(candidate);
+        }
+        if selected.is_some() {
+            return Ok(selected);
+        }
+    }
+    Ok(None)
+}
+
 /// Resolve a qualified constructor or static call through the session Java
 /// adapter after source and package resolution has classified it as an external
 /// name. Native-library namespaces retain their own adapter routing.

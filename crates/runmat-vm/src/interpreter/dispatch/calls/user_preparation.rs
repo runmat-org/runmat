@@ -59,13 +59,20 @@ pub(super) fn prepare(
     let descriptor = if let Some(binding) = bound {
         CallableDescriptor::bound(binding, args, out_count, CallableCallKind::Direct)
     } else {
-        CallableDescriptor::resolved(
+        let unresolved = matches!(&identity,
+            CallableIdentity::DynamicName(name) if !name.0.contains('.'))
+            || matches!(&identity, CallableIdentity::ExternalName(name) if name.0.len() == 1);
+        let mut descriptor = CallableDescriptor::resolved(
             identity,
             args,
             out_count,
             fallback_policy,
             CallableCallKind::Direct,
-        )
+        );
+        if unresolved && !imports.is_empty() {
+            descriptor.metadata.imports = imports.to_vec();
+        }
+        descriptor
     };
     Ok(PreparedUserCall {
         descriptor,

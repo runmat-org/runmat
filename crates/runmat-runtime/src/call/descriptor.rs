@@ -116,6 +116,9 @@ impl CallableCallKind {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallableMetadata {
+    /// Lexical imports retained only for unbound calls. Classpath membership
+    /// depends on the active session, so lowering cannot settle these names.
+    pub imports: Vec<(Vec<String>, bool)>,
     pub call_kind: CallableCallKind,
     pub display_name: Option<runmat_value::Utf8Text>,
     pub source_id: Option<runmat_types::SourceId>,
@@ -132,6 +135,7 @@ impl Default for CallableMetadata {
             display_name: None,
             source_id: None,
             source_ref: None,
+            imports: Vec::new(),
             source_invocation: None,
             span: None,
             function_input_callsite: None,
@@ -146,6 +150,7 @@ impl CallableMetadata {
             display_name,
             source_id: None,
             source_ref: None,
+            imports: Vec::new(),
             source_invocation: None,
             span: None,
             function_input_callsite: None,
@@ -915,9 +920,7 @@ async fn forward_named_fallback(
     name: String,
     args: impl Into<crate::call::BuiltinArguments>,
     requested_outputs: usize,
-    callsite: Option<crate::callsite::CallsiteInfo>,
-    source_ref: Option<crate::source_context::RuntimeSourceRef>,
-    source_invocation: Option<crate::context::RuntimeInvocationArity>,
+    metadata: &CallableMetadata,
 ) -> Result<crate::execution::RootedValueSequence, RuntimeError> {
     let args = args.into();
     if let Some(empty) =
@@ -928,8 +931,9 @@ async fn forward_named_fallback(
             .map_err(|error| error.into_runtime_error());
     }
     let no_inputs = args.is_empty();
+    let imported_args = (!metadata.imports.is_empty()).then(|| args.fork());
     let invoke = crate::callsite::with_callsite(
-        callsite,
+        metadata.function_input_callsite.clone(),
         crate::dispatcher::try_call_retained_builtin_sequence_with_outputs(
             &name,
             args,
@@ -962,9 +966,26 @@ async fn forward_named_fallback(
                 .map_err(|error| error.into_runtime_error());
         }
     }
+    if let (Some(context), Some(args)) = (runtime, imported_args) {
+        if let Some(class) =
+            crate::foreign::resolve_imported_java_class(context, &name, &metadata.imports).await?
+        {
+            let arguments = args.into_supplied_function_arguments(Some(context))?;
+            if let crate::foreign::ForeignAttempt::Break(result) = crate::foreign::try_invoke_java(
+                context.clone(),
+                &class,
+                arguments,
+                requested_outputs,
+            )
+            .await
+            {
+                return result;
+            }
+        }
+    }
     Err({
         let builder = crate::dispatcher::missing_callable(&name);
-        match (source_ref, source_invocation) {
+        match (metadata.source_ref, metadata.source_invocation) {
             (Some(source), Some(invocation_arity)) => builder
                 .with_source(MissingCallableTarget {
                     source,

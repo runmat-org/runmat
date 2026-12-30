@@ -588,9 +588,11 @@ fn absent_named_callable_is_a_producer_classified_language_failure() {
         "__runmat_missing_input_callable__".into(),
         crate::execution::RootedValues::new(Vec::new()).expect("empty rooted arguments"),
         1,
-        None,
-        Some(source.source_ref()),
-        Some(crate::context::RuntimeInvocationArity::Script),
+        &CallableMetadata {
+            source_ref: Some(source.source_ref()),
+            source_invocation: Some(crate::context::RuntimeInvocationArity::Script),
+            ..Default::default()
+        },
     ))
     .expect_err("missing callable");
     assert_eq!(

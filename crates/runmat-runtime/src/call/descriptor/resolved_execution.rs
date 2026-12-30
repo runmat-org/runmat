@@ -408,9 +408,7 @@ pub(super) async fn invoke_descriptor_required(
             id.0.clone(),
             crate::call::BuiltinArguments::new(args),
             requested_outputs,
-            metadata.function_input_callsite.clone(),
-            metadata.source_ref,
-            metadata.source_invocation,
+            metadata,
         )
         .await;
     }
@@ -586,9 +584,7 @@ pub(super) async fn forward_descriptor_fallback(
         name,
         crate::call::BuiltinArguments::new(args),
         requested_outputs,
-        metadata.function_input_callsite.clone(),
-        metadata.source_ref,
-        metadata.source_invocation,
+        metadata,
     )
     .await
 }

@@ -2925,6 +2925,24 @@ pub async fn call_builtin_or_imported(
         ImportedBuiltinResolution::Resolved(result) => Ok(result),
         ImportedBuiltinResolution::Ambiguous(error) => Err(error),
         ImportedBuiltinResolution::NotFound => {
+            if let Some(class) =
+                runmat_runtime::foreign::resolve_imported_java_class(runtime, name, imports).await?
+            {
+                let arguments =
+                    runmat_runtime::call::BuiltinArguments::from_borrowed(args, Some(runtime))?
+                        .into_supplied_function_arguments(Some(runtime))?;
+                if let runmat_runtime::foreign::ForeignAttempt::Break(result) =
+                    runmat_runtime::foreign::try_invoke_java(
+                        runtime.clone(),
+                        &class,
+                        arguments,
+                        requested_outputs,
+                    )
+                    .await
+                {
+                    return result;
+                }
+            }
             Err(runmat_runtime::dispatcher::undefined_builtin_error(name))
         }
     }

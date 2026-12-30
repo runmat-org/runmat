@@ -29,6 +29,35 @@ impl Drop for PendingReleases {
 }
 
 impl JavaAdapter {
+    /// A MATLAB package miss must not boot Java just because some other
+    /// package is present on the session classpath.
+    fn can_probe_cold_class(&self, name: &str) -> bool {
+        if name.starts_with("java.") || name.starts_with("javax.") {
+            return true;
+        }
+        if !name.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+        }) {
+            return false;
+        }
+        let resource = format!("{}.class", name.replace('.', "/"));
+        self.initial_classpath
+            .borrow()
+            .effective_entries()
+            .any(|entry| {
+                if entry.is_dir() {
+                    return entry.join(&resource).is_file();
+                }
+                std::fs::File::open(entry)
+                    .ok()
+                    .and_then(|file| zip::ZipArchive::new(file).ok())
+                    .is_some_and(|archive| archive.file_names().any(|path| path == resource))
+            })
+    }
+
     pub(super) async fn invoke_in_process(
         self: Rc<Self>,
         context: RuntimeContext,
@@ -51,10 +80,8 @@ impl JavaAdapter {
                     }
                     if call.symbol == "class_exists" {
                         let name = string_argument_ref(call.arguments.first(), "Java class")?;
-                        // Avoid starting the JVM for arbitrary filenames. Once a project
-                        // has started Java, its own package names are searchable too.
                         if !self.is_running()
-                            && (!(name.starts_with("java.") || name.starts_with("javax."))
+                            && (!self.can_probe_cold_class(&name)
                                 || !matches!(
                                     self.usejava_value(vec![Value::from("jvm")])?,
                                     Value::Bool(true)
