@@ -154,9 +154,11 @@ fn eval_escaped_external_callback_retains_its_selected_target_after_republicatio
     // This late function-only product omits the eval-local sibling's body.
     // Its typed Local call must retain that exact executing definition while
     // the separate unresolved call keeps the selected external revision.
+    // An unrelated nested eval assignment must not renumber the local
+    // function's bindings when the outer eval re-lowers at creation.
     let mixed = crate::execute_text_request_for_testing(
         &mut session,
-        "eval('mixed_callback = @(x) eval_local_sibling(x) + selected_eval_helper(); function y = eval_local_sibling(x); y = x + 1; end'); mixed_first = feval(mixed_callback, 1); clear eval_local_sibling; clear selected_eval_helper; mixed_after = feval(mixed_callback, 1);",
+        "eval('eval(''unrelated_slot = 99;''); mixed_callback = @(x) eval_local_sibling(x) + selected_eval_helper(); function y = eval_local_sibling(x); y = x + 1; end'); mixed_first = feval(mixed_callback, 1); clear eval_local_sibling; clear selected_eval_helper; mixed_after = feval(mixed_callback, 1);",
     )
     .expect("mixed local and selected callback executes");
     assert!(mixed.error.is_none(), "{mixed:?}");

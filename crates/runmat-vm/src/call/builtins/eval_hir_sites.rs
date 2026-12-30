@@ -56,6 +56,7 @@ pub(crate) struct PendingClosurePlan {
     /// inherited collisions and silently move the closure identity.
     pub(crate) inherited: crate::bytecode::FunctionRegistry,
     functions: HashMap<FunctionId, PendingClosureFunction>,
+    pub(super) local_dependency_inputs: HashSet<String>,
 }
 
 pub(crate) struct PendingClosureFunction {
@@ -233,7 +234,34 @@ impl PendingClosurePlan {
                 return Err("pending eval closures share one execution ID");
             }
         }
+        // An unrelated workspace assignment must not allocate a new binding
+        // ahead of a Local dependency. Its digest includes compiler BindingIds.
+        // Preserve the initial inputs and every possible late resolution, even
+        // calls beyond the pre-effect frontier or in another local function.
+        let mut local_dependency_inputs = HashSet::new();
+        if functions
+            .values()
+            .any(|function| !function.siblings.is_empty())
+        {
+            for binding in &product.hir.bindings {
+                if matches!(
+                    binding.role,
+                    runmat_hir::BindingRole::IncomingWorkspace
+                        | runmat_hir::BindingRole::ExternalWorkspace
+                ) {
+                    local_dependency_inputs.insert(binding.name.0.clone());
+                }
+            }
+            for function in &product.hir.functions {
+                local_dependency_inputs.extend(
+                    all_unresolved_sites(function)
+                        .into_iter()
+                        .map(|site| site.name),
+                );
+            }
+        }
         Ok(Self {
+            local_dependency_inputs,
             ast,
             source,
             caller_source,

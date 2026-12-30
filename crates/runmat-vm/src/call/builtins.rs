@@ -2444,6 +2444,12 @@ pub(crate) async fn compile_pending_closure(
         admission,
     )
     .await?;
+    // Source selection sees the full live workspace. For Local dependencies,
+    // replay script declarations instead of seeding every value the script
+    // has assigned since entry. Keep the full slot map for execution.
+    if !function.siblings.is_empty() {
+        lowering_bindings.retain(|name, _| plan.local_dependency_inputs.contains(name));
+    }
     function
         .abi
         .preserve_parent_declarations(&mut lowering_bindings);
