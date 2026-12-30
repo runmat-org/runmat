@@ -135,7 +135,7 @@ async fn get_child_properties_from_source(
                 let values = bar
                     .export_scene_values()
                     .await
-                    .map_err(|err| map_figure_error(builtin, err))?;
+                    .map_err(|err| plotting_error(builtin, format!("{builtin}: {err}")))?;
                 return bar_property_with_values(state, property, builtin, bar, Some(&values));
             }
             bar_property_with_values(state, property, builtin, bar, bar.values())
