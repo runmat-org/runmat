@@ -37,6 +37,7 @@ struct Budget<'a> {
     limits: ValueLimits,
     transport: Option<ValueTransportContext<'a>>,
     durable: bool,
+    mex_structs: bool,
     detached_frames: bool,
     sources: Sources<'a>,
     usage: ValueLimitBudget,
@@ -133,6 +134,11 @@ impl<'a> ValuePayloadValidationCursor<'a> {
     pub fn new(values: &'a [ValuePayload], limits: ValueLimits) -> Self {
         Self::make(values, limits, false, Sources::Local, None, true)
     }
+    pub(super) fn for_mex(values: &'a [ValuePayload], limits: ValueLimits) -> Self {
+        let mut cursor = Self::new(values, limits);
+        cursor.budget.mex_structs = true;
+        cursor
+    }
     /// Validate durable payloads under one shared budget.
     pub fn for_durable_storage(values: &'a [ValuePayload], limits: ValueLimits) -> Self {
         Self::make(values, limits, true, Sources::Local, None, true)
@@ -188,6 +194,7 @@ impl<'a> ValuePayloadValidationCursor<'a> {
                 limits,
                 transport,
                 durable,
+                mex_structs: false,
                 detached_frames,
                 sources,
                 usage: ValueLimitBudget::new(limits),
@@ -335,7 +342,9 @@ impl<'a> ValuePayloadValidationCursor<'a> {
                 self.shape(shape, AfterShape::Cell(values, depth))
             }
             InlineValue::Struct(x) => self.sorted(Fields::Struct(x), "struct fields", depth)?,
-            InlineValue::DurableOrderedStruct(x) if self.budget.durable => {
+            InlineValue::DurableOrderedStruct(x)
+                if self.budget.durable || self.budget.mex_structs =>
+            {
                 self.field_limit(x.len(), "ordered structure fields")?;
                 self.tasks.push(Task::OrderedFields(
                     x,
@@ -353,7 +362,9 @@ impl<'a> ValuePayloadValidationCursor<'a> {
             InlineValue::DurablePlainObject(x) if self.budget.durable => {
                 self.plain_object(x, depth)?
             }
-            InlineValue::DurableStructArray(x) if self.budget.durable => {
+            InlineValue::DurableStructArray(x)
+                if self.budget.durable || self.budget.mex_structs =>
+            {
                 self.struct_array(x, depth)?
             }
             InlineValue::DurableObjectArray(x) if self.budget.durable => {

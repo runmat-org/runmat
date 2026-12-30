@@ -75,14 +75,30 @@ impl InlineSourceAuthority for super::graph::GraphSourceIssuer {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CodecPurpose {
     ExecutionV2,
+    IsolatedMex,
     DurablePreference,
     DurablePreferencePreparing,
 }
 
 impl CodecPurpose {
     fn durable(self) -> bool {
-        self != Self::ExecutionV2
+        matches!(
+            self,
+            Self::DurablePreference | Self::DurablePreferencePreparing
+        )
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn encode_mex_value(value: &Value) -> Result<ValuePayload, ValueCodecError> {
+    crate::builtins::ensure_builtin_value_classes_registered();
+    encode(
+        value,
+        "$",
+        CodecPurpose::IsolatedMex,
+        None,
+        Some(&super::ValidationWorkspaceOwner::ordinary()),
+    )
 }
 
 pub fn encode_inline_value(value: &Value) -> Result<ValuePayload, ValueCodecError> {
@@ -225,16 +241,18 @@ fn encode(
                     })
                 })
                 .collect::<Result<Vec<_>, ValueCodecError>>()?;
-            if purpose.durable() {
+            if purpose.durable() || purpose == CodecPurpose::IsolatedMex {
                 InlineValue::DurableOrderedStruct(fields)
             } else {
                 fields.sort_by(|left, right| left.name.cmp(&right.name));
                 InlineValue::Struct(fields)
             }
         }
-        Value::StructArray(value) if purpose.durable() => InlineValue::DurableStructArray(
-            aggregate::struct_array(value, path, purpose, runtime, workspace)?,
-        ),
+        Value::StructArray(value) if purpose.durable() || purpose == CodecPurpose::IsolatedMex => {
+            InlineValue::DurableStructArray(aggregate::struct_array(
+                value, path, purpose, runtime, workspace,
+            )?)
+        }
         Value::StructArray(_) => {
             return Err(ValueCodecError::unsupported(
                 path,

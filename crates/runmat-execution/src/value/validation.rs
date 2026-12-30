@@ -11,6 +11,16 @@ pub(super) fn validate(value: &ValuePayload, limits: ValueLimits) -> Result<(), 
         limits,
     ))
 }
+pub(super) fn validate_for_mex(
+    value: &ValuePayload,
+    limits: ValueLimits,
+) -> Result<(), ContractError> {
+    drain(ValuePayloadValidationCursor::for_mex(
+        std::slice::from_ref(value),
+        limits,
+    ))
+}
+
 pub(super) fn validate_reference(
     reference: &ValueRef,
     limits: ValueLimits,

@@ -85,6 +85,12 @@ pub enum ValuePayload {
 }
 
 impl ValuePayload {
+    /// The isolated MEX protocol additionally carries ordered structures and
+    /// structure arrays. Execution V2 and durable object admission stay separate.
+    pub fn validate_for_mex(&self, limits: ValueLimits) -> Result<(), ContractError> {
+        validation::validate_for_mex(self, limits)
+    }
+
     pub fn validate(&self, limits: ValueLimits) -> Result<(), ContractError> {
         validation::validate(self, limits)
     }

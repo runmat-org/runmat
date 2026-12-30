@@ -106,6 +106,17 @@ pub(crate) fn decode_inline_value_rooted(
     drain_machine_rooted(payload)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn decode_mex_value_rooted(
+    payload: &ValuePayload,
+    limits: ValueLimits,
+) -> Result<crate::execution::RootedValueMember, ValueCodecError> {
+    payload
+        .validate_for_mex(limits)
+        .map_err(|error| ValueCodecError::invalid("$", error.to_string()))?;
+    drain_machine_rooted(payload)
+}
+
 pub(super) fn decode_durable_inline_value(
     payload: &ValuePayload,
 ) -> Result<Value, ValueCodecError> {

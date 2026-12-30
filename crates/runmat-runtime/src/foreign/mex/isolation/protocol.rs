@@ -34,7 +34,7 @@ impl MexValueTransfer {
     pub(super) fn validate(&self) -> Result<(), MexProtocolError> {
         match self {
             Self::Inline(value) => value
-                .validate(runmat_execution::value::ValueLimits {
+                .validate_for_mex(runmat_execution::value::ValueLimits {
                     max_inline_bytes: MEX_HOST_INLINE_VALUE_BYTES as u64,
                     ..Default::default()
                 })

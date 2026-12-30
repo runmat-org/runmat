@@ -4,13 +4,13 @@ use runmat_value::Value;
 use super::{
     MexValueTransfer, MexWireError, MEX_HOST_INLINE_VALUE_BYTES, MEX_HOST_MAX_SNAPSHOT_BYTES,
 };
-use crate::execution::value_codec::{decode_inline_value_rooted, encode_inline_value};
+use crate::execution::value_codec::{decode_mex_value_rooted, encode_mex_value};
 
 pub(super) fn encode_value_transfer(
     value: &Value,
     store: &SharedSnapshotStore,
 ) -> Result<MexValueTransfer, MexWireError> {
-    let payload = encode_inline_value(value).map_err(|error| {
+    let payload = encode_mex_value(value).map_err(|error| {
         wire_error(
             "RunMat:MEX:ValueEncode",
             format!("could not encode value: {error}"),
@@ -68,18 +68,14 @@ pub(super) fn decode_value_transfer_rooted(
             })?
         }
     };
-    payload
-        .validate(runmat_execution::value::ValueLimits {
+    decode_mex_value_rooted(
+        &payload,
+        runmat_execution::value::ValueLimits {
             max_inline_bytes: MEX_HOST_MAX_SNAPSHOT_BYTES,
             ..Default::default()
-        })
-        .map_err(|error| {
-            wire_error(
-                "RunMat:MEX:ValueDecode",
-                format!("value payload violates the transfer contract: {error}"),
-            )
-        })?;
-    decode_inline_value_rooted(&payload).map_err(|error| {
+        },
+    )
+    .map_err(|error| {
         wire_error(
             "RunMat:MEX:ValueDecode",
             format!("could not decode value: {error}"),

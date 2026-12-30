@@ -15,17 +15,19 @@ mod shape_copy;
 mod text_copy;
 
 pub(crate) use decode::decode_durable_value_cooperatively_in_context;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use decode::decode_inline_value_rooted;
 pub use decode::{
     decode_durable_values_cooperatively, decode_inline_value, decode_inline_value_owned,
     decode_inline_value_owned_with_limits, decode_inline_values_cooperatively,
     decode_inline_values_cooperatively_in_context, CooperativeValueCodecError,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use decode::{decode_inline_value_rooted, decode_mex_value_rooted};
 pub use durable::{
     decode_durable_value, encode_durable_value, validate_durable_payload,
     validate_durable_preparation,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use encode::encode_mex_value;
 pub(crate) use encode::encode_test_diagnostic_exception;
 pub use encode::{encode_inline_value, encode_inline_value_in_context};
 pub use error::ValueCodecError;
@@ -236,6 +238,7 @@ mod tests {
             .unwrap(),
         );
         let payload = encode_durable_value(&array).unwrap();
+        assert!(payload.validate_for_mex(Default::default()).is_err());
         let decoded = decode_durable_value(&payload).unwrap();
         let Value::ObjectArray(decoded_array) = &decoded else {
             panic!("object array")
@@ -270,6 +273,7 @@ mod tests {
                 .unwrap(),
         );
         let payload = encode_durable_value(&array).unwrap();
+        assert!(payload.validate_for_mex(Default::default()).is_ok());
         assert!(decode_inline_value(&payload).is_err());
         let Value::StructArray(decoded) = decode_durable_value(&payload).unwrap() else {
             panic!("structure array")

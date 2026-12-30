@@ -83,6 +83,10 @@ static void record_clear(void) {
 static unsigned int invocation_count = 0;
 
 void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
+    if (nrhs == 1 && nlhs == 1 && mxIsStruct(prhs[0])) {
+        plhs[0] = mxDuplicateArray(prhs[0]);
+        return;
+    }
     puts("mex-stdout");
     fflush(stdout);
     fputs("mex-stderr\n", stderr);
@@ -122,6 +126,9 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
     fs::write(
         directory.path().join("main.m"),
         "x = isolated_bridge(uint64(1:20000)); disp(x(1)); disp(x(20000)); \
+        s.items = struct('z',{3,4},'a',{5,6}); t = isolated_bridge(s); \
+        assert(isequal(size(t.items),[1 2])); assert(t.items(2).z==4 && t.items(1).a==5); \
+        assert(isequal(fieldnames(t.items),{'z';'a'})); \
         try; bad = isolated_bridge(1); error('expected rejection'); catch err; \
         assert(strcmp(err.identifier,'Example:Input')); assert(strcmp(err.message,'expected one uint64 input and output')); end; \
         clear mex; z = isolated_bridge(uint64(5)); disp(z); clear mex; eval('disp(cleared_value)');",
