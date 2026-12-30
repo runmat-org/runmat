@@ -6724,28 +6724,22 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
                 Value::from("text")
             ])
             .unwrap(),
-            Value::Tensor(
-                Tensor::new(
-                    vec![
-                        decoration_handle(original.figure_handle(), index, PlotObjectKind::Title)
-                            .unwrap()
-                            .unwrap()
-                    ],
-                    vec![1, 1]
-                )
-                .unwrap()
+            Value::Num(
+                decoration_handle(original.figure_handle(), index, PlotObjectKind::Title)
+                    .unwrap()
+                    .unwrap()
             ),
         );
         let alias = encode_axes_handle(original.figure_handle(), index);
         // MATLAB: axes Children are the charts drawn in the axes. Title and
         // label text are axes properties whose handles stay out of Children.
         let alias_children = children(&Value::Num(alias)).unwrap();
-        assert!(
-            matches!(&alias_children, Value::Tensor(array) if array.len() == 1),
-            "{alias_children:?}"
-        );
+        let Value::Tensor(surface_handles) = &alias_children else {
+            panic!("expected axes children, got {alias_children:?}");
+        };
+        assert_eq!(surface_handles.len(), 1);
         assert_eq!(
-            alias_children,
+            Value::Num(surface_handles.materialize_f64()[0]),
             search(&[
                 numeric_figure.clone(),
                 Value::from("Type"),

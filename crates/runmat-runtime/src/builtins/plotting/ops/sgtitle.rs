@@ -370,8 +370,10 @@ mod tests {
             crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(50.0)]),
         )
         .unwrap();
+        assert_eq!(figure_children_count(fig_handle), 0);
+        crate::builtins::plotting::state::create_axes_for_figure(Some(current_figure_handle()))
+            .expect("create the axes before adding a super-title");
         let children_before = figure_children_count(fig_handle);
-        // Default figure has exactly one axes.
         assert_eq!(
             children_before, 1,
             "expected 1 child (axes) before sgtitle, got {children_before}"
