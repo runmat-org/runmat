@@ -272,10 +272,9 @@ fn stage_file(parent: &Path, published: &Path, bytes: &[u8]) -> io::Result<PathB
         .and_then(|name| name.to_str())
         .unwrap_or("artifact");
     for _ in 0..16 {
-        let candidate = parent.join(format!(
-            ".{name}.publish-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4()
+        let candidate = parent.join(crate::publication::staged_file_name(
+            name,
+            uuid::Uuid::new_v4(),
         ));
         match fs::OpenOptions::new()
             .write(true)

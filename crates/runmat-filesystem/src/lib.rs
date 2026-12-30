@@ -37,7 +37,9 @@ mod unavailable;
 #[cfg(not(target_arch = "wasm32"))]
 pub use file_lock::ExclusiveFileLock;
 mod publication;
-pub use publication::{AtomicCreateResult, AtomicReplaceOutcome, PublicationDurability};
+pub use publication::{
+    is_staged_file_name, AtomicCreateResult, AtomicReplaceOutcome, PublicationDurability,
+};
 pub mod remote;
 pub mod remote_location;
 #[cfg(not(target_arch = "wasm32"))]

@@ -27,6 +27,7 @@ pub(super) fn uncommitted_roots(
             .fs_read_dir(root)
             .map_err(AnalysisPublicationError::from_io)?;
         let _entries_reservation = store.retain_directory(&entries)?;
+        staged_files(store, root, &mut files)?;
         for entry in entries {
             let name = entry
                 .file_name()
@@ -38,6 +39,7 @@ pub(super) fn uncommitted_roots(
                         .fs_read_dir(entry.path())
                         .map_err(AnalysisPublicationError::from_io)?;
                     let _children_reservation = store.retain_directory(&children)?;
+                    staged_files(store, entry.path(), &mut files)?;
                     for child in children {
                         if child.file_type() != FsFileType::File
                             || child.path().extension().and_then(|s| s.to_str()) != Some("json")
@@ -79,6 +81,22 @@ pub(super) fn uncommitted_roots(
         store
             .fs_remove_dir(root)
             .map_err(AnalysisPublicationError::from_io)?;
+    }
+    Ok(())
+}
+
+/// Adds the files that a stopped run staged in `directory` and never published.
+fn staged_files(
+    store: &access::FilesystemAccess<'_>,
+    directory: &Path,
+    files: &mut inventory::Paths<'_, '_>,
+) -> Result<(), AnalysisPublicationError> {
+    let staged = store
+        .fs_staged_files(directory)
+        .map_err(AnalysisPublicationError::from_io)?;
+    let _staged_reservation = store.retain_directory(&staged)?;
+    for entry in &staged {
+        files.push(entry.path())?;
     }
     Ok(())
 }

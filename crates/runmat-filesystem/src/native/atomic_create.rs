@@ -34,10 +34,9 @@ pub(super) fn publish(
         .unwrap_or("artifact");
     let mut staged = None;
     for _ in 0..16 {
-        let candidate = parent.join(format!(
-            ".{file_name}.publish-{}-{}",
-            std::process::id(),
-            Uuid::new_v4()
+        let candidate = parent.join(crate::publication::staged_file_name(
+            file_name,
+            Uuid::new_v4(),
         ));
         match create_staged(&candidate, private) {
             Ok(mut file) => {

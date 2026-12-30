@@ -129,7 +129,20 @@ impl FilesystemAccess<'_> {
     pub(super) fn fs_remove_dir(&self, path: &Path) -> std::io::Result<()> {
         self.workspace.remove_dir(self.relative(path)?)
     }
+    /// The entries of a directory. A file that a stopped run staged and never published is not an
+    /// entry: it must not fail the runs that come after it. [`Self::fs_staged_files`] lists those.
     pub(super) fn fs_read_dir(&self, path: impl AsRef<Path>) -> std::io::Result<Vec<DirEntry>> {
+        let mut entries = self.fs_read_dir_all(path)?;
+        entries.retain(|entry| !is_staged_file(entry));
+        Ok(entries)
+    }
+    /// The files that stopped runs staged in a directory and never published.
+    pub(super) fn fs_staged_files(&self, path: impl AsRef<Path>) -> std::io::Result<Vec<DirEntry>> {
+        let mut entries = self.fs_read_dir_all(path)?;
+        entries.retain(is_staged_file);
+        Ok(entries)
+    }
+    fn fs_read_dir_all(&self, path: impl AsRef<Path>) -> std::io::Result<Vec<DirEntry>> {
         self.workspace.read_dir(
             self.relative(path.as_ref())?,
             &self.root,
@@ -185,6 +198,14 @@ impl FilesystemAccess<'_> {
     ) -> Result<Option<Vec<u8>>, AssessmentStoreError> {
         assessment::read_bounded_artifact(self, path, maximum)
     }
+}
+
+fn is_staged_file(entry: &DirEntry) -> bool {
+    entry.file_type() == runmat_filesystem::FsFileType::File
+        && entry
+            .file_name()
+            .to_str()
+            .is_some_and(runmat_filesystem::is_staged_file_name)
 }
 
 impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {

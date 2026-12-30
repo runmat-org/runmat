@@ -35,3 +35,31 @@ fn cleanup_retains_validated_paths_and_bindings_until_the_whole_attempt_is_admit
     uncommitted_roots(&scope, None).unwrap();
     assert!(!attempt.exists());
 }
+
+/// A save holds its folder until it ends, so another one never sees files that are still written.
+#[test]
+fn a_save_waits_for_the_program_that_is_still_writing() {
+    let _guard = crate::analysis::tests::analysis_test_guard();
+    let root = tempfile::tempdir().unwrap();
+    let store = FilesystemAnalysisArtifactStore::new(root.path().to_path_buf());
+    let stopped = directory(&store, Digest::sha256(b"attempt in progress"));
+    let staged = stopped
+        .join("runs")
+        .join(".run.json.publish-4242-6f1c1c1e-0d5e-4c47-9f0e-3f6f3c1f0a11");
+    let writer = store.access(true).unwrap();
+    std::fs::create_dir_all(stopped.join("runs")).unwrap();
+    std::fs::write(&staged, b"{}").unwrap();
+    std::thread::scope(|scope| {
+        let other = scope.spawn(|| {
+            let store = FilesystemAnalysisArtifactStore::new(root.path().to_path_buf());
+            let access = store.access(true).unwrap();
+            uncommitted_roots(&access, None).unwrap();
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!other.is_finished());
+        assert!(staged.exists());
+        drop(writer);
+        other.join().unwrap();
+    });
+    assert!(!stopped.exists());
+}
