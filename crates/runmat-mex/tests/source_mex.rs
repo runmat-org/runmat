@@ -2231,7 +2231,7 @@ void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
                     .arg(&source)
                     .arg("-L")
                     .arg(env!("OUT_DIR"))
-                    .args(["-Wl,--no-as-needed", "-lmx", "-lmex", "-lmat"]);
+                    .args(["-Wl,--no-as-needed", "-leng", "-lmx", "-lmex", "-lmat"]);
                 compiler
             };
             assert!(compile(&binary).status().unwrap().success());
@@ -2265,6 +2265,23 @@ void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
                 vec![Value::Num(1.)]
             );
             drop(classic);
+            let engine = directory.path().join("engine.c");
+            fs::write(
+                &engine,
+                "extern void *engOpen(const char *); void *openEngine(void) {return engOpen(0);}",
+            )
+            .unwrap();
+            let dependent = directory.path().join("requires_engine.mexa64");
+            assert!(compile(&dependent)
+                .arg("-Wl,-z,undefs")
+                .arg(&engine)
+                .status()
+                .unwrap()
+                .success());
+            assert!(matches!(
+                MexModule::load_compatible_isolated(&dependent),
+                Err(MexLoadError::BinaryCompatibility { message, .. }) if message.contains("engOpen")
+            ));
             let cpp = directory.path().join("data_api.mexa64");
             assert!(compile(&cpp).arg(&adapter).status().unwrap().success());
             assert!(matches!(

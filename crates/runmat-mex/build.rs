@@ -15,6 +15,7 @@ fn main() {
     for (soname, file, dep) in [
         ("libmx.so", "matrix.c", None),
         ("libmex.so", "gateway.c", Some("-lmx")),
+        ("libeng.so", "engine.c", None),
         ("libmat.so", "module.c", Some("-lmex")),
     ] {
         let mut cmd = tool.to_command();
@@ -34,8 +35,12 @@ fn main() {
         .arg(&out);
         if let Some(link) = dep {
             cmd.arg(link);
-        } else {
+        } else if soname == "libmx.so" {
             cmd.arg("-Wl,--version-script=src-c/linux/matrix.map");
+        }
+        if soname == "libmat.so" {
+            // Keep the dependency in the same private loader namespace.
+            cmd.args(["-Wl,--no-as-needed", "-leng", "-Wl,--as-needed"]);
         }
         let status = cmd
             .args(["-lm", "-ldl", "-o"])

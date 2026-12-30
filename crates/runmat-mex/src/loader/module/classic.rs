@@ -92,6 +92,10 @@ pub(super) fn load(path: &Path) -> Result<Library, MexLoadError> {
             include_bytes!(concat!(env!("OUT_DIR"), "/libmex.so")).as_slice(),
         ),
         (
+            "libeng.so",
+            include_bytes!(concat!(env!("OUT_DIR"), "/libeng.so")).as_slice(),
+        ),
+        (
             "libmat.so",
             include_bytes!(concat!(env!("OUT_DIR"), "/libmat.so")).as_slice(),
         ),
