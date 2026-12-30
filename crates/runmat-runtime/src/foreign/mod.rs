@@ -470,9 +470,23 @@ pub async fn resolve_imported_java_class(
     name: &str,
     imports: &[(Vec<String>, bool)],
 ) -> Result<Option<String>, crate::RuntimeError> {
-    if name.is_empty() || name.contains('.') || context.service_ports().foreign().is_none() {
+    if name.is_empty() || context.service_ports().foreign().is_none() {
         return Ok(None);
     }
+    // Resolve the imported class before appending a static member. A
+    // qualified package path must never be prefixed with another import.
+    let (name, member) = match name.split_once('.') {
+        Some((class, method))
+            if !class.is_empty()
+                && !method.is_empty()
+                && !method.contains('.')
+                && is_java_qualified_candidate(name) =>
+        {
+            (class, Some(method))
+        }
+        Some(_) => return Ok(None),
+        None => (name, None),
+    };
     for wildcard in [false, true] {
         let mut selected = None;
         for (path, is_wildcard) in imports {
@@ -502,8 +516,12 @@ pub async fn resolve_imported_java_class(
             }
             selected = Some(candidate);
         }
-        if selected.is_some() {
-            return Ok(selected);
+        if let Some(mut class) = selected {
+            if let Some(method) = member {
+                class.push('.');
+                class.push_str(method);
+            }
+            return Ok(Some(class));
         }
     }
     Ok(None)

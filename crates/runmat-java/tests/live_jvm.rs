@@ -192,6 +192,14 @@ fn invokes_standard_library_and_preserves_object_identity() {
     session
         .call_method_resolved(list, "add", &[JavaValue::Double(5.)])
         .unwrap();
+    for index in [1.75, 4294967297.0] {
+        assert_eq!(
+            session
+                .call_method_resolved(list, "get", &[JavaValue::Double(index)])
+                .unwrap(),
+            JavaValue::String("fixture-b".into())
+        );
+    }
     assert_eq!(
         session
             .call_static_resolved("java.lang.Math", "sqrt", &[JavaValue::Int(25)])

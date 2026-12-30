@@ -172,6 +172,14 @@ fn conversion_cost(argument: &JavaArgumentType, parameter: &JavaParameterType) -
                 None
             }
         }
+        // MATLAB double scalars can also supply narrower primitive parameters.
+        // Keep the documented order after the exact double overload.
+        (A::Double, P::Float) => Some(1),
+        (A::Double, P::Long) => Some(2),
+        (A::Double, P::Int) => Some(3),
+        (A::Double, P::Short) => Some(4),
+        (A::Double, P::Byte) => Some(5),
+        (A::Double, P::Boolean) => Some(6),
         _ => numeric_widening_cost(argument, parameter),
     }
 }
@@ -257,6 +265,12 @@ mod tests {
         ];
         let selected = select_overload(&candidates, &[JavaArgumentType::Int]).unwrap();
         assert_eq!(selected.identity, "fixture(int)");
+        assert_eq!(
+            select_overload(&candidates, &[JavaArgumentType::Double])
+                .unwrap()
+                .identity,
+            "fixture(long)"
+        );
         use JavaParameterType as P;
         let boxed = |name: &str| JavaCallableCandidate {
             identity: name.into(),

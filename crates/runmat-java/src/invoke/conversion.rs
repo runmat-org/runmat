@@ -50,7 +50,7 @@ impl WellKnownJavaClass {
 
 // JNI requires the resolved primitive width, even when Java source would
 // perform the conversion implicitly. Convert directly to avoid double rounding.
-fn widen(value: &JavaValue, target: &crate::JavaParameterType) -> Option<JavaValue> {
+fn convert_primitive(value: &JavaValue, target: &crate::JavaParameterType) -> Option<JavaValue> {
     use crate::JavaParameterType as P;
     use JavaValue as V;
     macro_rules! convert {
@@ -65,6 +65,24 @@ fn widen(value: &JavaValue, target: &crate::JavaParameterType) -> Option<JavaVal
         V::Int(x) => convert!(x,Long=>i64,Float=>f32,Double=>f64),
         V::Long(x) => convert!(x,Float=>f32,Double=>f64),
         V::Float(x) => convert!(x,Double=>f64),
+        V::Double(x) => match target {
+            P::Float => Some(V::Float(*x as f32)),
+            P::Boolean => Some(V::Boolean(*x != 0.0)),
+            P::Long | P::Int | P::Short | P::Byte => {
+                // MATLAB truncates through int64 before narrowing. Out-of-range
+                // finite inputs use the int64 minimum, whose low bits are zero.
+                let limit = -(i64::MIN as f64);
+                let integer = if x.is_infinite() {
+                    -1
+                } else if *x >= limit || *x < -limit {
+                    i64::MIN
+                } else {
+                    *x as i64
+                };
+                convert!(&integer,Long=>i64,Int=>i32,Short=>i16,Byte=>i8)
+            }
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -97,7 +115,7 @@ impl JavaSession {
                     component: (**component).clone(),
                     elements: arguments[fixed..]
                         .iter()
-                        .map(|v| widen(v, component).unwrap_or_else(|| v.clone()))
+                        .map(|v| convert_primitive(v, component).unwrap_or_else(|| v.clone()))
                         .collect(),
                 }))
                 .collect::<Vec<_>>();
@@ -127,7 +145,7 @@ impl JavaSession {
                 prepared.push(PreparedValue::Object(objects.len() - 1));
                 continue;
             }
-            let converted = parameter.and_then(|target| widen(argument, target));
+            let converted = parameter.and_then(|target| convert_primitive(argument, target));
             let argument = converted.as_ref().unwrap_or(argument);
             let value = match argument {
                 JavaValue::Null => PreparedValue::Null,

@@ -205,7 +205,7 @@ fn started_java_project_replacement_preserves_old_classloader_then_restarts() {
             old_root.join("editPath.m"),
             concat!(
                 "function editPath(path, add)\n",
-                "import java.util.*; map = HashMap(); assert(map.size() == 0);\n",
+                "import java.util.*; map = HashMap(); assert(map.size() == 0); assert(Collections.emptyList().size() == 0);\n",
                 "if add, javaaddpath(path); else, javarmpath(path); end\n",
                 "end\n",
             ),

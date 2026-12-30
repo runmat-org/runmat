@@ -568,7 +568,7 @@ impl ExecutableUnit {
                 }
             }
         }
-        // A wildcard import can leave an unqualified constructor unresolved
+        // A wildcard import can leave a constructor or static method unresolved
         // until the Java loader probes the class. Only inspect retained bodies.
         let wildcard = |body: &[runmat_vm::Instr]| {
             body.iter()
@@ -591,7 +591,7 @@ impl ExecutableUnit {
             ) && (node.symbol.starts_with("java.")
                 || node.symbol.starts_with("javax.")
                 || (has_import
-                    && !node.symbol.contains('.')
+                    && node.symbol.matches('.').count() <= 1
                     && node.symbol.chars().next().is_some_and(char::is_uppercase)))
         }) {
             families.insert(runmat_builtins::ForeignAdapterFamily::Java);
