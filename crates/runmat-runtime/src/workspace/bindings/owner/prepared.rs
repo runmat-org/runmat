@@ -45,10 +45,15 @@ impl PreparedAliasBinding {
         if let Some(table) = self.replacement.take() {
             *payload.entries.borrow_mut() = table;
         }
-        payload.entries.borrow_mut().insert(
-            self.slot,
-            self.binding.take().expect("prepared alias binding"),
-        );
+        let binding = self.binding.take().expect("prepared alias binding");
+        let mut entries = payload.entries.borrow_mut();
+        // At capacity hashbrown can reserve before looking up an existing key.
+        // Only an absent key has space reserved for insertion by prepare_binding.
+        if let Some(current) = entries.get_mut(&self.slot) {
+            *current = binding;
+        } else {
+            entries.insert(self.slot, binding);
+        }
         payload.busy.set(false);
         self.reserved = false;
     }

@@ -123,6 +123,13 @@ mod tests {
         assert!(child.prepare_legacy_slot(&runtime, 3).is_err());
         named.checkpoint().unwrap();
         named.commit();
+        // Fill the initial three slots, then redeclare without growing the table.
+        for slot in [3, 4] {
+            child.prepare_legacy_slot(&runtime, slot).unwrap().commit();
+        }
+        child.prepare_named(&runtime, 2, "new").unwrap().commit();
+        child.prepare_named(&runtime, 3, "other").unwrap().commit();
+        assert_eq!(child.name_for_slot(3).as_deref(), Some("other"));
         let replacement = parent.prepare_replace_with_owned(child.clone()).unwrap();
         assert!(parent.prepare_named(&runtime, 4, "blocked").is_err());
         replacement.checkpoint().unwrap();
