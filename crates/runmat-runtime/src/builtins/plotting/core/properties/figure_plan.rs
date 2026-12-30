@@ -428,6 +428,7 @@ pub(crate) fn prepare_app_figure(
             }
             FigurePropertyEdit::Units(units) => language.units = units,
             FigurePropertyEdit::NumberTitle(value) => initial.set_number_title(value),
+            FigurePropertyEdit::HandleVisibility(mode) => initial.handle_visibility = mode,
             FigurePropertyEdit::Visible(value) => initial.set_visible(value),
             FigurePropertyEdit::Position(value) => {
                 initial.set_position(language.units.to_pixels(value))
