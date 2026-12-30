@@ -3495,6 +3495,26 @@ impl Figure {
                     Primitive::Other,
                     plot.render_data_with_resolved_viewport(resolved_viewport),
                 ),
+                PlotElement::Bar(bar) => {
+                    push(Primitive::Other, bar.render_data());
+                    if let Some(line) = bar
+                        .baseline
+                        .as_ref()
+                        .filter(|line| line.visible && line.color.w > 0.)
+                    {
+                        let (x, y) = Self::reference_line_ranges(
+                            self.x_limits,
+                            self.y_limits,
+                            self.axes_metadata.get(axes_index),
+                            reference_base_bounds.get(axes_index).copied().flatten(),
+                            line,
+                        );
+                        push(
+                            Primitive::Other,
+                            line.render_data_with_range(x, y, resolved_viewport.pixels, log_axes),
+                        );
+                    }
+                }
                 PlotElement::ReferenceLine(plot) => {
                     let (x_range, y_range) = Self::reference_line_ranges(
                         self.x_limits,

@@ -24,6 +24,10 @@ impl PlotChildHandleState {
             Self::AnimatedLine(_) => (class::GRAPHICS_ANIMATED_LINE, "animatedline"),
             Self::Bubble(_) => (class::GRAPHICS_BUBBLE_CHART, "bubblechart"),
             Self::Scatter(_) | Self::Scatter3(_) => (class::GRAPHICS_SCATTER, "scatter"),
+            Self::BarBaseline(_) => (
+                StaticClassIdentity::new("matlab.graphics.chart.primitive.BaseLine"),
+                "baseline",
+            ),
             Self::Bar(_) => (class::GRAPHICS_BAR, "bar"),
             Self::Stem(_) => (class::GRAPHICS_STEM, "stem"),
             Self::ErrorBar(_) => (class::GRAPHICS_ERROR_BAR, "errorbar"),

@@ -33,6 +33,10 @@ pub struct BarChart {
     /// Visual styling
     pub color: Vec4,
     pub bar_width: f32,
+    /// The leading series owns the shared zero line. Other series record their
+    /// distance from it in the contiguous series added by one bar call.
+    pub baseline: Option<super::ReferenceLine>,
+    pub series_offset: usize,
     pub outline_color: Option<Vec4>,
     pub outline_style: super::LineStyle,
     pub outline_width: f32,
@@ -213,6 +217,8 @@ impl BarChart {
             value_count: count,
             color: Vec4::new(0.0, 0.5, 1.0, 1.0), // Default blue
             bar_width: 0.8,                       // 80% of available space
+            baseline: None,
+            series_offset: 0,
             outline_color: None,
             outline_style: super::LineStyle::Solid,
             outline_width: 1.0,
@@ -254,6 +260,8 @@ impl BarChart {
             value_count,
             color,
             bar_width,
+            baseline: None,
+            series_offset: 0,
             outline_color: None,
             outline_style: super::LineStyle::Solid,
             outline_width: 1.0,

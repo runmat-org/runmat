@@ -256,7 +256,7 @@ fn bar_compiled_integer_matrix_returns_one_handle_per_series() {
         if ~isgraphics(h(1)) || ~isgraphics(h(2)); error('bar matrix handles invalid'); end; \
         assert(isequal(get(h(1), 'XData'), [1 2 3])); \
         assert(isequal(get(h(1), 'YData'), [1 3 5])); \
-        props = get(h(2)); assert(isequal(props.YData, [2 4 6])); \
+        props = get(h(2)); assert(isequal(props.YData, [2 4 6])); assert(props.BaseLine == h(1).BaseLine); props.BaseLine.Color = 'none'; assert(strcmp(h(1).BaseLine.Color,'none')); \
         if ~strcmp(get(h(1), 'Type'), 'bar') || ~strcmp(get(h(2), 'Type'), 'bar'); error('bar handle type mismatch'); end; \
         ax = gca; figure; b = bar(ax, [1 2 3]); assert(isscalar(b) && get(b,'Parent') == ax); \
         b.EdgeColor = 'none'; b.FaceColor = 'flat'; b.CData(2,:) = [1 0 0]; \

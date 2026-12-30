@@ -2634,6 +2634,31 @@ fn get_plot_child_property(
         | super::state::PlotChildHandleState::Bubble(plot) => {
             get_scatter_property(plot, property, builtin, source)
         }
+        super::state::PlotChildHandleState::BarBaseline(state) => {
+            let plot = get_simple_plot_from_source(state, builtin, source)?;
+            let runmat_plot::plots::figure::PlotElement::Bar(bar) = plot.as_ref() else {
+                return Err(plotting_error(builtin, "invalid bar baseline"));
+            };
+            let line = bar
+                .baseline
+                .as_ref()
+                .ok_or_else(|| plotting_error(builtin, "missing bar baseline"))?;
+            let color = if line.color.w == 0. {
+                Value::from("none")
+            } else {
+                rgb_triplet_value(line.color)
+            };
+            match property.map(canonical_property_name).as_deref() {
+                Some("color") => Ok(color),
+                Some("type") => Ok(Value::from("baseline")),
+                None => {
+                    let mut st = child_base_struct("baseline", state.figure, state.axes_index);
+                    st.insert("Color", color);
+                    Ok(Value::Struct(st.finish()))
+                }
+                _ => Err(plotting_error(builtin, "unsupported bar baseline property")),
+            }
+        }
         super::state::PlotChildHandleState::Bar(plot) => {
             get_bar_property(plot, property, builtin, source)
         }
@@ -2811,6 +2836,33 @@ fn apply_plot_child_property(
         super::state::PlotChildHandleState::Scatter(plot)
         | super::state::PlotChildHandleState::Bubble(plot) => {
             apply_scatter_property(authority, plot, key, value, builtin)
+        }
+        super::state::PlotChildHandleState::BarBaseline(state) => {
+            if key != "color" {
+                return Err(plotting_error(builtin, "unsupported bar baseline property"));
+            }
+            let color = if ValidatedStyleValue::new(value, builtin)?
+                .text()
+                .is_some_and(|s| s.eq_ignore_ascii_case("none"))
+            {
+                glam::Vec4::ZERO
+            } else {
+                parse_color_value(&LineStyleParseOptions::generic(builtin), value)?
+            };
+            super::state::update_plot_element_for_property(
+                authority,
+                state.figure,
+                state.plot_index,
+                |plot| {
+                    if let runmat_plot::plots::figure::PlotElement::Bar(bar) = plot {
+                        if let Some(line) = bar.baseline.as_mut() {
+                            line.color = color;
+                        }
+                    }
+                },
+            )
+            .map_err(|err| map_figure_error(builtin, err))?;
+            Ok(())
         }
         super::state::PlotChildHandleState::Bar(plot) => {
             apply_bar_property(authority, plot, key, value, builtin)
@@ -4025,6 +4077,14 @@ fn bar_property_with_values(
     bar: &runmat_plot::plots::BarChart,
     values: Option<&[f64]>,
 ) -> BuiltinResult<Value> {
+    let baseline = || {
+        if bar.baseline.is_none() && bar.series_offset == 0 {
+            return empty_handle_value();
+        }
+        super::state::bar_baseline_handle(bar_handle, bar.series_offset)
+            .map(Value::Num)
+            .unwrap_or_else(empty_handle_value)
+    };
     let x = || {
         tensor_from_vec(if let Some(positions) = bar.positions() {
             positions.to_vec()
@@ -4062,6 +4122,7 @@ fn bar_property_with_values(
     match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = child_base_struct("bar", bar_handle.figure, bar_handle.axes_index);
+            st.insert("BaseLine", baseline());
             st.insert("FaceColor", face());
             st.insert("EdgeColor", edge());
             st.insert("CData", colors());
@@ -4074,6 +4135,7 @@ fn bar_property_with_values(
             }
             Ok(Value::Struct(st.finish()))
         }
+        Some("baseline") => Ok(baseline()),
         Some("type") => Ok(Value::String("bar".into())),
         Some("parent") => Ok(child_parent_handle(
             bar_handle.figure,

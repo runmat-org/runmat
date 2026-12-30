@@ -186,6 +186,18 @@ pub async fn barh_builtin(
     work.finish(bar_impl(args, BARH_CONFIG, &work).await)
 }
 
+fn set_series_baseline(bar: &mut runmat_plot::plots::BarChart, index: usize) {
+    use runmat_plot::plots::{ReferenceLine, ReferenceLineOrientation};
+    bar.series_offset = index;
+    if index == 0 {
+        let orientation = match bar.orientation {
+            Orientation::Vertical => ReferenceLineOrientation::Horizontal,
+            Orientation::Horizontal => ReferenceLineOrientation::Vertical,
+        };
+        bar.baseline = Some(ReferenceLine::new(orientation, 0.).expect("finite zero baseline"));
+    }
+}
+
 async fn bar_impl(
     args: crate::call::BuiltinArguments,
     config: BarRenderConfig,
@@ -221,6 +233,7 @@ async fn bar_impl(
                             let default_label = default_series_label(idx, total);
                             let style = series_bar_style(&style, axes, hold_enabled, idx);
                             apply_bar_style(&mut bar, &style, &default_label);
+                            set_series_baseline(&mut bar, idx);
                             let plot_index = figure.add_bar_chart_on_axes(bar, axes);
                             plot_indices_slot.borrow_mut().push((axes, plot_index));
                         }
@@ -239,6 +252,7 @@ async fn bar_impl(
             let default_label = default_series_label(idx, total);
             let style = series_bar_style(&style, axes, hold_enabled, idx);
             apply_bar_style(&mut bar, &style, &default_label);
+            set_series_baseline(&mut bar, idx);
             let plot_index = figure.add_bar_chart_on_axes(bar, axes);
             plot_indices_slot.borrow_mut().push((axes, plot_index));
         }

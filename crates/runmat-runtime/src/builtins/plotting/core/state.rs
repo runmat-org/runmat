@@ -1287,6 +1287,7 @@ pub enum PlotChildHandleState {
     Scatter(SimplePlotHandleState),
     Bubble(SimplePlotHandleState),
     Bar(SimplePlotHandleState),
+    BarBaseline(SimplePlotHandleState),
     Stem(StemHandleState),
     ErrorBar(ErrorBarHandleState),
     Stairs(SimplePlotHandleState),
@@ -1375,6 +1376,7 @@ impl PlotChildHandleState {
             Self::Line(state)
             | Self::Scatter(state)
             | Self::Bubble(state)
+            | Self::BarBaseline(state)
             | Self::Bar(state)
             | Self::Stairs(state)
             | Self::Surface(state)
@@ -1420,6 +1422,7 @@ impl PlotChildHandleState {
             Self::Line(state)
             | Self::Scatter(state)
             | Self::Bubble(state)
+            | Self::BarBaseline(state)
             | Self::Bar(state)
             | Self::Stairs(state)
             | Self::Surface(state)
@@ -1496,6 +1499,11 @@ impl PlotChildHandleState {
                 plot_index,
             }),
             Self::Bubble(_) => Self::Bubble(SimplePlotHandleState {
+                figure,
+                axes_index,
+                plot_index,
+            }),
+            Self::BarBaseline(_) => Self::BarBaseline(SimplePlotHandleState {
                 figure,
                 axes_index,
                 plot_index,
@@ -3798,6 +3806,33 @@ pub fn register_bubble_handle(figure: FigureHandle, axes_index: usize, plot_inde
     register_simple_plot_handle(figure, axes_index, plot_index, PlotChildHandleState::Bubble)
 }
 
+pub(super) fn bar_baseline_handle(bar: &SimplePlotHandleState, offset: usize) -> Option<f64> {
+    let index = bar.plot_index.checked_sub(offset)?;
+    let mut reg = registry();
+    let existing = reg
+        .plot_children
+        .iter()
+        .find_map(|(id, child)| match child {
+            PlotChildHandleState::BarBaseline(line)
+                if line.figure == bar.figure
+                    && line.axes_index == bar.axes_index
+                    && line.plot_index == index =>
+            {
+                Some(*id as f64)
+            }
+            _ => None,
+        });
+    Some(existing.unwrap_or_else(|| {
+        register_simple_plot_handle_in_registry(
+            &mut reg,
+            bar.figure,
+            bar.axes_index,
+            index,
+            PlotChildHandleState::BarBaseline,
+        )
+    }))
+}
+
 pub fn register_bar_handle(figure: FigureHandle, axes_index: usize, plot_index: usize) -> f64 {
     register_simple_plot_handle(figure, axes_index, plot_index, PlotChildHandleState::Bar)
 }
@@ -4584,6 +4619,7 @@ fn purge_plot_children_for_figure(reg: &mut PlotRegistry, handle: FigureHandle) 
         PlotChildHandleState::Line(plot)
         | PlotChildHandleState::Scatter(plot)
         | PlotChildHandleState::Bubble(plot)
+        | PlotChildHandleState::BarBaseline(plot)
         | PlotChildHandleState::Bar(plot)
         | PlotChildHandleState::Stairs(plot)
         | PlotChildHandleState::Surface(plot)
@@ -5192,7 +5228,9 @@ fn axes_chart_children_in_registry(
         .filter_map(|(id, child)| {
             if matches!(
                 child,
-                PlotChildHandleState::ColorBar(_) | PlotChildHandleState::Decoration(_)
+                PlotChildHandleState::ColorBar(_)
+                    | PlotChildHandleState::BarBaseline(_)
+                    | PlotChildHandleState::Decoration(_)
             ) || child.figure_axes() != (handle, axes_index)
             {
                 return None;
