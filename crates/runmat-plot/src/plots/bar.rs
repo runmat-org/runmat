@@ -414,6 +414,10 @@ impl BarChart {
         self.polar_histogram_display_style
     }
 
+    pub fn per_bar_colors(&self) -> Option<&[Vec4]> {
+        self.per_bar_colors.as_deref()
+    }
+
     pub fn set_per_bar_colors(&mut self, colors: Vec<Vec4>) {
         if colors.is_empty() {
             self.per_bar_colors = None;
@@ -545,6 +549,7 @@ impl BarChart {
             }
             None => {
                 self.outline_color = None;
+                self.dirty = true;
             }
         }
     }

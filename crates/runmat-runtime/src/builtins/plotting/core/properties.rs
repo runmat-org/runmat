@@ -3945,6 +3945,13 @@ fn scatter_property_with_data(
     }
 }
 
+fn rgb_rows(colors: &[glam::Vec4]) -> Value {
+    let data = (0..3)
+        .flat_map(|channel| colors.iter().map(move |c| c[channel] as f64))
+        .collect();
+    Value::Tensor(Tensor::new(data, vec![colors.len(), 3]).expect("RGB rows"))
+}
+
 fn scatter_color_data(scatter: &runmat_plot::plots::ScatterPlot) -> Value {
     if let Some(values) = &scatter.color_values {
         return Value::Tensor(
@@ -3952,10 +3959,7 @@ fn scatter_color_data(scatter: &runmat_plot::plots::ScatterPlot) -> Value {
         );
     }
     if let Some(colors) = &scatter.per_point_colors {
-        let data = (0..3)
-            .flat_map(|channel| colors.iter().map(move |c| c[channel] as f64))
-            .collect();
-        return Value::Tensor(Tensor::new(data, vec![colors.len(), 3]).expect("RGB rows"));
+        return rgb_rows(colors);
     }
     rgb_triplet_value(scatter.color)
 }
@@ -4038,10 +4042,29 @@ fn bar_property_with_values(
             )
         })
     };
+    let face = || {
+        if bar.per_bar_colors().is_some() {
+            Value::from("flat")
+        } else {
+            rgb_triplet_value(bar.color)
+        }
+    };
+    let edge = || {
+        bar.outline_color
+            .map(rgb_triplet_value)
+            .unwrap_or_else(|| Value::from("none"))
+    };
+    let colors = || {
+        bar.per_bar_colors()
+            .map(rgb_rows)
+            .unwrap_or_else(|| rgb_rows(&vec![bar.color; bar.bar_count()]))
+    };
     match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = child_base_struct("bar", bar_handle.figure, bar_handle.axes_index);
-            st.insert("FaceColor", rgb_triplet_value(bar.color));
+            st.insert("FaceColor", face());
+            st.insert("EdgeColor", edge());
+            st.insert("CData", colors());
             st.insert("LineStyle", Value::from(line_style_name(bar.outline_style)));
             st.insert("XData", x());
             st.insert("YData", y()?);
@@ -4057,7 +4080,9 @@ fn bar_property_with_values(
             bar_handle.axes_index,
         )),
         Some("children") => Ok(handles_value(Vec::new())),
-        Some("facecolor") | Some("color") => Ok(rgb_triplet_value(bar.color)),
+        Some("facecolor") | Some("color") => Ok(face()),
+        Some("edgecolor") => Ok(edge()),
+        Some("colordata") => Ok(colors()),
         Some("linestyle") => Ok(Value::from(line_style_name(bar.outline_style))),
         Some("xdata") => Ok(x()),
         Some("ydata") => y(),
@@ -7105,6 +7130,69 @@ fn apply_bar_property(
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     let text_input = ValidatedStyleValue::new(value, builtin)?;
+    if key == "colordata" {
+        let invalid = || {
+            plotting_error(
+                builtin,
+                format!(
+                    "{builtin}: bar CData requires one RGB row per bar with components in [0,1]"
+                ),
+            )
+        };
+        let Value::Tensor(t) = value else {
+            return Err(invalid());
+        };
+        let [rows, 3] = t.shape() else {
+            return Err(invalid());
+        };
+        let n = *rows;
+        let data = tensor::tensor_values_f64(t);
+        if n.checked_mul(3) != Some(data.len()) || data.iter().any(|v| !(0.0..=1.0).contains(v)) {
+            return Err(invalid());
+        }
+        return super::state::try_update_plot_element_for_property(
+            authority,
+            bar_handle.figure,
+            bar_handle.plot_index,
+            |plot| {
+                let runmat_plot::plots::figure::PlotElement::Bar(bar) = plot else {
+                    return Err(invalid());
+                };
+                if n != bar.bar_count() {
+                    return Err(invalid());
+                }
+                let colors = (0..n)
+                    .map(|i| {
+                        glam::Vec4::new(
+                            data[i] as f32,
+                            data[i + n] as f32,
+                            data[i + 2 * n] as f32,
+                            bar.color.w,
+                        )
+                    })
+                    .collect();
+                bar.set_per_bar_colors(colors);
+                Ok(())
+            },
+        )
+        .map_err(|err| map_figure_error(builtin, err))?;
+    }
+    let flat = key == "facecolor"
+        && text_input
+            .text()
+            .is_some_and(|s| s.eq_ignore_ascii_case("flat"));
+    let no_edge = key == "edgecolor"
+        && text_input
+            .text()
+            .is_some_and(|s| s.eq_ignore_ascii_case("none"));
+    let color = if matches!(key, "facecolor" | "color" | "edgecolor") && !flat && !no_edge {
+        Some(parse_color_value(
+            &LineStyleParseOptions::generic(builtin),
+            value,
+        )?)
+    } else {
+        None
+    };
     let outline_style = if key == "linestyle" {
         let label = text_input
             .text()
@@ -7124,12 +7212,14 @@ fn apply_bar_property(
             if let runmat_plot::plots::figure::PlotElement::Bar(bar) = plot {
                 match key {
                     "facecolor" | "color" => {
-                        if let Ok(c) =
-                            parse_color_value(&LineStyleParseOptions::generic(builtin), value)
-                        {
-                            bar.color = c;
+                        if let Some(c) = color {
+                            bar.clear_per_bar_colors();
+                            bar.apply_face_style(c, bar.bar_width);
+                        } else if bar.per_bar_colors().is_none() {
+                            bar.set_per_bar_colors(vec![bar.color; bar.bar_count()]);
                         }
                     }
+                    "edgecolor" => bar.apply_outline_style(color, bar.outline_width),
                     "linestyle" => {
                         if let Some(style) = outline_style {
                             bar.outline_style = style;

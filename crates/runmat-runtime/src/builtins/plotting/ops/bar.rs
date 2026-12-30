@@ -191,6 +191,8 @@ async fn bar_impl(
     config: BarRenderConfig,
     work: &super::coordinate_admission::CoordinateWork<'_>,
 ) -> crate::BuiltinResult<Value> {
+    let (leading_axes, args) =
+        super::op_common::split_leading_axes_arguments(args, config.builtin_name)?;
     let (x_values, values, rest) = parse_bar_call_args(args, config)?;
     let defaults = BarStyleDefaults::new(default_bar_color(), DEFAULT_BAR_WIDTH);
     let style = parse_bar_style_args(config.builtin_name, &rest, defaults)?;
@@ -200,6 +202,7 @@ async fn bar_impl(
     let plot_indices_slot = std::rc::Rc::clone(&plot_indices);
     let series_total = std::rc::Rc::new(std::cell::RefCell::new(0usize));
     let series_total_slot = std::rc::Rc::clone(&series_total);
+    super::op_common::apply_axes_target(leading_axes, config.builtin_name)?;
     let target_axes = current_axes_state().active_index;
     let hold_enabled = current_hold_enabled();
     let figure_handle = crate::builtins::plotting::current_figure_handle();
