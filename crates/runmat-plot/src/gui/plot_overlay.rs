@@ -1130,8 +1130,22 @@ impl PlotOverlay {
     ) {
         let width = style.line_width.map_or(1.5_f32, |width| width.max(0.25));
         let color = |rgb: Option<[f32; 3]>| rgb.map_or(self.theme_axis_color(), rgb_color32);
-        let x_stroke = Stroke::new(width, color(style.x_color));
-        let y_stroke = Stroke::new(width, color(style.y_color));
+        let x_stroke = Stroke::new(
+            width,
+            if style.hide_x_ruler {
+                Color32::TRANSPARENT
+            } else {
+                color(style.x_color)
+            },
+        );
+        let y_stroke = Stroke::new(
+            width,
+            if style.hide_y_ruler {
+                Color32::TRANSPARENT
+            } else {
+                color(style.y_color)
+            },
+        );
         let ppp = ui.ctx().pixels_per_point();
         let (left, right, top, bottom) = Self::border_centerline_edges(plot_rect, ppp, width);
         ui.painter()
@@ -5057,8 +5071,16 @@ impl RulerPaint {
         } else {
             style.line_width.map_or(1.0_f32, |width| width.max(0.25))
         };
-        let x_color = style.x_color.map(rgb_color32);
-        let y_color = style.y_color.map(rgb_color32);
+        let x_color = if style.hide_x_ruler {
+            Some(Color32::TRANSPARENT)
+        } else {
+            style.x_color.map(rgb_color32)
+        };
+        let y_color = if style.hide_y_ruler {
+            Some(Color32::TRANSPARENT)
+        } else {
+            style.y_color.map(rgb_color32)
+        };
         Self {
             x_dir: style.x_direction,
             tick_dir,

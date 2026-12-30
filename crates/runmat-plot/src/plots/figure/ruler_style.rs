@@ -59,6 +59,11 @@ pub struct AxesRulerStyle {
     pub x_color: Option<[f32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y_color: Option<[f32; 3]>,
+    /// An explicitly invisible ruler differs from an unset theme color.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_x_ruler: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_y_ruler: bool,
     /// Axes `LineWidth` in points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_width: Option<f32>,

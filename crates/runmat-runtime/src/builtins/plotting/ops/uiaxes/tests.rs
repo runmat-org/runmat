@@ -317,6 +317,9 @@ fn uiaxes_ruler_style_and_language_properties_round_trip() {
         set("XLim", get("XLim")).unwrap();
         set("YLim", get("YLim")).unwrap();
 
+        set("YColor", Value::from("none")).unwrap();
+        assert_eq!(as_text(get("YColor")), "none");
+        assert_eq!(get("XColor"), vector(&[0.15, 0.15, 0.15]));
         set("XColor", vector(&[0.8, 0., 0.])).unwrap();
         set("YColor", Value::from("b")).unwrap();
         set("XDir", Value::from("reverse")).unwrap();

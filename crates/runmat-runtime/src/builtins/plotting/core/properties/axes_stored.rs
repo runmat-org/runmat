@@ -218,6 +218,8 @@ impl AxesStoredProperty {
                     rgb([bg.x, bg.y, bg.z])
                 }
             },
+            Self::XColor if meta.ruler.hide_x_ruler => text("none"),
+            Self::YColor if meta.ruler.hide_y_ruler => text("none"),
             Self::XColor => rgb(meta.ruler.x_color.unwrap_or(DEFAULT_RULER_COLOR)),
             Self::YColor => rgb(meta.ruler.y_color.unwrap_or(DEFAULT_RULER_COLOR)),
             Self::XDir => text(meta.ruler.x_direction.as_str()),
@@ -291,13 +293,21 @@ pub(super) fn ruler_edit(
             };
             Box::new(move |style| style.color = Some(rgba))
         }
-        "xcolor" => {
-            let rgb = color()?;
-            Box::new(move |style| style.x_color = Some(rgb))
-        }
-        "ycolor" => {
-            let rgb = color()?;
-            Box::new(move |style| style.y_color = Some(rgb))
+        "xcolor" | "ycolor" => {
+            let x = key == "xcolor";
+            let hidden = input
+                .text()
+                .is_some_and(|text| text.trim().eq_ignore_ascii_case("none"));
+            let rgb = if hidden { None } else { Some(color()?) };
+            Box::new(move |style| {
+                if x {
+                    style.x_color = rgb;
+                    style.hide_x_ruler = hidden;
+                } else {
+                    style.y_color = rgb;
+                    style.hide_y_ruler = hidden;
+                }
+            })
         }
         "xdir" => {
             let reverse = choice("XDir", &["normal", "reverse"])? == "reverse";

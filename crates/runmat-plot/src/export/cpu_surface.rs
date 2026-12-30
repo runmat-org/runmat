@@ -30,6 +30,7 @@ struct AxesView {
     tick_scale: u32,
     show_grid: bool,
     grid_directions: [bool; 3],
+    hidden_rulers: [bool; 2],
     grid_line_style: crate::plots::LineStyle,
     show_minor_grid: bool,
     show_box: bool,
@@ -1016,6 +1017,9 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
             (left as f32, bottom as f32),
         ];
         for i in 0..4 {
+            if axes.hidden_rulers[i % 2] {
+                continue;
+            }
             let a = corners[i];
             let b = corners[(i + 1) % 4];
             canvas.draw_line(
@@ -1045,7 +1049,7 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
     let y_tick_formatter = crate::core::plot_renderer::plot_utils::TickLabelFormatter::new(
         axes.y_tick_format.as_deref(),
     );
-    for (xv, x) in x_ticks {
+    for (xv, x) in x_ticks.into_iter().filter(|_| !axes.hidden_rulers[0]) {
         draw_tick_text(
             canvas,
             TextAnchor {
@@ -1060,7 +1064,7 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
             axes.x_tick_label_rotation,
         );
     }
-    for (yv, y) in y_ticks {
+    for (yv, y) in y_ticks.into_iter().filter(|_| !axes.hidden_rulers[1]) {
         draw_tick_text(
             canvas,
             TextAnchor {
@@ -1829,6 +1833,10 @@ pub async fn render_figure_rgba_bytes(
             label_scale,
             tick_scale,
             show_grid,
+            hidden_rulers: figure
+                .axes_metadata(axes_index)
+                .map(|m| [m.ruler.hide_x_ruler, m.ruler.hide_y_ruler])
+                .unwrap_or_default(),
             grid_line_style: figure
                 .axes_metadata(axes_index)
                 .and_then(|m| m.ruler.grid_line_style)
@@ -2356,18 +2364,22 @@ mod tests {
 
     #[test]
     fn headless_axes_keep_frame_grid_and_tick_labels_inside_image() {
-        let render = |name: Option<&str>| {
+        let render = |name: Option<&str>, hidden| {
             let mut figure = Figure::new().with_title("Wide W, narrow i");
-            figure.update_axes_ruler_style(0, |style| style.font_name = name.map(str::to_owned));
+            figure.update_axes_ruler_style(0, |style| {
+                style.font_name = name.map(str::to_owned);
+                style.hide_y_ruler = hidden;
+            });
             pollster::block_on(render_figure_rgba_bytes(
                 figure, 320, 240, None, None, None, None,
             ))
             .unwrap()
         };
-        let default = render(None);
-        assert!(default == render(Some("Unavailable family")));
-        assert!(default != render(Some("monospace")));
-        assert!(default != render(Some("Inter")));
+        let default = render(None, false);
+        assert!(default != render(None, true));
+        assert!(default == render(Some("Unavailable family"), false));
+        assert!(default != render(Some("monospace"), false));
+        assert!(default != render(Some("Inter"), false));
         for (width, height) in [(640, 480), (768, 512), (1280, 720)] {
             let mut figure = Figure::new()
                 .with_title("Range against speed")
