@@ -164,10 +164,9 @@ fn started_java_project_replacement_preserves_old_classloader_then_restarts() {
         session
             .set_java_config(&runmat_config::runtime::JavaConfig {
                 home: Some(home.clone()),
-                classpath: vec![old_jar.clone()],
                 ..Default::default()
             })
-            .expect("explicit Java classpath");
+            .expect("explicit JDK policy");
         let execute = |session: &mut RunMatSession, text: &str| {
             let request = crate::abi::ExecutionRequest::for_source(
                 crate::abi::SourceInput::Text {
@@ -196,10 +195,16 @@ fn started_java_project_replacement_preserves_old_classloader_then_restarts() {
             "import unrelated.pkg.*; try; MissingClass(); catch; end;",
         );
         assert!(!session.java_adapter.is_running());
-        execute(
-            &mut session,
-            "import fixture.project.*; v = Value(); assert(isjava(v));",
-        );
+        // A selected program rejects a submitter-local static classpath.
+        // Exercise the session's dynamic path before the frozen project handoff.
+        let jar = old_jar
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .replace('\'', "''");
+        execute(&mut session, &format!(
+            "javaaddpath('{jar}'); import fixture.project.*; v = Value(); assert(isjava(v)); assert(Value.answer() == 17); clear v; javarmpath('{jar}');"
+        ));
         assert!(session.java_adapter.is_running());
         std::fs::write(
             old_root.join("editPath.m"),
@@ -219,8 +224,11 @@ fn started_java_project_replacement_preserves_old_classloader_then_restarts() {
         execute(&mut session, &format!(
             "addpath('{dir}'); editPath('{dir}',true); assert(any(strcmp(javaclasspath('-dynamic'),'{dir}'))); editPath('{dir}',false); assert(isempty(javaclasspath('-dynamic')));"
         ));
+        assert!(matches!(
+            session.compile_input("import java.util.*; import java.util.*;"),
+            Err(crate::RunError::Semantic(err)) if err.identifier.as_deref() == Some("RunMat:ImportDuplicate")
+        ));
         execute(&mut session, concat!(
-            "import java.util.*;\n",
             "import java.util.*;\n",
             "map = HashMap(); assert(map.size() == 0);\n",
             "import java.sql.*;\n",
