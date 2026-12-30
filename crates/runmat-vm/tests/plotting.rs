@@ -453,7 +453,11 @@ fn compiled_graphics_integer_cohort_crosses_only_explicit_host_boundaries() {
         f = figure('Visible', 'off'); \
         if ~isgraphics(f); error('expected a live Figure before close'); end; \
         close(f); \
-        if isgraphics(f); error('no-output close left the Figure live'); end;";
+        if isgraphics(f); error('no-output close left the Figure live'); end; \
+        a = figure('Visible','off'); b = figure('Visible','off'); c = figure('Visible','off'); \
+        set(a,'HandleVisibility','on'); assert(strcmp(get(a,'HandleVisibility'),'on')); \
+        ax = axes('Parent',a); bar(ax,[2 1]); assert(numel(findobj(a,'Type','axes'))==1); \
+        close([a b a]); assert(~isgraphics(a) && ~isgraphics(b) && isgraphics(c)); close(c);";
     execute_source(input).expect("execute compiled graphics integer cohort");
 }
 

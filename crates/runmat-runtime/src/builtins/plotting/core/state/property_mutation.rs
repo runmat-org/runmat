@@ -50,7 +50,8 @@ mod figure;
 #[path = "property_mutation/group_visibility.rs"]
 mod group_visibility;
 pub(crate) use figure::{
-    screen_size_pixels, set_figure_background_color_for_property, set_figure_name_for_property,
+    screen_size_pixels, set_figure_background_color_for_property,
+    set_figure_handle_visibility_for_property, set_figure_name_for_property,
     set_figure_number_title_for_property, set_figure_position_for_property,
     set_figure_tag_for_property, set_figure_theme_for_property, set_figure_units_for_property,
     set_figure_user_data_for_property, set_figure_visible_for_property,

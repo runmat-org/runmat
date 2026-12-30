@@ -656,6 +656,8 @@ pub(crate) struct SubtreeTraversal {
     pub(crate) include_hidden: bool,
     pub(crate) max_depth: Option<usize>,
     // An exact app-control Type predicate rules out the axes layer and tables.
+    // A chart under an axes cannot itself be an axes.
+    pub(crate) axes_only: bool,
     pub(crate) controls_only: bool,
     pub(crate) menus_only: bool,
 }
@@ -777,6 +779,7 @@ pub(crate) fn find_subtree(
         include_hidden,
         max_depth,
         controls_only,
+        axes_only,
         menus_only,
     } = traversal;
     work.check()?;
@@ -851,7 +854,7 @@ pub(crate) fn find_subtree(
             if include_root {
                 candidates.push((DiscoveryHandle::Original(original), "axes", None));
             }
-            if max_depth != Some(0) && !menus_only && !controls_only {
+            if max_depth != Some(0) && !menus_only && !controls_only && !axes_only {
                 let charts = direct_axes_children(
                     &guard,
                     state,
@@ -910,7 +913,7 @@ pub(crate) fn find_subtree(
                     }
                     AppFinding::Axes(index, value) => {
                         candidates.push((DiscoveryHandle::Retained(value), "axes", None));
-                        if max_depth.is_none_or(|max| depth < max) {
+                        if !axes_only && max_depth.is_none_or(|max| depth < max) {
                             let charts = direct_axes_children(
                                 &guard,
                                 state,
@@ -981,7 +984,7 @@ pub(crate) fn find_subtree(
         );
         for (index, value) in axes {
             candidates.push((value, "axes", None));
-            if max_depth != Some(1) {
+            if !axes_only && max_depth != Some(1) {
                 let charts = direct_axes_children(
                     &guard,
                     state,

@@ -96,6 +96,7 @@ pub struct Figure {
     /// Figure-level settings
     pub name: Option<String>,
     pub number_title: bool,
+    pub handle_visibility: &'static str,
     pub visible: bool,
     pub position: [f64; 4],
     /// Position was set by the program (not the constructor default). A
@@ -795,6 +796,7 @@ impl Figure {
             app_menu_bar: None,
             name: None,
             number_title: kind == FigureKind::Plot,
+            handle_visibility: "on",
             visible: true,
             position: [0.0, 0.0, 560.0, 420.0],
             position_explicit: false,

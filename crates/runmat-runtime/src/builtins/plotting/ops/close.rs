@@ -39,18 +39,6 @@ pub(crate) async fn close_plot_targets(
                     unique.insert(id, target);
                 }
             }
-            if unique.is_empty() {
-                if figure_handles().is_empty() {
-                    return Ok(1.0);
-                }
-                #[cfg(any(test, feature = "app-ui"))]
-                if close_selected_menus(runtime, None, None).await? {
-                    return Ok(1.0);
-                }
-                close_figure_with_builtin("close", None)?;
-                retirement.arm();
-                return Ok(1.0);
-            }
             for target in unique.into_values() {
                 #[cfg(any(test, feature = "app-ui"))]
                 {

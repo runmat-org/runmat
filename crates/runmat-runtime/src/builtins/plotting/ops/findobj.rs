@@ -175,6 +175,7 @@ async fn search(
                             include_hidden,
                             include_root: true,
                             max_depth: request.max_depth,
+                            axes_only: request.expr.is_exact_axes_type()?,
                             controls_only: request.expr.is_exact_app_control_type()?,
                             menus_only: false,
                         },
@@ -308,6 +309,7 @@ fn find_app_subtree(
                 include_hidden,
                 include_root: !children_only,
                 max_depth: if children_only { Some(1) } else { max_depth },
+                axes_only: expr.is_exact_axes_type()?,
                 controls_only: expr.is_exact_app_control_type()?,
                 menus_only,
             },
@@ -433,6 +435,15 @@ impl Expr {
             Self::And(left, right) => Ok(left.is_exact_menu_type()? || right.is_exact_menu_type()?),
             Self::Or(left, right) | Self::Xor(left, right) => {
                 Ok(left.is_exact_menu_type()? && right.is_exact_menu_type()?)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn is_exact_axes_type(&self) -> crate::BuiltinResult<bool> {
+        match self {
+            Self::Equals(name, value) if name.eq_ignore_ascii_case("type") => {
+                Ok(single_text(value)?.is_some_and(|value| value.eq_ignore_ascii_case("axes")))
             }
             _ => Ok(false),
         }
@@ -673,10 +684,12 @@ async fn collect_matches(
     while let Some((handle, depth)) = stack.pop() {
         if !include_hidden
             && depth > 0
-            && matches!(
-                state::plot_child_handle_snapshot(handle),
-                Ok(state::PlotChildHandleState::Line(_))
-            )
+            && !state::root_show_hidden_handles()
+            && ((root == 0. && depth == 1)
+                || matches!(
+                    state::plot_child_handle_snapshot(handle),
+                    Ok(state::PlotChildHandleState::Line(_))
+                ))
         {
             if let Some(value) = property_value_async(handle, "HandleVisibility").await? {
                 if let Some(mode) = text_scalar(&value)? {

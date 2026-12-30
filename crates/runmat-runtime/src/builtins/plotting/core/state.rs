@@ -89,14 +89,14 @@ pub(crate) use property_mutation::{
     set_axis_z_limits_preserving_selection_for_property, set_box_enabled_for_axes_for_property,
     set_box_face_color, set_color_limits_for_axes_for_property, set_confusion_normalization,
     set_data_aspect_ratio_for_axes_for_property, set_figure_background_color_for_property,
-    set_figure_name_for_property, set_figure_number_title_for_property,
-    set_figure_position_for_property, set_figure_tag_for_property, set_figure_theme_for_property,
-    set_figure_units_for_property, set_figure_user_data_for_property,
-    set_figure_visible_for_property, set_grid_enabled_for_axes_for_property,
-    set_heatmap_color_limits_for_property, set_heatmap_display_labels_for_property,
-    set_histogram_handle_display_name_for_property, set_legend_for_axes_for_property,
-    set_log_modes_for_axes_for_property, set_minor_grid_enabled_for_axes_for_property,
-    set_sg_title_properties_for_figure_for_property,
+    set_figure_handle_visibility_for_property, set_figure_name_for_property,
+    set_figure_number_title_for_property, set_figure_position_for_property,
+    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_units_for_property,
+    set_figure_user_data_for_property, set_figure_visible_for_property,
+    set_grid_enabled_for_axes_for_property, set_heatmap_color_limits_for_property,
+    set_heatmap_display_labels_for_property, set_histogram_handle_display_name_for_property,
+    set_legend_for_axes_for_property, set_log_modes_for_axes_for_property,
+    set_minor_grid_enabled_for_axes_for_property, set_sg_title_properties_for_figure_for_property,
     set_text_annotation_properties_for_axes_for_property,
     set_text_properties_for_axes_for_property, set_tick_label_interpreter_for_axes_for_property,
     set_view_for_axes_for_property, set_y_axis_location_for_axes_for_property,
@@ -5373,11 +5373,17 @@ pub(crate) fn root_figure_receivers(
     current_only: bool,
     builtin: &'static str,
 ) -> BuiltinResult<Vec<GraphicsReceiverRef>> {
+    let in_callback =
+        crate::context::legacy::active().is_some_and(|r| r.graphics_callback_mutation().is_some());
     let reg = registry();
     let mut entries: Vec<_> = reg
         .figures
         .iter()
         .filter(|(handle, _)| !current_only || **handle == reg.current)
+        .filter(|(_, state)| {
+            super::style::GraphicsHandleVisibility::parse(state.figure.handle_visibility)
+                .is_some_and(|v| v.discoverable(in_callback, reg.root_show_hidden_handles))
+        })
         .collect();
     entries.sort_by_key(|(handle, _)| handle.as_u32());
     entries

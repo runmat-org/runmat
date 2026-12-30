@@ -177,6 +177,7 @@ fn render(
             st.insert("Children", children(axes));
             st.insert("Parent", Value::Num(ROOT_HANDLE));
             st.insert("Name", Value::string(name(figure.as_ref())));
+            st.insert("HandleVisibility", Value::string(figure.handle_visibility));
             st.insert("NumberTitle", Value::Bool(figure.number_title));
             st.insert("Visible", Value::Bool(figure.visible));
             st.insert(
@@ -201,6 +202,7 @@ fn render(
         Some("children") => Ok(children(axes)),
         Some("parent") => Ok(Value::Num(ROOT_HANDLE)),
         Some("name") => Ok(Value::string(name(figure.as_ref()))),
+        Some("handlevisibility") => Ok(Value::string(figure.handle_visibility)),
         Some("numbertitle") => Ok(Value::Bool(figure.number_title)),
         Some("visible") => Ok(Value::Bool(figure.visible)),
         Some("position") => Ok(figure_position_value(units.pixels_in_units(position))),

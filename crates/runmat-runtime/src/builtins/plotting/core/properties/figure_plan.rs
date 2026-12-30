@@ -11,6 +11,7 @@ pub(super) struct PreparedFigureProperties {
 enum FigurePropertyEdit {
     Name(String),
     NumberTitle(bool),
+    HandleVisibility(&'static str),
     Visible(bool),
     Position([f64; 4]),
     Color(glam::Vec4),
@@ -87,6 +88,7 @@ impl PreparedFigureProperties {
                         }
                     }
                     FigurePropertyEdit::NumberTitle(_)
+                    | FigurePropertyEdit::HandleVisibility(_)
                     | FigurePropertyEdit::Visible(_)
                     | FigurePropertyEdit::Position(_)
                     | FigurePropertyEdit::Color(_)
@@ -210,6 +212,12 @@ impl FigurePropertyEdit {
                         plotting_error(builtin, format!("{builtin}: Tag must be text"))
                     })?,
             ),
+            "handlevisibility" => {
+                let mode = crate::builtins::common::validation::value_text_scalar_string(value)
+                    .and_then(|s| crate::builtins::plotting::style::GraphicsHandleVisibility::parse(&s))
+                    .ok_or_else(|| plotting_error(builtin, "HandleVisibility must be on, off or callback"))?;
+                Self::HandleVisibility(mode.as_str())
+            }
             "numbertitle" => Self::NumberTitle(value_as_bool(value).ok_or_else(|| {
                 plotting_error(builtin, format!("{builtin}: NumberTitle must be logical"))
             })?),
@@ -333,6 +341,9 @@ impl FigurePropertyEdit {
             Self::Name(name) => state::set_figure_name_for_property(authority, handle, name),
             Self::Tag(tag) => state::set_figure_tag_for_property(authority, handle, tag),
             Self::Units(units) => state::set_figure_units_for_property(authority, handle, units),
+            Self::HandleVisibility(mode) => {
+                state::set_figure_handle_visibility_for_property(authority, handle, mode)
+            }
             Self::NumberTitle(enabled) => {
                 state::set_figure_number_title_for_property(authority, handle, enabled)
             }

@@ -193,6 +193,18 @@ pub(crate) fn set_figure_number_title_for_property(
     Ok(())
 }
 
+pub(crate) fn set_figure_handle_visibility_for_property(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    mode: &'static str,
+) -> Result<(), FigureError> {
+    let ((), figure_clone) = with_figure_mut_for_property(property, handle, |state| {
+        state.figure.handle_visibility = mode;
+    })?;
+    property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
+    Ok(())
+}
+
 pub(crate) fn set_figure_visible_for_property(
     property: &PropertyMutationTarget,
 

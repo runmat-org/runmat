@@ -86,20 +86,37 @@ pub(crate) fn parse_close_action_view(
     }
     let mut handles = Vec::new();
     let mut close_all = false;
+    let mut explicit_figures = false;
     for value in args {
-        if let Some(selection) =
-            crate::builtins::plotting::properties::select_graphics_property(value, "close")?
-        {
-            if !matches!(
-                selection.receiver().kind(),
-                runmat_value::GraphicsReceiverKind::Figure { .. }
-            ) {
-                return Err(crate::builtins::plotting::plotting_error(
-                    "close",
-                    "target must be a Figure",
-                ));
+        if matches!(
+            value,
+            runmat_value::Value::HandleObject(_) | runmat_value::Value::ObjectArray(_)
+        ) {
+            let figures = match value {
+                runmat_value::Value::ObjectArray(array)
+                    if array.class_name().is(runmat_types::standard::FIGURE) =>
+                {
+                    array.data()
+                }
+                _ => std::slice::from_ref(value),
+            };
+            explicit_figures = true;
+            for figure in figures {
+                let invalid = || {
+                    crate::builtins::plotting::plotting_error("close", "target must be a Figure")
+                };
+                let selection = crate::builtins::plotting::properties::select_graphics_property(
+                    figure, "close",
+                )?
+                .ok_or_else(invalid)?;
+                if !matches!(
+                    selection.receiver().kind(),
+                    runmat_value::GraphicsReceiverKind::Figure { .. }
+                ) {
+                    return Err(invalid());
+                }
+                handles.push(CloseTarget::Receiver(selection));
             }
-            handles.push(CloseTarget::Receiver(selection));
             continue;
         }
         if let Some(text) = parse_string(value).map_err(|source| {
@@ -134,7 +151,7 @@ pub(crate) fn parse_close_action_view(
     }
     if close_all {
         Ok(CloseAction::All)
-    } else if handles.is_empty() {
+    } else if handles.is_empty() && !explicit_figures {
         Ok(CloseAction::Current)
     } else {
         Ok(CloseAction::Handles(handles))
