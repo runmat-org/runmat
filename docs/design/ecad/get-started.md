@@ -1,5 +1,5 @@
 ---
-description: CompileCAD docs: draw schematics, lay out boards, check them and simulate circuits, by hand or as typed text.
+description: "CompileCAD docs: draw schematics, lay out boards, check them and simulate circuits, by hand or as typed text."
 keywords: [get started, CompileCAD, first schematic, PCB tutorial, code-first schematic, circuit simulation, fabrication outputs]
 ---
 # First circuit

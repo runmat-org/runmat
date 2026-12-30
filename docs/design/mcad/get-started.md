@@ -1,5 +1,5 @@
 ---
-description: CompileCAD docs: model parts, assemblies and drawings by hand or as typed text, then check, export and simulate them.
+description: "CompileCAD docs: model parts, assemblies and drawings by hand or as typed text, then check, export and simulate them."
 keywords: [get started, CompileCAD, first part, CAD tutorial, parametric part, text CAD, export STEP]
 ---
 # First part
