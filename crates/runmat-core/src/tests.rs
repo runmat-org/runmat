@@ -18720,12 +18720,13 @@ fn portable_product_derives_qualified_runtime_and_browser_rejection_contracts() 
     for source in [
         "import java.util.*; map = HashMap();\n",
         "import java.lang.*; n = Integer.bitCount(3);\n",
+        "import java.lang.Integer; n = Integer.bitCount(3);\n",
     ] {
         let imported = block_on(session.compile_executable_unit(
             ExecutableSource::new("core-java-import-test@1", "java_import.m", source),
             None,
         ))
-        .expect("compile Java wildcard call");
+        .expect("compile imported Java call");
         assert_eq!(imported.inferred_interop_manifest(), manifest);
     }
     let envelope = unit.portable_envelope().expect("portable Python product");

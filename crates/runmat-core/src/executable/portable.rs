@@ -568,19 +568,37 @@ impl ExecutableUnit {
                 }
             }
         }
-        // A wildcard import can leave a constructor or static method unresolved
-        // until the Java loader probes the class. Only inspect retained bodies.
-        let wildcard = |body: &[runmat_vm::Instr]| {
-            body.iter()
-                .any(|op| matches!(op, runmat_vm::Instr::RegisterImport { wildcard: true, .. }))
+        // A constructor or static method may need the Java loader before
+        // its owner can be resolved. Inspect only imports in retained bodies.
+        let mut wildcard = false;
+        let mut imported = std::collections::BTreeSet::new();
+        let mut collect_imports = |body: &[runmat_vm::Instr]| {
+            for op in body {
+                if let runmat_vm::Instr::RegisterImport {
+                    path,
+                    wildcard: all,
+                } = op
+                {
+                    if *all {
+                        wildcard = true;
+                    } else if let Some(class) = path.last() {
+                        imported.insert(class.clone());
+                    }
+                }
+            }
         };
-        let has_import = (include_script && wildcard(&code.instructions))
-            || functions.iter().any(|id| {
-                code.bound_functions
-                    .get(id)
-                    .or_else(|| code.function_registry.get(*id))
-                    .is_some_and(|f| wildcard(&f.instructions))
-            });
+        if include_script {
+            collect_imports(&code.instructions);
+        }
+        for id in functions {
+            if let Some(f) = code
+                .bound_functions
+                .get(id)
+                .or_else(|| code.function_registry.get(*id))
+            {
+                collect_imports(&f.instructions);
+            }
+        }
         // A qualified constructor or static method may be the only
         // reference to Java. Bound project functions keep their own owner.
         if report.nodes.iter().any(|node| {
@@ -590,9 +608,10 @@ impl ExecutableUnit {
                 ReachabilityNodeKind::RuntimeCatalog | ReachabilityNodeKind::ExternalCallable
             ) && (node.symbol.starts_with("java.")
                 || node.symbol.starts_with("javax.")
-                || (has_import
-                    && node.symbol.matches('.').count() <= 1
-                    && node.symbol.chars().next().is_some_and(char::is_uppercase)))
+                || (node.symbol.matches('.').count() <= 1
+                    && (imported.contains(node.symbol.split('.').next().unwrap_or_default())
+                        || (wildcard
+                            && node.symbol.chars().next().is_some_and(char::is_uppercase)))))
         }) {
             families.insert(runmat_builtins::ForeignAdapterFamily::Java);
         }
