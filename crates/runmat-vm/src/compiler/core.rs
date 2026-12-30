@@ -193,21 +193,16 @@ fn hir_function_imports(hir: &HirAssembly, function: FunctionId) -> Vec<(Vec<Str
     else {
         return Vec::new();
     };
-    hir.modules
-        .get(hir_function.module.0)
-        .map(|module| {
-            module
-                .imports
-                .iter()
-                .map(|import| {
-                    (
-                        import.path.0.iter().map(|part| part.0.clone()).collect(),
-                        import.wildcard,
-                    )
-                })
-                .collect()
+    hir_function
+        .imports
+        .iter()
+        .map(|import| {
+            (
+                import.path.0.iter().map(|part| part.0.clone()).collect(),
+                import.wildcard,
+            )
         })
-        .unwrap_or_default()
+        .collect()
 }
 
 fn hir_class_registrations(hir: &HirAssembly, mir: &MirAssembly) -> Vec<ClassRegistration> {

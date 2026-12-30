@@ -160,9 +160,14 @@ impl ExecutableUnitDraft {
             .map(|(binding, metadata)| (*binding, metadata.name.clone()))
             .collect();
         let names = runmat_mir::analysis::ReachabilityNames { sources, bindings };
-        let (report, _) =
+        let (report, functions) =
             runmat_mir::analysis::analyze_reachability_with_functions(&self.mir, &names);
-        ExecutableUnit::inferred_interop_manifest_for_report(&report)
+        ExecutableUnit::inferred_interop_manifest_for_report(
+            &report,
+            &self.bytecode,
+            &functions,
+            true,
+        )
     }
 
     /// Rebind a proved current group on clones so a failed VM/MIR/layout

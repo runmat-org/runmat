@@ -340,7 +340,11 @@ impl ExecutableUnit {
                     .collect(),
                 bindings: self.binding_names(),
             };
-            Some(runmat_mir::analysis::selected_body_reachability(self.mir(), &names, &roots).0)
+            Some(runmat_mir::analysis::selected_body_reachability(
+                self.mir(),
+                &names,
+                &roots,
+            ))
         } else {
             None
         };
@@ -350,8 +354,13 @@ impl ExecutableUnit {
             .map(|function| self.portable_function_for_local(function))
             .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
         let inferred = match (&selected_scope, &selected_report) {
-            (Some((report, _)), _) | (_, Some(report)) => {
-                Self::inferred_interop_manifest_for_report(report)
+            (Some((report, functions)), _) | (_, Some((report, functions))) => {
+                Self::inferred_interop_manifest_for_report(
+                    report,
+                    self.bytecode(),
+                    functions,
+                    include_script,
+                )
             }
             _ => self.inferred_interop_manifest(),
         };
@@ -539,11 +548,15 @@ impl ExecutableUnit {
     /// Adapter families proven reachable from this immutable compiled unit.
     /// Artifact identities are attached by a frozen project issuer separately.
     pub fn inferred_interop_manifest(&self) -> runmat_types::InteropManifest {
-        Self::inferred_interop_manifest_for_report(&self.reachability_report())
+        let (report, functions) = self.reachability_analysis();
+        Self::inferred_interop_manifest_for_report(&report, self.bytecode(), &functions, true)
     }
 
     pub(crate) fn inferred_interop_manifest_for_report(
         report: &runmat_mir::analysis::ReachabilityReport,
+        code: &runmat_vm::Bytecode,
+        functions: &std::collections::BTreeSet<runmat_hir::FunctionId>,
+        include_script: bool,
     ) -> runmat_types::InteropManifest {
         let mut families = std::collections::BTreeSet::new();
         for builtin in report.nodes.iter().filter_map(|node| node.builtin_id()) {
@@ -555,6 +568,19 @@ impl ExecutableUnit {
                 }
             }
         }
+        // A wildcard import can leave an unqualified constructor unresolved
+        // until the Java loader probes the class. Only inspect retained bodies.
+        let wildcard = |body: &[runmat_vm::Instr]| {
+            body.iter()
+                .any(|op| matches!(op, runmat_vm::Instr::RegisterImport { wildcard: true, .. }))
+        };
+        let has_import = (include_script && wildcard(&code.instructions))
+            || functions.iter().any(|id| {
+                code.bound_functions
+                    .get(id)
+                    .or_else(|| code.function_registry.get(*id))
+                    .is_some_and(|f| wildcard(&f.instructions))
+            });
         // A qualified constructor or static method may be the only
         // reference to Java. Bound project functions keep their own owner.
         if report.nodes.iter().any(|node| {
@@ -562,7 +588,11 @@ impl ExecutableUnit {
             matches!(
                 node.kind,
                 ReachabilityNodeKind::RuntimeCatalog | ReachabilityNodeKind::ExternalCallable
-            ) && (node.symbol.starts_with("java.") || node.symbol.starts_with("javax."))
+            ) && (node.symbol.starts_with("java.")
+                || node.symbol.starts_with("javax.")
+                || (has_import
+                    && !node.symbol.contains('.')
+                    && node.symbol.chars().next().is_some_and(char::is_uppercase)))
         }) {
             families.insert(runmat_builtins::ForeignAdapterFamily::Java);
         }

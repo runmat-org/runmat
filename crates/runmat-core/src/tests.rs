@@ -18717,6 +18717,16 @@ fn portable_product_derives_qualified_runtime_and_browser_rejection_contracts() 
     let manifest = java.inferred_interop_manifest();
     assert_eq!(manifest.adapters.len(), 1);
     assert_eq!(manifest.adapters[0].adapter.as_str(), "java");
+    let imported = block_on(session.compile_executable_unit(
+        ExecutableSource::new(
+            "core-java-import-test@1",
+            "java_import.m",
+            "import java.util.*; map = HashMap();\n",
+        ),
+        None,
+    ))
+    .expect("compile Java wildcard constructor");
+    assert_eq!(imported.inferred_interop_manifest(), manifest);
     let envelope = unit.portable_envelope().expect("portable Python product");
     let python_type = envelope
         .manifest

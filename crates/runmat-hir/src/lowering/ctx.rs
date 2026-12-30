@@ -609,6 +609,7 @@ impl LoweringCtx {
             })?;
             let locals = ctx.binding_ids_for_owner(entry_function);
             ctx.assembly.functions.push(HirFunction {
+                imports: ctx.scoped_imports().to_vec(),
                 source_text: None,
                 id: entry_function,
                 module: ctx.module,
@@ -1613,6 +1614,7 @@ impl LoweringCtx {
                         span,
                     });
                     Ok(HirFunction {
+                        imports: ctx.scoped_imports().to_vec(),
                         source_text: None,
                         id,
                         module: ctx.module,
@@ -3551,6 +3553,7 @@ impl LoweringCtx {
                         })?;
                         let locals = ctx.binding_ids_for_owner(function_id);
                         Ok(HirFunction {
+                            imports: ctx.scoped_imports().to_vec(),
                             source_text: Some(text.clone()),
                             id: function_id,
                             module: ctx.module,

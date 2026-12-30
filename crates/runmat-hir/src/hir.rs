@@ -147,6 +147,9 @@ pub enum WorkspaceExportPolicy {
 /// represented in core HIR.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
 pub struct HirFunction {
+    /// Imports visible to this body after lexical inheritance and shadowing.
+    #[serde(default)]
+    pub imports: Vec<HirImport>,
     pub id: FunctionId,
     pub module: ModuleId,
     pub parent: Option<FunctionId>,

@@ -518,6 +518,7 @@ mod tests {
         let binding = BindingId(0);
         let assembly = HirAssembly {
             functions: vec![HirFunction {
+                imports: Vec::new(),
                 source_text: None,
                 id: function,
                 module: ModuleId(0),
@@ -596,6 +597,7 @@ mod tests {
         let entrypoint = EntrypointId(0);
         let assembly = HirAssembly {
             functions: vec![HirFunction {
+                imports: Vec::new(),
                 source_text: None,
                 id: function,
                 module: ModuleId(0),
