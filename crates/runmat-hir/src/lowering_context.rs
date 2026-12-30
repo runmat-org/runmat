@@ -82,6 +82,8 @@ impl FunctionOutputArity {
 pub struct LoweringContext<'a> {
     pub variables: &'a dyn WorkspaceBindingView,
     pub function_modifiers: &'a HashMap<FunctionId, FunctionModifiers>,
+    /// Late resolution for one function must leave its siblings unchanged.
+    pub scoped_functions: Option<(FunctionId, &'a HashMap<String, FunctionId>)>,
     pub bound_functions: &'a HashMap<String, FunctionId>,
     pub function_output_arities: &'a HashMap<FunctionId, FunctionOutputArity>,
     pub project_scripts: &'a HashSet<String>,
@@ -113,6 +115,7 @@ impl<'a> LoweringContext<'a> {
         Self {
             variables,
             function_modifiers: empty_function_modifiers(),
+            scoped_functions: None,
             bound_functions: empty_bound_functions(),
             function_output_arities: empty_function_output_arities(),
             project_scripts: empty_project_symbols(),
@@ -129,6 +132,15 @@ impl<'a> LoweringContext<'a> {
             primary_source: None,
             repl_submission: false,
         }
+    }
+
+    pub fn with_scoped_functions(
+        mut self,
+        owner: Option<FunctionId>,
+        names: &'a HashMap<String, FunctionId>,
+    ) -> Self {
+        self.scoped_functions = owner.map(|id| (id, names));
+        self
     }
 
     pub fn with_bound_functions(
@@ -231,6 +243,7 @@ impl<'a> LoweringContext<'a> {
         Self {
             variables: EMPTY_VARS.get_or_init(HashMap::new),
             function_modifiers: empty_function_modifiers(),
+            scoped_functions: None,
             bound_functions: empty_bound_functions(),
             function_output_arities: empty_function_output_arities(),
             project_scripts: empty_project_symbols(),

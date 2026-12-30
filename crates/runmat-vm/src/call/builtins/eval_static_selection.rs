@@ -37,6 +37,7 @@ pub(crate) struct EvalSelectedNative {
 
 #[derive(Default)]
 pub(super) struct EvalSelectedSources {
+    pub owner: Option<FunctionId>,
     pub names: HashMap<String, FunctionId>,
     pub sources: Vec<EvalSelectedSource>,
     pub external_sources: Vec<EvalSelectedExternalSource>,
@@ -234,6 +235,7 @@ pub(super) async fn select_sites(
         });
     }
     Ok(EvalSelectedSources {
+        owner: None,
         names: selected_names,
         sources,
         external_sources,

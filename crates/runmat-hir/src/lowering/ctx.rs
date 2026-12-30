@@ -102,6 +102,7 @@ struct LoweringCtx {
     class_identities: HashMap<ClassId, ClassIdentity>,
     output_checks: Vec<AstStmt>,
     active_class_method: Option<(FunctionId, ClassIdentity, Option<String>)>,
+    scoped_functions: Option<(FunctionId, HashMap<String, FunctionId>)>,
     external_function_names: HashMap<String, FunctionId>,
     project_scripts: HashSet<String>,
     known_project_symbols: HashSet<String>,
@@ -335,6 +336,9 @@ impl LoweringCtx {
             class_identities: HashMap::new(),
             output_checks: Vec::new(),
             active_class_method: None,
+            scoped_functions: context
+                .scoped_functions
+                .map(|(id, names)| (id, names.clone())),
             external_function_names: context.bound_functions.clone(),
             project_scripts: context.project_scripts.clone(),
             known_project_symbols: context.known_project_symbols.clone(),
@@ -917,6 +921,21 @@ impl LoweringCtx {
         }
     }
 
+    fn external_function(&self, name: &str) -> Option<&FunctionId> {
+        if let Some((owner, names)) = &self.scoped_functions {
+            if self
+                .scopes
+                .last()
+                .is_some_and(|scope| scope.owner == BindingOwner::Function(*owner))
+            {
+                if let Some(id) = names.get(name) {
+                    return Some(id);
+                }
+            }
+        }
+        self.external_function_names.get(name)
+    }
+
     fn current_scope(&self) -> &ScopeFrame {
         self.scopes.last().expect("semantic lowering scope")
     }
@@ -1079,7 +1098,7 @@ impl LoweringCtx {
             .is_some()
             || self.class_id_for_name(name).is_some()
             || self.resolve_scoped_function_name(name).is_some()
-            || self.external_function_names.contains_key(name)
+            || self.external_function(name).is_some()
         {
             return Ok(None);
         }
@@ -1137,7 +1156,7 @@ impl LoweringCtx {
                     },
                 );
             }
-            if let Some(function) = self.external_function_names.get(name).copied() {
+            if let Some(function) = self.external_function(name).copied() {
                 return Ok(
                     if self
                         .external_function_output_arities
@@ -2598,7 +2617,7 @@ impl LoweringCtx {
                         if self.project_scripts.contains(name)
                             && self.lookup_binding(name).is_none()
                             && self.resolve_scoped_function_name(name).is_none()
-                            && !self.external_function_names.contains_key(name)
+                            && self.external_function(name).is_none()
                             && self.explicit_import_call_target(name).is_none()
                             && self
                                 .plain_call_builtin_workspace_effect("run", span, true)?
@@ -3208,7 +3227,7 @@ impl LoweringCtx {
                     }
                 } else if is_builtin(name)
                     || self.resolve_scoped_function_name(name).is_some()
-                    || self.external_function_names.contains_key(name)
+                    || self.external_function(name).is_some()
                     || self
                         .selected_bare_calls
                         .iter()
@@ -3683,7 +3702,7 @@ impl LoweringCtx {
                     if self.class_id_for_name(&package).is_none()
                         && self.external_class_declaration(&package).is_none()
                         && (is_builtin(&qualified_name)
-                            || self.external_function_names.contains_key(&qualified_name)
+                            || self.external_function(&qualified_name).is_some()
                             || self.known_project_symbols.contains(&qualified_name)
                             || self.resolve_scoped_function_name(&qualified_name).is_some())
                     {
@@ -4138,7 +4157,7 @@ impl LoweringCtx {
                 HirCallableRef::Function(function),
                 CallKind::DirectFunction(function),
             )
-        } else if let Some(function) = self.external_function_names.get(name) {
+        } else if let Some(function) = self.external_function(name) {
             (
                 HirCallableRef::ExternalFunction {
                     function: *function,
@@ -4450,7 +4469,7 @@ impl LoweringCtx {
         if let Some(function) = self.resolve_scoped_function_name(name) {
             return Ok(crate::FunctionHandleTarget::Function(function));
         }
-        if let Some(function) = self.external_function_names.get(name) {
+        if let Some(function) = self.external_function(name) {
             return Ok(crate::FunctionHandleTarget::ExternalFunction {
                 function: *function,
                 display_name: name.into(),

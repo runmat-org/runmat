@@ -2253,16 +2253,19 @@ fn compile_dynamic_workspace_eval_inner_typed(
         }
     }
     let mut bound_names = function_registry.names.clone();
-    bound_names.extend(
-        selected_sources
-            .names
-            .iter()
-            .map(|(name, id)| (name.clone(), *id)),
-    );
+    if selected_sources.owner.is_none() {
+        bound_names.extend(
+            selected_sources
+                .names
+                .iter()
+                .map(|(name, id)| (name.clone(), *id)),
+        );
+    }
     let mut lowering = runmat_hir::lower(
         ast,
         &runmat_hir::LoweringContext::new(lowering_bindings)
             .with_bound_functions(&bound_names)
+            .with_scoped_functions(selected_sources.owner, &selected_sources.names)
             .with_function_output_arities(&function_output_arities)
             .with_runmat_extensions_enabled(options.runmat_extensions_enabled)
             .with_top_level_await_enabled(options.top_level_await_enabled),
@@ -2435,7 +2438,7 @@ pub(crate) async fn compile_pending_closure(
         .filter(|(name, _)| assigned.contains(*name))
         .map(|(name, slot)| (name.clone(), *slot))
         .collect::<HashMap<_, _>>();
-    let selected_sources = eval_static_selection::select_sites(
+    let mut selected_sources = eval_static_selection::select_sites(
         &function.sites,
         plan.alias_floor,
         runtime,
@@ -2444,6 +2447,9 @@ pub(crate) async fn compile_pending_closure(
         admission,
     )
     .await?;
+    // Re-lowering visits every lexical body. Only this closure observed
+    // these sources. A sibling can use the same spelling at a later time.
+    selected_sources.owner = Some(function.local_id);
     // Source selection sees the full live workspace. For Local dependencies,
     // replay script declarations instead of seeding every value the script
     // has assigned since entry. Keep the full slot map for execution.

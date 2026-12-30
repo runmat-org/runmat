@@ -116,7 +116,7 @@ impl LoweringCtx {
                             .resolve_scoped_function_name(member)
                             .map(runmat_types::CallableIdentity::BoundFunction)
                             .or_else(|| {
-                                self.external_function_names.get(member).map(|function| {
+                                self.external_function(member).map(|function| {
                                     runmat_types::CallableIdentity::ExternalFunction {
                                         function: *function,
                                         display_name: member.to_owned(),
