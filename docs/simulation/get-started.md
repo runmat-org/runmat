@@ -18,7 +18,7 @@ runmat plan cantilever-static.fea
 runmat run cantilever-static.fea
 ```
 
-Checking, planning, meshing and solving on your computer run offline. They need no account, sign-in or connection to RunMat Server, and local simulation is unmetered. Only a cluster run, which spreads one study across several machines, connects to RunMat Server; sign in with `runmat login` before the first one. [Simulation usage accounting](./usage-accounting) describes the measured work each run reports.
+Checking, planning, meshing and solving on your computer run offline. They need no account, sign-in or connection to RunMat Server, and local simulation is unmetered. Only a cluster run, which spreads one study across several machines, connects to RunMat Server; sign in with `runmat login` before the first one. [Simulation usage accounting](./usage-accounting.md) describes the measured work each run reports.
 
 | Command | Does | Takes |
 | --- | --- | --- |
