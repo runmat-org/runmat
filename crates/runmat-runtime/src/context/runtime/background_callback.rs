@@ -136,6 +136,8 @@ impl RuntimeContext {
             selected_static_site_resolver: self.selected_static_site_resolver.clone(),
             selected_static_caller: self.selected_static_caller,
             native_resolution_scope: self.native_resolution_scope.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            java_dynamic_paths: self.java_dynamic_paths.clone(),
             session_source_lookup: self.session_source_lookup,
             program_revision: self.program_revision.clone(),
             program_sources: self.program_sources.clone(),
@@ -224,6 +226,8 @@ impl RuntimeContext {
             selected_static_site_resolver,
             selected_static_caller,
             native_resolution_scope,
+            #[cfg(not(target_arch = "wasm32"))]
+            java_dynamic_paths,
             session_source_lookup,
             program_revision,
             program_sources,
@@ -330,6 +334,8 @@ impl RuntimeContext {
                     selected_static_site_resolver: selected_static_site_resolver.clone(),
                     selected_static_caller,
                     native_resolution_scope: native_resolution_scope.clone(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    java_dynamic_paths: java_dynamic_paths.clone(),
                     // The registering invocation owns source lookup. Reusing a
                     // canvas or a queue cannot widen its allowed lookup scope.
                     session_source_lookup,
