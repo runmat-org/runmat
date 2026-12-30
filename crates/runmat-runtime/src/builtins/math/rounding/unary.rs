@@ -5,6 +5,30 @@ use runmat_value::Value;
 use crate::builtins::common::gpu_helpers;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
+/// These rounding operations leave implicit zeros unchanged. Preserve integer
+/// storage directly so that large values never pass through floating point.
+pub(super) fn round_sparse(
+    matrix: runmat_value::SparseTensor,
+    builtin: &'static str,
+    round: fn(f64) -> f64,
+) -> BuiltinResult<Value> {
+    if matrix.integer_storage().is_some() {
+        return Ok(Value::SparseTensor(matrix));
+    }
+    let runtime = crate::context::legacy::active();
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(),
+        builtin,
+        "sparse rounding requires host workspace",
+    )?;
+    crate::builtins::math::elementwise::sparse::map_sparse_components(
+        &matrix,
+        builtin,
+        true,
+        |x, y| (round(x), round(y)),
+    )
+}
+
 pub(super) fn error_with_detail(
     builtin: &str,
     error: &'static BuiltinErrorDescriptor,

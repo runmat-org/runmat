@@ -117,6 +117,7 @@ async fn ceil_value(value: Value) -> BuiltinResult<RootedValue> {
 
 fn ceil_host_value(value: Value) -> BuiltinResult<Value> {
     match value {
+        Value::SparseTensor(s) => super::unary::round_sparse(s, BUILTIN_NAME, apply_ceil_scalar),
         Value::Complex(re, im) => Ok(Value::Complex(apply_ceil_scalar(re), apply_ceil_scalar(im))),
         Value::ComplexTensor(ct) => ceil_complex_tensor(ct),
         Value::CharArray(ca) => ceil_char_array(ca),
@@ -367,6 +368,23 @@ pub(crate) mod tests {
             }
             other => panic!("expected tensor result, got {other:?}"),
         }
+        let sparse = runmat_value::SparseTensor::new(
+            1_000_000,
+            2,
+            vec![0, 1, 2],
+            vec![2, 999_999],
+            vec![-0.7, 3.2],
+        )
+        .unwrap();
+        let Value::SparseTensor(out) =
+            ceil_builtin(Value::SparseTensor(sparse), Vec::new()).unwrap()
+        else {
+            panic!("rounding should preserve sparse storage");
+        };
+        assert_eq!((out.rows, out.cols), (1_000_000, 2));
+        assert_eq!(out.nnz(), 1);
+        assert_eq!(out.row_indices[0], 999_999);
+        assert_eq!(out.numeric_value_at(0).unwrap().materialize_f64(), 4.);
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
