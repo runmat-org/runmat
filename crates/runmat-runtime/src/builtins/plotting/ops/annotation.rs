@@ -81,6 +81,11 @@ pub fn annotation_builtin(
     let black = Some(Vec4::new(0., 0., 0., 1.));
     let mut a = Shape {
         id: 0,
+        horizontal_alignment: "left",
+        vertical_alignment: "middle",
+        font_name: "Helvetica".into(),
+        fit_box_to_text: false,
+        line_style: "-",
         kind,
         position: [0.3, 0.3, 0.1, 0.1],
         text: String::new(),
@@ -149,7 +154,28 @@ pub(super) fn update(
             parse_color_value(&LineStyleParseOptions::generic(builtin), v).map(Some)
         }
     };
+    let choice = |options: &[&'static str]| {
+        let name = text(v).ok_or_else(bad)?;
+        options
+            .iter()
+            .copied()
+            .find(|s| name.eq_ignore_ascii_case(s))
+            .ok_or_else(bad)
+    };
     match key {
+        "horizontalalignment" if a.kind == "textbox" => {
+            a.horizontal_alignment = choice(&["left", "center", "right"])?
+        }
+        "verticalalignment" if a.kind == "textbox" => {
+            a.vertical_alignment = choice(&["top", "middle", "bottom"])?
+        }
+        "linestyle" if a.kind == "textbox" => a.line_style = choice(&["-", "none"])?,
+        "fontname" if a.kind == "textbox" => {
+            a.font_name = text(v).filter(|s| !s.trim().is_empty()).ok_or_else(bad)?
+        }
+        "fitboxtotext" if a.kind == "textbox" => {
+            a.fit_box_to_text = value_as_bool(v).ok_or_else(bad)?
+        }
         "string" if matches!(a.kind, "textbox" | "textarrow") => {
             a.text = text(v).ok_or_else(bad)?
         }
@@ -229,7 +255,28 @@ pub(super) fn read(
             if matches!(a.kind, "textbox" | "textarrow") {
                 fields.insert("String", Value::string(a.text.clone()));
             }
+            if a.kind == "textbox" {
+                for k in [
+                    "HorizontalAlignment",
+                    "VerticalAlignment",
+                    "LineStyle",
+                    "FontName",
+                    "FontSize",
+                    "FitBoxToText",
+                    "EdgeColor",
+                    "BackgroundColor",
+                ] {
+                    fields.insert(k, read(a, f, Some(&k.to_ascii_lowercase()), builtin)?);
+                }
+            }
             Value::Struct(fields.finish())
+        }
+        Some("horizontalalignment") if a.kind == "textbox" => Value::string(a.horizontal_alignment),
+        Some("verticalalignment") if a.kind == "textbox" => Value::string(a.vertical_alignment),
+        Some("linestyle") if a.kind == "textbox" => Value::string(a.line_style),
+        Some("fontname") if a.kind == "textbox" => Value::string(a.font_name.clone()),
+        Some("fitboxtotext") if a.kind == "textbox" => {
+            Value::string(if a.fit_box_to_text { "on" } else { "off" })
         }
         Some("type") => Value::string(a.kind),
         Some("parent") => {

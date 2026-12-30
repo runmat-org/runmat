@@ -5864,19 +5864,50 @@ fn draw_canvas_annotations(
         let fill = rgba(a.fill);
         let font = FontId::proportional(a.font_size * scale);
         match a.kind {
-            "rectangle" | "textbox" => {
+            "rectangle" => {
                 painter.rect(bounds, 0., fill, stroke, egui::StrokeKind::Middle);
-                if a.kind == "textbox" {
-                    painter
-                        .with_clip_rect(bounds.intersect(painter.clip_rect()))
-                        .text(
-                            bounds.left_center() + egui::vec2(4. * scale, 0.),
-                            Align2::LEFT_CENTER,
-                            &a.text,
-                            font,
-                            rgba(a.color),
-                        );
-                }
+            }
+            "textbox" => {
+                use egui::Align;
+                let align = Align2([
+                    match a.horizontal_alignment {
+                        "right" => Align::Max,
+                        "center" => Align::Center,
+                        _ => Align::Min,
+                    },
+                    match a.vertical_alignment {
+                        "bottom" => Align::Max,
+                        "middle" => Align::Center,
+                        _ => Align::Min,
+                    },
+                ]);
+                let font = FontId::new(
+                    a.font_size * scale,
+                    crate::overlay::resolve_font_family(painter.ctx(), &a.font_name),
+                );
+                let galley = painter.layout_no_wrap(a.text.clone(), font, rgba(a.color));
+                let margin = 4. * scale;
+                let rect = if a.fit_box_to_text {
+                    align.anchor_size(
+                        align.pos_in_rect(&bounds),
+                        galley.size() + egui::vec2(2. * margin, 2. * margin),
+                    )
+                } else {
+                    bounds
+                };
+                let border = if a.line_style == "none" {
+                    Stroke::NONE
+                } else {
+                    stroke
+                };
+                painter.rect(rect, 0., fill, border, egui::StrokeKind::Middle);
+                let inner = rect.shrink(margin.min(rect.width().min(rect.height()) * 0.5));
+                let pos = align
+                    .anchor_size(align.pos_in_rect(&inner), galley.size())
+                    .min;
+                painter
+                    .with_clip_rect(rect.intersect(painter.clip_rect()))
+                    .galley(pos, galley, rgba(a.color));
             }
             "ellipse" => {
                 let vertices = (0..64)

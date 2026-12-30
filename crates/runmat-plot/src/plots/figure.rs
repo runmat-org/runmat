@@ -166,6 +166,11 @@ pub struct Figure {
 /// original direction is preserved when the figure is resized.
 #[derive(Debug, Clone)]
 pub struct FigureAnnotation {
+    pub horizontal_alignment: &'static str,
+    pub vertical_alignment: &'static str,
+    pub font_name: String,
+    pub fit_box_to_text: bool,
+    pub line_style: &'static str,
     pub id: u64,
     pub kind: &'static str,
     pub position: [f64; 4],
@@ -699,6 +704,7 @@ impl Figure {
             crate::plots::clone_budget::vec::<FigureAnnotation>(self.annotations.capacity())?,
         )?;
         for shape in &self.annotations {
+            crate::plots::clone_budget::add(&mut total, shape.font_name.capacity())?;
             crate::plots::clone_budget::add(&mut total, shape.text.capacity())?;
         }
         for value in [
