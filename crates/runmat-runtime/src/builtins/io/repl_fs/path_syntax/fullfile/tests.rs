@@ -90,12 +90,14 @@ fn nd_character_components_reject_instead_of_losing_pages() {
 }
 
 #[test]
-fn trailing_singleton_character_components_are_rows() {
+fn character_components_accept_empty_literals_and_trailing_singletons() {
+    let empty =
+        Value::CharArray(CharArray::from_unicode_scalars_with_shape(vec![], vec![0, 0]).unwrap());
     let row = Value::CharArray(
         CharArray::from_unicode_scalars_with_shape(vec!['a', 'b'], vec![1, 2, 1]).unwrap(),
     );
     assert_eq!(
-        run(vec![row]).unwrap(),
+        run(vec![empty.clone(), row, empty]).unwrap(),
         Value::CharArray(CharArray::new_row("ab"))
     );
 }

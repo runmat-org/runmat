@@ -17,6 +17,12 @@ pub(super) struct TextContainer {
     pub shape: Vec<usize>,
 }
 
+fn is_character_vector(chars: &CharArray) -> bool {
+    // The literal '' is 0-by-0, while an empty row can also be 1-by-0.
+    (chars.rows == 1 || (chars.rows == 0 && chars.cols == 0))
+        && crate::builtins::common::shape::effective_rank(&chars.shape) <= 2
+}
+
 impl TextContainer {
     pub fn decode(
         value: &Value,
@@ -39,10 +45,7 @@ impl TextContainer {
                     shape: array.shape.as_slice().to_vec(),
                 })
             }
-            Value::CharArray(array)
-                if array.rows == 1
-                    && crate::builtins::common::shape::effective_rank(&array.shape) <= 2 =>
-            {
+            Value::CharArray(array) if is_character_vector(array) => {
                 crate::builtins::io::utf16::decode_utf16_with_error(
                     &array.data()[..array.cols],
                     || super::error::catalog(error, identity),
@@ -72,7 +75,7 @@ impl TextContainer {
             let Value::CharArray(chars) = value else {
                 return Err(super::error::catalog(error, identity));
             };
-            if chars.rows != 1 || crate::builtins::common::shape::effective_rank(&chars.shape) > 2 {
+            if !is_character_vector(chars) {
                 return Err(super::error::catalog(error, identity));
             }
             values.push(crate::builtins::io::utf16::decode_utf16_with_error(
