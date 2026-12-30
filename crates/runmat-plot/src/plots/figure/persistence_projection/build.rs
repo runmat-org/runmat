@@ -107,6 +107,7 @@ pub(super) fn project(
         app_menu_bar: None,
         name: source.name.clone(),
         number_title: source.number_title,
+        handle_visibility: source.handle_visibility,
         visible: source.visible,
         position: source.position,
         position_explicit: source.position_explicit,
