@@ -2247,26 +2247,34 @@ fn set_axes_decoration_text(
     )
 }
 
-pub fn add_text_annotation_for_axes_with_source(
+pub(crate) fn add_text_annotations(
     handle: FigureHandle,
     axes_index: usize,
-    position: glam::Vec3,
-    text: &str,
+    annotations: Vec<(glam::Vec3, String, runmat_plot::plots::NumericPlotData)>,
     style: TextStyle,
-    position_source: Option<runmat_plot::plots::NumericPlotData>,
-) -> Result<f64, FigureError> {
-    let (annotation_index, figure_clone) = with_axes_target_mut(handle, axes_index, |state| {
-        state
-            .figure
-            .add_axes_text_annotation(axes_index, position, text.to_string(), style)
+) -> Result<Vec<f64>, FigureError> {
+    let (indices, figure_clone) = with_axes_target_mut(handle, axes_index, |state| {
+        annotations
+            .into_iter()
+            .map(|(position, text, source)| {
+                let index = state.figure.add_axes_text_annotation(
+                    axes_index,
+                    position,
+                    text,
+                    style.clone(),
+                );
+                (index, source)
+            })
+            .collect::<Vec<_>>()
     })?;
+    let handles = indices
+        .into_iter()
+        .map(|(index, source)| {
+            register_text_annotation_handle_with_source(handle, axes_index, index, Some(source))
+        })
+        .collect();
     notify_with_figure(handle, &figure_clone, FigureEventKind::Updated);
-    Ok(register_text_annotation_handle_with_source(
-        handle,
-        axes_index,
-        annotation_index,
-        position_source,
-    ))
+    Ok(handles)
 }
 
 pub fn toggle_box() -> bool {

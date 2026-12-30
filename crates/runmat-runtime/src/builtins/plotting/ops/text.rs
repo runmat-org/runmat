@@ -6,9 +6,9 @@ use runmat_builtins::{TEXT_DESCRIPTOR, TEXT_ERROR_TOO_MANY_OUTPUTS};
 use runmat_macros::runtime_builtin;
 use runmat_value::{NumericStorage, Tensor, Value};
 
-use super::op_common::{map_figure_error, value_as_text_string};
+use super::op_common::{map_figure_error, text::value_as_text_lines};
 use crate::builtins::plotting::properties::parse_text_style_pairs;
-use crate::builtins::plotting::state::add_text_annotation_for_axes_with_source;
+use crate::builtins::plotting::state::add_text_annotations;
 use crate::{build_runtime_error, RuntimeError};
 
 const BUILTIN_NAME: &str = "text";
@@ -61,7 +61,7 @@ fn text_error_with_source(
 pub async fn text_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &TEXT_DESCRIPTOR,
         &TEXT_ERROR_TOO_MANY_OUTPUTS,
@@ -113,75 +113,88 @@ pub async fn text_builtin(
         ));
     }
     let mut cooperation = runtime.as_ref().map(|context| context.cpu_cooperation());
-    let (z, text_idx) = if let Some(text) = value_as_text_string(&rest[2]).map_err(|source| {
-        crate::builtins::plotting::plotting_error_with_source("text", source.to_string(), source)
-    })? {
-        let style = parse_text_style_pairs(BUILTIN_NAME, rest.range(3..)?)
-            .map_err(map_text_invalid_argument)?;
-        validate_coordinate(&rest[0], "x")?;
-        validate_coordinate(&rest[1], "y")?;
-        let (position, source) =
-            position_source(&rest[0], &rest[1], None, cooperation.as_ref()).await?;
-        if let Some(cooperation) = cooperation.as_mut() {
-            cooperation
-                .checkpoint(0)
-                .await
-                .map_err(map_execution_error)?;
-        }
-        let target = target.unwrap_or_else(super::op_common::text::current_axes_target);
-        return add_text_annotation_for_axes_with_source(
-            target.0,
-            target.1,
-            position,
-            &text,
-            style,
-            Some(source),
-        )
-        .map_err(|err| map_text_internal(map_figure_error(BUILTIN_NAME, err)));
-    } else {
-        (rest[2].clone(), 3usize)
-    };
-
-    if rest.len() <= text_idx {
-        return Err(text_error_with_detail(
-            &TEXT_ERROR_INVALID_ARGUMENT,
-            "expected annotation string",
-        ));
-    }
-    let text = value_as_text_string(&rest[text_idx])
-        .map_err(|source| {
+    let label_at = |i: usize| {
+        value_as_text_lines(&rest[i]).map_err(|source| {
             crate::builtins::plotting::plotting_error_with_source(
                 "text",
                 source.to_string(),
                 source,
             )
-        })?
-        .ok_or_else(|| {
-            text_error_with_detail(&TEXT_ERROR_INVALID_ARGUMENT, "label must be text")
-        })?;
-    let style = parse_text_style_pairs(BUILTIN_NAME, rest.range(text_idx + 1..)?)
+        })
+    };
+    let (dims, mut labels) = match label_at(2)? {
+        Some(labels) => (2, labels),
+        None if rest.len() >= 4 => (
+            3,
+            label_at(3)?.ok_or_else(|| {
+                text_error_with_detail(&TEXT_ERROR_INVALID_ARGUMENT, "label must be text")
+            })?,
+        ),
+        None => {
+            return Err(text_error_with_detail(
+                &TEXT_ERROR_INVALID_ARGUMENT,
+                "expected annotation string",
+            ))
+        }
+    };
+    let style = parse_text_style_pairs(BUILTIN_NAME, rest.range(dims + 1..)?)
         .map_err(map_text_invalid_argument)?;
-    validate_coordinate(&rest[0], "x")?;
-    validate_coordinate(&rest[1], "y")?;
-    validate_coordinate(&z, "z")?;
-    let (position, source) =
-        position_source(&rest[0], &rest[1], Some(&z), cooperation.as_ref()).await?;
-    if let Some(cooperation) = cooperation.as_mut() {
-        cooperation
-            .checkpoint(0)
-            .await
-            .map_err(map_execution_error)?;
+    // Reject inconsistent shapes before a device transfer or any figure mutation.
+    let count = coordinate_count(&rest[0], "x")?;
+    if coordinate_count(&rest[1], "y")? != count
+        || (dims == 3 && coordinate_count(&rest[2], "z")? != count)
+    {
+        return Err(text_error_with_detail(
+            &TEXT_ERROR_INVALID_ARGUMENT,
+            "coordinates must have equal lengths",
+        ));
+    }
+    if count == 1 {
+        labels = vec![labels.join("\n")];
+    } else if labels.len() != 1 && labels.len() != count {
+        return Err(text_error_with_detail(
+            &TEXT_ERROR_INVALID_ARGUMENT,
+            "provide one label or one per position",
+        ));
+    }
+    if count == 0 {
+        return handles_value(Vec::new());
+    }
+    let x = coordinate_tensor(&rest[0], "x", cooperation.as_ref()).await?;
+    let y = coordinate_tensor(&rest[1], "y", cooperation.as_ref()).await?;
+    let z = if dims == 3 {
+        Some(coordinate_tensor(&rest[2], "z", cooperation.as_ref()).await?)
+    } else {
+        None
+    };
+    let mut annotations = Vec::with_capacity(count);
+    for index in 0..count {
+        if index % 256 == 0 {
+            if let Some(budget) = cooperation.as_mut() {
+                budget.checkpoint(0).await.map_err(map_execution_error)?;
+            }
+        }
+        let (position, source) = position_source(&x, &y, z.as_ref(), index)?;
+        annotations.push((
+            position,
+            labels[if labels.len() == 1 { 0 } else { index }].clone(),
+            source,
+        ));
     }
     let target = target.unwrap_or_else(super::op_common::text::current_axes_target);
-    add_text_annotation_for_axes_with_source(
-        target.0,
-        target.1,
-        position,
-        &text,
-        style,
-        Some(source),
-    )
-    .map_err(|err| map_text_internal(map_figure_error(BUILTIN_NAME, err)))
+    let handles = add_text_annotations(target.0, target.1, annotations, style)
+        .map_err(|err| map_text_internal(map_figure_error(BUILTIN_NAME, err)))?;
+    handles_value(handles)
+}
+
+fn handles_value(handles: Vec<f64>) -> crate::BuiltinResult<Value> {
+    if let [handle] = handles.as_slice() {
+        return Ok(Value::Num(*handle));
+    }
+    let len = handles.len();
+    Tensor::new_2d(handles, len, 1)
+        .map(Value::Tensor)
+        .map_err(|err| text_error_with_detail(&TEXT_ERROR_INTERNAL, err))
 }
 
 fn map_execution_error(source: crate::execution::ExecutionServiceError) -> RuntimeError {
@@ -190,34 +203,27 @@ fn map_execution_error(source: crate::execution::ExecutionServiceError) -> Runti
     error
 }
 
-async fn position_source(
-    x: &Value,
-    y: &Value,
-    z: Option<&Value>,
-    cooperation: Option<&crate::execution::CpuCooperationBudget>,
+fn position_source(
+    x: &Tensor,
+    y: &Tensor,
+    z: Option<&Tensor>,
+    point: usize,
 ) -> crate::BuiltinResult<(glam::Vec3, runmat_plot::plots::NumericPlotData)> {
-    let x = scalar_numeric_tensor(x, "x", cooperation).await?;
-    let y = scalar_numeric_tensor(y, "y", cooperation).await?;
-    let z = match z {
-        Some(value) => scalar_numeric_tensor(value, "z", cooperation).await?,
-        None => {
-            Tensor::from_numeric_storage(NumericStorage::zeros(x.numeric_dtype(), 1), vec![1, 1])
-                .map_err(|err| text_error_with_detail(&TEXT_ERROR_INTERNAL, err))?
-        }
-    };
-    let tensors = [&x, &y, &z];
+    let tensors = [Some(x), Some(y), z];
     let same_class = tensors
         .iter()
+        .flatten()
         .all(|tensor| tensor.numeric_dtype() == x.numeric_dtype());
     let storage = if same_class {
         let mut storage = NumericStorage::zeros(x.numeric_dtype(), 3);
         for (index, tensor) in tensors.into_iter().enumerate() {
+            let Some(tensor) = tensor else { continue };
             storage
                 .set_value(
                     index,
-                    tensor
-                        .numeric_value_at(0)
-                        .expect("validated scalar numeric tensor"),
+                    tensor.numeric_value_at(point).ok_or_else(|| {
+                        text_error_with_detail(&TEXT_ERROR_INTERNAL, "coordinate length changed")
+                    })?,
                 )
                 .map_err(|err| text_error_with_detail(&TEXT_ERROR_INTERNAL, err))?;
         }
@@ -226,7 +232,11 @@ async fn position_source(
         NumericStorage::F64(
             tensors
                 .into_iter()
-                .map(|tensor| crate::builtins::common::tensor::tensor_value_f64(tensor, 0))
+                .map(|tensor| {
+                    tensor.map_or(0.0, |t| {
+                        crate::builtins::common::tensor::tensor_value_f64(t, point)
+                    })
+                })
                 .collect(),
         )
     };
@@ -239,20 +249,20 @@ async fn position_source(
     ))
 }
 
-fn validate_coordinate(value: &Value, role: &str) -> crate::BuiltinResult<()> {
+fn coordinate_count(value: &Value, role: &str) -> crate::BuiltinResult<usize> {
     if let Value::GpuTensor(handle) = value {
         let numeric_real = handle.physical().storage()
             == runmat_accelerate_api::GpuTensorStorage::Real
             && !runmat_accelerate_api::handle_is_logical(handle);
-        let scalar = handle
+        let count = handle
             .shape()
             .iter()
-            .try_fold(1usize, |count, dim| count.checked_mul(*dim))
-            == Some(1);
-        if !numeric_real || !scalar {
+            .try_fold(1usize, |count, dim| count.checked_mul(*dim));
+        if !numeric_real || count.is_none() || handle.shape().iter().filter(|n| **n > 1).count() > 1
+        {
             return Err(text_error_with_detail(
                 &TEXT_ERROR_INVALID_ARGUMENT,
-                format!("{role} must be a real numeric scalar"),
+                format!("{role} must be a real numeric scalar or vector"),
             ));
         }
         handle
@@ -273,27 +283,27 @@ fn validate_coordinate(value: &Value, role: &str) -> crate::BuiltinResult<()> {
                 format!("{role} has no exact acceleration provider"),
             ));
         }
-        return Ok(());
+        return Ok(count.unwrap());
     }
     let tensor =
         crate::builtins::common::tensor::value_into_tensor_for(BUILTIN_NAME, value.clone())
             .map_err(|_| {
                 text_error_with_detail(
                     &TEXT_ERROR_INVALID_ARGUMENT,
-                    format!("{role} must be a real numeric scalar"),
+                    format!("{role} must be a real numeric scalar or vector"),
                 )
             })?;
-    if crate::builtins::common::tensor::is_scalar_tensor(&tensor) {
-        Ok(())
+    if tensor.shape().iter().filter(|n| **n > 1).count() <= 1 {
+        Ok(tensor.len())
     } else {
         Err(text_error_with_detail(
             &TEXT_ERROR_INVALID_ARGUMENT,
-            format!("{role} must be a real numeric scalar"),
+            format!("{role} must be a real numeric scalar or vector"),
         ))
     }
 }
 
-async fn scalar_numeric_tensor(
+async fn coordinate_tensor(
     value: &Value,
     role: &str,
     cooperation: Option<&crate::execution::CpuCooperationBudget>,
@@ -320,15 +330,9 @@ async fn scalar_numeric_tensor(
             .map_err(|_| {
                 text_error_with_detail(
                     &TEXT_ERROR_INVALID_ARGUMENT,
-                    format!("{role} must be a real numeric scalar"),
+                    format!("{role} must be a real numeric scalar or vector"),
                 )
             })?;
-    if !crate::builtins::common::tensor::is_scalar_tensor(&tensor) {
-        return Err(text_error_with_detail(
-            &TEXT_ERROR_INVALID_ARGUMENT,
-            format!("{role} must be a real numeric scalar"),
-        ));
-    }
     Ok(tensor)
 }
 
@@ -351,6 +355,10 @@ mod tests {
             None,
             crate::builtins::common::test_support::builtin_arguments(args),
         ))
+        .map(|v| match v {
+            Value::Num(h) => h,
+            _ => panic!("expected a scalar text handle"),
+        })
     }
 
     fn setup() -> PlotTestLockGuard {
@@ -393,6 +401,33 @@ mod tests {
             get_builtin(vec![Value::Num(handle), Value::String("Position".into())]).unwrap();
         let tensor = Tensor::try_from(&position).unwrap();
         assert_eq!(tensor.materialize_f64(), vec![1.0, 2.0, 0.0]);
+
+        let handles = futures::executor::block_on(super::text_builtin(
+            None,
+            test_support::builtin_arguments(vec![
+                Value::Tensor(Tensor::new_2d(vec![1., 2.], 1, 2).unwrap()),
+                Value::Tensor(Tensor::new_2d(vec![3., 4.], 2, 1).unwrap()),
+                Value::StringArray(
+                    runmat_value::StringArray::new(vec!["one".into(), "two".into()], vec![2, 1])
+                        .unwrap(),
+                ),
+                Value::string("FontName"),
+                Value::string("Times New Roman"),
+            ]),
+        ))
+        .unwrap();
+        let handles = Tensor::try_from(&handles).unwrap().materialize_f64();
+        assert_eq!(handles.len(), 2);
+        for (h, label) in handles.into_iter().zip(["one", "two"]) {
+            assert_eq!(
+                get_builtin(vec![Value::Num(h), Value::string("String")]).unwrap(),
+                Value::string(label)
+            );
+            assert_eq!(
+                get_builtin(vec![Value::Num(h), Value::string("FontName")]).unwrap(),
+                Value::string("Times New Roman")
+            );
+        }
     }
 
     /// MATLAB's anchors: `text(x, y, s, 'HorizontalAlignment', 'left', 'VerticalAlignment',
@@ -604,6 +639,9 @@ mod tests {
                 ]),
             ))
             .expect("explicit resident coordinates");
+            let Value::Num(handle) = handle else {
+                panic!("expected scalar handle")
+            };
             let position = Tensor::try_from(
                 &get_builtin(vec![Value::Num(handle), Value::String("Position".into())]).unwrap(),
             )
@@ -690,7 +728,7 @@ mod tests {
 
 #[cfg(test)]
 mod output_contract_tests {
-    fn text_builtin(args: Vec<runmat_value::Value>) -> crate::BuiltinResult<f64> {
+    fn text_builtin(args: Vec<runmat_value::Value>) -> crate::BuiltinResult<runmat_value::Value> {
         futures::executor::block_on(super::text_builtin(
             None,
             crate::builtins::common::test_support::builtin_arguments(args),

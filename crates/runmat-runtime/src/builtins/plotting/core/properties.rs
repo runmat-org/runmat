@@ -1493,6 +1493,19 @@ fn apply_text_property(
             let font_size = parse_plot_font_size(value, builtin)?;
             style.font_size = Some(font_size);
         }
+        "fontname" => {
+            style.font_name = Some(
+                text_input
+                    .text()
+                    .filter(|name| !name.trim().is_empty())
+                    .ok_or_else(|| {
+                        plotting_error(
+                            builtin,
+                            format!("{builtin}: FontName must be nonempty text"),
+                        )
+                    })?,
+            );
+        }
         "fontweight" => {
             style.font_weight = Some(text_input.text().ok_or_else(|| {
                 plotting_error(builtin, format!("{builtin}: FontWeight must be a string"))
@@ -3272,6 +3285,16 @@ fn get_world_text_property(
                 st.insert("FontSize", Value::Num(font_size as f64));
             }
             st.insert(
+                "FontName",
+                Value::string(
+                    annotation
+                        .style
+                        .font_name
+                        .clone()
+                        .unwrap_or_else(|| "Helvetica".to_string()),
+                ),
+            );
+            st.insert(
                 "HorizontalAlignment",
                 Value::string(
                     annotation
@@ -3326,6 +3349,12 @@ fn get_world_text_property(
             .unwrap_or_else(|| Value::string(String::new()))),
         Some("fontsize") => Ok(Value::Num(
             annotation.style.font_size.unwrap_or_default() as f64
+        )),
+        Some("fontname") => Ok(Value::string(
+            annotation
+                .style
+                .font_name
+                .unwrap_or_else(|| "Helvetica".to_string()),
         )),
         Some("visible") => Ok(Value::Bool(annotation.style.visible)),
         // R2026a Text properties: HorizontalAlignment defaults to 'left' and

@@ -182,6 +182,7 @@ pub struct FigureAnnotation {
 pub struct TextStyle {
     pub color: Option<Vec4>,
     pub font_size: Option<f32>,
+    pub font_name: Option<String>,
     pub font_weight: Option<String>,
     pub font_angle: Option<String>,
     pub interpreter: Option<String>,
@@ -199,6 +200,7 @@ impl Default for TextStyle {
         Self {
             color: None,
             font_size: None,
+            font_name: None,
             font_weight: None,
             font_angle: None,
             interpreter: None,
@@ -214,6 +216,7 @@ impl TextStyle {
     fn retained_snapshot_bytes(&self) -> Option<usize> {
         let mut total = 0usize;
         for value in [
+            self.font_name.as_ref(),
             self.font_weight.as_ref(),
             self.font_angle.as_ref(),
             self.interpreter.as_ref(),

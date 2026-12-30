@@ -155,6 +155,8 @@ pub struct SerializedTextStyle {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub font_weight: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_angle: Option<String>,
@@ -180,6 +182,7 @@ impl From<TextStyle> for SerializedTextStyle {
         Self {
             color_rgba: value.color.map(vec4_to_rgba),
             font_size: value.font_size,
+            font_name: value.font_name,
             font_weight: value.font_weight,
             font_angle: value.font_angle,
             interpreter: value.interpreter,
@@ -196,6 +199,7 @@ impl From<SerializedTextStyle> for TextStyle {
         Self {
             color: value.color_rgba.map(rgba_to_vec4),
             font_size: value.font_size,
+            font_name: value.font_name,
             font_weight: value.font_weight,
             font_angle: value.font_angle,
             interpreter: value.interpreter,

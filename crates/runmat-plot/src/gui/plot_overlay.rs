@@ -4579,6 +4579,11 @@ impl PlotOverlay {
             // R2026a Text: HorizontalAlignment 'left' and VerticalAlignment
             // 'middle' by default, so the point sits at the left middle of the text.
             let anchor = Self::text_alignment_anchor(&style).unwrap_or(Align2::LEFT_CENTER);
+            let family = style
+                .font_name
+                .as_deref()
+                .map(|name| crate::overlay::resolve_font_family(ui.ctx(), name))
+                .unwrap_or(egui::FontFamily::Proportional);
             let painter = ui.painter().with_clip_rect(plot_rect);
             if let Some(angle) = style
                 .rotation
@@ -4590,7 +4595,7 @@ impl PlotOverlay {
                     font_size,
                     color,
                     style.font_size.map_or(1.0, |points| font_size / points),
-                    egui::FontFamily::Proportional,
+                    family,
                 );
                 Self::paint_rotated_text(
                     &painter,
@@ -4605,14 +4610,7 @@ impl PlotOverlay {
                 continue;
             }
             Self::paint_styled_text(
-                &painter,
-                screen,
-                anchor,
-                &text,
-                font_size,
-                color,
-                &style,
-                egui::FontFamily::Proportional,
+                &painter, screen, anchor, &text, font_size, color, &style, family,
             );
         }
     }
