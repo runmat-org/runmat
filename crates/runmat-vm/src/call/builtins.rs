@@ -2929,19 +2929,33 @@ pub async fn call_builtin_or_imported(
     args: &[Value],
     requested_outputs: usize,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
-    if let Some(result) =
-        crate::call::try_call_builtin_async_with_outputs(runtime, name, args, requested_outputs)
-            .await?
+    let class = if !imports.is_empty()
+        && name.starts_with(char::is_uppercase)
+        && runmat_builtins::builtin_id_by_name(name).is_some_and(|id| id.0 != name)
     {
-        return Ok(result);
+        runmat_runtime::foreign::resolve_imported_java_class(runtime, name, imports).await?
+    } else {
+        None
+    };
+    if class.is_none() {
+        if let Some(result) =
+            crate::call::try_call_builtin_async_with_outputs(runtime, name, args, requested_outputs)
+                .await?
+        {
+            return Ok(result);
+        }
     }
     match resolve_imported_builtin(runtime, name, imports, args, requested_outputs).await? {
         ImportedBuiltinResolution::Resolved(result) => Ok(result),
         ImportedBuiltinResolution::Ambiguous(error) => Err(error),
         ImportedBuiltinResolution::NotFound => {
-            if let Some(class) =
-                runmat_runtime::foreign::resolve_imported_java_class(runtime, name, imports).await?
-            {
+            if let Some(class) = match class {
+                Some(class) => Some(class),
+                None => {
+                    runmat_runtime::foreign::resolve_imported_java_class(runtime, name, imports)
+                        .await?
+                }
+            } {
                 let arguments =
                     runmat_runtime::call::BuiltinArguments::from_borrowed(args, Some(runtime))?
                         .into_supplied_function_arguments(Some(runtime))?;

@@ -931,7 +931,31 @@ async fn forward_named_fallback(
             .map_err(|error| error.into_runtime_error());
     }
     let no_inputs = args.is_empty();
-    let imported_args = (!metadata.imports.is_empty()).then(|| args.fork());
+    // Check class-shaped spellings before a case-insensitive builtin lookup.
+    // Exact builtins retain their fast path and never require a JVM probe.
+    if let Some(context) = runtime.filter(|_| {
+        !metadata.imports.is_empty()
+            && runmat_builtins::builtin_id_by_name(&name)
+                .is_none_or(|id| name.starts_with(char::is_uppercase) && id.0 != name)
+    }) {
+        if let Some(class) =
+            crate::foreign::resolve_imported_java_class(context, &name, &metadata.imports).await?
+        {
+            let arguments = args
+                .fork()
+                .into_supplied_function_arguments(Some(context))?;
+            if let crate::foreign::ForeignAttempt::Break(result) = crate::foreign::try_invoke_java(
+                context.clone(),
+                &class,
+                arguments,
+                requested_outputs,
+            )
+            .await
+            {
+                return result;
+            }
+        }
+    }
     let invoke = crate::callsite::with_callsite(
         metadata.function_input_callsite.clone(),
         crate::dispatcher::try_call_retained_builtin_sequence_with_outputs(
@@ -964,23 +988,6 @@ async fn forward_named_fallback(
             };
             return crate::execution::RootedValueSequence::new(sequence)
                 .map_err(|error| error.into_runtime_error());
-        }
-    }
-    if let (Some(context), Some(args)) = (runtime, imported_args) {
-        if let Some(class) =
-            crate::foreign::resolve_imported_java_class(context, &name, &metadata.imports).await?
-        {
-            let arguments = args.into_supplied_function_arguments(Some(context))?;
-            if let crate::foreign::ForeignAttempt::Break(result) = crate::foreign::try_invoke_java(
-                context.clone(),
-                &class,
-                arguments,
-                requested_outputs,
-            )
-            .await
-            {
-                return result;
-            }
         }
     }
     Err({

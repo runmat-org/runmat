@@ -4191,6 +4191,15 @@ impl LoweringCtx {
                 HirCallableRef::Imported(path.clone()),
                 CallKind::PackageFunction(path),
             )
+        } else if name.starts_with(char::is_uppercase)
+            && runmat_builtins::builtin_id_by_name(name).is_some_and(|id| id.0 != name)
+            && self.scoped_imports().iter().any(|import| import.wildcard)
+        {
+            // Preserve Date vs date until the selected loader can check the class.
+            (
+                HirCallableRef::Unresolved(qualified_call_name.clone()),
+                CallKind::Dynamic,
+            )
         } else if is_builtin(name) {
             let builtin = runmat_builtins::builtin_id_by_name(name)
                 .unwrap_or_else(|| BuiltinId(name.to_string()));
