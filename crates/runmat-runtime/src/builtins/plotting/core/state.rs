@@ -4371,6 +4371,7 @@ pub fn validate_plot_child_copy_source(source_handle: f64) -> Result<(), FigureE
     Ok(())
 }
 
+#[cfg(test)]
 pub fn copy_plot_child_to_parent(
     source_handle: f64,
     target: CopyParentTarget,
