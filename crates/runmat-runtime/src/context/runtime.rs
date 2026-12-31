@@ -350,7 +350,7 @@ pub struct RuntimeContextFields {
     /// suspended sibling callbacks or a session-global reentry flag.
     #[cfg(not(target_arch = "wasm32"))]
     mex_callback_ancestry: crate::foreign::MexCallbackAncestry,
-    // Only the isolated callback dispatcher may extend this lineage.
+    // Only a MEX callback dispatcher may extend this lineage.
     #[cfg(not(target_arch = "wasm32"))]
     mex_driver_lineage: Option<Rc<MexDriverLineage>>,
     #[cfg(not(target_arch = "wasm32"))]

@@ -46,8 +46,7 @@ impl RuntimeMexHostServices {
     }
 
     pub(crate) fn with_request_cancellation(&self, cancellation: CancellationToken) -> Self {
-        let combined = self.runtime.cancellation().or(&cancellation);
-        Self::new(self.runtime.clone().with_cancellation_token(combined))
+        Self::new(self.runtime.clone().for_mex_callback(cancellation))
     }
 
     pub(crate) async fn eval_rooted(&self, command: String) -> Result<(), crate::RuntimeError> {
