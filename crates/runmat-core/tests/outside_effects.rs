@@ -1,4 +1,4 @@
-//! A run that may not reach outside RunMat: math and files work, a program, outside code, the
+//! A run that may not reach outside RunMat: math, files, figures and meshes work, a program, outside code, the
 //! network, web pages, the clipboard, saved secrets and changes to settings that later runs use
 //! are refused, and the next run has its own rule.
 #![cfg(not(target_arch = "wasm32"))]
@@ -57,6 +57,97 @@ fn math_and_files_run() {
             &format!("A = magic(4); writematrix(A, '{file}'); assert(isequal(readmatrix('{file}'), A)); y = cellfun(@(v) v + 1, {{1, 2}}); assert(sum(y) == 5);"),
         )
         .unwrap();
+    });
+}
+
+/// Images, archives and HDF5 files of the project. The catalog names the network or native code
+/// for these builtins.
+#[test]
+fn images_archives_and_hdf5_files_run() {
+    gc_test_context(|| {
+        let folder = tempfile::tempdir().unwrap();
+        let file = |name| path(folder.path(), name);
+        let (image, text, data) = (file("a.png"), file("a.txt"), file("a.h5"));
+        let (zipped, unzipped, gunzipped) = (file("a.zip"), file("zipped"), file("gzipped"));
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&zipped).unwrap());
+        archive
+            .start_file("a.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut archive, b"hello").unwrap();
+        archive.finish().unwrap();
+        let mut session = RunMatSession::new().unwrap();
+        for text in [
+            format!("A = uint8(magic(4)); imwrite(A, '{image}'); assert(isequal(imread('{image}'), A));"),
+            format!("B = magic(4); h5write('{data}', '/b', B); assert(isequal(h5read('{data}', '/b'), B));"),
+            format!("h5writeatt('{data}', '/b', 'unit', 'mm'); i = h5info('{data}', '/b'); assert(~isempty(i.Attributes)); h5disp('{data}');"),
+            format!("hdf5write('{data}.old', '/b', B); assert(isequal(hdf5read('{data}.old', '/b'), B)); i = hdf5info('{data}.old');"),
+            format!("s = B; save('{data}.mat', 's', '-v7.3'); t = load('{data}.mat'); assert(isequal(t.s, B));"),
+            format!("names = unzip('{zipped}', '{unzipped}'); assert(strcmp(strtrim(fileread(names{{1}})), 'hello'));"),
+            format!("writelines('hello', '{text}'); gzip('{text}'); names = gunzip('{text}.gz', '{gunzipped}'); assert(strcmp(strtrim(fileread(names{{1}})), 'hello'));"),
+        ] {
+            if let Err(error) = run(&mut session, OutsideEffects::Refused, &text) {
+                panic!("{text}: {error}");
+            }
+        }
+    });
+}
+
+#[test]
+fn figures_open_and_close() {
+    gc_test_context(|| {
+        let mut session = RunMatSession::new().unwrap();
+        for text in [
+            "f = figure; plot(1:3); close(f);",
+            "figure; plot(1:3); close;",
+            "figure; surf(peaks(10)); figure; close all",
+            "assert(isempty(findobj('Type', 'figure')));",
+        ] {
+            run(&mut session, OutsideEffects::Refused, text).expect(text);
+        }
+    });
+}
+
+/// A builtin for the project's files doesn't lead to the network or to outside code.
+#[test]
+fn a_web_address_and_a_filter_from_outside_are_refused() {
+    gc_test_context(|| {
+        let folder = tempfile::tempdir().unwrap();
+        let out = path(folder.path(), "out");
+        let mut session = RunMatSession::new().unwrap();
+        // `close('clients')` is a form of RunMat's own.
+        session.set_compat_mode(runmat_parser::CompatMode::RunMat);
+        for text in [
+            "A = imread('http://127.0.0.1:9/a.png');".to_owned(),
+            format!("unzip('http://127.0.0.1:9/a.zip', '{out}');"),
+            format!("gunzip('http://127.0.0.1:9/a.gz', '{out}');"),
+            "close('clients');".to_owned(),
+        ] {
+            let error = run(&mut session, OutsideEffects::Refused, &text).expect_err(&text);
+            let says = "uses the network, which this run isn't allowed to do";
+            assert!(error.contains(REFUSED), "{text}: {error}");
+            assert!(error.contains(says), "{text}: {error}");
+        }
+
+        // Another program's file, with a compression of its own that the library doesn't have.
+        let packed = path(folder.path(), "lzf.h5");
+        let written =
+            include_bytes!("../../runmat-runtime/src/builtins/io/hdf5/native/tests/lzf.h5");
+        std::fs::write(&packed, written).unwrap();
+        run(
+            &mut session,
+            OutsideEffects::Refused,
+            &format!("i = h5info('{packed}');"),
+        )
+        .unwrap();
+        for text in [
+            format!("x = h5read('{packed}', '/x');"),
+            format!("h5write('{packed}', '/x', [3 4]);"),
+        ] {
+            let error = run(&mut session, OutsideEffects::Refused, &text).expect_err(&text);
+            let says = "needs a filter from outside RunMat";
+            assert!(error.contains(REFUSED), "{text}: {error}");
+            assert!(error.contains(says), "{text}: {error}");
+        }
     });
 }
 

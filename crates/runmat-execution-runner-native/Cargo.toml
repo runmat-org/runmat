@@ -121,6 +121,12 @@ name = "output_process_conformance"
 path = "tests/output_process_conformance.rs"
 harness = false
 
+[[test]]
+name = "mesh_in_a_refused_run"
+path = "tests/mesh_in_a_refused_run.rs"
+harness = false
+required-features = ["occt-native"]
+
 [build-dependencies]
 sha2 = { workspace = true }
 hex = { workspace = true }

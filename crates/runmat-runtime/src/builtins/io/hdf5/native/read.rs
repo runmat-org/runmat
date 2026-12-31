@@ -5,6 +5,7 @@ pub(super) fn read_dataset_value(
     ds: &Dataset,
     selection: Option<&MatlabSelection>,
 ) -> BuiltinResult<Value> {
+    own_data::admit_filters(builtin, ds)?;
     let shape = ds.shape();
     let dtype = ds
         .dtype()

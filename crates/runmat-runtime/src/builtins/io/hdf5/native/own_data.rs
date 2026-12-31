@@ -110,14 +110,42 @@ pub(super) fn check_dataset(dataset: &Dataset) -> Result<()> {
     {
         return Err(ELSEWHERE.into());
     }
-    let filters = settings.get_filters().map_err(unreadable)?;
-    if filters
-        .iter()
-        .any(|filter| matches!(filter, Filter::User(..)))
-    {
+    if needs_outside_filter(&settings.get_filters().map_err(unreadable)?) {
         return Err("uses a compression that design values can't read. Save it again with gzip compression or none".into());
     }
     Ok(())
+}
+
+/// Whether the library would look outside for one of these filters. It does so while it reads or
+/// writes the data; its built-in filters are the ones this names. macOS builds have no szip.
+fn needs_outside_filter(filters: &[Filter]) -> bool {
+    filters.iter().any(|filter| match filter {
+        Filter::User(..) => true,
+        Filter::SZip(..) => cfg!(target_os = "macos"),
+        _ => false,
+    })
+}
+
+/// Refuses to read or write `dataset` in a run that may not reach outside RunMat, when the library
+/// would load a filter for it. The sources of a virtual dataset can need one too.
+pub(super) fn admit_filters(
+    builtin: &'static str,
+    dataset: &Dataset,
+) -> std::result::Result<(), crate::RuntimeError> {
+    use crate::context::outside_effects::{refuse_outside_filter, refused_here};
+    if !refused_here() {
+        return Ok(());
+    }
+    let built_in = || -> hdf5::Result<bool> {
+        let settings = dataset.create_plist()?;
+        Ok(settings.get_layout()? != Layout::Virtual
+            && !needs_outside_filter(&settings.get_filters()?))
+    };
+    match built_in() {
+        Ok(true) => Ok(()),
+        // Settings that can't be read don't show that the library has every filter.
+        Ok(false) | Err(_) => Err(refuse_outside_filter(builtin)),
+    }
 }
 
 #[cfg(test)]

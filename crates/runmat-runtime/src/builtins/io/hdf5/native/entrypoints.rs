@@ -132,6 +132,7 @@ fn write_existing_dataset(
     dataset_path: &str,
     data: WritableData,
 ) -> BuiltinResult<()> {
+    own_data::admit_filters(builtin, ds)?;
     match data {
         WritableData::Numeric { data, shape } => {
             validate_full_write_shape(builtin, &shape, &ds.shape())?;
@@ -198,6 +199,7 @@ fn write_dataset_selection(
             err,
         )
     })?;
+    own_data::admit_filters(builtin, &ds)?;
     let shape = ds.shape();
     let selection = controls.resolve(builtin, &shape)?.ok_or_else(|| {
         hdf5_error(

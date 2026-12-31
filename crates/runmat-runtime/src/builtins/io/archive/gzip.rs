@@ -347,6 +347,7 @@ async fn extract_gunzip_source(
             gunzip_one(filesystem, &path, &filename, output_folder).await
         }
         GunzipSource::Url { url, filename } => {
+            crate::context::outside_effects::admit_network(context, "gunzip")?;
             let response = transport::send_request(
                 HttpRequest {
                     url: url.clone(),

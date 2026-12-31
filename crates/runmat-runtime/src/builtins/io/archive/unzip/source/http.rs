@@ -12,6 +12,7 @@ pub(crate) async fn extract_remote_archive(
     provider: std::sync::Arc<dyn vfs::FsProvider>,
     resource_lease: &ArchiveResourceLease,
 ) -> BuiltinResult<Vec<String>> {
+    crate::context::outside_effects::admit_network(runtime, BUILTIN_NAME)?;
     let request = HttpRequest {
         url: url.clone(),
         method: HttpMethod::Get,

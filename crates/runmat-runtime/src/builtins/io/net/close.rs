@@ -97,6 +97,7 @@ pub(crate) async fn close_if_network_targets(
     for value in args {
         collect(value, &mut targets)?;
     }
+    crate::context::outside_effects::admit_network(runtime, "close")?;
     let service = super::transport::service(runtime, "close")?;
     let issuer = RuntimeTcpIssuer::from_context(runtime);
     let mut work = super::transport::NetCooperation::new(runtime, "close");

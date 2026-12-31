@@ -633,6 +633,8 @@ impl Reader<'_> {
     }
 
     fn dataset(&mut self, dataset: &Dataset) -> Result<MatArray> {
+        super::own_data::admit_filters("load", dataset)
+            .map_err(|refusal| refusal.message().to_owned())?;
         let class_text = read_class(dataset)?.ok_or("a dataset has no MATLAB_class attribute")?;
         let class = class_from_name(&class_text)?;
         if has_attr(dataset, "MATLAB_empty")? {

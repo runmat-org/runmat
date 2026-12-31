@@ -93,6 +93,32 @@ fn a_new_builtin_with_an_outside_purpose_has_to_be_classified() {
     );
 }
 
+/// The builtins the catalog itself marks as reaching outside. A new one is either added to
+/// `outside_catalog_refused.txt` or, when its work is on files or RunMat's own objects, to
+/// `WORKS_INSIDE`, with a check where it would reach outside.
+#[test]
+fn a_builtin_the_catalog_marks_has_to_be_classified() {
+    let mut marked: Vec<_> = runmat_builtins::builtin_catalog_entries()
+        .iter()
+        .map(|entry| entry.identity.name)
+        .filter(|name| outside_by_catalog(name).is_some())
+        .collect();
+    marked.sort_unstable();
+    marked.dedup();
+    for name in WORKS_INSIDE {
+        assert!(marked.contains(name), "{name} isn't marked in the catalog");
+        assert_eq!(outside(name), None, "{name}");
+    }
+    let refused: Vec<_> = marked
+        .into_iter()
+        .filter(|name| !WORKS_INSIDE.contains(name))
+        .collect();
+    assert_eq!(
+        refused.join("\n"),
+        include_str!("outside_catalog_refused.txt").trim_end()
+    );
+}
+
 struct Unused;
 
 impl crate::context::RuntimeHttpService for Unused {

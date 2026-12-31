@@ -9,6 +9,11 @@
 //! - A builtin whose catalog entry declares one of these effects stops before it starts
 //!   ([`admit_builtin`]).
 //!
+//! A catalog entry covers everything a builtin can do. [`WORKS_INSIDE`] names the ones that work on
+//! the project's files or RunMat's own objects and reach outside only for some inputs. They run,
+//! and the rule holds where they would reach outside: a web address ([`admit_network`]) and an
+//! HDF5 filter from outside ([`refuse_outside_filter`]).
+//!
 //! Remote file names (`s3://`, `https://`, …) are checked where they are opened, and so is the
 //! address `web` opens: a page in the project still opens ([`admit_web_page`]). Settings are
 //! checked where a value is kept, so reading them and temporary values stay open
@@ -50,6 +55,29 @@ const SECRET_CHANGES: &[&str] = &[
     "setSecretMetadata",
 ];
 
+/// Builtins whose catalog entry names the network or native code, and that still run: their work
+/// is on the project's files or on RunMat's own objects.
+const WORKS_INSIDE: &[&str] = &[
+    // Images and archives. A web address is refused where it is opened.
+    "gunzip",
+    "imread",
+    "unzip",
+    // Figures. A network connection is refused where it is closed.
+    "close",
+    // The HDF5 library is part of RunMat. A filter it doesn't have is refused where data is
+    // read or written.
+    "h5disp",
+    "h5info",
+    "h5read",
+    "h5write",
+    "h5writeatt",
+    "hdf5info",
+    "hdf5read",
+    "hdf5write",
+    // The mesher is part of RunMat.
+    "meshing.generate",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outside {
     Program,
@@ -59,6 +87,8 @@ enum Outside {
     Clipboard,
     Secret,
     KeptSetting,
+    #[cfg(not(target_arch = "wasm32"))]
+    Filter,
 }
 
 fn outside(name: &str) -> Option<Outside> {
@@ -74,6 +104,13 @@ fn outside(name: &str) -> Option<Outside> {
     if SECRET_CHANGES.contains(&name) {
         return Some(Outside::Secret);
     }
+    if WORKS_INSIDE.contains(&name) {
+        return None;
+    }
+    outside_by_catalog(name)
+}
+
+fn outside_by_catalog(name: &str) -> Option<Outside> {
     let contract = &runmat_builtins::builtin_catalog_entry_by_name(name)?.contract;
     let needs = |need| contract.capabilities.contains(&need);
     let has = |effect| contract.effects.contains(&effect);
@@ -119,6 +156,23 @@ fn refuses(context: Option<&RuntimeContext>) -> bool {
         || refused_here()
 }
 
+/// Refuses to use the network, where a builtin that also works on files would start to.
+pub(crate) fn admit_network(
+    context: Option<&RuntimeContext>,
+    name: &str,
+) -> Result<(), RuntimeError> {
+    if refuses(context) {
+        return Err(refused(name, Outside::Network));
+    }
+    Ok(())
+}
+
+/// The refusal for HDF5 data that needs a filter the library would load as outside code.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn refuse_outside_filter(name: &str) -> RuntimeError {
+    refused(name, Outside::Filter)
+}
+
 /// Refuses to open a web address in the person's browser.
 pub(super) fn admit_web_page(context: &RuntimeContext) -> Result<(), RuntimeError> {
     if refuses(Some(context)) {
@@ -153,6 +207,8 @@ fn refused(name: &str, what: Outside) -> RuntimeError {
         Outside::Clipboard => "uses the clipboard",
         Outside::Secret => "uses saved secrets",
         Outside::KeptSetting => "changes settings that later runs use",
+        #[cfg(not(target_arch = "wasm32"))]
+        Outside::Filter => "reads or writes data that needs a filter from outside RunMat",
     };
     crate::runtime_error::semantic_error(
         REFUSED,

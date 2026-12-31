@@ -150,6 +150,7 @@ async fn read_url_bytes(
     url: Url,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<Vec<u8>> {
+    crate::context::outside_effects::admit_network(runtime, BUILTIN_NAME)?;
     let request = HttpRequest {
         url,
         method: HttpMethod::Get,
