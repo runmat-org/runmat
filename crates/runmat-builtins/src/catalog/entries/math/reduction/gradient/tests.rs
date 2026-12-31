@@ -111,3 +111,38 @@ fn unknown_samples_defer_axis_counts_but_cannot_make_invalid_spacing_valid() {
         );
     }
 }
+
+#[test]
+fn literal_spacing_checks_the_neighbors_used_by_each_difference() {
+    use LiteralValue::{Number as N, Unknown, Vector};
+    let row = numeric(NumericClass::Double, &[1, 3]);
+    for (values, valid) in [
+        (vec![N(0.), N(2.), N(1.)], true),
+        (vec![N(0.), Unknown, N(1.)], true),
+        (vec![N(0.), Unknown, N(0.)], false),
+        (vec![N(0.), N(0.), Unknown], false),
+        (vec![N(0.), N(f64::INFINITY), N(2.)], false),
+    ] {
+        let result = invoke(
+            vec![row.clone(), row.clone()],
+            vec![Unknown, Vector(values)],
+            1,
+        );
+        assert_eq!(
+            result.diagnostics.is_empty(),
+            valid,
+            "{:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn rank_alone_bounds_gradient_outputs_without_expanding_unknown_extents() {
+    let mut samples = scalar();
+    samples.shape = ShapeFact::Ranked { rank: usize::MAX };
+    let result = invoke(vec![samples.clone()], vec![LiteralValue::Unknown], 2);
+    assert!(result.diagnostics.is_empty());
+    assert_eq!(result.outputs.len(), 2);
+    assert_eq!(result.outputs[1].shape, samples.shape);
+}

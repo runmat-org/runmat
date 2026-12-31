@@ -110,3 +110,38 @@ impl GradientSpacingForm {
         Ok(())
     }
 }
+
+/// Validate the differences actually used at endpoints and interior points.
+/// An unknown coordinate leaves comparisons with its known neighbors open.
+pub fn validate_gradient_spacing(
+    values: impl IntoIterator<Item = Option<f64>>,
+) -> Result<(), &'static str> {
+    let mut values = values.into_iter();
+    let Some(first) = values.next() else {
+        return Err("gradient: spacing cannot be empty");
+    };
+    let Some(second) = values.next() else {
+        return match first {
+            Some(x) if !x.is_finite() => Err("gradient: spacing must be finite"),
+            Some(0.) => Err("gradient: spacing must be nonzero"),
+            _ => Ok(()),
+        };
+    };
+    let (mut previous, mut earlier) = (None, None);
+    for x in [first, second].into_iter().chain(values) {
+        if let Some(v) = x {
+            if !v.is_finite() {
+                return Err("gradient: coordinate-vector spacing must be finite");
+            }
+            if previous == x {
+                return Err("gradient: coordinate-vector spacing points must be distinct");
+            }
+            if earlier == x {
+                return Err("gradient: coordinate-vector spacing cannot produce zero finite-difference denominator");
+            }
+        }
+        earlier = previous;
+        previous = x;
+    }
+    Ok(())
+}

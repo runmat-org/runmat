@@ -105,8 +105,18 @@ fn positive_axis(value: &LiteralValue) -> Option<usize> {
     runmat_types::dimension::decode_scalar_dimension(value, false).ok()
 }
 
+// Rank alone can come from a dimension literal. Avoid allocating one
+// unknown extent per axis when no extent is available to inspect.
+fn explicit_dims(shape: &ShapeFact) -> Option<Vec<Option<usize>>> {
+    if matches!(shape, ShapeFact::Ranked { .. }) {
+        None
+    } else {
+        shape.known_dims()
+    }
+}
+
 fn default_axis(shape: &ShapeFact, include_zero: bool) -> Option<usize> {
-    let dimensions = shape.known_dims()?;
+    let dimensions = explicit_dims(shape)?;
     for (axis, extent) in dimensions.into_iter().enumerate() {
         let extent = extent?;
         if (include_zero && extent != 1) || (!include_zero && extent > 1) {
@@ -120,7 +130,7 @@ fn reduced_shape(shape: &ShapeFact, axis: Option<usize>) -> ShapeFact {
     let Some(axis) = axis else {
         return ShapeFact::Unknown;
     };
-    let Some(mut dimensions) = shape.known_dims() else {
+    let Some(mut dimensions) = explicit_dims(shape) else {
         return shape
             .rank()
             .map_or(ShapeFact::Unknown, |rank| ShapeFact::Ranked { rank });
@@ -129,4 +139,17 @@ fn reduced_shape(shape: &ShapeFact, axis: Option<usize>) -> ShapeFact {
         *extent = Some(1);
     }
     ShapeFact::from(dimensions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn symbolic_rank_does_not_require_a_dimension_vector() {
+        let shape = ShapeFact::Ranked { rank: usize::MAX };
+        assert_eq!(default_axis(&shape, true), None);
+        assert_eq!(default_axis(&shape, false), None);
+        assert_eq!(reduced_shape(&shape, Some(1)), shape);
+    }
 }

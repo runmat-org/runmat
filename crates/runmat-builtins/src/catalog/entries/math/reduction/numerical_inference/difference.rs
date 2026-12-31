@@ -95,7 +95,7 @@ fn numerical(
         identity.alias = runmat_types::AliasFact::Identity;
         return identity;
     }
-    let shape = match (input.shape.known_dims(), axis, order) {
+    let shape = match (explicit_dims(&input.shape), axis, order) {
         (Some(mut dimensions), Some(axis), Some(order)) => {
             // Runtime pads trailing singleton metadata before differencing.
             // An unbounded public axis is not materialized by inference.
@@ -106,6 +106,14 @@ fn numerical(
                     dimensions[axis - 1].map(|extent| extent.saturating_sub(order));
                 ShapeFact::from(dimensions)
             }
+        }
+        (None, Some(axis), Some(_)) => {
+            input
+                .shape
+                .rank()
+                .map_or(ShapeFact::Unknown, |rank| ShapeFact::Ranked {
+                    rank: rank.max(axis),
+                })
         }
         _ => ShapeFact::Unknown,
     };

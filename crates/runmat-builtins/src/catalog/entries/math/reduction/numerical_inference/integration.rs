@@ -110,10 +110,7 @@ pub(crate) fn infer(
 }
 
 fn exact(shape: &ShapeFact) -> Option<Vec<usize>> {
-    if matches!(shape, ShapeFact::Ranked { .. }) {
-        return None;
-    }
-    shape.known_dims()?.into_iter().collect()
+    explicit_dims(shape)?.into_iter().collect()
 }
 
 fn dimension_candidate(arg: &ValueFact) -> Option<bool> {

@@ -93,53 +93,12 @@ pub(super) fn parse_host_spacing_argument(
     };
     if count == 1 {
         let spacing = at(0);
-        validate_scalar_spacing(spacing)?;
+        runmat_builtins::validate_gradient_spacing([Some(spacing)])
+            .map_err(gradient_invalid_argument)?;
         return Ok(GradientSpacing::Scalar(spacing));
     }
     let coordinates = (0..count).map(at).collect::<Vec<_>>();
-    validate_coordinate_spacing(&coordinates)?;
+    runmat_builtins::validate_gradient_spacing(coordinates.iter().copied().map(Some))
+        .map_err(gradient_invalid_argument)?;
     Ok(GradientSpacing::Coordinates(coordinates))
-}
-
-pub(super) fn validate_scalar_spacing(spacing: f64) -> BuiltinResult<()> {
-    if !spacing.is_finite() {
-        return Err(gradient_invalid_argument(
-            "gradient: spacing must be finite",
-        ));
-    }
-    if spacing == 0.0 {
-        return Err(gradient_invalid_argument(
-            "gradient: spacing must be nonzero",
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_coordinate_spacing(coords: &[f64]) -> BuiltinResult<()> {
-    if coords.iter().any(|coord| !coord.is_finite()) {
-        return Err(gradient_invalid_argument(
-            "gradient: coordinate-vector spacing must be finite",
-        ));
-    }
-
-    if coords.len() <= 1 {
-        return Ok(());
-    }
-
-    for k in 1..coords.len() {
-        if coords[k] == coords[k - 1] {
-            return Err(gradient_invalid_argument(
-                "gradient: coordinate-vector spacing points must be distinct",
-            ));
-        }
-    }
-
-    for k in 1..coords.len() - 1 {
-        if coords[k + 1] == coords[k - 1] {
-            return Err(gradient_invalid_argument(
-                "gradient: coordinate-vector spacing cannot produce zero finite-difference denominator",
-            ));
-        }
-    }
-    Ok(())
 }
