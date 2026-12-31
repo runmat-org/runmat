@@ -162,3 +162,37 @@ fn supports_closed_cellfun_shorthands() {
     .unwrap();
     assert_eq!(tensor_values(sizes.value()), vec![4.0]);
 }
+
+#[test]
+fn uniform_cell_results_concatenate_one_layer_only() {
+    use super::super::output::Collector;
+    use crate::execution::RootedValue;
+    let first = cell(vec![Value::Num(1.0), Value::Num(2.0)], &[1, 2]);
+    let second = Value::Num(3.0);
+    let mut out = Collector::new(true);
+    for v in [first.clone(), second.clone()] {
+        block_on(out.push(RootedValue::new(cell(vec![v], &[1, 1])).unwrap())).unwrap();
+    }
+    let result = out.finish(&[2, 1]).unwrap();
+    assert_eq!(result.value(), &cell(vec![first, second], &[2, 1]));
+}
+
+#[test]
+fn uniform_cells_reject_wrong_size_and_mixed_classes_in_either_order() {
+    use super::super::output::Collector;
+    use crate::execution::RootedValue;
+    let scalar = cell(vec![Value::Num(1.0)], &[1, 1]);
+    for invalid in [
+        vec![cell(vec![], &[0, 1])],
+        vec![scalar.clone(), cell(vec![Value::Num(1.0); 2], &[1, 2])],
+        vec![scalar.clone(), Value::Num(1.0)],
+        vec![Value::Num(1.0), scalar],
+    ] {
+        let mut out = Collector::new(true);
+        let last = invalid.len() - 1;
+        for (i, v) in invalid.into_iter().enumerate() {
+            let result = block_on(out.push(RootedValue::new(v).unwrap()));
+            assert_eq!(result.is_err(), i == last);
+        }
+    }
+}

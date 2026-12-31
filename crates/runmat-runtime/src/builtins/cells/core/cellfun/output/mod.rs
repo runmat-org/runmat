@@ -21,7 +21,7 @@ pub(super) fn map_error(error: UniformScalarError) -> crate::RuntimeError {
             super::error::internal("cellfun: character output size exceeds platform limits")
         }
         Ok(UniformScalarFailure::NonScalar) => super::error::uniform(
-            "cellfun: callback must return scalar numeric, logical, character, or complex values when UniformOutput is true",
+            "cellfun: callback must return scalar numeric, logical, character, complex, or cell values when UniformOutput is true",
         ),
         Ok(UniformScalarFailure::Heterogeneous) => super::error::uniform(
             "cellfun: callback outputs with UniformOutput=true must have the same data type on every invocation",

@@ -5,6 +5,7 @@ use runmat_value::{CellArray, Value};
 
 pub(in crate::builtins::cells::core::cellfun) enum Collector {
     Uniform(UniformScalarCollector<'static>),
+    ScalarCells(RootedValuesBuilder),
     Cell(RootedValuesBuilder),
 }
 impl Collector {
@@ -19,7 +20,34 @@ impl Collector {
         &mut self,
         value: RootedValue,
     ) -> BuiltinResult<()> {
+        // Concatenating scalar cells removes one cell layer. Nonuniform
+        // collection instead keeps each callback result intact.
+        if matches!(self, Self::Uniform(UniformScalarCollector::Pending))
+            && matches!(value.value(), Value::Cell(_))
+        {
+            *self = Self::ScalarCells(RootedValuesBuilder::default());
+        }
         match self {
+            Self::ScalarCells(values) => {
+                let Value::Cell(cell) = value.value() else {
+                    return Err(super::super::error::uniform(
+                        "cellfun: expected a scalar cell on every invocation",
+                    ));
+                };
+                let [item] = cell.data() else {
+                    return Err(super::super::error::uniform(
+                        "cellfun: expected a scalar cell when UniformOutput is true",
+                    ));
+                };
+                values
+                    .push(item.clone())
+                    .map_err(|error| error.into_runtime_error())
+            }
+            Self::Uniform(_) if matches!(value.value(), Value::Cell(_)) => {
+                Err(super::super::error::uniform(
+                    "cellfun: callback outputs must have the same data type on every invocation",
+                ))
+            }
             Self::Uniform(collector) => collector
                 .push(&gather_if_needed_async(value.value()).await?)
                 .map_err(super::map_error),
@@ -37,7 +65,7 @@ impl Collector {
                 RootedValue::new(collector.finish(shape).map_err(super::map_error)?)
                     .map_err(|error| error.into_runtime_error())
             }
-            Self::Cell(values) => values
+            Self::ScalarCells(values) | Self::Cell(values) => values
                 .finish()
                 .map_err(|error| error.into_runtime_error())?
                 .with_unbounded_values(|values| {
