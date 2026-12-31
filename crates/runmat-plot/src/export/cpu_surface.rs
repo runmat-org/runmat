@@ -7,6 +7,7 @@ use glam::{Vec2, Vec3, Vec4};
 
 #[derive(Clone, Debug)]
 struct AxesView {
+    right_y: bool,
     y_direction: crate::plots::figure::YDirection,
     viewport: (u32, u32, u32, u32),
     plot_rect: (u32, u32, u32, u32),
@@ -1068,9 +1069,13 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
         draw_tick_text(
             canvas,
             TextAnchor {
-                x: left - 8 * tick_sc,
+                x: if axes.right_y {
+                    right + 8 * tick_sc
+                } else {
+                    left - 8 * tick_sc
+                },
                 y,
-                frac_x: 1.0,
+                frac_x: if axes.right_y { 0. } else { 1. },
                 frac_y: 0.5,
             },
             &y_tick_formatter.format(yv),
@@ -1119,7 +1124,11 @@ fn draw_axes_titles_and_labels(canvas: &mut Canvas, axes: &AxesView, text_color:
         draw_tick_text(
             canvas,
             TextAnchor {
-                x: axes.viewport.0 as i32 + 13,
+                x: if axes.right_y {
+                    (axes.viewport.0 + axes.viewport.2) as i32 - 13
+                } else {
+                    axes.viewport.0 as i32 + 13
+                },
                 y: (axes.plot_rect.1 + axes.plot_rect.3 / 2) as i32,
                 frac_x: 0.5,
                 frac_y: 0.5,
@@ -1706,32 +1715,57 @@ pub async fn render_figure_rgba_bytes(
     };
     let mut canvas = Canvas::new(width, height, to_u8_rgba(bg.to_array()), palette);
 
+    figure.project_y_overlays();
     let viewports = crate::core::axes_layout::figure_viewports_px(&figure, width, height);
     let axes_count = viewports.len();
+    let mut right_margin = vec![0; axes_count];
+    for i in 0..axes_count {
+        if let Some(parent) = figure.axes_overlay_parent(i).filter(|&p| p < axes_count) {
+            let rotation = figure
+                .axes_metadata(i)
+                .and_then(|m| m.y_tick_label_rotation)
+                .unwrap_or(0.);
+            let margin = (40 + rotation_margin(rotation, 24)).min(viewports[parent].2 / 5);
+            right_margin[parent] = margin;
+            right_margin[i] = margin;
+        }
+    }
+    // The two rulers share the exact same data rectangle. Reserve extra
+    // space for right-side tick text without moving the left-side labels.
+    let plot_rect_for = |i: usize, has_3d: bool| {
+        let owner = figure
+            .axes_overlay_parent(i)
+            .filter(|&p| p < axes_count)
+            .unwrap_or(i);
+        let meta = figure.axes_metadata(owner);
+        let mut viewport = viewports[owner];
+        viewport.2 = viewport.2.saturating_sub(right_margin[i]);
+        let mut rect = compute_plot_rect(
+            viewport,
+            has_3d,
+            meta.and_then(|m| m.x_tick_label_rotation).unwrap_or(0.),
+            meta.and_then(|m| m.y_tick_label_rotation).unwrap_or(0.),
+        );
+        if !has_3d
+            && (figure.axes_kind(owner) == AxesKind::Polar
+                || meta.is_some_and(|m| m.square_plot_box))
+        {
+            rect = square_plot_rect(rect);
+        }
+        rect
+    };
 
     let has_3d_flags: Vec<bool> = (0..axes_count)
         .map(|axes_index| axes_has_3d_content(&figure, axes_index))
         .collect();
-    let axes_sizes: Vec<(u32, u32)> = viewports
+    let plot_rects: Vec<_> = has_3d_flags
         .iter()
         .enumerate()
-        .map(|(axes_index, vp)| {
-            let has_3d = has_3d_flags[axes_index];
-            let meta = figure.axes_metadata(axes_index);
-            let mut rect = compute_plot_rect(
-                *vp,
-                has_3d,
-                meta.and_then(|m| m.x_tick_label_rotation).unwrap_or(0.0),
-                meta.and_then(|m| m.y_tick_label_rotation).unwrap_or(0.0),
-            );
-            if !has_3d
-                && (figure.axes_kind(axes_index) == AxesKind::Polar
-                    || meta.is_some_and(|m| m.square_plot_box))
-            {
-                rect = square_plot_rect(rect);
-            }
-            (rect.2.max(1), rect.3.max(1))
-        })
+        .map(|(i, &has_3d)| plot_rect_for(i, has_3d))
+        .collect();
+    let axes_sizes: Vec<_> = plot_rects
+        .iter()
+        .map(|r| (r.2.max(1), r.3.max(1)))
         .collect();
 
     let prepared = figure.prepare_axes_extents(&axes_sizes);
@@ -1741,18 +1775,7 @@ pub async fn render_figure_rgba_bytes(
         let has_3d = has_3d_flags[axes_index];
         let viewport = viewports[axes_index];
         let meta = figure.axes_metadata(axes_index);
-        let mut plot_rect = compute_plot_rect(
-            viewport,
-            has_3d,
-            meta.and_then(|m| m.x_tick_label_rotation).unwrap_or(0.0),
-            meta.and_then(|m| m.y_tick_label_rotation).unwrap_or(0.0),
-        );
-        if !has_3d
-            && (figure.axes_kind(axes_index) == AxesKind::Polar
-                || meta.is_some_and(|m| m.square_plot_box))
-        {
-            plot_rect = square_plot_rect(plot_rect);
-        }
+        let plot_rect = plot_rects[axes_index];
         let bounds_2d = choose_axes_bounds(&figure, axes_index, prepared.bounds[axes_index]);
         let (bmin, bmax) =
             choose_axes_bounds_3d(&figure, axes_index, prepared.bounds[axes_index], bounds_2d);
@@ -1807,7 +1830,9 @@ pub async fn render_figure_rgba_bytes(
             get_axes_style_and_display_prefs(&figure, axes_index);
         let (colorbar_enabled, colormap) = get_axes_colorbar_prefs(&figure, axes_index);
 
+        let overlay = figure.axes_overlay_parent(axes_index).is_some();
         axes_views.push(AxesView {
+            right_y: meta.is_some_and(|m| m.y_axis_location == "right"),
             y_direction: figure
                 .axes_metadata(axes_index)
                 .map(|meta| meta.y_direction)
@@ -1818,10 +1843,14 @@ pub async fn render_figure_rgba_bytes(
             bounds_3d: (bmin, bmax),
             camera_3d,
             has_3d_content: has_3d,
-            title: text.title,
-            subtitle: text.subtitle,
-            x_label: text.x_label,
-            y_label: text.y_label,
+            title: if overlay { None } else { text.title },
+            subtitle: if overlay { None } else { text.subtitle },
+            x_label: if overlay { None } else { text.x_label },
+            y_label: if overlay || right_margin[axes_index] != 0 {
+                meta.and_then(|m| m.y_label.clone())
+            } else {
+                text.y_label
+            },
             z_label: text.z_label,
             x_ticks,
             y_ticks,
@@ -2358,8 +2387,46 @@ mod tests {
         let normal = red_centroid(figure.clone());
         figure.set_axes_y_direction(0, YDirection::Reverse);
         assert_eq!(figure.axes_metadata(0).unwrap().y_limits, Some((0., 10.)));
-        let reverse = red_centroid(figure);
+        let reverse = red_centroid(figure.clone());
         assert!(normal - reverse > 60., "normal={normal}, reverse={reverse}");
+
+        // Keep the existing reversed ruler and use independent limits on
+        // the other side. Switching the active ruler must not move a trace.
+        assert!(figure.select_y_side(0, true));
+        figure.set_axes_limits(0, Some((0., 10.)), Some((100., 200.)));
+        figure.add_line_plot(
+            crate::plots::LinePlot::new(vec![1., 9.], vec![120., 120.])
+                .unwrap()
+                .with_style(
+                    Vec4::new(0., 0., 1., 1.),
+                    3.,
+                    crate::plots::LineStyle::Solid,
+                ),
+        );
+        let render = |f| {
+            pollster::block_on(render_figure_rgba_bytes(
+                f, 320, 240, None, None, None, None,
+            ))
+            .unwrap()
+        };
+        let right = render(figure.clone());
+        let saved = crate::event::FigureScene::capture(&figure);
+        let restored = saved.into_figure().unwrap();
+        assert_eq!(restored.axes_count(), 1);
+        assert!(right == render(restored));
+        assert!(figure.select_y_side(0, false));
+        assert!(right == render(figure));
+        let pixels = |channel: usize| {
+            right
+                .chunks_exact(4)
+                .enumerate()
+                .filter(|(_, p)| p[channel] > 200 && p[1] < 60 && p[2 - channel] < 60)
+                .map(|(index, _)| index / 320)
+                .collect::<Vec<_>>()
+        };
+        let (red, blue) = (pixels(0), pixels(2));
+        assert!(red.len() > 10 && blue.len() > 10);
+        assert!(red.iter().max().unwrap() + 60 < *blue.iter().min().unwrap());
     }
 
     #[test]

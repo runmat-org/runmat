@@ -425,11 +425,23 @@ impl FigureScene {
         figure.axis_equal = self.metadata.axis_equal;
         figure.background_color = rgba_to_vec4(self.metadata.background_rgba);
 
+        // Scene order already identifies each side. Temporarily detach
+        // the saved membership so push_plot cannot reassign every series
+        // to whichever side happened to be active at capture time.
+        let alternate: Vec<_> = figure
+            .axes_metadata
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, meta)| meta.alternate_y.take().map(|side| (index, side)))
+            .collect();
         for plot in self.plots {
             if !figure.axes_is_live(plot.axes_index() as usize) {
                 return Err("figure scene plot references an unavailable axes".into());
             }
             plot.apply_to_figure(&mut figure)?;
+        }
+        for (index, side) in alternate {
+            figure.restore_alternate_y(index, side)?;
         }
         figure.replace_app_control_frames(self.app_controls)?;
         for table in self.ui_tables {

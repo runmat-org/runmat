@@ -19,6 +19,8 @@ impl PlotRenderer {
             );
             return;
         }
+        let mut figure = figure;
+        figure.project_y_overlays();
         self.select_figure_theme(figure.theme_mode);
         self.last_geometry_scene_key = None;
         self.last_geometry_scene = None;

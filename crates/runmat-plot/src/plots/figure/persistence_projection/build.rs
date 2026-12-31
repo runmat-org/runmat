@@ -67,6 +67,15 @@ pub(super) fn project(
     }
 
     for meta in &mut axes_metadata {
+        if let Some(other) = &mut meta.alternate_y {
+            other.remap(|plot| {
+                remap
+                    .plots
+                    .iter()
+                    .find(|entry| entry.source == plot)
+                    .map(|entry| entry.destination)
+            });
+        }
         meta.legend_order = meta
             .legend_order
             .iter()
@@ -211,6 +220,7 @@ fn project_axes_metadata(
         axes_kind: source.axes_kind,
         overlay_parent: remap_overlay(source, plan, axes_remap)?,
         app_grid_placement: None,
+        alternate_y: source.alternate_y.clone(),
         y_axis_location: source.y_axis_location.clone(),
         position: source.position,
         position_explicit: source.position_explicit,

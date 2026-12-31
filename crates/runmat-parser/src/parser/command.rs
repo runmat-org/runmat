@@ -62,6 +62,13 @@ const COMMAND_VERBS: &[CommandVerb] = &[
         },
     },
     CommandVerb {
+        name: "yyaxis",
+        arg_kind: CommandArgKind::Keyword {
+            allowed: &["left", "right"],
+            optional: false,
+        },
+    },
+    CommandVerb {
         name: "axis",
         arg_kind: CommandArgKind::Keyword {
             allowed: &[

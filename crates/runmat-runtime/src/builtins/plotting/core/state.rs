@@ -5285,7 +5285,12 @@ fn axes_chart_children_in_registry(
                 return None;
             }
             if let Some(plot) = child.plot_index() {
-                if plot_axes.get(plot) != Some(&axes_index) {
+                if plot_axes.get(plot) != Some(&axes_index)
+                    || state
+                        .figure
+                        .axes_metadata(axes_index)
+                        .is_some_and(|meta| !meta.plot_on_active_side(plot))
+                {
                     return None;
                 }
             }
@@ -5792,6 +5797,24 @@ pub(crate) fn hold_for_axes_target(target: &ResolvedAxesTarget) -> Result<bool, 
         .registry(PropertyLocation::Axes(handle, index))?;
     let state = existing_axes_state_mut(&mut registry, handle, index)?;
     Ok(state.axes_next_plot(index) == Some(AxesNextPlot::Add))
+}
+
+pub(crate) fn select_y_side_for_target(
+    target: &ResolvedAxesTarget,
+    right: bool,
+) -> Result<(), FigureError> {
+    let (handle, index) = target.coordinates();
+    let authority = target.authority();
+    let figure = {
+        let mut reg = authority.registry(PropertyLocation::Axes(handle, index))?;
+        let state = existing_axes_state_mut(&mut reg, handle, index)?;
+        if !state.figure.select_y_side(index, right) {
+            return Err(FigureError::InvalidAxesHandle);
+        }
+        state.revision = state.revision.wrapping_add(1);
+        state.figure.owned_clone()
+    };
+    authority.notify(handle, &figure, FigureEventKind::Updated)
 }
 
 pub(crate) fn set_hold_for_axes_target(

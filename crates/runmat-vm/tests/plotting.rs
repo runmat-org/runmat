@@ -993,6 +993,48 @@ fn plotyy_preserves_subplot_parent_axes() {
             error('plotyy subplot did not restore left axes as current'); \
         end;";
     execute_source(input).expect("execute subplot plotyy script");
+    // yyaxis owns two scales on one axes, unlike the two plotyy axes.
+    execute_source(
+        r#"
+        figure('Visible','off');
+        ax=subplot(1,2,1);
+        yyaxis left
+        first=plot(1:3,[1 3 2]);
+        ylim([0 4]); xlim([0 8]);
+        yyaxis(ax,'right');
+        second=plot(ax,4:6,[100 300 200]);
+        autoRight=ylim(ax);
+        assert(autoRight(2)>=300);
+        ylim(ax,[0 400]);
+        yticks(ax,[0 200 400]);
+        assert(gca()==ax && strcmp(get(ax,'YAxisLocation'),'right'));
+        assert(isequal(xlim(ax),[0 8]));
+        yyaxis left
+        assert(isequal(ylim(),[0 4]));
+        yticks(ax,[0 2 4]);
+        assert(isgraphics(first) && isgraphics(second));
+        third=plot(ax,2:4,[2 4 3]);
+        assert(~isgraphics(first) && isgraphics(second) && isgraphics(third));
+        yyaxis right
+        assert(isequal(ylim(),[0 400]));
+        assert(isequal(yticks(ax),[0 200 400]));
+        assert(isequal(get(second,'YData'),[100 300 200]));
+        cla(ax);
+        assert(~isgraphics(second) && isgraphics(third));
+        yyaxis(ax,'left');
+        assert(strcmp(get(ax,'YAxisLocation'),'left'));
+        assert(isequal(get(third,'YData'),[2 4 3]));
+        assert(isequal(yticks(ax),[0 2 4]));
+        hold(ax,'on');
+        extra=plot(ax,2:4,[1 2 3]);
+        yyaxis right
+        assert(ishold(ax) && isgraphics(extra) && isgraphics(third));
+        cla(ax,'reset');
+        assert(~isgraphics(extra) && ~isgraphics(third));
+        assert(strcmp(get(ax,'YAxisLocation'),'left'));
+    "#,
+    )
+    .expect("one axes with two independently cleared y scales");
 }
 
 #[test]

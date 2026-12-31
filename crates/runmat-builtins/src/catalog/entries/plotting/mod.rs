@@ -19,6 +19,7 @@ mod grid;
 mod hidden;
 mod heatmap;
 mod hold;
+mod yyaxis;
 mod legend;
 mod linkaxes;
 mod palette_generators;
@@ -210,6 +211,7 @@ pub use self::view::*;
 pub use self::waitbar::*;
 pub use self::waitfor::*;
 pub use self::wordcloud::*;
+pub use self::yyaxis::*;
 pub use self::zoom::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
@@ -230,6 +232,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(hidden::ENTRIES.iter().copied());
     values.extend(heatmap::ENTRIES.iter().copied());
     values.extend(hold::ENTRIES.iter().copied());
+    values.extend(yyaxis::ENTRIES.iter().copied());
     values.extend(legend::ENTRIES.iter().copied());
     values.extend(linkaxes::ENTRIES.iter().copied());
     values.extend(r#box::ENTRIES.iter().copied());

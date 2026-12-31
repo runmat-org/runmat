@@ -2229,6 +2229,13 @@ fn apply_axes_property_with_runtime(
         )),
         "yaxislocation" => {
             let location = axes_stored::y_axis_location(text_input, builtin)?;
+            if super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
+                .map_err(|error| map_figure_error(builtin, error))?
+                .alternate_y
+                .is_some()
+            {
+                return Err(plotting_error(builtin, "YAxisLocation is read-only on dual-y axes. Select the active side with yyaxis."));
+            }
             super::state::set_y_axis_location_for_axes_for_property(
                 authority, handle, axes_index, location,
             )

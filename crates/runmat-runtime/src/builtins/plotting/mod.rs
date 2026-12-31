@@ -306,6 +306,8 @@ pub(crate) mod ylim;
 pub(crate) mod yline;
 #[path = "ops/yscale.rs"]
 pub(crate) mod yscale;
+#[path = "ops/yyaxis.rs"]
+pub(crate) mod yyaxis;
 #[path = "ops/ytickangle.rs"]
 pub(crate) mod ytickangle;
 #[path = "ops/ytickformat.rs"]

@@ -15,6 +15,9 @@ use log::trace;
 use std::collections::HashMap;
 #[path = "figure/axes_reset.rs"]
 mod axes_reset;
+#[path = "figure/dual_y.rs"]
+mod dual_y;
+pub use dual_y::AlternateYAxis;
 #[path = "figure/colormap.rs"]
 mod colormap;
 #[path = "figure/color_range.rs"]
@@ -303,6 +306,7 @@ pub struct AxesMetadata {
     pub overlay_parent: Option<usize>,
     /// UIAxes placement in an app Grid, independent of subplot and plotyy.
     pub app_grid_placement: Option<super::app_grid::AppGridPlacement>,
+    pub alternate_y: Option<Box<AlternateYAxis>>,
     pub y_axis_location: String,
     pub position: [f64; 4],
     pub position_explicit: bool,
@@ -448,6 +452,9 @@ impl AxesMetadata {
     fn retained_snapshot_bytes(&self) -> Option<usize> {
         let mut total = 0usize;
         crate::plots::clone_budget::add(&mut total, self.colormap.retained_snapshot_bytes()?)?;
+        if let Some(other) = &self.alternate_y {
+            crate::plots::clone_budget::add(&mut total, other.retained_bytes()?)?;
+        }
         for value in [
             Some(&self.y_axis_location),
             Some(&self.units),
@@ -753,6 +760,7 @@ impl Figure {
             axes_kind: AxesKind::Cartesian,
             overlay_parent: None,
             app_grid_placement: None,
+            alternate_y: None,
             y_axis_location: "left".into(),
             position: [0.13, 0.11, 0.775, 0.815],
             position_explicit: false,
@@ -2460,6 +2468,7 @@ impl Figure {
             if let Some(meta) = self.axes_metadata.get_mut(index) {
                 *meta = parent_meta;
                 meta.overlay_parent = Some(parent);
+                meta.alternate_y = None;
                 meta.position_explicit = false;
                 meta.y_axis_location = "right".into();
                 meta.y_limits = None;
@@ -2531,6 +2540,16 @@ impl Figure {
         let before = self.plot_axes_indices[plot_index];
         if before != ai {
             self.plot_axes_indices[plot_index] = ai;
+            if let Some(other) = self
+                .axes_metadata
+                .get_mut(before)
+                .and_then(|meta| meta.alternate_y.as_mut())
+            {
+                other.right_plots.retain(|&i| i != plot_index);
+            }
+            if let Some(meta) = self.axes_metadata.get_mut(ai) {
+                meta.assign_side(plot_index);
+            }
             self.refresh_prepared_axes_geometry(before);
             self.refresh_prepared_axes_geometry(ai);
         }
@@ -2814,6 +2833,9 @@ impl Figure {
         let idx = self.normalize_axes_index(axes_index);
         self.plots.push(element);
         self.plot_axes_indices.push(idx);
+        if let Some(meta) = self.axes_metadata.get_mut(idx) {
+            meta.assign_side(self.plots.len() - 1);
+        }
         self.invalidate_prepared_axes_geometry(idx);
         self.geometry_source = None;
         self.dirty = true;
@@ -2828,7 +2850,13 @@ impl Figure {
         additional: usize,
     ) -> Result<(), std::collections::TryReserveError> {
         self.plots.try_reserve(additional)?;
-        self.plot_axes_indices.try_reserve(additional)
+        self.plot_axes_indices.try_reserve(additional)?;
+        for meta in &mut self.axes_metadata {
+            if let Some(other) = &mut meta.alternate_y {
+                other.right_plots.try_reserve(additional)?;
+            }
+        }
+        Ok(())
     }
 
     /// Add an already-built plot element to the figure.
@@ -2988,7 +3016,7 @@ impl Figure {
         }
         self.plots.remove(index);
         let axes = self.plot_axes_indices.remove(index);
-        self.remap_legend_orders(|plot| match plot.cmp(&index) {
+        self.remap_plot_indices(|plot| match plot.cmp(&index) {
             std::cmp::Ordering::Less => Some(plot),
             std::cmp::Ordering::Equal => None,
             std::cmp::Ordering::Greater => Some(plot - 1),
@@ -3003,7 +3031,7 @@ impl Figure {
     pub fn clear(&mut self) {
         self.plots.clear();
         self.plot_axes_indices.clear();
-        self.remap_legend_orders(|_| None);
+        self.remap_plot_indices(|_| None);
         self.prepare_geometry_for_cleared_figure();
         self.geometry_source = None;
         self.dirty = true;
@@ -3017,7 +3045,7 @@ impl Figure {
             if ax == axes_index {
                 self.plots.remove(i);
                 self.plot_axes_indices.remove(i);
-                self.remap_legend_orders(|plot| match plot.cmp(&i) {
+                self.remap_plot_indices(|plot| match plot.cmp(&i) {
                     std::cmp::Ordering::Less => Some(plot),
                     std::cmp::Ordering::Equal => None,
                     std::cmp::Ordering::Greater => Some(plot - 1),
@@ -3075,8 +3103,13 @@ impl Figure {
             .plots
             .iter()
             .zip(&self.plot_axes_indices)
-            .map(|(plot, axes)| {
-                let hidden = matches!(plot, PlotElement::Line(line)
+            .enumerate()
+            .map(|(index, (plot, axes))| {
+                let hidden = self
+                    .axes_metadata
+                    .get(*axes)
+                    .is_some_and(|m| !m.plot_on_active_side(index))
+                    || matches!(plot, PlotElement::Line(line)
                     if !line.handle_visibility.eq_ignore_ascii_case("on"));
                 if targets.contains(axes) && (include_hidden || !hidden) {
                     None
@@ -3126,16 +3159,7 @@ impl Figure {
         self.plot_axes_indices
             .retain(|_| retained.next().is_some_and(Option::is_some));
         let remap = &mapping.plots;
-        for meta in &mut self.axes_metadata {
-            meta.legend_order
-                .retain_mut(|plot| match remap.get(*plot).copied().flatten() {
-                    Some(destination) => {
-                        *plot = destination;
-                        true
-                    }
-                    None => false,
-                });
-        }
+        self.remap_plot_indices(|plot| remap.get(plot).copied().flatten());
         if next != mapping.plots.len() {
             self.geometry_source = None;
             for &axes in targets {
@@ -3218,7 +3242,7 @@ impl Figure {
     pub fn data_bounds_for_axes(&mut self, axes_index: usize) -> BoundingBox {
         let axes_index = self.normalize_axes_index(axes_index);
         let mut combined_bounds = None;
-
+        let meta = self.axes_metadata.get(axes_index);
         for (plot_index, plot) in self.plots.iter_mut().enumerate() {
             if self.plot_axes_indices.get(plot_index).copied().unwrap_or(0) != axes_index {
                 continue;
@@ -3227,14 +3251,14 @@ impl Figure {
                 continue;
             }
 
-            let plot_bounds = plot.bounds();
+            let plot_bounds = dual_y::side_extent(meta, plot_index, plot.bounds());
             combined_bounds = match combined_bounds {
                 None => Some(plot_bounds),
                 Some(existing) => Some(existing.union(&plot_bounds)),
             };
         }
 
-        combined_bounds.unwrap_or_default()
+        dual_y::default_empty_side(meta, combined_bounds).unwrap_or_default()
     }
 
     /// Compute the combined bounds from all plots
@@ -4047,8 +4071,11 @@ impl Figure {
 
     /// Applies `remap` (old plot index to new, or `None` when removed) to every axes'
     /// legend order.
-    fn remap_legend_orders(&mut self, remap: impl Fn(usize) -> Option<usize>) {
+    fn remap_plot_indices(&mut self, remap: impl Fn(usize) -> Option<usize>) {
         for meta in &mut self.axes_metadata {
+            if let Some(other) = &mut meta.alternate_y {
+                other.remap(&remap);
+            }
             meta.legend_order.retain_mut(|plot| match remap(*plot) {
                 Some(destination) => {
                     *plot = destination;

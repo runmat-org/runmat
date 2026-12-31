@@ -100,7 +100,8 @@ impl Figure {
         let bounds = match (self.plots.as_slice(), self.plot_axes_indices.as_slice()) {
             ([], []) => None,
             ([_], [owner]) if *owner != axes => None,
-            ([plot], [_]) => host_extent(plot)?,
+            ([plot], [_]) => host_extent(plot)?
+                .map(|b| super::dual_y::side_extent(self.axes_metadata(axes), 0, b)),
             _ => {
                 return self
                     .prepared_axes_geometry
@@ -109,7 +110,10 @@ impl Figure {
                     .map(|prepared| prepared.summary)
             }
         };
-        Some(host_summary(bounds))
+        Some(host_summary(super::dual_y::default_empty_side(
+            self.axes_metadata(axes),
+            bounds,
+        )))
     }
 
     /// Return the prepared automatic result only when it was projected from
@@ -205,16 +209,20 @@ impl Figure {
             return None;
         }
         let mut bounds: Option<BoundingBox> = None;
-        for (plot, &owner) in self.plots.iter().zip(&self.plot_axes_indices) {
+        for (index, (plot, &owner)) in self.plots.iter().zip(&self.plot_axes_indices).enumerate() {
             if owner != axes {
                 continue;
             }
             if let Some(extent) = host_extent(plot)? {
                 // The same scene order and first element as data_bounds_for_axes.
+                let extent = super::dual_y::side_extent(self.axes_metadata(axes), index, extent);
                 bounds = Some(bounds.map_or(extent, |prior| prior.union(&extent)));
             }
         }
-        Some(host_summary(bounds))
+        Some(host_summary(super::dual_y::default_empty_side(
+            self.axes_metadata(axes),
+            bounds,
+        )))
     }
 }
 

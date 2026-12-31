@@ -298,6 +298,8 @@ pub struct SerializedAxesMetadata {
         skip_serializing_if = "is_left_axis"
     )]
     pub y_axis_location: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate_y: Option<Box<crate::plots::figure::AlternateYAxis>>,
     #[serde(
         default = "default_axes_position",
         skip_serializing_if = "is_default_axes_position"

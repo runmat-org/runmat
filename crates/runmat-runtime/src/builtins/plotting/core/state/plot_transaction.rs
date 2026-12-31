@@ -73,7 +73,15 @@ impl PreparedPlotTarget {
             }
         });
         let color = needs_color.then(|| {
-            if hold {
+            if let Some(right) = state
+                .figure
+                .axes_metadata(self.axes)
+                .and_then(|meta| meta.dual_y_right())
+            {
+                state
+                    .color_cycle_for_axes_mut(self.axes)
+                    .color_at(usize::from(right))
+            } else if hold {
                 state.color_cycle_for_axes_mut(self.axes).next()
             } else {
                 state.color_cycle_for_axes_mut(self.axes).color_at(series)
@@ -287,7 +295,20 @@ where
             .axes_metadata(axes_index)
             .is_some_and(|meta| meta.presentation == AxesPresentation::Ui);
         if !append {
-            match state.axes_next_plot(axes_index) {
+            let mode = state.axes_next_plot(axes_index);
+            // The inactive ruler and its traces survive replacement. The
+            // children-only path rebases all retained receiver indices.
+            let mode = if matches!(mode, None | Some(AxesNextPlot::Replace))
+                && state
+                    .figure
+                    .axes_metadata(axes_index)
+                    .is_some_and(|meta| meta.alternate_y.is_some())
+            {
+                Some(AxesNextPlot::ReplaceChildren)
+            } else {
+                mode
+            };
+            match mode {
                 Some(AxesNextPlot::Add) => {}
                 Some(AxesNextPlot::ReplaceChildren) => {
                     retirement.arm();
