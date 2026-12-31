@@ -92,7 +92,10 @@ async fn build_numeric_output(
     selected: &TabularFsPath,
 ) -> BuiltinResult<Value> {
     let Some((first_row, last_row, first_col, last_col)) =
-        numeric_bounds(rows, cooperation, selected).await?
+        output_bounds(rows, cooperation, selected, |cell| {
+            cell_to_numeric(cell).is_some()
+        })
+        .await?
     else {
         let tensor = Tensor::new(Vec::new(), vec![0, 0]).map_err(|err| {
             xlsread_error_with(&XLSREAD_ERROR_TENSOR_BUILD, format!("xlsread: {err}"))
@@ -146,10 +149,11 @@ async fn build_numeric_output(
     Ok(Value::Tensor(tensor))
 }
 
-async fn numeric_bounds(
+async fn output_bounds(
     rows: &[Vec<SpreadsheetData>],
     cooperation: &mut TabularCooperation<'_>,
     selected: &TabularFsPath,
+    includes: fn(&SpreadsheetData) -> bool,
 ) -> BuiltinResult<Option<(usize, usize, usize, usize)>> {
     let mut first_row = None;
     let mut last_row = None;
@@ -158,7 +162,7 @@ async fn numeric_bounds(
     let mut work = 0;
     for (row_idx, row) in rows.iter().enumerate() {
         for (col_idx, cell) in row.iter().enumerate() {
-            if cell_to_numeric(cell).is_some() {
+            if includes(cell) {
                 first_row = Some(first_row.map_or(row_idx, |current: usize| current.min(row_idx)));
                 last_row = Some(last_row.map_or(row_idx, |current: usize| current.max(row_idx)));
                 first_col = Some(first_col.map_or(col_idx, |current: usize| current.min(col_idx)));
@@ -185,19 +189,34 @@ async fn build_text_output(
     cooperation: &mut TabularCooperation<'_>,
     selected: &TabularFsPath,
 ) -> BuiltinResult<Value> {
-    let (row_count, col_count) = rectangular_shape(rows, cooperation, selected).await?;
+    let legacy = selected
+        .path()
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("xls"));
+    let bounds = output_bounds(rows, cooperation, selected, |cell| {
+        matches!(
+            cell,
+            SpreadsheetData::String(_)
+                | SpreadsheetData::DateTimeIso(_)
+                | SpreadsheetData::DurationIso(_)
+                | SpreadsheetData::Error(_)
+        )
+    })
+    .await?;
+    let Some((first_row, last_row, first_col, last_col)) = bounds else {
+        return crate::make_cell(Vec::new(), 0, 0).map_err(|err| {
+            xlsread_error_with(&XLSREAD_ERROR_TENSOR_BUILD, format!("xlsread: {err}"))
+        });
+    };
+    // Basic import of binary XLS retains the leading numeric columns.
+    let first_col = if legacy { 0 } else { first_col };
+    let row_count = last_row - first_row + 1;
+    let col_count = last_col - first_col + 1;
     let mut values = output_values(row_count, col_count)?;
     let mut work = 0;
-    for row_idx in 0..row_count {
-        for col_idx in 0..col_count {
-            let cell = rows.get(row_idx).and_then(|row| row.get(col_idx));
-            let text = match cell {
-                Some(cell) => cell_to_text(cell, cooperation, selected)
-                    .await?
-                    .unwrap_or_default(),
-                None => String::new(),
-            };
-            values.push(Value::from(text));
+    for row in &rows[first_row..=last_row] {
+        for col_idx in first_col..=last_col {
+            values.push(text_value(row.get(col_idx), cooperation, selected).await?);
             work += 1;
             if work == 1024 {
                 checkpoint_cells(cooperation, selected, work).await?;
@@ -283,20 +302,47 @@ fn cell_to_numeric(cell: &SpreadsheetData) -> Option<f64> {
     }
 }
 
-async fn cell_to_text(
-    cell: &SpreadsheetData,
+/// Legacy spreadsheet cells store character rows, including a 0-by-0
+/// character array for a numeric or blank cell inside the text rectangle.
+async fn text_value(
+    cell: Option<&SpreadsheetData>,
     cooperation: &mut TabularCooperation<'_>,
     selected: &TabularFsPath,
-) -> BuiltinResult<Option<String>> {
-    match cell {
-        SpreadsheetData::String(text)
-        | SpreadsheetData::DateTimeIso(text)
-        | SpreadsheetData::DurationIso(text) => {
-            Ok(Some(copy_cell_text(text, cooperation, selected).await?))
+) -> BuiltinResult<Value> {
+    let error_text;
+    let text = match cell {
+        Some(
+            SpreadsheetData::String(s)
+            | SpreadsheetData::DateTimeIso(s)
+            | SpreadsheetData::DurationIso(s),
+        ) => s.as_str(),
+        Some(SpreadsheetData::Error(err)) => {
+            error_text = err.to_string();
+            &error_text
         }
-        SpreadsheetData::Error(err) => Ok(Some(err.to_string())),
-        _ => Ok(None),
+        _ => "",
+    };
+    let mut units = Vec::new();
+    units.try_reserve(text.len()).map_err(|source| {
+        xlsread_error_with_source(
+            &XLSREAD_ERROR_TENSOR_BUILD,
+            "xlsread: character output allocation failed",
+            source,
+        )
+    })?;
+    for unit in text.encode_utf16() {
+        units.push(runmat_value::Utf16CodeUnit::from_raw(unit));
+        if units.len() % 2048 == 0 {
+            checkpoint_cells(cooperation, selected, 2048).await?;
+        }
     }
+    if units.len() % 2048 != 0 {
+        checkpoint_cells(cooperation, selected, units.len() % 2048).await?;
+    }
+    let cols = units.len();
+    runmat_value::CharArray::from_code_units(units, usize::from(cols != 0), cols)
+        .map(Value::CharArray)
+        .map_err(|err| xlsread_error_with(&XLSREAD_ERROR_TENSOR_BUILD, format!("xlsread: {err}")))
 }
 
 async fn cell_to_raw(
@@ -309,12 +355,10 @@ async fn cell_to_raw(
         SpreadsheetData::Float(value) => Value::Num(*value),
         SpreadsheetData::Bool(value) => Value::Bool(*value),
         SpreadsheetData::DateTime(value) => Value::Num(value.as_f64()),
-        SpreadsheetData::String(text)
-        | SpreadsheetData::DateTimeIso(text)
-        | SpreadsheetData::DurationIso(text) => {
-            Value::from(copy_cell_text(text, cooperation, selected).await?)
-        }
-        SpreadsheetData::Error(err) => Value::from(err.to_string()),
+        SpreadsheetData::String(_)
+        | SpreadsheetData::DateTimeIso(_)
+        | SpreadsheetData::DurationIso(_)
+        | SpreadsheetData::Error(_) => text_value(Some(cell), cooperation, selected).await?,
         SpreadsheetData::Empty => Value::Num(f64::NAN),
     })
 }

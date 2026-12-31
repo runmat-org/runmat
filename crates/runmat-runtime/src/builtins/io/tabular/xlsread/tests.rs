@@ -549,7 +549,10 @@ fn explicit_range_preserves_raw_shape_with_blank_borders() {
         Value::Cell(cell) => {
             assert_eq!(cell.rows, 5);
             assert_eq!(cell.cols, 3);
-            assert_eq!(cell.get(0, 0).unwrap(), Value::from("Current"));
+            assert_eq!(
+                cell.get(0, 0).unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("Current"))
+            );
             match cell.get(4, 2).unwrap() {
                 Value::Num(value) => assert!(value.is_nan()),
                 other => panic!("expected NaN, got {other:?}"),
@@ -574,6 +577,60 @@ fn oversized_explicit_range_is_rejected_before_allocation() {
 }
 
 #[test]
+fn text_bounds_preserve_identifiers_empty_positions_and_utf16_width() {
+    use calamine::Data as D;
+    let _lock = runmat_filesystem::provider_override_lock();
+    let _scope = crate::output_count::push_output_count(Some(3)).unwrap();
+    let outputs = XlsReadOutputs::requested().unwrap();
+    let convert = |ext: &str, rows| {
+        let path = unique_path("xlsread_bounds").with_extension(ext);
+        let selected = TabularFsOwner::capture(Some(&path))
+            .unwrap()
+            .path(path)
+            .unwrap();
+        let mut coop = TabularCooperation::new(None, BUILTIN_NAME);
+        block_on(XlsReadResult::from_cells(
+            rows, outputs, &mut coop, &selected,
+        ))
+        .unwrap()
+        .into_requested_value(outputs)
+        .unwrap()
+    };
+    for (ext, first) in [("xlsx", 0), ("xls", 1)] {
+        let mut rows = vec![vec![D::Int(12); 5]; 4];
+        rows[1][1] = D::String("001".into());
+        rows[2][3] = D::String("A🚀".into());
+        let Value::OutputList(results) = convert(ext, rows) else {
+            panic!()
+        };
+        let Value::Cell(txt) = &results[1] else {
+            panic!()
+        };
+        let Value::Cell(raw) = &results[2] else {
+            panic!()
+        };
+        assert_eq!((txt.rows, txt.cols), (2, 3 + first));
+        assert_eq!((raw.rows, raw.cols), (4, 5));
+        assert_eq!(
+            txt.get(0, first).unwrap(),
+            Value::CharArray(runmat_value::CharArray::new_row("001"))
+        );
+        assert!(
+            matches!(txt.get(0,first+1).unwrap(),Value::CharArray(c) if (c.rows,c.cols)==(0,0))
+        );
+        assert!(
+            matches!(txt.get(1,first+2).unwrap(),Value::CharArray(c) if (c.rows,c.cols)==(1,3))
+        );
+        assert_eq!(raw.get(1, 2).unwrap(), Value::Num(12.0));
+        assert_eq!(raw.get(2, 3).unwrap(), txt.get(1, first + 2).unwrap());
+    }
+    let Value::OutputList(results) = convert("xlsx", vec![vec![D::Int(12)]]) else {
+        panic!()
+    };
+    assert!(matches!(&results[1],Value::Cell(c) if (c.rows,c.cols)==(0,0)));
+}
+
+#[test]
 fn xlsread_returns_text_and_raw_outputs() {
     let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("xlsread_multi_output");
@@ -594,8 +651,15 @@ fn xlsread_returns_text_and_raw_outputs() {
         Value::Cell(cell) => {
             assert_eq!(cell.rows, 3);
             assert_eq!(cell.cols, 3);
-            assert_eq!(cell.get(0, 0).unwrap(), Value::from("Voltage"));
-            assert_eq!(cell.get(2, 2).unwrap(), Value::from("high"));
+            assert!(matches!(cell.get(1,0).unwrap(),Value::CharArray(c) if c.rows==0 && c.cols==0));
+            assert_eq!(
+                cell.get(0, 0).unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("Voltage"))
+            );
+            assert_eq!(
+                cell.get(2, 2).unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("high"))
+            );
         }
         other => panic!("expected text cell, got {other:?}"),
     }
@@ -603,9 +667,15 @@ fn xlsread_returns_text_and_raw_outputs() {
         Value::Cell(cell) => {
             assert_eq!(cell.rows, 3);
             assert_eq!(cell.cols, 3);
-            assert_eq!(cell.get(0, 1).unwrap(), Value::from("Current"));
+            assert_eq!(
+                cell.get(0, 1).unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("Current"))
+            );
             assert_eq!(cell.get(1, 0).unwrap(), Value::Num(1.5));
-            assert_eq!(cell.get(2, 2).unwrap(), Value::from("high"));
+            assert_eq!(
+                cell.get(2, 2).unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("high"))
+            );
         }
         other => panic!("expected raw cell, got {other:?}"),
     }
@@ -777,7 +847,15 @@ fn catalog_and_workbook_calls_agree_on_output_prefixes_classes_and_shapes() {
                 match (&predicted.kind, &actual.kind) {
                     (ValueKindFact::Cell(a), ValueKindFact::Cell(b)) => {
                         if !matches!(a.element.kind, ValueKindFact::Unknown) {
-                            assert_eq!(a.element.kind, b.element.kind);
+                            assert!(b.elements_complete);
+                            for element in &b.elements {
+                                assert_eq!(a.element.kind, element.kind);
+                            }
+                            if b.elements.is_empty() {
+                                assert_eq!(b.element.kind, ValueKindFact::Unknown);
+                            } else {
+                                assert_eq!(a.element.kind, b.element.kind);
+                            }
                         }
                     }
                     _ => assert_eq!(predicted.kind, actual.kind),

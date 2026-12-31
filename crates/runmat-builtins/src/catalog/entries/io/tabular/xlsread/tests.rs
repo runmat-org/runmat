@@ -22,10 +22,14 @@ fn one_two_three_outputs_retain_native_classes_and_unknown_shapes() {
             );
         }
         if outputs > 1 {
-            assert!(matches!(inferred.outputs[1].kind, ValueKindFact::Cell(_)));
+            assert!(
+                matches!(&inferred.outputs[1].kind, ValueKindFact::Cell(c) if c.element.kind == ValueKindFact::Character)
+            );
         }
         if outputs > 2 {
-            assert!(matches!(inferred.outputs[2].kind, ValueKindFact::Cell(_)));
+            assert!(
+                matches!(&inferred.outputs[2].kind, ValueKindFact::Cell(c) if c.element.kind == ValueKindFact::Unknown)
+            );
         }
     }
 }

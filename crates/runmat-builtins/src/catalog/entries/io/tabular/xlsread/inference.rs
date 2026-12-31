@@ -14,16 +14,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     numeric.contiguity = ContiguityFact::Contiguous;
     numeric.view = ViewFact::Materialized;
     numeric.residency = ResidencyFact::Host;
-    let cell = ValueFact::proven(
-        ValueKindFact::Cell(CellFact {
-            element: Box::new(ValueFact::unknown(DynamicReason::RuntimeValue)),
-            elements: Vec::new(),
-            elements_complete: false,
-        }),
+    let cells = |element| {
+        ValueFact::proven(
+            ValueKindFact::Cell(CellFact {
+                element: Box::new(element),
+                elements: Vec::new(),
+                elements_complete: false,
+            }),
+            ShapeFact::from(vec![None, None]),
+            StorageFact::Dense,
+        )
+    };
+    let text = cells(ValueFact::proven(
+        ValueKindFact::Character,
         ShapeFact::from(vec![None, None]),
         StorageFact::Dense,
-    );
-    let mut contract = CallContract::fixed(vec![numeric, cell.clone(), cell]);
+    ));
+    let raw = cells(ValueFact::unknown(DynamicReason::RuntimeValue));
+    let mut contract = CallContract::fixed(vec![numeric, text, raw]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
