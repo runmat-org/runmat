@@ -500,12 +500,16 @@ fn collect(
                     let (binding, view) = match selected_pair {
                         Some((binding, view)) => (binding.clone(), view.clone()),
                         None => {
-                            let binding = inputs
-                                .inherited
+                            // This edge was resolved with get_current above. The
+                            // suspended caller's static overlay may omit this
+                            // dependency or lease an earlier definition of it.
+                            // Bind the same published body and verify its exact
+                            // definition below. Preselected edges keep their view.
+                            let current = inputs.inherited.current_view();
+                            let binding = current
                                 .exact_bound_binding(function)
                                 .ok_or("typed static target has no exact bound dependency graph")?;
-                            let view = inputs
-                                .inherited
+                            let view = current
                                 .owned_view(function, &binding.authority)
                                 .ok_or("typed static target has no exact owned view")?;
                             (binding, view)

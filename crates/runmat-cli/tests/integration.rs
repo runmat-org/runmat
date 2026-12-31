@@ -752,3 +752,25 @@ fn test_edge_case_handling() {
     // Should handle gracefully (success or controlled failure)
     assert!(output.status.success() || !output.status.success());
 }
+
+#[test]
+fn nested_run_binds_the_called_scripts_own_dependencies() {
+    let dir = TempDir::new().unwrap();
+    for (file, code) in [
+        ("outer.m", "run('start.m');"),
+        ("start.m", "harness();"),
+        ("harness.m", "function harness();run('probe.m');end"),
+        ("probe.m", "assert(wrap(41)==42);disp('completed');"),
+        ("wrap.m", "function y=wrap(x);y=increment(x);end"),
+        ("increment.m", "function y=increment(x);y=x+1;end"),
+    ] {
+        fs::write(dir.path().join(file), code).unwrap();
+    }
+    let output = run_runmat_in_dir(&["run", "outer.m"], Some(dir.path()));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("completed"));
+}
