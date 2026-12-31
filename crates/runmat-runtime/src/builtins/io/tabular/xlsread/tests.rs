@@ -627,3 +627,52 @@ fn xlsread_rejects_too_many_outputs() {
     assert!(err.message().contains("at most 3 outputs"));
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn xlsfinfo_returns_legacy_text_and_names() {
+    let _lock = runmat_filesystem::provider_override_lock();
+    let path = unique_path("info");
+    write_minimal_xlsx(&path);
+    let info = |n| {
+        let _scope = crate::output_count::push_output_count(Some(n)).unwrap();
+        futures::executor::block_on(xlsfinfo_builtin(
+            None,
+            Value::from(path.to_string_lossy().to_string()),
+        ))
+    };
+    for count in 0..=3 {
+        let Value::OutputList(outputs) = info(count).unwrap() else {
+            panic!("expected requested results")
+        };
+        assert_eq!(outputs.len(), count);
+        if count > 0 {
+            assert_eq!(
+                outputs[0],
+                Value::CharArray(runmat_value::CharArray::new_row(
+                    "Microsoft Excel Spreadsheet"
+                ))
+            );
+        }
+        if count > 1 {
+            let Value::Cell(names) = &outputs[1] else {
+                panic!("expected cell")
+            };
+            assert_eq!((names.rows, names.cols), (1, 1));
+            assert_eq!(
+                names.get(0, 0).unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("Data"))
+            );
+        }
+        if count == 3 {
+            assert!(matches!(&outputs[2],Value::CharArray(c) if c.rows==0 && c.cols==0));
+        }
+    }
+    assert!(info(4).is_err());
+    fs::write(&path, b"not a workbook").unwrap();
+    let Value::OutputList(results) = info(1).unwrap() else {
+        panic!("expected status")
+    };
+    assert!(matches!(&results[0], Value::CharArray(c) if c.cols==0));
+    fs::remove_file(path).unwrap();
+    assert!(info(1).is_err());
+}

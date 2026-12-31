@@ -69,6 +69,20 @@ pub(super) async fn read_spreadsheet(
     XlsReadResult::from_cells(cells, outputs, cooperation, path).await
 }
 
+pub(super) async fn inspect_sheets(
+    runtime: Option<&crate::context::RuntimeContext>,
+    cooperation: &mut TabularCooperation<'_>,
+    path: &TabularFsPath,
+) -> BuiltinResult<Option<Vec<String>>> {
+    let bytes = read_file_bytes(runtime, cooperation, path).await?;
+    preflight_zip_workbook(&bytes)?;
+    // Only an unrecognized workbook yields empty status. Retain errors
+    // from the filesystem, cancellation and archive resource checks.
+    Ok(open_workbook_auto_from_rs(Cursor::new(bytes))
+        .ok()
+        .map(|book| book.sheet_names()))
+}
+
 pub(super) async fn list_sheets(
     runtime: Option<&crate::context::RuntimeContext>,
     cooperation: &mut TabularCooperation<'_>,

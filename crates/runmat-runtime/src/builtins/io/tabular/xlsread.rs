@@ -455,3 +455,64 @@ mod tests;
 #[cfg(test)]
 #[path = "xlsread/tests/cooperation.rs"]
 mod cooperation_tests;
+
+#[runtime_builtin(
+    name = "xlsfinfo",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::tabular::xlsread"
+)]
+async fn xlsfinfo_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    filename: Value,
+) -> BuiltinResult<Value> {
+    use runmat_value::{CellArray, CharArray};
+    let error = |message: String| {
+        build_runtime_error(format!("xlsfinfo: {message}"))
+            .with_builtin("xlsfinfo")
+            .with_identifier("RunMat:xlsfinfo:ReadFailed")
+            .build()
+    };
+    let requested = crate::output_count::current_output_count();
+    if requested.is_some_and(|n| n > 3) {
+        return Err(error("expected at most three outputs".into()));
+    }
+    let resolved = resolve_path(&filename, home_directory().as_deref())?;
+    let owner = TabularFsOwner::capture(Some(&resolved)).map_err(|e| error(e.to_string()))?;
+    let selected = owner.path(resolved).map_err(|e| error(e.to_string()))?;
+    let mut cooperation = TabularCooperation::new(runtime.as_ref(), "xlsfinfo");
+    let names = workbook::inspect_sheets(runtime.as_ref(), &mut cooperation, &selected).await?;
+    cooperation.completed(0).await?;
+    selected.check().map_err(|e| error(e.to_string()))?;
+    let empty = || {
+        CharArray::from_unicode_scalars(Vec::new(), 0, 0)
+            .map(Value::CharArray)
+            .map_err(error)
+    };
+    let status = if names.is_some() {
+        Value::CharArray(CharArray::new_row("Microsoft Excel Spreadsheet"))
+    } else {
+        empty()?
+    };
+    let Some(count) = requested else {
+        return Ok(status);
+    };
+    let mut values = Vec::with_capacity(count);
+    if count > 0 {
+        values.push(status);
+    }
+    if count >= 2 {
+        let names = names.unwrap_or_default();
+        let n = names.len();
+        let cells = names
+            .iter()
+            .map(|s| Value::CharArray(CharArray::new_row(s)))
+            .collect();
+        values.push(Value::Cell(CellArray::new(cells, 1, n).map_err(error)?));
+    }
+    // The portable reader never automates Excel.
+    if count == 3 {
+        values.push(empty()?);
+    }
+    Ok(Value::output_list(values))
+}
