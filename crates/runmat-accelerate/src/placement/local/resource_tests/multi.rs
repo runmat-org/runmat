@@ -367,7 +367,7 @@ fn scoped_no_fallback_keeps_resident_work_on_provider_but_preserves_host_only_wo
 }
 
 #[test]
-fn plain_cast_source_decline_requires_typed_provider_feasibility_rejection() {
+fn resident_source_decline_requires_typed_provider_feasibility_rejection() {
     for rejected_code in [
         None,
         Some(ProviderRejectionCode::UnsupportedOperation),
@@ -389,6 +389,7 @@ fn plain_cast_source_decline_requires_typed_provider_feasibility_rejection() {
         for source_decline in [
             LocalSourceDecline::None,
             LocalSourceDecline::PlainFloatingCast,
+            LocalSourceDecline::ExplicitScalarArithmetic,
         ] {
             let outcome = plan_local_multi_with_provider(
                 &provider,
@@ -422,7 +423,7 @@ fn plain_cast_source_decline_requires_typed_provider_feasibility_rejection() {
                         ..
                     }
                 ));
-            } else if source_decline == LocalSourceDecline::PlainFloatingCast
+            } else if source_decline != LocalSourceDecline::None
                 && matches!(
                     &rejected_code,
                     Some(

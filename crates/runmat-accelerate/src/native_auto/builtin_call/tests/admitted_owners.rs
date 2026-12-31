@@ -87,6 +87,7 @@ pub(super) struct Owner {
     reject_upload: bool,
     execution_ns: u64,
     unsupported_trig: bool,
+    reject_scalar_preparation: bool,
     reject_cast_preparation: bool,
     cancel_download: Mutex<Option<runmat_execution::cancellation::CancellationSource>>,
 }
@@ -174,6 +175,12 @@ impl AccelProvider for Owner {
         &self,
         query: &runmat_accelerate_api::ProviderFeasibilityQuery,
     ) -> runmat_accelerate_api::ProviderFeasibility {
+        if self.reject_scalar_preparation {
+            return runmat_accelerate_api::ProviderFeasibility::rejected(
+                runmat_accelerate_api::ProviderRejectionCode::UnsupportedElementType,
+                "fixture cannot upload the mixed precision pair",
+            );
+        }
         if self.reject_cast_preparation
             && matches!(
                 query.workload.preparation_route,
@@ -336,7 +343,24 @@ fn owner_with_cast_preparation(
     unsupported_trig: bool,
     reject_cast_preparation: bool,
 ) -> &'static Owner {
+    owner_with_refusals(
+        execution_ns,
+        reject_upload,
+        unsupported_trig,
+        reject_cast_preparation,
+        false,
+    )
+}
+
+fn owner_with_refusals(
+    execution_ns: u64,
+    reject_upload: bool,
+    unsupported_trig: bool,
+    reject_cast_preparation: bool,
+    reject_scalar_preparation: bool,
+) -> &'static Owner {
     let provider = Box::leak(Box::new(Owner {
+        reject_scalar_preparation,
         inner: crate::simple_provider::InProcessProvider::new(),
         uploads: AtomicUsize::new(0),
         downloads: AtomicUsize::new(0),
@@ -737,6 +761,73 @@ fn explicit_resident_call_keeps_provider_route_despite_a_cheaper_host_estimate()
     );
     assert!(source.allocation_lease().validate_live().is_ok());
     drop((output, args, source));
+    assert_eq!(provider.live_count(), 0);
+}
+
+#[test]
+fn explicit_scalar_arithmetic_preserves_operands_when_preparation_rejects_precision() {
+    use runmat_accelerate_api::{GpuHandleProvenance, HostNumericDataView};
+    let provider = owner_with_refusals(1, false, false, false, true);
+    let source = provider
+        .upload_numeric_raw(&HostNumericTensorView {
+            data: HostNumericDataView::F32(&[1., 2., 3., 4.]),
+            shape: &[1, 4],
+            storage: GpuTensorStorage::Real,
+        })
+        .unwrap()
+        .with_provenance(GpuHandleProvenance::Explicit)
+        .unwrap();
+    let uploads = provider.uploads.load(Ordering::Relaxed);
+    let session = Rc::new(crate::placement::PlacementSession::default());
+    let context = RuntimeContext::new(Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ))
+    .with_service_ports(
+        RuntimeServicePorts::default()
+            .with_placement(session.clone())
+            .with_acceleration(Rc::new(Adapter(provider, 1))),
+    );
+    let auto = NativeAutoOffload::new(provider, ThresholdConfig::default());
+    for name in ["plus", "minus", "times", "ldivide", "rdivide"] {
+        let entry = runmat_builtins::builtin_catalog_entry_by_name(name).unwrap();
+        for gpu_index in 0..2 {
+            let mut args = vec![Value::Num(1.0); 2];
+            args[gpu_index] = Value::GpuTensor(source.clone());
+            let request = AdmittedBuiltinPreparation::new(
+                BuiltinPreparationAdmission {
+                    binding: runmat_builtins::BuiltinBindingIdentity {
+                        builtin: entry.identity,
+                        variant: "default",
+                    },
+                    form: runmat_builtins::BuiltinPreparationFormId(0),
+                    signature: 0,
+                    input_count: 2,
+                    requested_outputs: None,
+                },
+                args,
+            )
+            .unwrap();
+            let prepared = futures::executor::block_on(super::super::admitted::prepare_async(
+                &auto, &context, request,
+            ))
+            .unwrap();
+            assert!(
+                prepared
+                    .observation
+                    .as_ref()
+                    .is_some_and(BuiltinCallObservation::shared_fallback_selected),
+                "{name}"
+            );
+            assert!(
+                matches!(&prepared.args()[gpu_index],Value::GpuTensor(h) if h.view_identity()==source.view_identity())
+            );
+            assert!(matches!(prepared.args()[1-gpu_index],Value::Num(v) if v==1.0));
+        }
+    }
+    assert_eq!(provider.uploads.load(Ordering::Relaxed), uploads);
+    assert_eq!(provider.downloads.load(Ordering::Relaxed), 0);
+    assert!(session.ordinary_feedback_for_test().is_empty());
+    drop(source);
     assert_eq!(provider.live_count(), 0);
 }
 

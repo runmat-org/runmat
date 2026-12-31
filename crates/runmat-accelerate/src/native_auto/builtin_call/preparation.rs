@@ -6,6 +6,7 @@ use runmat_builtins::{
 /// Invocation-owned completion and borrowed host/provider preparation evidence.
 #[derive(Default)]
 pub(super) struct BuiltinPreparationContext<'a> {
+    pub(super) source_decline: crate::placement::LocalSourceDecline,
     pub(super) runtime: Option<&'a RuntimeContext>,
     pub(super) completion: Option<runmat_runtime::context::preparation::PreparedCompletionRight>,
     pub(super) host: Option<(
@@ -242,6 +243,7 @@ impl NativeAutoOffload {
         context: BuiltinPreparationContext<'_>,
     ) -> ProviderExecutionResult<PreparedBuiltinCall> {
         let BuiltinPreparationContext {
+            source_decline,
             runtime,
             completion,
             host,
@@ -266,7 +268,7 @@ impl NativeAutoOffload {
                 source_decline: if matches!(&operation, ArgumentOperation::FloatingCast(_)) {
                     crate::placement::LocalSourceDecline::PlainFloatingCast
                 } else {
-                    crate::placement::LocalSourceDecline::None
+                    source_decline
                 },
                 preparation_program: compound
                     .map(|plan| plan.preparation_program())

@@ -1335,8 +1335,8 @@ impl NativeAutoOffload {
         } else {
             LocalCpuAdmission::Legacy
         };
-        let original_cast_decline = matches!(&cpu_admission, LocalCpuAdmission::Unavailable)
-            && planning.source_decline == crate::placement::LocalSourceDecline::PlainFloatingCast;
+        let original_body_decline = matches!(&cpu_admission, LocalCpuAdmission::Unavailable)
+            && planning.source_decline != crate::placement::LocalSourceDecline::None;
         Ok(
             match plan_local_vm_cpu_with_provider(
                 self.provider,
@@ -1395,7 +1395,7 @@ impl NativeAutoOffload {
                         Some(code),
                         builtin_call::observation::BuiltinObservationPlan {
                             feedback,
-                            source_declined: original_cast_decline,
+                            source_declined: original_body_decline,
                             ..Default::default()
                         },
                     )

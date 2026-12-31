@@ -157,6 +157,52 @@ pub(super) fn prepare_with(
     Ok(prepared.with_request_input_root(input_root))
 }
 
+// An explicit device array cannot enter the automatic readback route.
+// These arithmetic bodies accept a host scalar directly. Keep the original
+// scalar and its precision when the provider cannot prepare the pair.
+fn resident_scalar_arithmetic(request: &AdmittedBuiltinPreparation) -> bool {
+    use runmat_accelerate_api::{handle_is_explicit, GpuTensorStorage, NumericElementType};
+    use runmat_builtins::{
+        LDIVIDE_CATALOG_ENTRY, MINUS_CATALOG_ENTRY, PLUS_CATALOG_ENTRY, RDIVIDE_CATALOG_ENTRY,
+        TIMES_CATALOG_ENTRY,
+    };
+    if request.form().operation != Operation::ElementwiseBinary
+        || request.admission().input_count != 2
+        || ![
+            PLUS_CATALOG_ENTRY.identity,
+            MINUS_CATALOG_ENTRY.identity,
+            TIMES_CATALOG_ENTRY.identity,
+            LDIVIDE_CATALOG_ENTRY.identity,
+            RDIVIDE_CATALOG_ENTRY.identity,
+        ]
+        .contains(&request.admission().binding.builtin)
+    {
+        return false;
+    }
+    let (resident, scalar) = match request.operands() {
+        [Value::GpuTensor(g), s] | [s, Value::GpuTensor(g)] => (g, s),
+        _ => return false,
+    };
+    handle_is_explicit(resident)
+        && !resident.view().is_logical()
+        && resident.physical().storage() == GpuTensorStorage::Real
+        && matches!(
+            resident.physical().element_type(),
+            NumericElementType::F32 | NumericElementType::F64
+        )
+        && match scalar {
+            Value::Num(_) => true,
+            Value::Tensor(t) => {
+                t.shape().iter().all(|&d| d == 1)
+                    && matches!(
+                        t.numeric_dtype(),
+                        runmat_value::NumericDType::F32 | runmat_value::NumericDType::F64
+                    )
+            }
+            _ => false,
+        }
+}
+
 fn prepare_with_inner(
     auto: &NativeAutoOffload,
     context: &RuntimeContext,
@@ -315,6 +361,11 @@ fn prepare_with_inner(
             request.operands(),
             operation,
             BuiltinPreparationContext {
+                source_decline: if compound.is_none() && resident_scalar_arithmetic(&request) {
+                    crate::placement::LocalSourceDecline::ExplicitScalarArithmetic
+                } else {
+                    crate::placement::LocalSourceDecline::None
+                },
                 runtime: Some(context),
                 completion,
                 host,

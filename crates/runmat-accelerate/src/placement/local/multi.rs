@@ -197,7 +197,7 @@ pub(crate) enum LocalProviderAdmission {
     ImplementationUnavailable,
 }
 
-/// The admitted floating-conversion body can execute the original resident
+/// An admitted operation with a resident implementation can execute the original resident
 /// input after a provider feasibility refusal. This grants no host candidate
 /// and never turns an execution or resource failure into a fallback.
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
@@ -205,11 +205,12 @@ pub(crate) enum LocalSourceDecline {
     #[default]
     None,
     PlainFloatingCast,
+    ExplicitScalarArithmetic,
 }
 
 impl LocalSourceDecline {
     fn permits_provider_rejection(self, code: &ProviderRejectionCode) -> bool {
-        self == Self::PlainFloatingCast
+        self != Self::None
             && match code {
                 ProviderRejectionCode::UnsupportedOperation
                 | ProviderRejectionCode::UnsupportedElementType
@@ -724,15 +725,14 @@ fn plan_local_multi_with_provider_mode(
     if admitted.is_empty() && !compare_native_alternatives {
         if cpu_resources.is_none() {
             // A VM-owned region can resume its original instructions. An
-            // admitted plain cast can likewise use its original resident
-            // conversion body, but only after typed provider feasibility
+            // admitted operation can likewise use its original resident
+            // body, but only after typed provider feasibility
             // rejection. Neither is a host candidate or a completion receipt.
             if vm_right.is_some()
                 || native_original_current
                 || vm_decline
                     .is_some_and(|right| runtime.is_some_and(|context| right.is_current(context)))
-                || (source_decline == LocalSourceDecline::PlainFloatingCast
-                    && only_source_decline_rejections)
+                || (source_decline != LocalSourceDecline::None && only_source_decline_rejections)
             {
                 if let Some((_, _, code)) = rejected.first() {
                     return Ok(LocalPlacementOutcome::ProviderRejected {
