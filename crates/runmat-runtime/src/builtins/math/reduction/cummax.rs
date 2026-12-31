@@ -467,7 +467,22 @@ pub(crate) mod tests {
         assert!(labels.contains(&"[M, I] = cummax(A, direction)"));
         assert!(labels.contains(&"[M, I] = cummax(A, nanflag)"));
         assert!(labels.contains(&"[M, I] = cummax(A, dim, direction, nanflag)"));
-        assert_eq!(labels.len(), 16);
+        let ordinary: std::collections::BTreeSet<_> = labels
+            .iter()
+            .copied()
+            .filter(|label| !label.contains("[]"))
+            .collect();
+        assert_eq!(ordinary.len(), 16);
+        let extended: std::collections::BTreeSet<_> = ordinary
+            .iter()
+            .filter(|label| label.contains("dim"))
+            .map(|label| label.replace("(A, ", "(A, [], "))
+            .collect();
+        assert_eq!(extended.len(), 11);
+        assert!(extended
+            .iter()
+            .all(|label| labels.contains(&label.as_str())));
+        assert_eq!(labels.len(), ordinary.len() + extended.len());
         assert!(CUMMAX_DESCRIPTOR
             .signatures
             .iter()
