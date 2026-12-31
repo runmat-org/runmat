@@ -516,3 +516,104 @@ fn nnz_too_many_args_sets_invalid_argument_identifier() {
     );
     assert!(err.message().contains(NNZ_ERROR_INVALID_ARGUMENT.message));
 }
+
+#[test]
+fn nnz_declared_calls_match_dispatch_and_inference() {
+    use runmat_types::{
+        CallRequest, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
+    };
+    let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+    let data = || Value::Tensor(Tensor::new(vec![1., 0., 0., 2., 3., 4.], vec![2, 3]).unwrap());
+    let compare = |args: Vec<Value>, literals: Vec<LiteralValue>, valid: bool| {
+        for count in 0..=2 {
+            let request = CallRequest {
+                arguments: args.iter().map(crate::value_fact::value_fact).collect(),
+                literals: LiteralContext::new(literals.clone()),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(count)),
+            };
+            let inferred =
+                runmat_builtins::infer_catalog_call(&runmat_builtins::NNZ_CATALOG_ENTRY, &request);
+            let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                "nnz", &args, count,
+            ));
+            let expected = valid && count <= 1;
+            assert_eq!(
+                inferred.diagnostics.is_empty(),
+                expected,
+                "{literals:?} {count} {:?}",
+                inferred.diagnostics
+            );
+            assert_eq!(
+                actual.is_ok(),
+                expected,
+                "{literals:?} {count} {:?}",
+                actual.as_ref().err()
+            );
+            if expected && count == 1 {
+                let result = actual.unwrap();
+                assert_eq!(result.value().len(), 1);
+                let observed = crate::value_fact::value_fact(&result.value()[0]);
+                assert_eq!(observed.kind, inferred.outputs[0].kind);
+                assert_eq!(observed.shape, inferred.outputs[0].shape, "{literals:?}");
+            }
+        }
+    };
+    use LiteralValue::{Bool, Number, Unknown};
+    compare(vec![], vec![], false);
+    compare(vec![data()], vec![Unknown], true);
+    compare(
+        vec![Value::from("abc")],
+        vec![LiteralValue::String("abc".into())],
+        false,
+    );
+    compare(vec![data(), data()], vec![Unknown, Unknown], false);
+    compare(
+        vec![data(), Value::Num(1.), Value::Num(2.)],
+        vec![Unknown, Number(1.), Number(2.)],
+        false,
+    );
+    for dim in [1., 2., 3., 0., -1., 1.5, f64::INFINITY, f64::NAN] {
+        compare(
+            vec![data(), Value::Num(dim)],
+            vec![Unknown, Number(dim)],
+            matches!(dim, 1. | 2. | 3.),
+        );
+    }
+    for flag in [false, true] {
+        compare(
+            vec![data(), Value::Bool(flag)],
+            vec![Unknown, Bool(flag)],
+            flag,
+        );
+        let logical = LogicalArray::new(vec![u8::from(flag)], vec![1, 1]).unwrap();
+        compare(
+            vec![data(), Value::LogicalArray(logical)],
+            vec![Unknown, Bool(flag)],
+            flag,
+        );
+    }
+}
+
+#[test]
+fn nnz_dimension_respects_explicit_session_over_thread_default() {
+    for enabled in [false, true] {
+        let _compat = crate::compatibility::push_runmat_extensions_enabled(!enabled);
+        let session = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        session.set_runmat_extensions_enabled(enabled);
+        let result = block_on(nnz_builtin(
+            Some(session),
+            Value::Num(42.),
+            test_support::builtin_arguments(vec![Value::Num(1.)]),
+        ));
+        if enabled {
+            assert_eq!(result.unwrap(), Value::Num(1.));
+        } else {
+            assert_eq!(
+                result.unwrap_err().identifier(),
+                NNZ_DIMENSION_EXTENSION.error_identifier
+            );
+        }
+    }
+}

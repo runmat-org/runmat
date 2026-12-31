@@ -33,18 +33,23 @@ const NNZ_INPUTS_DIM: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const NNZ_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
-    BuiltinSignatureDescriptor {
-        label: "N = nnz(A)",
-        inputs: &NNZ_INPUTS_CORE,
-        outputs: &NNZ_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "N = nnz(A, dim)",
-        inputs: &NNZ_INPUTS_DIM,
-        outputs: &NNZ_OUTPUT,
-    },
-];
+impl NonzeroForm {
+    const fn signature(self) -> BuiltinSignatureDescriptor {
+        let (label, inputs): (&'static str, &'static [BuiltinParamDescriptor]) = match self {
+            Self::Total => ("N = nnz(A)", &NNZ_INPUTS_CORE),
+            Self::AlongDimension => ("N = nnz(A, dim)", &NNZ_INPUTS_DIM),
+        };
+        BuiltinSignatureDescriptor {
+            label,
+            inputs,
+            outputs: &NNZ_OUTPUT,
+        }
+    }
+}
+
+const FORMS: [NonzeroForm; 2] = [NonzeroForm::Total, NonzeroForm::AlongDimension];
+const NNZ_SIGNATURES: [BuiltinSignatureDescriptor; FORMS.len()] =
+    [FORMS[0].signature(), FORMS[1].signature()];
 
 pub const NNZ_DIMENSION_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
     id: "nnz-dimension-reduction",
@@ -119,3 +124,26 @@ pub const NNZ_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescr
     when: "More outputs are requested than this public form returns.",
     message: "nnz: too many output arguments",
 };
+
+/// Resolve positions from the catalog before touching a device control.
+/// A dynamic dimension remains distinct from a call without a dimension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NonzeroForm {
+    Total,
+    AlongDimension,
+}
+
+impl NonzeroForm {
+    pub fn select(inputs: usize) -> Option<Self> {
+        FORMS
+            .into_iter()
+            .find(|form| form.signature().inputs.len() == inputs)
+    }
+
+    pub fn axis(value: usize) -> Result<usize, &'static str> {
+        if value == 0 {
+            return Err("dimension must be >= 1");
+        }
+        Ok(value)
+    }
+}

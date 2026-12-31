@@ -81,3 +81,18 @@ fn count_is_host_double_and_dimension_preserves_character_pages() {
         .diagnostics
         .is_empty());
 }
+
+#[test]
+fn nnz_dynamic_axis_defers_shape_without_defaulting_to_total() {
+    let result = invoke(
+        vec![numeric(NumericClass::Single, &[2, 3]), scalar()],
+        vec![LiteralValue::Unknown; 2],
+        1,
+    );
+    assert!(result.diagnostics.is_empty());
+    assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
+    assert_eq!(
+        result.outputs[0].numeric().unwrap().class,
+        NumericClass::Double
+    );
+}

@@ -2,23 +2,23 @@ use super::*;
 
 pub(crate) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    let shape = match request.arguments.as_slice() {
-        [input] => {
-            if !accepted(input) {
-                diagnostics.push(invalid_input(
-                    crate::NumericalReductionKind::CountNonzero,
-                    "expected numeric, logical, or character data",
-                ));
-            }
-            ShapeFact::Scalar
-        }
-        [input, dimension] => {
-            if !accepted(input) {
-                diagnostics.push(invalid_input(
-                    crate::NumericalReductionKind::CountNonzero,
-                    "expected numeric, logical, or character data",
-                ));
-            }
+    use crate::NonzeroForm;
+    let form = NonzeroForm::select(request.arguments.len());
+    if request
+        .arguments
+        .first()
+        .is_some_and(|input| !accepted(input))
+    {
+        diagnostics.push(invalid_input(
+            crate::NumericalReductionKind::CountNonzero,
+            "expected numeric, logical, character or duration data",
+        ));
+    }
+    let shape = match form {
+        Some(NonzeroForm::Total) => ShapeFact::Scalar,
+        Some(NonzeroForm::AlongDimension) => {
+            let input = &request.arguments[0];
+            let dimension = &request.arguments[1];
             if dimension
                 .shape
                 .element_count()
@@ -35,8 +35,7 @@ pub(crate) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 diagnostics.push(invalid(entry, "dimension must be a positive real scalar"));
             }
             let axis = literal(request, 1).and_then(|value| match value {
-                LiteralValue::Bool(true) => Some(1),
-                LiteralValue::Bool(false) => None,
+                LiteralValue::Bool(b) => NonzeroForm::axis(usize::from(*b)).ok(),
                 _ => positive_axis(value),
             });
             if literal(request, 1).is_some_and(|value| !matches!(value, LiteralValue::Unknown))
@@ -49,7 +48,7 @@ pub(crate) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             reduced_shape(&input.shape, axis)
         }
-        _ => {
+        None => {
             diagnostics.push(invalid(
                 entry,
                 "expected one input and at most one dimension",

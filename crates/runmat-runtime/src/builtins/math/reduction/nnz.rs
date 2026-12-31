@@ -13,8 +13,8 @@ use crate::builtins::common::{
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_accelerate_api::GpuTensorHandle;
 use runmat_builtins::{
-    BuiltinErrorDescriptor, NNZ_DESCRIPTOR, NNZ_DIMENSION_EXTENSION, NNZ_ERROR_INTERNAL,
-    NNZ_ERROR_INVALID_ARGUMENT, NNZ_ERROR_INVALID_INPUT,
+    BuiltinErrorDescriptor, NonzeroForm, NNZ_DESCRIPTOR, NNZ_DIMENSION_EXTENSION,
+    NNZ_ERROR_INTERNAL, NNZ_ERROR_INVALID_ARGUMENT, NNZ_ERROR_INVALID_INPUT,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{CharArray, ComplexTensor, LogicalArray, SparseTensor, Tensor, Value};
@@ -113,14 +113,15 @@ async fn nnz_builtin(
         runmat_builtins::NumericalReductionKind::CountNonzero,
         runtime.as_ref(),
     )?;
-    if !rest.is_empty() {
-        crate::compatibility::ensure_builtin_extension_enabled(&NNZ_DIMENSION_EXTENSION, NAME)?;
-    }
-    if rest.len() > 1 {
-        return Err(nnz_descriptor_error_with_detail(
-            &NNZ_ERROR_INVALID_ARGUMENT,
-            "too many input arguments",
-        ));
+    let form = NonzeroForm::select(1 + rest.len()).ok_or_else(|| {
+        nnz_descriptor_error_with_detail(&NNZ_ERROR_INVALID_ARGUMENT, "too many input arguments")
+    })?;
+    if form == NonzeroForm::AlongDimension {
+        crate::compatibility::ensure_builtin_extension_enabled_in_optional_context(
+            runtime.as_ref(),
+            &NNZ_DIMENSION_EXTENSION,
+            NAME,
+        )?;
     }
     let value = if crate::builtins::duration::is_duration_object(&value) {
         Value::Tensor(crate::builtins::duration::duration_tensor_from_duration_value(&value)?)
@@ -128,15 +129,16 @@ async fn nnz_builtin(
         value
     };
     // Scalar counts borrow native storage and require neither a mask nor output payload.
-    let dim = match rest.first() {
-        Some(control) => {
+    let dim = match form {
+        NonzeroForm::AlongDimension => {
+            let control = &rest[0];
             call.host()?;
             if matches!(control, Value::GpuTensor(_)) {
                 call.fallback([control])?;
             }
-            parse_dimension_arg(rest.view(), &call).await?
+            Some(parse_dimension_arg(control, &call).await?)
         }
-        None => None,
+        NonzeroForm::Total => None,
     };
     if let Value::GpuTensor(handle) = &value {
         gpu_helpers::require_resident_compute_owner(handle, || {
@@ -159,12 +161,9 @@ async fn nnz_builtin(
 }
 
 async fn parse_dimension_arg(
-    args: crate::call::FunctionArgumentView<'_>,
+    control: &Value,
     call: &super::numerical_execution::NumericalCall<'_>,
-) -> BuiltinResult<Option<usize>> {
-    let Some(control) = args.first() else {
-        return Ok(None);
-    };
+) -> BuiltinResult<usize> {
     let gathered;
     let boolean;
     let control = if let Value::GpuTensor(handle) = control {
@@ -203,13 +202,8 @@ async fn parse_dimension_arg(
             nnz_descriptor_error_with_detail(&NNZ_ERROR_INVALID_ARGUMENT, source.to_string());
         source.attach_cause(error)
     })?;
-    if dim == 0 {
-        return Err(nnz_descriptor_error_with_detail(
-            &NNZ_ERROR_INVALID_ARGUMENT,
-            "dimension must be >= 1",
-        ));
-    }
-    Ok(Some(dim))
+    NonzeroForm::axis(dim)
+        .map_err(|detail| nnz_descriptor_error_with_detail(&NNZ_ERROR_INVALID_ARGUMENT, detail))
 }
 
 fn describe_value_kind(value: &Value) -> String {
