@@ -186,6 +186,8 @@ impl RuntimeContext {
             #[cfg(not(target_arch = "wasm32"))]
             mex_callback_ancestry: crate::foreign::MexCallbackAncestry::ROOT,
             #[cfg(not(target_arch = "wasm32"))]
+            mex_driver_lineage: None,
+            #[cfg(not(target_arch = "wasm32"))]
             python_reentry: None,
             #[cfg(not(target_arch = "wasm32"))]
             java_reentry: None,
@@ -269,6 +271,8 @@ impl RuntimeContext {
             native_invocation_lineage,
             #[cfg(not(target_arch = "wasm32"))]
             mex_callback_ancestry,
+            #[cfg(not(target_arch = "wasm32"))]
+            mex_driver_lineage: _,
             #[cfg(not(target_arch = "wasm32"))]
             python_reentry,
             #[cfg(not(target_arch = "wasm32"))]
@@ -380,6 +384,8 @@ impl RuntimeContext {
                     native_invocation_lineage: native_invocation_lineage.clone(),
                     #[cfg(not(target_arch = "wasm32"))]
                     mex_callback_ancestry,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    mex_driver_lineage: None,
                     #[cfg(not(target_arch = "wasm32"))]
                     python_reentry: python_reentry.clone(),
                     #[cfg(not(target_arch = "wasm32"))]
