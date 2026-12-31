@@ -2,6 +2,10 @@
 
 _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtime release binaries._
 
+## v0.7.9
+
+The notes for this version will be added before its release.
+
 ## v0.7.8 - December 2026
 
 ### Simulation
