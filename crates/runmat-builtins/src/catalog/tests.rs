@@ -1085,16 +1085,26 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         let forms = entry.descriptor.signatures;
         let inputs = forms
             .iter()
-            .map(|f| f.inputs.len() + 2)
+            .map(|form| {
+                // A bounded option tail occupies a single declaration slot.
+                // Include its last complete pair, a dangling key and an extra pair.
+                let width = match form.inputs.last().map(|p| p.ty) {
+                    Some(BuiltinParamType::BoundedNameValuePairs(limit)) => {
+                        form.inputs.len() - 1 + 2 * usize::from(limit)
+                    }
+                    _ => form.inputs.len(),
+                };
+                width + 2
+            })
             .max()
             .unwrap_or(0)
-            .max(16);
+            .max(20);
         let outputs = forms
             .iter()
             .map(|f| f.outputs.len() + 1)
             .max()
             .unwrap_or(0)
-            .max(8);
+            .max(10);
         for n in 0..=inputs {
             let mut request = CallRequest {
                 arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); n],
