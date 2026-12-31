@@ -2,7 +2,7 @@ use crate::*;
 pub const ISOBJECT_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "Host and automatically resident integers return false; explicitly constructed gpuArray values are wrapper objects and return true without payload access." };
 
 crate::define_metadata_predicate_entry!(
-    entry: ISOBJECT_CATALOG_ENTRY,
+    ISOBJECT_CATALOG_ENTRY,
     descriptor: ISOBJECT_DESCRIPTOR,
     internal_error: ISOBJECT_ERROR_INTERNAL,
     output_error: ISOBJECT_ERROR_TOO_MANY_OUTPUTS,
@@ -55,7 +55,7 @@ mod isenum {
      ..BuiltinDocumentation::EMPTY
      };
     crate::define_metadata_predicate_entry!(
-        entry: ISENUM_CATALOG_ENTRY,
+        CATALOG_ENTRY,
         descriptor: ISENUM_DESCRIPTOR,
         internal_error: ISENUM_ERROR_INTERNAL,
         output_error: ISENUM_ERROR_TOO_MANY_OUTPUTS,
@@ -70,4 +70,7 @@ mod isenum {
         integer_audit: Some(&BuiltinIntegerAuditDescriptor{kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,notes:"Integer inputs are not enumeration objects."})
     );
 }
-pub use self::isenum::*;
+pub use self::isenum::{
+    CATALOG_ENTRY as ISENUM_CATALOG_ENTRY, ISENUM_DESCRIPTOR, ISENUM_ERROR_INTERNAL,
+    ISENUM_ERROR_TOO_MANY_OUTPUTS,
+};

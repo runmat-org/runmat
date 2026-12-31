@@ -24,7 +24,7 @@ const INTEGER_CAPABILITIES: [crate::BuiltinIntegerCapabilityDescriptor; 1] =
     }];
 
 define_metadata_predicate_entry!(
-    entry: ISREAL_CATALOG_ENTRY,
+    ISREAL_CATALOG_ENTRY,
     descriptor: ISREAL_DESCRIPTOR,
     internal_error: ISREAL_ERROR_INTERNAL,
     output_error: ISREAL_ERROR_TOO_MANY_OUTPUTS,

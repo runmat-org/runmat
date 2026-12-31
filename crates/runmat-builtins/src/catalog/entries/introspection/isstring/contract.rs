@@ -2,7 +2,7 @@ use crate::*;
 pub const ISSTRING_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "Integer host and resident values return false from class metadata without payload or provider access." };
 
 crate::define_metadata_predicate_entry!(
-    entry: ISSTRING_CATALOG_ENTRY,
+    ISSTRING_CATALOG_ENTRY,
     descriptor: ISSTRING_DESCRIPTOR,
     internal_error: ISSTRING_ERROR_INTERNAL,
     output_error: ISSTRING_ERROR_TOO_MANY_OUTPUTS,

@@ -11,7 +11,7 @@ pub const ISCELL_INTEGER_AUDIT: crate::BuiltinIntegerAuditDescriptor =
     };
 
 define_metadata_predicate_entry!(
-    entry: ISCELL_CATALOG_ENTRY,
+    ISCELL_CATALOG_ENTRY,
     descriptor: ISCELL_DESCRIPTOR,
     internal_error: ISCELL_ERROR_INTERNAL,
     output_error: ISCELL_ERROR_TOO_MANY_OUTPUTS,

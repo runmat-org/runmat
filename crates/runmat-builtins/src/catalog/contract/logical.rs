@@ -128,7 +128,7 @@ pub enum ScalarLogicalReduction {
 
 macro_rules! define_metadata_predicate_entry {
     (
-        entry: $entry:ident,
+        $entry:ident,
         descriptor: $descriptor:ident,
         internal_error: $internal_error:ident,
         output_error: $output_error:ident,

@@ -11,7 +11,7 @@ pub const ISLOGICAL_INTEGER_AUDIT: crate::BuiltinIntegerAuditDescriptor =
     };
 
 define_metadata_predicate_entry!(
-    entry: ISLOGICAL_CATALOG_ENTRY,
+    ISLOGICAL_CATALOG_ENTRY,
     descriptor: ISLOGICAL_DESCRIPTOR,
     internal_error: ISLOGICAL_ERROR_INTERNAL,
     output_error: ISLOGICAL_ERROR_TOO_MANY_OUTPUTS,

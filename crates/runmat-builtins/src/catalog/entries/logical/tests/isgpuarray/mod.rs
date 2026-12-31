@@ -24,7 +24,7 @@ const INTEGER_CAPABILITIES: [crate::BuiltinIntegerCapabilityDescriptor; 1] =
     }];
 
 define_metadata_predicate_entry!(
-    entry: ISGPUARRAY_CATALOG_ENTRY,
+    ISGPUARRAY_CATALOG_ENTRY,
     descriptor: ISGPUARRAY_DESCRIPTOR,
     internal_error: ISGPUARRAY_ERROR_INTERNAL,
     output_error: ISGPUARRAY_ERROR_TOO_MANY_OUTPUTS,

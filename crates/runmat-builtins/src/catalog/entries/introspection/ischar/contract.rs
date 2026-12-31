@@ -2,7 +2,7 @@ use crate::*;
 pub const ISCHAR_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "Integer host and resident values return false from class metadata without payload or provider access." };
 
 crate::define_metadata_predicate_entry!(
-    entry: ISCHAR_CATALOG_ENTRY,
+    ISCHAR_CATALOG_ENTRY,
     descriptor: ISCHAR_DESCRIPTOR,
     internal_error: ISCHAR_ERROR_INTERNAL,
     output_error: ISCHAR_ERROR_TOO_MANY_OUTPUTS,
@@ -46,7 +46,7 @@ mod isfloat {
         ..super::super::documentation::DOCUMENTATION
     };
     crate::define_metadata_predicate_entry!(
-        entry: ISFLOAT_CATALOG_ENTRY,
+        CATALOG_ENTRY,
         descriptor: ISFLOAT_DESCRIPTOR,
         internal_error: ISFLOAT_ERROR_INTERNAL,
         output_error: ISFLOAT_ERROR_TOO_MANY_OUTPUTS,
@@ -61,7 +61,10 @@ mod isfloat {
         integer_audit: Some(&super::ISCHAR_INTEGER_AUDIT)
     );
 }
-pub use self::isfloat::*;
+pub use self::isfloat::{
+    CATALOG_ENTRY as ISFLOAT_CATALOG_ENTRY, ISFLOAT_DESCRIPTOR, ISFLOAT_ERROR_INTERNAL,
+    ISFLOAT_ERROR_TOO_MANY_OUTPUTS,
+};
 
 mod isinteger {
     use crate::*;
@@ -111,7 +114,7 @@ mod isinteger {
         ..super::super::documentation::DOCUMENTATION
     };
     crate::define_metadata_predicate_entry!(
-        entry: ISINTEGER_CATALOG_ENTRY,
+        CATALOG_ENTRY,
         descriptor: ISINTEGER_DESCRIPTOR,
         internal_error: ISINTEGER_ERROR_INTERNAL,
         output_error: ISINTEGER_ERROR_TOO_MANY_OUTPUTS,
@@ -126,4 +129,7 @@ mod isinteger {
         integer_audit: None
     );
 }
-pub use self::isinteger::*;
+pub use self::isinteger::{
+    CATALOG_ENTRY as ISINTEGER_CATALOG_ENTRY, ISINTEGER_DESCRIPTOR, ISINTEGER_ERROR_INTERNAL,
+    ISINTEGER_ERROR_TOO_MANY_OUTPUTS,
+};

@@ -11,7 +11,7 @@ pub const ISSTRUCT_INTEGER_AUDIT: crate::BuiltinIntegerAuditDescriptor =
     };
 
 define_metadata_predicate_entry!(
-    entry: ISSTRUCT_CATALOG_ENTRY,
+    ISSTRUCT_CATALOG_ENTRY,
     descriptor: ISSTRUCT_DESCRIPTOR,
     internal_error: ISSTRUCT_ERROR_INTERNAL,
     output_error: ISSTRUCT_ERROR_TOO_MANY_OUTPUTS,

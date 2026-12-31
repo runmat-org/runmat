@@ -43,7 +43,7 @@ const INTEGER_CAPABILITIES: [crate::BuiltinIntegerCapabilityDescriptor; 2] = [
 ];
 
 define_metadata_predicate_entry!(
-    entry: ISSPARSE_CATALOG_ENTRY,
+    ISSPARSE_CATALOG_ENTRY,
     descriptor: ISSPARSE_DESCRIPTOR,
     internal_error: ISSPARSE_ERROR_INTERNAL,
     output_error: ISSPARSE_ERROR_TOO_MANY_OUTPUTS,
