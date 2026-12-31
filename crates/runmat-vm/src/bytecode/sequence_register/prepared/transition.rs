@@ -67,14 +67,22 @@ pub(super) fn apply(
             }
             state.selector_components = Some(*component_count);
         }
-        Instr::LoadPreparedIndexEnd { component, .. } => {
+        Instr::LoadPreparedIndexEnd {
+            component,
+            preceding,
+            expansion_slots,
+        } => {
             let state = outgoing.as_ref().ok_or_else(|| {
                 format!("contextual end appears at instruction {pc} without a plan")
             })?;
             let count = state.selector_components.ok_or_else(|| {
                 format!("contextual end appears at instruction {pc} without selector context")
             })?;
-            if *component >= count {
+            if *component >= count
+                || *preceding > *component
+                || *preceding > expansion_slots.len()
+                || expansion_slots.len() - *preceding > count - 1 - *component
+            {
                 return Err(format!(
                     "contextual end component {component} exceeds selector count {count} at instruction {pc}"
                 ));

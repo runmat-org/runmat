@@ -267,12 +267,13 @@ pub(super) fn load_prepared_index_end<'a>(
             match instruction {
                 Instr::LoadPreparedIndexEnd {
                     component,
+                    preceding,
                     expansion_slots,
                 } => {
                     let (position, component_count) = state.expanded_selector_position(
                         *component,
                         state.index_selector_count()?,
-                        expansion_slots.len(),
+                        *preceding,
                         expansion_slots,
                     )?;
                     if state.prepared_index_receiver.is_none() {

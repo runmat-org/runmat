@@ -362,6 +362,48 @@ fn validate_index_step(indexing: &MirIndexing) -> Result<(), MirSubscriptChainEr
     validate_selector_regions(indexing)
 }
 
+/// Captures determine the physical axis of end. Delay only a numeric
+/// selector built entirely from that end and literals. In particular, calls
+/// and reads of mutable bindings must stay at their original source position.
+pub(crate) fn can_defer_end(steps: &[MirExpressionStep], result: &MirOperand) -> bool {
+    use crate::{MirConstant, MirRvalue};
+    let [MirExpressionStep::Let {
+        local,
+        value: MirRvalue::End,
+        ..
+    }, rest @ ..] = steps
+    else {
+        return false;
+    };
+    let literal =
+        |operand: &MirOperand| matches!(operand, MirOperand::Constant(MirConstant::Number(_)));
+    let mut current = MirOperand::Local(*local);
+    let mut ranged = false;
+    for step in rest {
+        let MirExpressionStep::Let { local, value, .. } = step else {
+            return false;
+        };
+        if ranged {
+            return false;
+        }
+        match value {
+            MirRvalue::Binary(
+                left,
+                runmat_hir::OperatorKind::Add | runmat_hir::OperatorKind::Subtract,
+                right,
+            ) if *left == current && literal(right) => {}
+            MirRvalue::Range { start, step, end }
+                if literal(start) && step.as_ref().is_none_or(literal) && *end == current =>
+            {
+                ranged = true;
+            }
+            _ => return false,
+        }
+        current = MirOperand::Local(*local);
+    }
+    *result == current
+}
+
 fn validate_selector_regions(indexing: &MirIndexing) -> Result<(), MirSubscriptChainError> {
     if indexing
         .argument_spans
@@ -378,7 +420,7 @@ fn validate_selector_regions(indexing: &MirIndexing) -> Result<(), MirSubscriptC
     if expanding && indexing.plan == MirIndexPlan::Scalar {
         return Err(MirSubscriptChainError::InvalidReadContext);
     }
-    // A bare end can wait for adjacent captures to supply their widths.
+    // A literal range or offset using end can wait for adjacent captures to supply their widths.
     // Do not move calls or other selector expressions past an expansion.
     if let Some(last) = indexing
         .components
@@ -387,15 +429,10 @@ fn validate_selector_regions(indexing: &MirIndexing) -> Result<(), MirSubscriptC
     {
         for (i, component) in indexing.components[..last].iter().enumerate() {
             if let MirIndexComponent::ContextualExpr(region) = component {
-                if !matches!(
-                    region.steps(),
-                    [MirExpressionStep::Let {
-                        value: crate::MirRvalue::End,
-                        ..
-                    }]
-                ) || !indexing.components[i + 1..=last]
-                    .iter()
-                    .all(|c| matches!(c, MirIndexComponent::Expansion(_)))
+                if !can_defer_end(region.steps(), region.result())
+                    || !indexing.components[i + 1..=last]
+                        .iter()
+                        .all(|c| matches!(c, MirIndexComponent::Expansion(_)))
                 {
                     return Err(MirSubscriptChainError::InvalidReadContext);
                 }

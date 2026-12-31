@@ -108,7 +108,11 @@ struct FrozenInitializerFrame {
 /// The innermost selector owns `end`, regardless of how its receiver is prepared.
 #[derive(Clone)]
 enum IndexEndContext {
-    Prepared(usize, Vec<usize>),
+    Prepared {
+        component: usize,
+        preceding: usize,
+        expansion_slots: Vec<usize>,
+    },
     Contextual(usize),
     Subscript {
         component: usize,
@@ -2033,9 +2037,11 @@ impl Compiler {
                     selectors.push(crate::bytecode::BytecodeSubscriptSelector::Value);
                 }
                 MirIndexComponent::ContextualExpr(region) => {
-                    let previous = self
-                        .index_end_context
-                        .replace(IndexEndContext::Prepared(component_index, Vec::new()));
+                    let previous = self.index_end_context.replace(IndexEndContext::Prepared {
+                        component: component_index,
+                        preceding: 0,
+                        expansion_slots: Vec::new(),
+                    });
                     let result = self.compile_mir_expression_region(region);
                     self.index_end_context = previous;
                     result?;
@@ -2839,17 +2845,23 @@ impl Compiler {
                 let previous = self.index_end_context.take();
                 self.index_end_context = component.map(|position| {
                     let mut slots = Vec::new();
+                    let mut preceding = 0;
                     if let Some(MirPlace::Index(_, indexing)) = preparation.path_step(*path_step) {
-                        for prior in indexing.components.iter().take(position) {
+                        for (index, prior) in indexing.components.iter().enumerate() {
                             if let MirIndexComponent::Expansion(expansion) = prior {
                                 if let MirCallArg::CapturedSequence(sequence) = &expansion.argument
                                 {
+                                    preceding += usize::from(index < position);
                                     slots.push(sequence.0);
                                 }
                             }
                         }
                     }
-                    IndexEndContext::Prepared(position, slots)
+                    IndexEndContext::Prepared {
+                        component: position,
+                        preceding,
+                        expansion_slots: slots,
+                    }
                 });
                 let result = (|| -> Result<(), CompileError> {
                     self.compile_mir_expression_steps(&region.steps)?;
@@ -3546,9 +3558,14 @@ impl Compiler {
                             }
                         });
                     }
-                    Some(IndexEndContext::Prepared(component, expansion_slots)) => {
+                    Some(IndexEndContext::Prepared {
+                        component,
+                        preceding,
+                        expansion_slots,
+                    }) => {
                         self.emit(Instr::LoadPreparedIndexEnd {
                             component,
+                            preceding,
                             expansion_slots,
                         });
                     }

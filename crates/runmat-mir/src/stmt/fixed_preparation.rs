@@ -170,6 +170,7 @@ impl MirFixedPreparation {
                     .map_err(str::to_owned)?;
                 if matches!((place,component), (MirPlace::Index(_, indexing), Some(index)) if indexing.components.iter().skip(*index+1).any(|selector| matches!(selector, crate::MirIndexComponent::Expansion(_))))
                     && region.contains_unscoped_end()
+                    && !matches!(&region.argument, MirCallArg::Single(result) if crate::indexing::can_defer_end(&region.steps, result))
                 {
                     return Err("contextual end cannot share an index list with variable-width argument expansion".into());
                 }
@@ -191,6 +192,8 @@ pub struct MirFixedPreparationState<'a> {
     path_step: usize,
     index_started: bool,
     selector: usize,
+    // Source position waiting for captures, and the final capture position.
+    deferred_end: Option<(usize, usize)>,
     defined: std::collections::BTreeSet<MirFixedSelectorDestination>,
     available_scalars: std::collections::BTreeSet<MirLocalId>,
     sequences: std::collections::BTreeSet<MirSequenceLocalId>,
@@ -212,6 +215,7 @@ impl<'a> MirFixedPreparationState<'a> {
                 path_step: 0,
                 index_started: false,
                 selector: 0,
+                deferred_end: None,
                 defined: std::collections::BTreeSet::new(),
                 available_scalars: std::collections::BTreeSet::new(),
                 sequences: std::collections::BTreeSet::new(),
@@ -252,9 +256,54 @@ impl<'a> MirFixedPreparationState<'a> {
                 path_step,
                 component,
                 destination,
-                ..
+                region,
             } => {
                 state.skip_colons();
+                if let (MirPlace::Index(_, indexing), Some(actual)) = (place, *component) {
+                    if state.index_started
+                        && state.deferred_end.is_none()
+                        && actual == state.selector + 1
+                        && matches!(
+                            selector_destination(place, state.selector)?,
+                            Some(MirFixedSelectorDestination::Scalar(_))
+                        )
+                    {
+                        if let Some(last) = indexing
+                            .components
+                            .iter()
+                            .rposition(|c| matches!(c, crate::MirIndexComponent::Expansion(_)))
+                        {
+                            if actual <= last
+                                && indexing.components[actual..=last]
+                                    .iter()
+                                    .all(|c| matches!(c, crate::MirIndexComponent::Expansion(_)))
+                            {
+                                state.deferred_end = Some((state.selector, last));
+                                state.selector = actual;
+                            }
+                        }
+                    }
+                    if let Some((pending, last)) = state.deferred_end {
+                        if state.selector > last {
+                            state.selector = pending;
+                            if !matches!(&region.argument, MirCallArg::Single(result) if crate::indexing::can_defer_end(&region.steps, result))
+                                || Some(*destination) != selector_destination(place, pending)?
+                            {
+                                return Err(
+                                    "only literal end selectors may follow later captures".into()
+                                );
+                            }
+                        }
+                    } else if region.contains_unscoped_end()
+                        && indexing
+                            .components
+                            .iter()
+                            .skip(actual.saturating_add(1))
+                            .any(|c| matches!(c, crate::MirIndexComponent::Expansion(_)))
+                    {
+                        return Err("end selector precedes its required captures".into());
+                    }
+                }
                 let expected_component = match place {
                     MirPlace::Index(_, _) if state.index_started => Some(state.selector),
                     MirPlace::DynamicMember(_, _)
@@ -286,7 +335,15 @@ impl<'a> MirFixedPreparationState<'a> {
                     }
                 }
                 if *destination == expected {
-                    state.selector += 1;
+                    if let Some((_, last)) = state
+                        .deferred_end
+                        .filter(|(pending, _)| *pending == state.selector)
+                    {
+                        state.selector = last + 1;
+                        state.deferred_end = None;
+                    } else {
+                        state.selector += 1;
+                    }
                 }
                 let mut missing = false;
                 preparation.visit_sequence_locals(|sequence| {
@@ -312,6 +369,7 @@ impl<'a> MirFixedPreparationState<'a> {
             MirFixedPreparationPhase::FinishStep { path_step } => {
                 state.skip_colons();
                 if *path_step != state.path_step
+                    || state.deferred_end.is_some()
                     || state.selector != selector_count(place)
                     || (matches!(place, MirPlace::Index(_, _)) != state.index_started)
                 {
@@ -346,6 +404,7 @@ impl<'a> MirFixedPreparationState<'a> {
                 if left.assignment == right.assignment
                     && left.path_step == right.path_step
                     && left.index_started == right.index_started
+                    && left.deferred_end == right.deferred_end
                     && left.selector == right.selector
                     && left.sequences == right.sequences =>
             {

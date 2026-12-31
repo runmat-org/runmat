@@ -48,27 +48,20 @@ pub(super) fn validate_sequence_capture_flow(instructions: &[Instr]) -> Result<(
         }
         if let Instr::LoadPreparedIndexEnd {
             component,
+            preceding,
             expansion_slots,
         }
         | Instr::LoadExpandedSubscriptEnd {
             component,
+            preceding,
             expansion_slots,
             ..
         } = &instructions[pc]
         {
-            let invalid_width = match &instructions[pc] {
-                Instr::LoadExpandedSubscriptEnd {
-                    preceding,
-                    component_count,
-                    ..
-                } => {
-                    expansion_slots.is_empty()
-                        || *preceding > *component
-                        || *preceding > expansion_slots.len()
-                        || expansion_slots.len() >= *component_count
-                }
-                _ => expansion_slots.len() > *component,
-            };
+            let invalid_width = *preceding > *component
+                || *preceding > expansion_slots.len()
+                || matches!(&instructions[pc], Instr::LoadExpandedSubscriptEnd {component_count,..}
+                    if expansion_slots.is_empty() || expansion_slots.len() >= *component_count);
             if invalid_width
                 || expansion_slots.iter().any(|slot| !outgoing.contains(slot))
                 || expansion_slots.iter().collect::<BTreeSet<_>>().len() != expansion_slots.len()

@@ -658,6 +658,7 @@ pub enum Instr {
     },
     LoadPreparedIndexEnd {
         component: usize,
+        preceding: usize,
         expansion_slots: Vec<usize>,
     },
     BeginContextualIndexSelectors {

@@ -62,6 +62,44 @@ fn broadcast_invariants_scalar_to_submatrix() {
 }
 
 #[test]
+fn prepared_stores_resolve_end_after_capturing_selector_widths() {
+    execute_source(
+        r#"
+        x=zeros(4,3,2);
+        c={2,1}; x(end,c{:})=9;
+        assert(x(4,2,1)==9);
+        x(1:2:end,c{:})=[5;7];
+        assert(isequal(x(:,2,1),[5;0;7;9]));
+        c={}; x(23:end,c{:})=[23 24];
+        assert(x(23)==23 && x(24)==24);
+        c={2}; d={1}; x(c{:},end,d{:})=11;
+        assert(x(2,3,1)==11);
+        s=struct(); s.x=x; s.x(2:end-1,c{:},d{:})=[8;6];
+        assert(isequal(s.x(:,2,1),[5;8;6;9]));
+    "#,
+    )
+    .expect("prepared assignments keep captured sequences for both end and the store");
+}
+
+#[test]
+fn literal_end_ranges_use_expanded_selector_widths() {
+    execute_source(
+        r#"
+        x=reshape(1:24,4,3,2);
+        c={2,1};
+        assert(isequal(x(2:end,c{:}),[6;7;8]));
+        assert(isequal(x(1:2:end,c{:}),[5;7]));
+        assert(x(end-1,c{:})==7);
+        c={}; assert(isequal(x(22:end,c{:}),[22 23 24]));
+        c={2}; d={1};
+        assert(isequal(x(c{:},2:end,d{:}),[6 10]));
+        assert(isequal(x(2:end-1,c{:},d{:}),[6;7]));
+    "#,
+    )
+    .expect("range bounds follow the expanded axis, including linear indexing");
+}
+
+#[test]
 fn end_arithmetic_range_store_linear_and_subscripted() {
     execute_source("s=struct();s.x={11,12;13,14};c={2,1};assert(s.x{c{:}}==13);s.x{c{:}}=19;assert(s.x{2,1}==19);").expect("ordered brace selectors expand cell contents");
     execute_source("x=reshape(1:12,2,3,2); c={1}; x(c{:},end)=81; c={1,2}; x(c{:},end)=82; c={}; x(c{:},end)=83; assert(x(11)==81 && x(9)==82 && x(12)==83);").expect("stores use the expanded selector width");

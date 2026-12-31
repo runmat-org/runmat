@@ -186,27 +186,37 @@ impl<'ctx, 'hir> TargetBuilder<'ctx, 'hir> {
     }
 
     fn indexing(&mut self, indexing: &'hir IndexingSemantics) -> Result<MirIndexing, HirError> {
-        // Only prior captures are available when evaluating an end expression.
-        let last_expansion = indexing.components.iter().rposition(|component| matches!(component, IndexComponent::Expr(expression) if expression.expands_call_argument_sequence()));
-        if indexing.components[..last_expansion.unwrap_or(0)]
-            .iter()
-            .any(|component| match component {
+        // Delay only a literal end selector immediately followed by captures.
+        // The capture widths determine the physical axis and trailing collapse.
+        let expands = |component: &IndexComponent| matches!(component, IndexComponent::Expr(expression) if expression.expands_call_argument_sequence());
+        let last = indexing.components.iter().rposition(expands).unwrap_or(0);
+        let mut deferred = None;
+        for (i, component) in indexing.components[..last].iter().enumerate() {
+            let safe = match component {
                 IndexComponent::End { .. } => true,
-                IndexComponent::Expr(expression) | IndexComponent::Logical(expression) => {
-                    !expression.expands_call_argument_sequence() && contains_outer_end(expression)
+                IndexComponent::Expr(expression) | IndexComponent::Logical(expression)
+                    if !expands(component) && contains_outer_end(expression) =>
+                {
+                    literal_end_selector(expression)
                 }
-                IndexComponent::Colon => false,
-            })
-        {
-            return Err(HirError::new(
-                "contextual end cannot share an index list with variable-width argument expansion",
-            ));
+                _ => continue,
+            };
+            if !safe || !indexing.components[i + 1..=last].iter().all(expands) {
+                return Err(HirError::new(
+                    "contextual end cannot share an index list with variable-width argument expansion",
+                ));
+            }
+            deferred = Some(i);
         }
         self.events.push(FixedTargetEvent::BeginIndex {
             path_step: self.steps,
         });
+        let mut start = 0;
         let mut components = Vec::with_capacity(indexing.components.len());
         for (component, source) in indexing.components.iter().enumerate() {
+            if deferred == Some(component) {
+                start = self.events.len();
+            }
             components.push(match source {
                 IndexComponent::Colon => MirIndexComponent::Colon,
                 IndexComponent::End { offset, .. } => {
@@ -240,6 +250,9 @@ impl<'ctx, 'hir> TargetBuilder<'ctx, 'hir> {
                     MirIndexComponent::Expr(self.scalar(expression, Some(component)))
                 }
             });
+            if deferred.is_some() && last == component {
+                self.events[start..].rotate_left(1);
+            }
         }
         Ok(MirIndexing {
             argument_spans: super::expr::index_argument_spans(indexing),
@@ -261,6 +274,29 @@ impl<'ctx, 'hir> TargetBuilder<'ctx, 'hir> {
         });
         self.steps += 1;
     }
+}
+
+fn literal_end_selector(expr: &HirExpr) -> bool {
+    let number = |expr: &HirExpr| matches!(expr.kind, HirExprKind::Number(_));
+    let mut bound = expr;
+    if let HirExprKind::Range(start, step, end) = &expr.kind {
+        if !number(start) || step.as_ref().is_some_and(|s| !number(s)) {
+            return false;
+        }
+        bound = end;
+    }
+    while let HirExprKind::Binary(
+        left,
+        runmat_hir::OperatorKind::Add | runmat_hir::OperatorKind::Subtract,
+        right,
+    ) = &bound.kind
+    {
+        if !number(right) {
+            return false;
+        }
+        bound = left;
+    }
+    matches!(bound.kind, HirExprKind::End)
 }
 
 fn contains_outer_end(expression: &HirExpr) -> bool {

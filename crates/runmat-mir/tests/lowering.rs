@@ -368,9 +368,34 @@ fn expanding_fixed_target_prepares_before_nested_rhs_and_retains_one_source_owne
         hostile.blocks[0].statements.insert(0, forged);
         assert!(hostile.validate_expression_regions().is_err());
     }
-    // A later expansion cannot be measured without reordering selector evaluation.
+    let delayed = lower_mir("A=[1,2]; C={1}; A(end,C{:})=9;");
+    let body = delayed.bodies.values().next().unwrap();
+    body.validate_expression_regions().unwrap();
+    let mut forged = body.clone();
+    let phase = forged
+        .blocks
+        .iter_mut()
+        .flat_map(|block| &mut block.statements)
+        .find_map(|statement| match &mut statement.kind {
+            MirStmtKind::PrepareFixedAssignment(preparation) => match &mut preparation.phase {
+                runmat_mir::MirFixedPreparationPhase::EvaluateSelector {
+                    component: Some(0),
+                    region,
+                    ..
+                } => Some(region),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("delayed end phase");
+    phase.steps.clear();
+    phase.argument = MirCallArg::Single(MirOperand::Constant(MirConstant::Number("1".into())));
+    assert!(forged.validate_expression_regions().is_err());
+    lower_mir("A=[1,2]; C={1}; A(1:end,C{:})=9;");
+    // Preserve source order for calculations with side effects or mutable inputs.
     for source in [
-        "A=[1,2]; C={1}; A(end,C{:})=9;",
+        "A=[1,2]; C={1}; A(min(1,end),C{:})=9;",
+        "A=[1,2]; C={1}; A(end,1,C{:})=9;",
         "A=[1,2]; C={1}; A([1,end],C{:})=[];",
     ] {
         let ast = runmat_parser::parse(source).expect("mixed selector syntax parses");

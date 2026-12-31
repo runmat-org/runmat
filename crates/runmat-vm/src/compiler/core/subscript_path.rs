@@ -353,7 +353,7 @@ impl Compiler {
                 }
             }
             // Captured sequences leave no stack operands. MIR permits deferring
-            // only a standalone end across a contiguous run of those captures.
+            // only literal end selectors across contiguous captures.
             if last_expansion.is_some_and(|last| component < last) {
                 continue;
             }
