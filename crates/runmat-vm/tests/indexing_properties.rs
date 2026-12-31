@@ -618,3 +618,25 @@ fn cell_brace_assignment_preserves_copied_cell_values() {
         matches!(&updated.data()[2], runmat_value::Value::Num(n) if (*n - 30.0).abs() < f64::EPSILON)
     );
 }
+
+#[test]
+fn struct_transposes_preserve_records_and_swap_only_the_first_two_axes() {
+    execute_source(
+        r#"
+s=struct('key',{1,3,5;2,4,6},'tag','x');
+t=s.';
+u=s';
+assert(isequal(size(t),[3 2]));
+assert(isequal(t,u));
+assert(isequal([t.key],[1 3 5 2 4 6]));
+assert(strcmp(u(3,2).tag,'x'));
+assert(isequal(u',s));
+v=reshape(s,[2 3 1]);
+assert(isequal(size(v'),[3 2]));
+w=reshape(s,[1 3 2]);
+assert(isequal(size(pagetranspose(w)),[3 1 2]));
+assert(isequal(size(struct('key',cell(0,3))'),[3 0]));
+"#,
+    )
+    .expect("structure transposes should preserve records");
+}

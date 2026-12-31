@@ -34,6 +34,13 @@ pub(super) fn is_vector_or_matrix_shape(shape: &[usize]) -> bool {
     shape.iter().skip(2).all(|&extent| extent == 1)
 }
 
+// Structure storage uses zero-based axes, including any trailing singleton dimensions.
+fn struct_transpose_order(rank: usize) -> Vec<usize> {
+    let mut axes: Vec<_> = (0..rank.max(2)).collect();
+    axes.swap(0, 1);
+    axes
+}
+
 pub(super) fn transpose_sparse_tensor(
     sparse: runmat_value::SparseTensor,
     conjugate: bool,

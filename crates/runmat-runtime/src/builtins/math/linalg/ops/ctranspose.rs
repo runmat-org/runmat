@@ -136,7 +136,7 @@ pub(super) async fn ctranspose_builtin(
         Value::Cell(ca) => Ok(Value::Cell(ctranspose_cell_array(ca)?)),
         Value::StructArray(array) => {
             ensure_vector_or_matrix_shape(array.shape())?;
-            let order = ctranspose_order(array.shape().len());
+            let order = super::struct_transpose_order(array.shape().len());
             crate::aggregate::structure::operations::permute(array, &order)
                 .map(Value::StructArray)
                 .map_err(|error| {

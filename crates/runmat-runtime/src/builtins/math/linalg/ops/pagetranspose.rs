@@ -142,8 +142,7 @@ async fn pagetranspose_value(value: Value) -> BuiltinResult<Value> {
         Value::Cell(ca) => Ok(Value::Cell(pagetranspose_cell_array(ca)?)),
         Value::Struct(s) => Ok(Value::Struct(s)),
         Value::StructArray(array) => {
-            let mut order = (0..array.shape().len()).collect::<Vec<_>>();
-            order.swap(0, 1);
+            let order = super::struct_transpose_order(array.shape().len());
             crate::aggregate::structure::operations::permute(array, &order)
                 .map(Value::StructArray)
                 .map_err(|error| {
