@@ -25,9 +25,7 @@ impl Provider {
     fn reduce(&self, input: &GpuTensorHandle, dimension: usize) -> ReduceDimResult {
         self.reductions.fetch_add(1, Ordering::SeqCst);
         let mut shape = input.shape().to_vec();
-        if !shape.contains(&0) {
-            shape[dimension] = 1;
-        }
+        shape[dimension] = shape[dimension].min(1);
         let values = self.allocate(shape.clone(), input.physical().element_type(), 0.0);
         let indices = self.allocate(shape, input.physical().element_type(), 1.0);
         ReduceDimResult {
@@ -237,17 +235,18 @@ fn dimensional_publication_preserves_native_values_and_double_index_contract() {
             (NumericElementType::F32, NumericElementType::F64),
             (NumericElementType::F64, NumericElementType::F64),
         ] {
-            for shape in [vec![2, 3], vec![0, 3], vec![3, 0]] {
-                for dimension in [0, 1] {
+            for (shape, expected) in [
+                (vec![2, 3], [vec![1, 3], vec![2, 1]]),
+                (vec![0, 3], [vec![0, 3], vec![0, 1]]),
+                (vec![3, 0], [vec![1, 0], vec![3, 0]]),
+                (vec![0, 0], [vec![0, 0], vec![0, 0]]),
+            ] {
+                for (dimension, output_shape) in expected.into_iter().enumerate() {
                     let input = provider.allocate(shape.clone(), element, 0.0);
                     let source = input
                         .handle
                         .with_provenance(GpuHandleProvenance::Explicit)
                         .unwrap();
-                    let mut output_shape = shape.clone();
-                    if !shape.contains(&0) {
-                        output_shape[dimension] = 1;
-                    }
                     let values = provider.allocate(output_shape.clone(), element, 0.0);
                     let indices = provider.allocate(output_shape.clone(), index_element, 1.0);
                     let before = provider.downloads.load(Ordering::SeqCst);
@@ -289,6 +288,7 @@ fn dimensional_publication_preserves_native_values_and_double_index_contract() {
                             index_handle.physical().element_type(),
                             NumericElementType::F64
                         );
+                        assert_eq!(index_handle.shape(), output_shape);
                         assert!(runmat_accelerate_api::handle_is_explicit(index_handle));
                         assert_eq!(provider.downloads.load(Ordering::SeqCst), before);
                     }

@@ -97,9 +97,7 @@ pub(super) fn select(
         return Ok(None);
     };
     let mut output_shape = shape.clone();
-    if !output_shape.contains(&0) {
-        output_shape[axis] = 1;
-    }
+    output_shape[axis] = axis_extent.min(1);
     let class = element_type(input.physical().element_type());
     let index_class = ProviderElementType::from(provider.precision());
     let mut outputs = vec![representation(class, output_shape.clone())];

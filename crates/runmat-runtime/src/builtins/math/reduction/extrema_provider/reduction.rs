@@ -53,11 +53,8 @@ impl ExtremaKind {
             ));
         };
         let mut shape = input.shape().to_vec();
-        // The owning host reduction preserves empty shape rather than inventing
-        // a nonempty identity along a zero-length dimension.
-        if !shape.contains(&0) {
-            shape[dimension] = 1;
-        }
+        // Only a zero extent on the selected axis keeps that axis empty.
+        shape[dimension] = axis_extent.min(1);
         let element = if input.view().is_logical() {
             NumericElementType::F64
         } else {
