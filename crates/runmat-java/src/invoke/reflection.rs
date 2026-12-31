@@ -17,8 +17,8 @@ pub(super) fn field_descriptor(
     class: &JClass<'_>,
     class_name: &str,
     field_name: &str,
-    require_static: bool,
-) -> Result<String, JavaInvocationError> {
+    require_static: Option<bool>,
+) -> Result<(String, bool), JavaInvocationError> {
     let fields = environment
         .call_method(class, "getFields", "()[Ljava/lang/reflect/Field;", &[])
         .and_then(JValueOwned::l)
@@ -47,18 +47,22 @@ pub(super) fn field_descriptor(
             )
             .and_then(JValueOwned::z)
             .map_err(|error| jni_error(environment, error))?;
-        if is_static != require_static {
+        if require_static.is_some_and(|required| is_static != required) {
             continue;
         }
         let field_type = environment
             .call_method(&field, "getType", "()Ljava/lang/Class;", &[])
             .and_then(JValueOwned::l)
             .map_err(|error| jni_error(environment, error))?;
-        return class_descriptor(environment, &field_type);
+        return Ok((class_descriptor(environment, &field_type)?, is_static));
     }
     Err(JavaInvocationError::UnsupportedValue(format!(
         "public {}field {class_name}.{field_name} was not found",
-        if require_static { "static " } else { "" }
+        if require_static == Some(true) {
+            "static "
+        } else {
+            ""
+        }
     )))
 }
 

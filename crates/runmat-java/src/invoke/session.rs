@@ -311,7 +311,8 @@ impl JavaSession {
     ) -> Result<JavaValue, JavaInvocationError> {
         self.process.with_attached(|environment| {
             let class = self.load_class(environment, class_name)?;
-            let descriptor = field_descriptor(environment, &class, class_name, field_name, true)?;
+            let (descriptor, _) =
+                field_descriptor(environment, &class, class_name, field_name, Some(true))?;
             let value = environment
                 .get_static_field(class, field_name, descriptor)
                 .map_err(|error| jni_error(environment, error))?;
@@ -388,10 +389,16 @@ impl JavaSession {
             let class = environment
                 .get_object_class(receiver_ref.as_obj())
                 .map_err(|error| jni_error(environment, error))?;
-            let descriptor = field_descriptor(environment, &class, &class_name, field_name, false)?;
-            let value = environment
-                .get_field(receiver_ref.as_obj(), field_name, descriptor)
-                .map_err(|error| jni_error(environment, error))?;
+            // A receiver also exposes public constants inherited from interfaces.
+            // JNI uses distinct accessors for class and instance storage.
+            let (descriptor, is_static) =
+                field_descriptor(environment, &class, &class_name, field_name, None)?;
+            let value = if is_static {
+                environment.get_static_field(class, field_name, descriptor)
+            } else {
+                environment.get_field(receiver_ref.as_obj(), field_name, descriptor)
+            }
+            .map_err(|error| jni_error(environment, error))?;
             self.capture_value(environment, value)
         })
     }
@@ -408,7 +415,8 @@ impl JavaSession {
             let class = environment
                 .get_object_class(receiver_ref.as_obj())
                 .map_err(|error| jni_error(environment, error))?;
-            let descriptor = field_descriptor(environment, &class, &class_name, field_name, false)?;
+            let (descriptor, _) =
+                field_descriptor(environment, &class, &class_name, field_name, Some(false))?;
             let prepared =
                 self.prepare_arguments(environment, std::slice::from_ref(value), None, false)?;
             let values = prepared.values();

@@ -95,6 +95,22 @@ fn invokes_standard_library_and_preserves_object_identity() {
             .unwrap(),
         JavaValue::Int(i32::MAX)
     );
+    let JavaValue::Object { handle: label, .. } = session
+        .construct_resolved("javax.swing.JLabel", &[])
+        .unwrap()
+    else {
+        panic!("expected label");
+    };
+    // LEFT is declared by SwingConstants, an interface of JLabel.
+    assert_eq!(
+        session.get_field_resolved(label, "LEFT").unwrap(),
+        JavaValue::Int(2)
+    );
+    assert!(session
+        .set_field_resolved(label, "LEFT", &JavaValue::Int(5))
+        .is_err());
+    assert!(session.get_field_resolved(label, "missingField").is_err());
+    session.release(label).unwrap();
     let point = session
         .construct_resolved("java.awt.Point", &[JavaValue::Int(3), JavaValue::Int(4)])
         .unwrap();
