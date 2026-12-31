@@ -712,3 +712,86 @@ fn a_sheet_named_like_a_cell_is_unambiguous_with_an_explicit_range() {
     assert!(parse_selector(XlsReadSelector::Mode, &Value::from("other"), &mut request).is_err());
     assert!(parse_selector(XlsReadSelector::Sheet, &Value::Num(0.), &mut request).is_err());
 }
+
+#[test]
+fn catalog_and_workbook_calls_agree_on_output_prefixes_classes_and_shapes() {
+    use crate::value_fact::value_fact;
+    use runmat_types::{
+        CallRequest, InferenceSeverity, LiteralContext, LiteralValue, OutputSelection,
+        RequestedOutputCount, ValueKindFact,
+    };
+    let _lock = runmat_filesystem::provider_override_lock();
+    let path = unique_path("metadata_contract");
+    write_minimal_xlsx(&path);
+    let filename = path.to_string_lossy().to_string();
+    for (name, selectors, limit) in [
+        ("xlsread", &[][..], 3),
+        ("xlsread", &["Data"][..], 3),
+        ("xlsread", &["A2:B4"][..], 3),
+        ("xlsread", &["Data", "A2:B4"][..], 3),
+        ("xlsread", &["Data", "A2:B4", "-basic"][..], 3),
+        ("xlsfinfo", &[][..], 3),
+        ("sheetnames", &[][..], 1),
+    ] {
+        let entry = runmat_builtins::builtin_catalog_entry_by_name(name).unwrap();
+        let strings = std::iter::once(filename.as_str()).chain(selectors.iter().copied());
+        let args: Vec<_> = strings.clone().map(Value::from).collect();
+        let literals =
+            LiteralContext::new(strings.map(|s| LiteralValue::String(s.into())).collect());
+        for n in 0..=limit + 1 {
+            let request = CallRequest {
+                arguments: args.iter().map(value_fact).collect(),
+                literals: literals.clone(),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+            };
+            let inferred = runmat_builtins::infer_catalog_call(entry, &request);
+            let _scope = crate::output_count::push_output_count(Some(n)).unwrap();
+            let result = match name {
+                "xlsread" => block_on(xlsread_builtin(
+                    None,
+                    args[0].clone(),
+                    crate::builtins::common::test_support::builtin_arguments(args[1..].to_vec()),
+                )),
+                "xlsfinfo" => block_on(xlsfinfo_builtin(None, args[0].clone())),
+                "sheetnames" => block_on(sheetnames_builtin(None, args[0].clone())),
+                _ => unreachable!(),
+            };
+            let rejected = inferred
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == InferenceSeverity::Error);
+            assert_eq!(rejected, n > limit, "{name} {selectors:?} -> {n}");
+            assert_eq!(result.is_err(), rejected, "{name} {selectors:?} -> {n}");
+            if rejected {
+                continue;
+            }
+            let result = result.unwrap();
+            let observed: Vec<_> = match &result {
+                Value::OutputList(values) => values.iter().map(value_fact).collect(),
+                _ if n == 0 => Vec::new(),
+                _ => vec![value_fact(&result)],
+            };
+            assert_eq!(observed.len(), n);
+            assert_eq!(inferred.outputs.len(), n);
+            for (predicted, actual) in inferred.outputs.iter().zip(observed) {
+                match (&predicted.kind, &actual.kind) {
+                    (ValueKindFact::Cell(a), ValueKindFact::Cell(b)) => {
+                        if !matches!(a.element.kind, ValueKindFact::Unknown) {
+                            assert_eq!(a.element.kind, b.element.kind);
+                        }
+                    }
+                    _ => assert_eq!(predicted.kind, actual.kind),
+                }
+                let expected = predicted.shape.known_dims().unwrap();
+                let measured = actual.shape.known_dims().unwrap();
+                assert_eq!(expected.len(), measured.len());
+                for (dimension, size) in expected.into_iter().zip(measured) {
+                    if dimension.is_some() {
+                        assert_eq!(dimension, size);
+                    }
+                }
+            }
+        }
+    }
+    fs::remove_file(path).unwrap();
+}
