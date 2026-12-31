@@ -1781,6 +1781,7 @@ mod tests {
             ("ss", "ss-integer-sample-time"),
             ("trapz", "trapz-integer-data"),
             ("trapz", "trapz-integer-spacing"),
+            ("trapz", "trapz-tensor-spacing"),
             ("triu", "triu-paged-input"),
             ("triplot", "triplot-gpu-input"),
             ("triplot", "triplot-integer-connectivity"),

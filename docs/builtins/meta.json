@@ -305868,6 +305868,12 @@
           "mode": "RunMatOnly",
           "description": "trapz with native typed-integer point spacing is a RunMat extension",
           "error_identifier": "RunMat:compatibility:TrapzIntegerSpacingExtension"
+        },
+        {
+          "id": "trapz-tensor-spacing",
+          "mode": "RunMatOnly",
+          "description": "trapz with same-size tensor spacing is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:TrapzTensorSpacingExtension"
         }
       ],
       "integer_capabilities": [

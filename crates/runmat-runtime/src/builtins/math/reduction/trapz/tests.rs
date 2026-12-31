@@ -295,6 +295,7 @@ fn trapz_gpu_input_uses_vector_spacing_on_provider() {
 
 #[test]
 fn trapz_gpu_input_uses_tensor_spacing_on_provider() {
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     test_support::with_test_provider(|provider| {
         let x = Tensor::new(vec![0.0, 0.0, 1.0, 1.0, 3.0, 3.0], vec![2, 3]).unwrap();
         let y = Tensor::new(vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0], vec![2, 3]).unwrap();

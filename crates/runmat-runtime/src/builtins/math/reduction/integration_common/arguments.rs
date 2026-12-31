@@ -88,3 +88,27 @@ pub(in crate::builtins::math::reduction) fn validate_integration_inputs(
     }
     Ok(())
 }
+
+pub(in crate::builtins::math::reduction) fn tensor_spacing(
+    args: &IntegrationArguments<'_>,
+) -> bool {
+    fn shape(value: &Value) -> Option<&[usize]> {
+        match value {
+            Value::Tensor(t) => Some(t.shape()),
+            Value::ComplexTensor(t) => Some(t.shape()),
+            Value::LogicalArray(a) => Some(&a.shape),
+            Value::GpuTensor(h) => Some(h.shape()),
+            _ => None,
+        }
+    }
+    let Some(x) = args.spacing.and_then(shape) else {
+        return false;
+    };
+    let Some(y) = shape(args.y) else { return false };
+    if x.iter().filter(|n| **n > 1).count() <= 1 {
+        return false;
+    }
+    let x_len = x.iter().rposition(|n| *n != 1).map_or(0, |i| i + 1);
+    let y_len = y.iter().rposition(|n| *n != 1).map_or(0, |i| i + 1);
+    x[..x_len] == y[..y_len]
+}

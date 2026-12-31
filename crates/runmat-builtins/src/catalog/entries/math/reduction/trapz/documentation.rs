@@ -14,7 +14,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
             "`trapz(Y)` assumes unit spacing between adjacent samples.",
-            "`trapz(X, Y)` accepts a scalar spacing, a vector of coordinates whose length matches the working dimension, or an array `X` with the same size as `Y`.",
+            "`trapz(X, Y)` accepts scalar spacing or a coordinate vector matching the integration dimension. RunMat mode also accepts a coordinate array the same size as `Y`.",
             "`trapz(..., dim)` selects the working dimension explicitly. Dimensions larger than `ndims(Y)` behave like singleton axes, so the result is zero along those slices.",
             "Logical inputs are promoted to double precision before integration. Complex-valued `Y` inputs are integrated component-wise and preserve their complex output type.",
             "Single-precision sample data produces single-precision output; typed-integer sample data is a RunMat extension and produces double output.",
@@ -26,10 +26,9 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ]},
         BuiltinDocumentationSection { heading: "Forms, classes, and shapes", paragraphs: &[
             concat!(
-            "The two-argument parser selects Y/dim when the first input is nonscalar and the second is a scalar dimension candidate or accepted empty control; a sc",
-            "alar first input selects X/Y. Three inputs select X/Y/dim. Real scalar or empty spacing uses a constant or unit width; vector spacing supplies coordin",
-            "ate differences, and same-size X supplies per-lane coordinate differences. Nonfinite spacing propagates through arithmetic rather than being silently ",
-            "replaced.",
+            "With two inputs, a scalar first argument supplies the spacing. For nonscalar data, a scalar dimension or empty second input selects the axis. ",
+            "With three inputs, use X, Y and dim in that order. Empty spacing gives unit width. A coordinate vector supplies signed differences. ",
+            "RunMat mode also accepts separate coordinates for each series. Nonfinite spacing propagates through the arithmetic.",
         ),
             concat!(
             "Selected zero/singleton axes return zeros and become extent one. Axes beyond the stored rank are virtual singleton axes and return zeros in the stored",
@@ -97,7 +96,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     example_exemption: None,
     faqs: &[
         BuiltinDocumentationFaq { question: "What spacing does `trapz(Y)` assume?", answer: "It assumes adjacent samples are one unit apart." },
-        BuiltinDocumentationFaq { question: "What forms of `X` are accepted?", answer: "A scalar spacing, a vector of coordinates matching the integration dimension, or an array with the same size as `Y`." },
+        BuiltinDocumentationFaq { question: "What forms of `X` are accepted?", answer: "Use scalar spacing or a coordinate vector matching the integration dimension. In RunMat mode, you can also give each series its own coordinates with an array the same size as `Y`." },
         BuiltinDocumentationFaq { question: "What happens for a scalar or singleton slice?", answer: "The integral is zero because there are no trapezoids to sum." },
         BuiltinDocumentationFaq { question: "Does trapz support complex inputs?", answer: "Yes. RunMat integrates the real and imaginary parts independently and returns a complex result." },
         BuiltinDocumentationFaq { question: "Does trapz keep gpuArray residency?", answer: concat!(

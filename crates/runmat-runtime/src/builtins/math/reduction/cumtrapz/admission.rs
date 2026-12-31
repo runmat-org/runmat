@@ -25,7 +25,7 @@ pub(super) fn admit(args: &IntegrationArguments<'_>) -> BuiltinResult<()> {
     if args.dim_value.is_some_and(integer) {
         extension(&runmat_builtins::CUMTRAPZ_INTEGER_DIM_EXTENSION)?;
     }
-    if tensor_spacing(args) {
+    if super::super::integration_common::tensor_spacing(args) {
         extension(&runmat_builtins::CUMTRAPZ_TENSOR_SPACING_EXTENSION)?;
     }
     for value in std::iter::once(args.y)
@@ -40,25 +40,4 @@ pub(super) fn admit(args: &IntegrationArguments<'_>) -> BuiltinResult<()> {
         }
     }
     Ok(())
-}
-fn tensor_spacing(args: &IntegrationArguments<'_>) -> bool {
-    fn shape(value: &Value) -> Option<&[usize]> {
-        match value {
-            Value::Tensor(t) => Some(t.shape()),
-            Value::ComplexTensor(t) => Some(t.shape()),
-            Value::LogicalArray(a) => Some(&a.shape),
-            Value::GpuTensor(h) => Some(h.shape()),
-            _ => None,
-        }
-    }
-    let Some(x) = args.spacing.and_then(shape) else {
-        return false;
-    };
-    let Some(y) = shape(args.y) else { return false };
-    if x.iter().filter(|n| **n > 1).count() <= 1 {
-        return false;
-    }
-    let x_len = x.iter().rposition(|n| *n != 1).map_or(0, |i| i + 1);
-    let y_len = y.iter().rposition(|n| *n != 1).map_or(0, |i| i + 1);
-    x[..x_len] == y[..y_len]
 }

@@ -17,12 +17,23 @@ fn matrix(rows: usize, cols: usize) -> Value {
 #[test]
 fn trapezoid_call_forms_match_execution_for_coordinates_and_dimensions() {
     use LiteralValue::{Number, Unknown};
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     for name in ["trapz", "cumtrapz"] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
         let mut labels = std::collections::HashSet::new();
         let y = matrix(2, 3);
         for (args, valid, roles) in [
             (vec![y.clone()], true, (0, None, None)),
+            (
+                vec![matrix(1, 3), matrix(1, 3), Value::Num(1.)],
+                false,
+                (1, Some(0), Some(2)),
+            ),
+            (
+                vec![matrix(1, 3), matrix(1, 3), Value::Num(2.)],
+                true,
+                (1, Some(0), Some(2)),
+            ),
             (vec![Value::from("bad")], false, (0, None, None)),
             (vec![y.clone(), Value::Num(2.)], true, (0, None, Some(1))),
             (vec![y.clone(), Value::Num(0.)], false, (0, None, Some(1))),
@@ -109,5 +120,34 @@ fn trapezoid_call_forms_match_execution_for_coordinates_and_dimensions() {
             }
         }
         assert_eq!(labels.len(), entry.descriptor.signatures.len());
+    }
+}
+
+#[test]
+fn coordinate_matrices_require_extensions_but_vectors_are_portable() {
+    let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
+    for (name, identifier) in [
+        ("trapz", "RunMat:compatibility:TrapzTensorSpacingExtension"),
+        (
+            "cumtrapz",
+            "RunMat:compatibility:CumtrapzTensorSpacingExtension",
+        ),
+    ] {
+        for (x, ok) in [
+            (matrix(2, 3), false),
+            (matrix(1, 3), true),
+            (matrix(3, 1), true),
+            (Value::Num(2.), true),
+        ] {
+            let args = [x, matrix(2, 3), Value::Num(2.)];
+            let out = futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs(
+                name, &args, 1,
+            ));
+            if ok {
+                assert!(out.is_ok(), "{name}: {:?}", out.as_ref().err());
+            } else {
+                assert_eq!(out.err().unwrap().identifier(), Some(identifier));
+            }
+        }
     }
 }

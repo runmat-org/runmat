@@ -10,7 +10,7 @@ mod arguments;
 mod provider;
 mod host;
 pub(in crate::builtins::math::reduction) use arguments::{
-    parse_integration_arguments, validate_integration_inputs, IntegrationArguments,
+    parse_integration_arguments, tensor_spacing, validate_integration_inputs, IntegrationArguments,
 };
 pub(in crate::builtins::math::reduction) use host::{
     gather_integration_inputs, restore_integration_result,

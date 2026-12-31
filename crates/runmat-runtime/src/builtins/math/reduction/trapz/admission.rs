@@ -13,6 +13,9 @@ pub(super) fn admit(args: &IntegrationArguments<'_>) -> BuiltinResult<()> {
     if args.spacing.is_some_and(integer) {
         extension(&runmat_builtins::TRAPZ_INTEGER_SPACING_EXTENSION)?;
     }
+    if super::super::integration_common::tensor_spacing(args) {
+        extension(&runmat_builtins::TRAPZ_TENSOR_SPACING_EXTENSION)?;
+    }
     for value in std::iter::once(args.y)
         .chain(args.spacing)
         .filter(|value| !matches!(value, Value::GpuTensor(_)))

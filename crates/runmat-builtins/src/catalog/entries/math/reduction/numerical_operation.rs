@@ -178,20 +178,25 @@ pub enum TrapezoidCoordinates {
 }
 impl TrapezoidCoordinates {
     pub fn classify(x: &[usize], y: &[usize], count: usize, dimension: usize) -> Self {
-        if (0..x.len().max(y.len())).all(|i| x.get(i).unwrap_or(&1) == y.get(i).unwrap_or(&1)) {
-            return Self::Tensor;
-        }
+        let same_shape =
+            (0..x.len().max(y.len())).all(|i| x.get(i).unwrap_or(&1) == y.get(i).unwrap_or(&1));
         if x.iter().filter(|&&n| n > 1).count() > 1 {
-            return Self::WrongShape;
+            return if same_shape {
+                Self::Tensor
+            } else {
+                Self::WrongShape
+            };
         }
         let Some(axis) = dimension.checked_sub(1) else {
             return Self::WrongShape;
         };
         let expected = y.get(axis).copied().unwrap_or(1);
-        if count == expected {
-            Self::Vector
-        } else {
+        if count != expected {
             Self::WrongLength(expected)
+        } else if same_shape {
+            Self::Tensor
+        } else {
+            Self::Vector
         }
     }
 }

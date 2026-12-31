@@ -147,9 +147,17 @@ pub const TRAPZ_INTEGER_SPACING_EXTENSION: BuiltinExtensionDescriptor =
         error_identifier: Some("RunMat:compatibility:TrapzIntegerSpacingExtension"),
     };
 
-pub const TRAPZ_EXTENSIONS: [BuiltinExtensionDescriptor; 2] = [
+pub const TRAPZ_TENSOR_SPACING_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
+    id: "trapz-tensor-spacing",
+    mode: BuiltinExtensionMode::RunMatOnly,
+    description: "trapz with same-size tensor spacing is a RunMat extension",
+    error_identifier: Some("RunMat:compatibility:TrapzTensorSpacingExtension"),
+};
+
+pub const TRAPZ_EXTENSIONS: [BuiltinExtensionDescriptor; 3] = [
     TRAPZ_INTEGER_DATA_EXTENSION,
     TRAPZ_INTEGER_SPACING_EXTENSION,
+    TRAPZ_TENSOR_SPACING_EXTENSION,
 ];
 
 const TRAPZ_INTEGER_DATA_INPUTS: [BuiltinIntegerInputCapability; 1] =
