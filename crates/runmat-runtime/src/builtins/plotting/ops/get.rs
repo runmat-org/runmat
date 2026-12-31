@@ -596,7 +596,12 @@ mod tests {
             axes_struct.fields.get("Type"),
             Some(&Value::String("axes".into()))
         );
-        assert_eq!(axes_struct.fields.get("Parent"), Some(&Value::Num(fig)));
+        let parent = axes_struct.fields.get("Parent").unwrap();
+        assert!(matches!(parent, Value::HandleObject(_)));
+        assert_eq!(
+            get_builtin(vec![parent.clone(), Value::from("Number")]).unwrap(),
+            Value::Num(fig)
+        );
         assert!(matches!(
             axes_struct.fields.get("Children"),
             Some(Value::Tensor(_))
