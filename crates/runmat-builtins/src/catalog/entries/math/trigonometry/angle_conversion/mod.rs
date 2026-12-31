@@ -10,6 +10,10 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &RAD2DEG_CATALOG_ENTRY,
     &radians::COT,
     &radians::CSC,
+    &radians::SEC,
+    &radians::SECH,
+    &radians::COTH,
+    &radians::COTD,
     &radians::WRAP_PI,
     &radians::WRAP_TAU,
 ];
