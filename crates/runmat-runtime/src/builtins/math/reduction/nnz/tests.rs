@@ -552,7 +552,7 @@ fn nnz_declared_calls_match_dispatch_and_inference() {
             if expected && count == 1 {
                 let result = actual.unwrap();
                 assert_eq!(result.value().len(), 1);
-                let observed = crate::value_fact::value_fact(&result.value()[0]);
+                let observed = crate::value_fact::value_fact(result.value().iter().next().unwrap());
                 assert_eq!(observed.kind, inferred.outputs[0].kind);
                 assert_eq!(observed.shape, inferred.outputs[0].shape, "{literals:?}");
             }
