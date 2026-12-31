@@ -77,12 +77,15 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     };
     let shape = dimensions.map_or(ShapeFact::Unknown, ShapeFact::from);
     let output = ValueFact::proven(
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(standard::GRAPHICS_PLACEHOLDER.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: None,
         }),
         shape,
-        StorageFact::Dense,
+        StorageFact::Opaque,
     );
     finish_fixed(entry, request, output, diagnostics)
 }

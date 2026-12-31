@@ -79,15 +79,21 @@ pub(super) fn assign(
             .data()
             .iter()
             .all(|value| ObjectArray::builtin_layer_leaf(value).is_some());
+    let graphics_family = runmat_value::BuiltinObjectArrayFamily::GraphicsHandle;
+    let graphics = array.builtin_family_for_projection() == Some(graphics_family);
     let rhs_class = crate::object::indexing::class_name_from_base(rhs);
-    let common = if !builtin_layers && rhs_class.is_some_and(|name| name != array.class_name()) {
-        crate::execution::object_array::require_array_class(rhs)?;
-        crate::execution::object_array::common_authored_class([&source, rhs].into_iter())?
-    } else {
-        None
-    };
+    let common =
+        if !builtin_layers && !graphics && rhs_class.is_some_and(|name| name != array.class_name())
+        {
+            crate::execution::object_array::require_array_class(rhs)?;
+            crate::execution::object_array::common_authored_class([&source, rhs].into_iter())?
+        } else {
+            None
+        };
     let valid_rhs_class = |class: &runmat_types::ClassIdentity| {
-        if builtin_layers {
+        if graphics {
+            class.is(graphics_family.root()) || graphics_family.leaf_class(class).is_some()
+        } else if builtin_layers {
             is_current_builtin_layer_class(runtime, class)
         } else {
             class == array.class_name() || common.is_some()
@@ -111,9 +117,8 @@ pub(super) fn assign(
     let scalar = match (rhs_array, builtin_layers) {
         (Some(_), _) => None,
         (None, false) => {
-            let expected = common
-                .as_ref()
-                .and(rhs_class)
+            let expected = rhs_class
+                .filter(|class| valid_rhs_class(class))
                 .unwrap_or_else(|| array.class_name());
             Some(super::assignment_scalar(rhs, expected)?)
         }
@@ -147,9 +152,14 @@ pub(super) fn assign(
             .get_mut(index as usize)
             .ok_or_else(invalid_index)? = encoded;
     }
+    let placeholder = graphics.then(|| {
+        Value::Object(runmat_value::ObjectInstance::new(
+            runmat_types::standard::GRAPHICS_PLACEHOLDER,
+        ))
+    });
     let selected = |position| {
         if position == usize::MAX {
-            return None;
+            return placeholder.as_ref();
         }
         if position < array.len() {
             array.data().get(position)
@@ -159,7 +169,17 @@ pub(super) fn assign(
             scalar
         }
     };
-    let class = if builtin_layers {
+    let class = if graphics {
+        let common = graphics_family
+            .common_class(positions.values().iter().copied().map(selected))
+            .ok_or_else(|| {
+                semantic_error(
+                    "ObjectArrayClassMismatch",
+                    "Graphics arrays require graphics handles or placeholders",
+                )
+            })?;
+        Class::BuiltinFamily(graphics_family, common)
+    } else if builtin_layers {
         for chunk in positions.values().chunks(4096) {
             positions.checkpoint()?;
             if chunk.contains(&usize::MAX) {
@@ -183,7 +203,7 @@ pub(super) fn assign(
     };
     // MATLAB fills every unassigned slot from one default-constructed object.
     let fills = match default {
-        Some(default) if !builtin_layers => {
+        Some(default) if !builtin_layers && !graphics => {
             let mut gaps = 0usize;
             for chunk in positions.values().chunks(4096) {
                 positions.checkpoint()?;
@@ -209,7 +229,7 @@ pub(super) fn assign(
         if index % 4096 == 0 {
             positions.checkpoint()?;
         }
-        let child = if position == usize::MAX {
+        let child = if position == usize::MAX && !graphics {
             let fill = fills
                 .as_ref()
                 .and_then(|fills| fills.get(next_fill))

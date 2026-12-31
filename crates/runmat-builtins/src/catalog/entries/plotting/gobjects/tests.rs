@@ -48,9 +48,9 @@ fn dimensions_preserve_empty_and_native_integer_literals() {
         };
         let result = inference::infer(&request, &GOBJECTS_CATALOG_ENTRY);
         assert_eq!(result.outputs[0].shape, ShapeFact::from(expected));
-        assert_eq!(
-            result.outputs[0].numeric().unwrap().class,
-            NumericClass::Double
+        assert!(
+            matches!(&result.outputs[0].kind, ValueKindFact::Object(object)
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::GRAPHICS_PLACEHOLDER)))
         );
     }
 }

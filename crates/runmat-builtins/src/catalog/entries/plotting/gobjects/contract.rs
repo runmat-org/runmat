@@ -4,7 +4,7 @@ const GOBJECTS_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Graphics-placeholder array; RunMat currently uses NaN numeric handle slots as its bounded representation.",
+    description: "Array of GraphicsPlaceholder objects ready for graphics handle assignment.",
 }];
 
 const GOBJECTS_INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
@@ -65,7 +65,7 @@ pub const GOBJECTS_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1]
         overflow: BuiltinIntegerOverflowRule::Error,
         backend: BuiltinIntegerBackendRule::HostOnly,
         overload: BuiltinIntegerOverloadKind::StructuralParameter,
-        notes: "Scalar input creates a square shape; two or more scalar inputs create those dimensions; one row-vector input supplies dimensions exactly. RunMat retains a documented representation gap: NaN numeric slots stand in for GraphicsPlaceholder objects.",
+        notes: "Scalar input creates a square shape; two or more scalar inputs create those dimensions; one row-vector input supplies dimensions exactly. The result contains GraphicsPlaceholder objects.",
     }];
 
 pub const GOBJECTS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

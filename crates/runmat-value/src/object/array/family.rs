@@ -69,6 +69,7 @@ impl BuiltinObjectArrayFamily {
             .find(|&member| class.is(member)),
             Self::GraphicsHandle => standard::app_control_graphics_leaf(class).or_else(|| {
                 [
+                    standard::GRAPHICS_PLACEHOLDER,
                     standard::FIGURE,
                     standard::AXES,
                     standard::UI_AXES,
@@ -136,7 +137,15 @@ impl BuiltinObjectArrayFamily {
             // Array membership checks storage class only. Resolving any live
             // operation still requires the originating graphics registry.
             return match value {
-                Value::HandleObject(handle) => self.leaf_class(handle.class_name.as_identity()),
+                Value::Object(object)
+                    if object.selected_class().is_none()
+                        && object.class_name().is(standard::GRAPHICS_PLACEHOLDER) =>
+                {
+                    Some(standard::GRAPHICS_PLACEHOLDER)
+                }
+                Value::HandleObject(handle) => self
+                    .leaf_class(handle.class_name.as_identity())
+                    .filter(|&class| class != standard::GRAPHICS_PLACEHOLDER),
                 _ => None,
             };
         }

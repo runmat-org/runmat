@@ -6,7 +6,7 @@ use runmat_builtins::{
 };
 
 use runmat_macros::runtime_builtin;
-use runmat_value::{IntValue, NumericDType, NumericScalar, Tensor, Value};
+use runmat_value::{BuiltinObjectArrayFamily, IntValue, NumericScalar, ObjectInstance, Value};
 
 #[runtime_builtin(
     name = "gobjects",
@@ -29,36 +29,45 @@ pub async fn gobjects_builtin(
     }
     let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "gobjects")?;
     let result = if let Some(runtime) = runtime.as_ref() {
-        runtime.scope(gobjects_impl(arguments.view(), &work)).await
+        runtime
+            .scope(gobjects_impl(Some(runtime), arguments.view(), &work))
+            .await
     } else {
-        gobjects_impl(arguments.view(), &work).await
+        gobjects_impl(None, arguments.view(), &work).await
     };
     work.finish(result)
 }
 
 async fn gobjects_impl(
+    runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::FunctionArgumentView<'_>,
     work: &super::coordinate_admission::CoordinateWork<'_>,
 ) -> crate::BuiltinResult<Value> {
     reject_unsupported_controls(args)?;
     let shape = parse_shape(args)?;
     let len = checked_element_count(&shape)?;
-    let mut slots = Vec::new();
-    slots.try_reserve_exact(len).map_err(|_| {
-        crate::build_runtime_error(GOBJECTS_ERROR_ALLOCATION.message)
-            .with_builtin("gobjects")
-            .with_identifier(GOBJECTS_ERROR_ALLOCATION.identifier.unwrap())
-            .build()
-    })?;
-    slots.resize(len, f64::NAN);
+    use crate::execution::object_array::{Class, ObjectArrayConstruction};
+    use runmat_types::standard::GRAPHICS_PLACEHOLDER;
+    let mut slots = ObjectArrayConstruction::new(
+        runtime,
+        Class::BuiltinFamily(
+            BuiltinObjectArrayFamily::GraphicsHandle,
+            GRAPHICS_PLACEHOLDER,
+        ),
+        len,
+        &shape,
+        std::iter::empty(),
+        false,
+    )?;
+    let placeholder = Value::Object(ObjectInstance::new(GRAPHICS_PLACEHOLDER));
+    for index in 0..len {
+        if index % 4096 == 0 {
+            work.check()?;
+        }
+        slots.push(placeholder.clone())?;
+    }
     work.check()?;
-    let tensor = Tensor::new_with_dtype(slots, shape, NumericDType::F64).map_err(|source| {
-        crate::build_runtime_error(format!("gobjects: {source}"))
-            .with_builtin("gobjects")
-            .with_identifier(GOBJECTS_ERROR_ALLOCATION.identifier.unwrap())
-            .build()
-    })?;
-    Ok(Value::Tensor(tensor))
+    slots.finish_value()
 }
 
 fn reject_unsupported_controls(
@@ -178,7 +187,7 @@ fn checked_element_count(shape: &[usize]) -> crate::BuiltinResult<usize> {
     let Some(count) = count else {
         return Err(allocation_error());
     };
-    if count > isize::MAX as usize / std::mem::size_of::<f64>() {
+    if count > isize::MAX as usize / std::mem::size_of::<Value>() {
         return Err(allocation_error());
     }
     Ok(count)
@@ -207,10 +216,17 @@ mod tests {
         GOBJECTS_INTEGER_CAPABILITIES,
     };
 
-    fn tensor_from(value: Value) -> Tensor {
+    use runmat_value::{ObjectArray, Tensor};
+    fn placeholders_from(value: Value) -> ObjectArray {
         match value {
-            Value::Tensor(tensor) => tensor,
-            other => panic!("expected tensor, got {other:?}"),
+            Value::ObjectArray(array) => {
+                assert!(array
+                    .class_name()
+                    .is(runmat_types::standard::GRAPHICS_PLACEHOLDER));
+                assert!(array.data().iter().all(|slot| matches!(slot, Value::Object(o) if o.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER))));
+                array
+            }
+            other => panic!("expected placeholder array, got {other:?}"),
         }
     }
 
@@ -227,7 +243,7 @@ mod tests {
 
     #[test]
     fn gobjects_defaults_to_scalar_placeholder() {
-        let tensor = tensor_from(
+        let tensor = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(Vec::new()),
@@ -235,8 +251,7 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(tensor.shape(), &[1, 1]);
-        assert_eq!(tensor.materialize_f64().len(), 1);
-        assert!(tensor.materialize_f64()[0].is_nan());
+        assert_eq!(tensor.len(), 1);
         let source = runmat_execution::cancellation::CancellationSource::new();
         let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
             crate::execution::RuntimeExecutionService::new(),
@@ -259,7 +274,7 @@ mod tests {
 
     #[test]
     fn gobjects_accepts_scalar_dims_and_size_vector() {
-        let square = tensor_from(
+        let square = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(3.0)]),
@@ -267,9 +282,9 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(square.shape(), &[3, 3]);
-        assert!(square.materialize_f64().iter().all(|value| value.is_nan()));
+        assert_eq!(square.len(), 9);
 
-        let rect = tensor_from(
+        let rect = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![
@@ -282,7 +297,7 @@ mod tests {
         assert_eq!(rect.shape(), &[2, 3]);
 
         let size_vec = Tensor::new(vec![4.0, 1.0], vec![1, 2]).unwrap();
-        let vector = tensor_from(
+        let vector = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![Value::Tensor(
@@ -296,7 +311,7 @@ mod tests {
 
     #[test]
     fn gobjects_rejects_invalid_dimensions() {
-        let negative = tensor_from(
+        let negative = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(-1.0)]),
@@ -330,7 +345,7 @@ mod tests {
             IntValue::U32(2),
             IntValue::U64(2),
         ] {
-            let tensor = tensor_from(
+            let tensor = placeholders_from(
                 block_on(gobjects_builtin(
                     None,
                     crate::builtins::common::test_support::builtin_arguments(vec![Value::Int(
@@ -351,7 +366,7 @@ mod tests {
             IntValue::I32(-1),
             IntValue::I64(-1),
         ] {
-            let tensor = tensor_from(
+            let tensor = placeholders_from(
                 block_on(gobjects_builtin(
                     None,
                     crate::builtins::common::test_support::builtin_arguments(vec![Value::Int(
@@ -362,7 +377,7 @@ mod tests {
             );
             assert_eq!(tensor.shape(), &[0, 0]);
         }
-        let tensor = tensor_from(
+        let tensor = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![
@@ -382,7 +397,7 @@ mod tests {
             vec![1, 2],
         )
         .expect("row");
-        let tensor = tensor_from(
+        let tensor = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![Value::Tensor(row)]),
@@ -414,7 +429,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn gobjects_low_rank_size_inputs_keep_scalar_before_row_vector_admission() {
         let scalar = Tensor::new(vec![2.0], Vec::new()).expect("rank-zero scalar size");
-        let output = tensor_from(
+        let output = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![Value::Tensor(
@@ -434,7 +449,7 @@ mod tests {
         assert_eq!(error.identifier(), GOBJECTS_ERROR_INVALID_SIZE.identifier);
 
         let row = Tensor::new(vec![2.0, 3.0], vec![1, 2]).expect("row sizes");
-        let output = tensor_from(
+        let output = placeholders_from(
             block_on(gobjects_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![Value::Tensor(row)]),
@@ -477,7 +492,7 @@ mod tests {
         assert_eq!(error.identifier(), GOBJECTS_ERROR_ALLOCATION.identifier);
         assert!(GOBJECTS_DESCRIPTOR.signatures[0].outputs[0]
             .description
-            .contains("NaN numeric handle slots"));
+            .contains("GraphicsPlaceholder"));
     }
 
     #[test]

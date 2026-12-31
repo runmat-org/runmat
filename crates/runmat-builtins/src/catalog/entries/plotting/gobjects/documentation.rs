@@ -5,7 +5,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("gobjects"),
     summary: "Create an array of invalid graphics-handle placeholders.",
-    description: "`gobjects` creates arrays suitable for preallocating graphics handles. RunMat represents graphics handles as numeric values, so placeholders are stored as invalid numeric handle sentinels that can later be overwritten by real plotting handles.",
+    description: "`gobjects` creates arrays suitable for preallocating graphics handles. Assign a graphics handle to each slot as you create the corresponding plot.",
     slug: Some("gobjects"),
     keywords: &[
         "gobjects",

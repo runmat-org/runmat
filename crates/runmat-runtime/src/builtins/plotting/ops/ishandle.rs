@@ -44,6 +44,7 @@ fn invalid_argument(detail: &str) -> crate::RuntimeError {
 }
 fn handle_predicate_value(value: &Value, builtin: &'static str) -> Value {
     match value {
+        Value::ObjectArray(_) => super::isgraphics::handle_predicate_value(value, builtin),
         Value::GpuTensor(handle) => false_value(handle.shape().to_vec()),
         Value::Int(integer) => {
             if !crate::compatibility::runmat_extensions_enabled() {

@@ -106,6 +106,12 @@ fn handle_predicate_value_of_type(
 ) -> Value {
     let scalar_matches = |value: &Value| graphics_handle_matches_type(value, kind);
     match (value, base) {
+        (Value::ObjectArray(array), Value::LogicalArray(mut logical)) => {
+            for (flag, child) in logical.data.iter_mut().zip(array.data().iter()) {
+                *flag &= u8::from(scalar_matches(child));
+            }
+            Value::LogicalArray(logical)
+        }
         (Value::Tensor(tensor), Value::LogicalArray(mut logical)) => {
             for index in 0..tensor.len() {
                 let candidate = tensor
@@ -161,8 +167,19 @@ pub(super) fn graphics_handle_valid(
         .is_ok_and(|handle| kind.is_none_or(|kind| kind.matches_handle(&handle)))
 }
 
-fn handle_predicate_value(value: &Value, builtin: &'static str) -> Value {
+pub(super) fn handle_predicate_value(value: &Value, builtin: &'static str) -> Value {
     match value {
+        Value::ObjectArray(array) => {
+            let data = array
+                .data()
+                .iter()
+                .map(|child| u8::from(graphics_handle_valid(child, None, builtin)))
+                .collect();
+            Value::LogicalArray(
+                LogicalArray::new(data, array.shape().to_vec())
+                    .expect("logical shape from object array"),
+            )
+        }
         Value::GpuTensor(handle) => false_value(handle.shape().to_vec()),
         Value::Int(integer) => {
             if !crate::compatibility::runmat_extensions_enabled() {
