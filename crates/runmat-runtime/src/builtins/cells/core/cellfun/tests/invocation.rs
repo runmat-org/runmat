@@ -9,6 +9,22 @@ fn maps_builtin_over_one_cell_array() {
     );
     let result = call(Value::FunctionHandle("strlength".into()), vec![input]).unwrap();
     assert_eq!(tensor_values(result.value()), vec![3.0, 5.0]);
+
+    let data = cell(
+        vec![
+            Value::Num(1.0),
+            tensor(vec![], &[2, 0]),
+            Value::Num(0.0),
+            tensor(vec![1.0], &[1, 1]),
+        ],
+        &[2, 2],
+    );
+    let result = call(Value::String("isempty".into()), vec![data]).unwrap();
+    let Value::LogicalArray(flags) = result.value() else {
+        panic!("expected a logical matrix")
+    };
+    assert_eq!(flags.shape, vec![2, 2]);
+    assert_eq!(flags.data, vec![0, 0, 1, 0]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

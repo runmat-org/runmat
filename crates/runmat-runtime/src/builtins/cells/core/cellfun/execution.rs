@@ -56,7 +56,59 @@ impl<'a> Execution<'a> {
         })
     }
 
+    // A resolved builtin on plain host numbers cannot invoke an overload.
+    // Keep normal dispatch for user callbacks, objects, and resident data.
+    fn map_numeric_isempty(&self) -> BuiltinResult<Option<RootedValue>> {
+        let super::callback::Callable::Mapped(callback) = &self.plan.callable else {
+            return Ok(None);
+        };
+        if callback.builtin_identity() != Some(runmat_builtins::ISEMPTY_CATALOG_ENTRY.identity)
+            || self.plan.cells.len() != 1
+            || !self.host_extra_arguments.is_empty()
+            || !self.plan.uniform_output
+            || self.plan.error_handler.is_some()
+        {
+            return Ok(None);
+        }
+        let Value::Cell(cell) = &self.plan.cells[0] else {
+            return Ok(None);
+        };
+        let mut output =
+            crate::builtins::common::uniform_scalar_output::UniformScalarCollector::new();
+        for (index, value) in cell.iter_column_major().enumerate() {
+            if index % 4096 == 0 {
+                if let Some(runtime) = self.context.filter(|r| r.is_cancelled()) {
+                    return Err(
+                        crate::build_runtime_error("cellfun: execution was cancelled")
+                            .with_identifier(format!("{}:Cancelled", runtime.error_namespace()))
+                            .with_builtin("cellfun")
+                            .build(),
+                    );
+                }
+            }
+            let empty = match value {
+                Value::Num(_) => false,
+                Value::Tensor(tensor) => tensor.shape().contains(&0),
+                _ => return Ok(None),
+            };
+            output
+                .push(&Value::Bool(empty))
+                .map_err(super::output::map_error)?;
+        }
+        let result = output
+            .finish(&self.plan.shape)
+            .map_err(super::output::map_error)?;
+        RootedValue::new(result)
+            .map(Some)
+            .map_err(|error| error.into_runtime_error())
+    }
+
     async fn run(&self, requested: usize) -> BuiltinResult<RootedValue> {
+        if requested == 1 {
+            if let Some(result) = self.map_numeric_isempty()? {
+                return Ok(result);
+            }
+        }
         let mut collectors = (0..requested)
             .map(|_| super::output::Collector::new(self.plan.uniform_output))
             .collect::<Vec<_>>();
