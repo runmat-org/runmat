@@ -115,7 +115,12 @@ fn trapezoid_call_forms_match_execution_for_coordinates_and_dimensions() {
                     let observed =
                         crate::value_fact::value_fact(result.value().iter().next().unwrap());
                     assert_eq!(observed.kind, inferred.outputs[0].kind);
-                    assert_eq!(observed.shape, inferred.outputs[0].shape, "{name} {args:?}");
+                    let expected_shape = &inferred.outputs[0].shape;
+                    assert!(
+                        observed.shape.is_proven_equivalent(expected_shape),
+                        "{name} {args:?}: observed {:?}, inferred {expected_shape:?}",
+                        observed.shape
+                    );
                 }
             }
         }

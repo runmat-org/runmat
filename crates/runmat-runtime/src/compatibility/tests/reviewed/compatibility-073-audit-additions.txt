@@ -38,7 +38,6 @@ inputdlg
 isdir
 isenum
 isfloat
-isinteger
 ismac
 ispc
 isprop
@@ -77,4 +76,5 @@ timetable.uplus
 toolboxdir
 tstat
 ver
+yyaxis
 zip

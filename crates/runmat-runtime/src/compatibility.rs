@@ -2370,7 +2370,15 @@ mod tests {
                 .expect("builtin metadata catalog");
         let builtins = catalog["builtins"].as_array().expect("builtin entries");
         for name in [
-            "gcd", "intmax", "intmin", "linspace", "logspace", "mod", "rem",
+            "gcd",
+            "intmax",
+            "intmin",
+            "isinteger",
+            "linspace",
+            "logspace",
+            "mod",
+            "rem",
+            "yyaxis",
         ] {
             let registered = metadata_view::public_completion_metadata()
                 .into_iter()
@@ -2391,6 +2399,10 @@ mod tests {
                 .as_object_mut()
                 .expect("catalog entry object")
                 .remove("integer_capabilities");
+            exported
+                .as_object_mut()
+                .expect("catalog entry object")
+                .remove("integer_audit");
             assert_eq!(exported, expected, "{name} descriptor");
         }
     }

@@ -172635,7 +172635,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Value inspected from metadata without payload conversion."
+              "description": "Value to inspect without converting its contents."
             }
           ],
           "outputs": [
@@ -172649,11 +172649,49 @@
           ]
         }
       ],
-      "errors": [],
-      "integer_audit": {
-        "kind": "NotApplicable",
-        "notes": "Integer host and resident values return false from class metadata without payload or provider access."
-      }
+      "errors": [
+        {
+          "code": "RM.ISINTEGER.INTERNAL",
+          "identifier": "RunMat:isinteger:InternalError",
+          "when": "Internal value or resident-handle metadata is contradictory.",
+          "message": "isinteger: internal error"
+        },
+        {
+          "code": "RM.ISINTEGER.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:isinteger:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "isinteger: too many output arguments"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "tf = isinteger(integer_A)",
+          "inputs": [
+            {
+              "name": "A",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "NotApplicable",
+              "notes": "Every signed and unsigned fixed-width integer class is an integer type."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "Logical",
+          "overflow": "NotApplicable",
+          "backend": "HostAndGpu",
+          "overload": "FunctionSpecific",
+          "notes": "Returns one logical scalar from authoritative host storage or coherent resident class metadata without reading payload values."
+        }
+      ]
     },
     {
       "name": "isisomorphic",
@@ -329372,6 +329410,64 @@
           "notes": "Strict mode rejects the encoded-handle alias before graphics state access."
         }
       ]
+    },
+    {
+      "name": "yyaxis",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "yyaxis(side)",
+          "inputs": [
+            {
+              "name": "side",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Select 'left' or 'right'."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "yyaxis(ax, side)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes."
+            },
+            {
+              "name": "side",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Select 'left' or 'right'."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.YYAXIS.INVALID_ARGUMENT",
+          "identifier": "RunMat:yyaxis:InvalidArgument",
+          "when": "Expected an optional axes target followed by left or right.",
+          "message": "yyaxis: invalid argument"
+        },
+        {
+          "code": "RM.YYAXIS.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:yyaxis:TooManyOutputs",
+          "when": "Any output is explicitly requested.",
+          "message": "yyaxis: too many output arguments"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "Only an axes target and a side name are accepted."
+      }
     },
     {
       "name": "zero",
