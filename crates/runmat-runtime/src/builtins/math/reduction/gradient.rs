@@ -21,6 +21,7 @@ use crate::builtins::common::spec::{
 use crate::builtins::common::tensor;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
+use runmat_builtins::{GradientAxes, GradientForm, GradientSpacingForm};
 mod arguments;
 use arguments::*;
 mod geometry;
@@ -81,12 +82,6 @@ mod kernel_fault_tests;
 enum GradientSpacing {
     Scalar(f64),
     Coordinates(Vec<f64>),
-}
-
-impl GradientSpacing {
-    fn is_scalar(&self) -> bool {
-        matches!(self, Self::Scalar(_))
-    }
 }
 
 #[runmat_macros::register_gpu_spec(builtin_path = "crate::builtins::math::reduction::gradient")]
@@ -165,47 +160,24 @@ async fn gradient_builtin(
 
     ensure_gradient_extensions(&value, rest.view())?;
     let shape = value_shape(&value);
-    let available_count = if shape.is_empty() {
-        if value_len(&value) == 0 {
-            2
-        } else {
-            1
-        }
-    } else if shape.len() == 1 {
-        1
-    } else if shape.len() == 2 {
-        if shape[0] == 1 || shape[1] == 1 {
-            1
-        } else {
-            2
-        }
-    } else {
-        shape.len()
+    let len = value_len(&value);
+    let (rows, cols) = match shape {
+        [] if len == 0 => (0, 0),
+        [] => (1, 1),
+        [n] => (1, *n),
+        [m, n, ..] => (*m, *n),
     };
-    if requested_outputs > available_count {
-        return Err(gradient_invalid_argument(format!("gradient: requested {requested_outputs} outputs, but input supports at most {available_count}")));
-    }
-    if rest.len() > 1 && rest.len() != available_count {
-        return Err(gradient_invalid_argument(
-            "spacing count must be zero, one, or one per available dimension",
-        ));
-    }
+    let axes = GradientAxes::resolve(shape.len().max(2), Some(rows), Some(cols))
+        .expect("concrete sample dimensions");
+    let form = GradientForm::select(axes, rest.len(), requested_outputs)
+        .map_err(gradient_invalid_argument)?;
     call.host()?; // output/spacing collection backing has no complete finite owner
     ensure_exact_integer_boundary(&value, "input data")?;
-
-    let available_outputs = gradient_output_dims(value_shape(&value), value_len(&value));
-    if requested_outputs > available_outputs.len() {
-        return Err(gradient_invalid_argument(format!(
-            "gradient: requested {requested_outputs} outputs, but input supports at most {}",
-            available_outputs.len()
-        )));
-    }
-
-    let dim_lengths =
-        gradient_dim_lengths(value_shape(&value), value_len(&value), &available_outputs);
+    let available_outputs: Vec<_> = (0..axes.count()).map(|i| axes.axis(i)).collect();
+    let dim_lengths = gradient_dim_lengths(shape, len, &available_outputs);
     let requires_host_gpu =
         value_is_integer_or_logical(&value) || rest.iter().any(value_is_integer_or_logical);
-    let spacings = parse_spacings(rest.view(), &available_outputs, &dim_lengths, &call).await?;
+    let spacings = parse_spacings(rest.view(), form.spacing, &dim_lengths, &call).await?;
     let outputs = evaluate_gradient_outputs(
         value,
         &available_outputs[..requested_outputs],
@@ -382,3 +354,6 @@ mod owning_tests;
 #[allow(dead_code)]
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod parity;

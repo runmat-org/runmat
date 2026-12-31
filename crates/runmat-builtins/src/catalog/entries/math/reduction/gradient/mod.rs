@@ -1,5 +1,7 @@
 use crate::*;
 mod contract;
+mod form;
+pub use form::*;
 mod documentation;
 mod inference;
 #[cfg(test)]

@@ -38,42 +38,6 @@ pub fn matlab_gradient_shape(shape: &[usize], len: usize) -> Vec<usize> {
     }
 }
 
-pub(super) fn gradient_output_dims(shape: &[usize], len: usize) -> Vec<usize> {
-    let normalized_shape = matlab_gradient_shape(shape, len);
-    let mut ext_shape = if normalized_shape.is_empty() {
-        if len == 0 {
-            vec![0, 0]
-        } else {
-            vec![1, 1]
-        }
-    } else {
-        normalized_shape
-    };
-    if ext_shape.len() == 1 {
-        ext_shape.push(1);
-    }
-
-    if ext_shape.len() <= 2 {
-        let rows = ext_shape.first().copied().unwrap_or(1);
-        let cols = ext_shape.get(1).copied().unwrap_or(1);
-        if rows == 1 && cols == 1 {
-            vec![1]
-        } else if rows == 1 {
-            vec![2]
-        } else if cols == 1 {
-            vec![1]
-        } else {
-            vec![2, 1]
-        }
-    } else {
-        let mut dims = vec![2, 1];
-        for dim in 3..=ext_shape.len() {
-            dims.push(dim);
-        }
-        dims
-    }
-}
-
 pub(super) fn gradient_dim_lengths(shape: &[usize], len: usize, dims: &[usize]) -> Vec<usize> {
     let mut ext_shape = matlab_gradient_shape(shape, len);
     if ext_shape.is_empty() {

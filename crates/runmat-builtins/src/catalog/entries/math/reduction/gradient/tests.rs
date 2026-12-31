@@ -75,3 +75,39 @@ fn gradient_full_shape_native_complex_class_and_available_outputs_are_known() {
     .diagnostics
     .is_empty());
 }
+
+#[test]
+fn unknown_samples_defer_axis_counts_but_cannot_make_invalid_spacing_valid() {
+    let unknown = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    for (spacing, literal, valid) in [
+        (unknown.clone(), LiteralValue::Unknown, true),
+        (
+            numeric(NumericClass::Double, &[4, 1]),
+            LiteralValue::Unknown,
+            true,
+        ),
+        (
+            numeric(NumericClass::Double, &[2, 2]),
+            LiteralValue::Unknown,
+            false,
+        ),
+        (
+            numeric(NumericClass::Double, &[0, 1]),
+            LiteralValue::Unknown,
+            false,
+        ),
+        (scalar(), LiteralValue::Number(0.0), false),
+    ] {
+        let result = invoke(
+            vec![unknown.clone(), spacing],
+            vec![LiteralValue::Unknown, literal],
+            1,
+        );
+        assert_eq!(
+            result.diagnostics.is_empty(),
+            valid,
+            "{:?}",
+            result.diagnostics
+        );
+    }
+}

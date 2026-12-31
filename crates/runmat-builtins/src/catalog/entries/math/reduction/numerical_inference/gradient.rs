@@ -1,4 +1,5 @@
 use super::*;
+use crate::{GradientAxes, GradientForm, GradientSpacingForm};
 
 pub(crate) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
@@ -28,74 +29,62 @@ pub(crate) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let shape = dimensions
         .clone()
         .map_or_else(|| input.shape.clone(), ShapeFact::from);
-    let axes = dimensions.as_ref().and_then(|dimensions| {
-        if dimensions.len() > 2 {
-            let mut axes = vec![2, 1];
-            axes.extend(3..=dimensions.len());
-            return Some(axes);
-        }
-        let first = dimensions.first().copied().flatten()?;
-        let second = dimensions.get(1).copied().flatten()?;
-        Some(if first == 1 || second == 1 {
-            vec![if first == 1 && second != 1 { 2 } else { 1 }]
-        } else {
-            vec![2, 1]
-        })
-    });
+    let axes = dimensions
+        .as_ref()
+        .and_then(|dims| GradientAxes::resolve(dims.len(), dims[0], dims[1]));
     let output = numeric_output(input, shape);
-    if let Some(axes) = axes {
-        let spacing_count = request.arguments.len().saturating_sub(1);
-        if spacing_count != 0 && spacing_count != 1 && spacing_count != axes.len() {
+    let form = axes.and_then(|axes| {
+        GradientForm::select(
+            axes,
+            request.arguments.len() - 1,
+            request.outputs.requested.known_count().unwrap_or(1),
+        )
+        .map_err(|message| diagnostics.push(invalid(entry, &message)))
+        .ok()
+    });
+    for (offset, spacing) in request.arguments.iter().enumerate().skip(1) {
+        let real = matches!(
+            spacing.kind,
+            ValueKindFact::Numeric(NumericFact {
+                domain: NumericDomain::Real,
+                ..
+            }) | ValueKindFact::Logical
+                | ValueKindFact::Unknown
+        );
+        if !real || spacing.storage == StorageFact::Sparse {
             diagnostics.push(invalid(
                 entry,
-                "provide one scalar spacing or one spacing per gradient dimension",
+                "spacing must be dense real numeric or logical data",
             ));
         }
-        for (offset, spacing) in request.arguments.iter().enumerate().skip(1) {
-            let real = matches!(
-                spacing.kind,
-                ValueKindFact::Numeric(NumericFact {
-                    domain: NumericDomain::Real,
-                    ..
-                }) | ValueKindFact::Logical
-                    | ValueKindFact::Unknown
-            );
-            if !real || spacing.storage == StorageFact::Sparse {
-                diagnostics.push(invalid(
-                    entry,
-                    "spacing must be dense real numeric or logical data",
-                ));
-            }
-            if let Some(count) = spacing.shape.element_count() {
-                if count == 0 {
-                    diagnostics.push(invalid(entry, "spacing cannot be empty"));
-                }
-                if count != 1 {
-                    if spacing_count == 1 && axes.len() != 1 {
-                        diagnostics.push(invalid(entry, "coordinate vectors require one spacing for every array gradient dimension"));
-                    }
-                    let axis = axes.get(offset - 1).or_else(|| axes.first());
-                    if let Some(expected) =
-                        axis.and_then(|axis| dimensions.as_ref()?.get(axis - 1).copied().flatten())
-                    {
-                        if count != expected {
-                            diagnostics.push(invalid(
-                                entry,
-                                "coordinate count must match its gradient dimension",
-                            ));
-                        }
-                    }
-                }
-            }
-            if let Some(value) =
-                literal(request, offset).and_then(crate::ResolveContext::numeric_from_literal)
-            {
-                if !value.is_finite() || value == 0.0 {
-                    diagnostics.push(invalid(entry, "scalar spacing must be finite and nonzero"));
-                }
+        let non_singleton = spacing.shape.known_dims().map_or(0, |dims| {
+            dims.into_iter().flatten().filter(|&n| n > 1).count()
+        });
+        let expected = axes.and_then(|a| {
+            dimensions
+                .as_ref()?
+                .get(a.axis(offset - 1) - 1)
+                .copied()
+                .flatten()
+        });
+        // With unknown sample rank a vector could be valid. Only
+        // reject spacing errors independent of that unresolved rank.
+        let role = form
+            .as_ref()
+            .map_or(GradientSpacingForm::PerAxis, |f| f.spacing);
+        if let Err(detail) = role.validate(spacing.shape.element_count(), non_singleton, expected) {
+            diagnostics.push(invalid(entry, detail));
+        }
+        if let Some(value) =
+            literal(request, offset).and_then(crate::ResolveContext::numeric_from_literal)
+        {
+            if !value.is_finite() || value == 0.0 {
+                diagnostics.push(invalid(entry, "scalar spacing must be finite and nonzero"));
             }
         }
-        finish(request, entry, vec![output; axes.len()], diagnostics)
+    }
+    if let Some(axes) = axes {
+        finish(request, entry, vec![output; axes.count()], diagnostics)
     } else {
         // Shape-dependent nargout cannot be replaced by a fixed two-output
         // claim when the input rank/vector classification is unknown.
