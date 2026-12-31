@@ -40,19 +40,48 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         &mut result.diagnostics,
         "RM-CATALOG-XLSREAD-FILENAME",
     );
-    if argc == 4
-        && request.literals.literal_string_at(3).is_some_and(|mode| {
-            !matches!(
-                mode.trim().to_ascii_lowercase().as_str(),
-                "basic" | "-basic"
-            )
-        })
-    {
-        result.diagnostics.push(argument_error(
-            "RM-CATALOG-XLSREAD-MODE",
-            "fourth input must be '-basic'",
-            3,
-        ));
+    if let Some(selectors) = super::xlsread_selectors(argc) {
+        for (offset, selector) in selectors.iter().enumerate() {
+            let index = offset + 1;
+            let value = &request.arguments[index];
+            let text = request.literals.literal_string_at(index);
+            let scalar_text = super::super::super::repl_fs::text_input::scalar(value);
+            let numeric = matches!(
+                value.kind,
+                ValueKindFact::Numeric(NumericFact {
+                    domain: NumericDomain::Real,
+                    ..
+                })
+            );
+            let elements = value.shape.element_count();
+            use super::XlsReadSelector::*;
+            let valid = match selector {
+                SheetOrRange | Sheet => scalar_text || (numeric && elements.is_none_or(|n| n == 1)),
+                Range => scalar_text || (numeric && elements.is_none_or(|n| matches!(n, 2 | 4))),
+                Mode => {
+                    scalar_text
+                        && text
+                            .as_deref()
+                            .is_none_or(super::XlsReadSelector::basic_mode)
+                }
+            };
+            if !valid || text.is_some_and(|v| v.trim().is_empty()) {
+                let (code, message) = match selector {
+                    Mode => ("RM-CATALOG-XLSREAD-MODE", "fourth input must be '-basic'"),
+                    Range => (
+                        "RM-CATALOG-XLSREAD-RANGE",
+                        "expected an A1 range or a two- or four-element numeric range",
+                    ),
+                    SheetOrRange | Sheet => (
+                        "RM-CATALOG-XLSREAD-SHEET",
+                        "expected scalar text or a numeric worksheet index",
+                    ),
+                };
+                result
+                    .diagnostics
+                    .push(argument_error(code, message, index));
+            }
+        }
     }
     result
 }

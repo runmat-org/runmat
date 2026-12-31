@@ -69,57 +69,84 @@ pub(super) const XLSREAD_INPUTS_FILENAME: [BuiltinParamDescriptor; 1] = [Builtin
     default: None,
     description: "Spreadsheet file path.",
 }];
-const XLSREAD_INPUTS_FILENAME_SELECTOR: [BuiltinParamDescriptor; 2] = [
-    XLSREAD_INPUTS_FILENAME[0],
-    BuiltinParamDescriptor {
-        name: "sheetOrRange",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Worksheet name/index or Excel range.",
-    },
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum XlsReadSelector {
+    SheetOrRange,
+    Sheet,
+    Range,
+    Mode,
+}
+
+impl XlsReadSelector {
+    const fn parameter(self) -> BuiltinParamDescriptor {
+        let (name, ty, description) = match self {
+            Self::SheetOrRange => (
+                "sheetOrRange",
+                BuiltinParamType::Any,
+                "Worksheet name/index or Excel range.",
+            ),
+            Self::Sheet => (
+                "sheet",
+                BuiltinParamType::Any,
+                "Worksheet name or one-based index.",
+            ),
+            Self::Range => ("range", BuiltinParamType::StringScalar, "Excel A1 range."),
+            Self::Mode => (
+                "mode",
+                BuiltinParamType::StringScalar,
+                "Legacy '-basic' compatibility flag.",
+            ),
+        };
+        BuiltinParamDescriptor {
+            name,
+            ty,
+            description,
+            arity: if matches!(self, Self::Mode) {
+                BuiltinParamArity::Optional
+            } else {
+                BuiltinParamArity::Required
+            },
+            default: if matches!(self, Self::Mode) {
+                Some("\"basic\"")
+            } else {
+                None
+            },
+        }
+    }
+    pub fn basic_mode(text: &str) -> bool {
+        let text = text.trim();
+        text.eq_ignore_ascii_case("basic") || text.eq_ignore_ascii_case("-basic")
+    }
+}
+
+// A lone selector is ambiguous. With a range present the preceding
+// argument always selects a worksheet, even if its name resembles a cell.
+const SELECTORS: &[&[XlsReadSelector]] = &[
+    &[],
+    &[XlsReadSelector::SheetOrRange],
+    &[XlsReadSelector::Sheet, XlsReadSelector::Range],
+    &[
+        XlsReadSelector::Sheet,
+        XlsReadSelector::Range,
+        XlsReadSelector::Mode,
+    ],
 ];
-const XLSREAD_INPUTS_FILENAME_SHEET_RANGE: [BuiltinParamDescriptor; 3] = [
-    XLSREAD_INPUTS_FILENAME[0],
-    BuiltinParamDescriptor {
-        name: "sheet",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Worksheet name or one-based index.",
-    },
-    BuiltinParamDescriptor {
-        name: "range",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Excel A1 range.",
-    },
-];
-const XLSREAD_INPUTS_FILENAME_SHEET_RANGE_BASIC: [BuiltinParamDescriptor; 4] = [
-    XLSREAD_INPUTS_FILENAME[0],
-    BuiltinParamDescriptor {
-        name: "sheet",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Worksheet name or one-based index.",
-    },
-    BuiltinParamDescriptor {
-        name: "range",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Excel A1 range.",
-    },
-    BuiltinParamDescriptor {
-        name: "mode",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("\"basic\""),
-        description: "Legacy '-basic' compatibility flag.",
-    },
-];
+
+pub fn xlsread_selectors(inputs: usize) -> Option<&'static [XlsReadSelector]> {
+    SELECTORS.get(inputs.checked_sub(1)?).copied()
+}
+
+const fn parameters<const N: usize>() -> [BuiltinParamDescriptor; N] {
+    let selectors = SELECTORS[N - 1];
+    assert!(selectors.len() + 1 == N);
+    let mut inputs = [XLSREAD_INPUTS_FILENAME[0]; N];
+    let mut index = 0;
+    while index < selectors.len() {
+        inputs[index + 1] = selectors[index].parameter();
+        index += 1;
+    }
+    inputs
+}
 
 const XLSREAD_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
@@ -129,22 +156,22 @@ const XLSREAD_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     },
     BuiltinSignatureDescriptor {
         label: "num = xlsread(filename, sheetOrRange)",
-        inputs: &XLSREAD_INPUTS_FILENAME_SELECTOR,
+        inputs: &parameters::<2>(),
         outputs: &XLSREAD_OUTPUTS_ALL,
     },
     BuiltinSignatureDescriptor {
         label: "num = xlsread(filename, sheet, range)",
-        inputs: &XLSREAD_INPUTS_FILENAME_SHEET_RANGE,
+        inputs: &parameters::<3>(),
         outputs: &XLSREAD_OUTPUTS_ALL,
     },
     BuiltinSignatureDescriptor {
         label: "num = xlsread(filename, sheet, range, '-basic')",
-        inputs: &XLSREAD_INPUTS_FILENAME_SHEET_RANGE_BASIC,
+        inputs: &parameters::<4>(),
         outputs: &XLSREAD_OUTPUTS_ALL,
     },
     BuiltinSignatureDescriptor {
         label: "[num, txt, raw] = xlsread(___)",
-        inputs: &XLSREAD_INPUTS_FILENAME_SHEET_RANGE_BASIC,
+        inputs: &parameters::<4>(),
         outputs: &XLSREAD_OUTPUTS_ALL,
     },
 ];

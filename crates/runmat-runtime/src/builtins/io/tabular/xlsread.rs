@@ -2,13 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-#[cfg(test)]
-use runmat_builtins::XLSREAD_DESCRIPTOR;
 use runmat_builtins::{
     BuiltinErrorDescriptor, XLSREAD_ERROR_FILENAME, XLSREAD_ERROR_INVALID_ARGUMENT,
     XLSREAD_ERROR_IO, XLSREAD_ERROR_OUTPUT_COUNT, XLSREAD_ERROR_RANGE, XLSREAD_ERROR_SHEET,
     XLSREAD_ERROR_TENSOR_BUILD, XLSREAD_EXPLICIT_GPU_EXTENSION, XLSREAD_NUMERIC_RANGE_EXTENSION,
 };
+use runmat_builtins::{XlsReadSelector, XLSREAD_DESCRIPTOR};
 use runmat_macros::runtime_builtin;
 use runmat_value::{IntValue, Tensor, Value};
 
@@ -49,7 +48,20 @@ async fn xlsread_builtin(
         )?;
     }
     let outputs = XlsReadOutputs::requested()?;
-    preflight_host_arguments(rest.view())?;
+    let selectors = runmat_builtins::xlsread_selectors(rest.len() + 1).ok_or_else(|| {
+        xlsread_error_with(
+            &XLSREAD_ERROR_INVALID_ARGUMENT,
+            "xlsread: expected filename, optional sheet, optional range, and optional '-basic'",
+        )
+    })?;
+    let mut request = XlsReadRequest::default();
+    // Validate host selectors before any transfer. Only the device arguments
+    // need a second pass once they have been gathered.
+    for (index, selector) in selectors.iter().enumerate() {
+        if !matches!(rest[index], Value::GpuTensor(_)) {
+            parse_selector(*selector, &rest[index], &mut request)?;
+        }
+    }
     let captured_home = home_directory();
     let known_path = if matches!(path, Value::GpuTensor(_)) {
         None
@@ -71,12 +83,22 @@ async fn xlsread_builtin(
     .await?
     .map_err(map_control_flow)?;
     cooperation.completed(0).await?;
-    let request = await_io(
-        runtime.as_ref(),
-        BUILTIN_NAME,
-        parse_arguments(runtime.as_ref(), &rest),
-    )
-    .await??;
+    if rest
+        .iter()
+        .any(|value| matches!(value, Value::GpuTensor(_)))
+    {
+        let gathered = await_io(
+            runtime.as_ref(),
+            BUILTIN_NAME,
+            gather_arguments(runtime.as_ref(), &rest),
+        )
+        .await??;
+        for (index, selector) in selectors.iter().enumerate() {
+            if matches!(rest[index], Value::GpuTensor(_)) {
+                parse_selector(*selector, &gathered[index], &mut request)?;
+            }
+        }
+    }
     cooperation.completed(0).await?;
     let resolved = resolve_path(&path_value, captured_home.as_deref())?;
     let selected = owner.path(resolved).map_err(|source| {
@@ -212,71 +234,16 @@ enum SheetSelector {
     Index(usize),
 }
 
-async fn parse_arguments(
-    runtime: Option<&crate::context::RuntimeContext>,
-    args: &crate::call::BuiltinArguments,
-) -> BuiltinResult<XlsReadRequest> {
-    let gathered = gather_arguments(runtime, args).await?;
-    let mut request = XlsReadRequest::default();
-    match gathered.len() {
-        0 => {}
-        1 => parse_single_selector(&gathered[0], &mut request)?,
-        2 => {
-            let (sheet, range) = (&gathered[0], &gathered[1]);
-            request.sheet = Some(parse_sheet_selector(sheet)?);
-            request.range = Some(parse_range(range)?);
-        }
-        3 => {
-            let (sheet, range, mode) = (&gathered[0], &gathered[1], &gathered[2]);
-            request.sheet = Some(parse_sheet_selector(sheet)?);
-            request.range = Some(parse_range(range)?);
-            parse_basic_mode(mode)?;
-        }
-        _ => {
-            return Err(xlsread_error_with(
-                &XLSREAD_ERROR_INVALID_ARGUMENT,
-                "xlsread: expected filename, optional sheet, optional range, and optional '-basic'",
-            ))
-        }
-    }
-    Ok(request)
-}
-
-fn preflight_host_arguments(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<()> {
-    if args.len() > 3 {
-        return Err(xlsread_error_with(
-            &XLSREAD_ERROR_INVALID_ARGUMENT,
-            "xlsread: expected filename, optional sheet, optional range, and optional '-basic'",
-        ));
-    }
-    let host = |value: &Value| !matches!(value, Value::GpuTensor(_));
-    match args.len() {
-        1 if host(&args[0]) => {
-            let selector = &args[0];
-            parse_single_selector(selector, &mut XlsReadRequest::default())?;
-        }
-        2 => {
-            let (sheet, range) = (&args[0], &args[1]);
-            if host(sheet) {
-                parse_sheet_selector(sheet)?;
-            }
-            if host(range) {
-                parse_range(range)?;
-            }
-        }
-        3 => {
-            let (sheet, range, mode) = (&args[0], &args[1], &args[2]);
-            if host(sheet) {
-                parse_sheet_selector(sheet)?;
-            }
-            if host(range) {
-                parse_range(range)?;
-            }
-            if host(mode) {
-                parse_basic_mode(mode)?;
-            }
-        }
-        _ => {}
+fn parse_selector(
+    selector: XlsReadSelector,
+    value: &Value,
+    request: &mut XlsReadRequest,
+) -> BuiltinResult<()> {
+    match selector {
+        XlsReadSelector::SheetOrRange => parse_single_selector(value, request)?,
+        XlsReadSelector::Sheet => request.sheet = Some(parse_sheet_selector(value)?),
+        XlsReadSelector::Range => request.range = Some(parse_range(value)?),
+        XlsReadSelector::Mode => parse_basic_mode(value)?,
     }
     Ok(())
 }
@@ -295,7 +262,13 @@ async fn gather_arguments(
 
 fn parse_single_selector(value: &Value, request: &mut XlsReadRequest) -> BuiltinResult<()> {
     if let Ok(text) = value_to_string_scalar(value) {
-        if text.trim().eq_ignore_ascii_case("basic") || text.trim().eq_ignore_ascii_case("-basic") {
+        if text.trim().is_empty() {
+            return Err(xlsread_error_with(
+                &XLSREAD_ERROR_SHEET,
+                "xlsread: sheet name must not be empty",
+            ));
+        }
+        if XlsReadSelector::basic_mode(&text) {
             return Ok(());
         }
         match parse_range_string(&text) {
@@ -318,8 +291,7 @@ fn parse_single_selector(value: &Value, request: &mut XlsReadRequest) -> Builtin
 
 fn parse_basic_mode(value: &Value) -> BuiltinResult<()> {
     let text = value_to_string_scalar(value)?;
-    let normalized = text.trim().to_ascii_lowercase();
-    if normalized == "basic" || normalized == "-basic" {
+    if XlsReadSelector::basic_mode(&text) {
         return Ok(());
     }
     Err(xlsread_error_with(

@@ -67,3 +67,57 @@ fn workbook_metadata_checks_paths_and_output_prefixes() {
         assert!(rejected(&request));
     }
 }
+
+#[test]
+fn selector_roles_match_declared_forms_and_defer_unknown_shapes() {
+    for inputs in 0..=6 {
+        let roles = xlsread_selectors(inputs);
+        assert_eq!(
+            roles.is_some(),
+            XLSREAD_DESCRIPTOR.accepts_input_count(inputs)
+        );
+        if let Some(roles) = roles {
+            assert_eq!(roles.len() + 1, inputs);
+        }
+    }
+    let filename = ValueFact::scalar(ValueKindFact::String);
+    let numeric = |n| {
+        ValueFact::proven(
+            ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Double,
+                domain: NumericDomain::Real,
+            }),
+            ShapeFact::from(vec![Some(1), n]),
+            StorageFact::Dense,
+        )
+    };
+    let rejected = |args: Vec<ValueFact>| {
+        let request = CallRequest {
+            arguments: std::iter::once(filename.clone()).chain(args).collect(),
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        crate::infer_catalog_call(&XLSREAD_CATALOG_ENTRY, &request)
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == InferenceSeverity::Error)
+    };
+    assert!(!rejected(vec![numeric(None)]));
+    assert!(rejected(vec![numeric(Some(2))]));
+    for n in [None, Some(1), Some(2), Some(3), Some(4)] {
+        assert_eq!(
+            rejected(vec![numeric(Some(1)), numeric(n)]),
+            matches!(n, Some(1 | 3))
+        );
+    }
+    assert!(rejected(vec![
+        filename.clone(),
+        filename.clone(),
+        numeric(Some(1))
+    ]));
+    assert!(!rejected(vec![
+        filename.clone(),
+        filename.clone(),
+        filename.clone()
+    ]));
+}

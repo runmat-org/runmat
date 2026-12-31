@@ -17,42 +17,23 @@ pub(super) struct XlsReadOutputs {
 
 impl XlsReadOutputs {
     pub(super) fn requested() -> BuiltinResult<Self> {
-        match crate::output_count::current_output_count() {
-            Some(0) => Ok(Self {
-                num: false,
-                txt: false,
-                raw: false,
-                implicit: false,
-            }),
-            Some(1) => Ok(Self {
-                num: true,
-                txt: false,
-                raw: false,
-                implicit: false,
-            }),
-            None => Ok(Self {
-                num: true,
-                txt: false,
-                raw: false,
-                implicit: true,
-            }),
-            Some(2) => Ok(Self {
-                num: true,
-                txt: true,
-                raw: false,
-                implicit: false,
-            }),
-            Some(3) => Ok(Self {
-                num: true,
-                txt: true,
-                raw: true,
-                implicit: false,
-            }),
-            Some(n) => Err(xlsread_error_with(
+        let requested = crate::output_count::current_output_count();
+        let count = requested.unwrap_or(1);
+        let limit = XLSREAD_DESCRIPTOR
+            .output_limit(None)
+            .expect("bounded worksheet outputs");
+        if count > limit {
+            return Err(xlsread_error_with(
                 &XLSREAD_ERROR_OUTPUT_COUNT,
-                format!("xlsread: expected at most 3 outputs, got {n}"),
-            )),
+                format!("xlsread: expected at most {limit} outputs, got {count}"),
+            ));
         }
+        Ok(Self {
+            num: count >= 1,
+            txt: count >= 2,
+            raw: count >= 3,
+            implicit: requested.is_none(),
+        })
     }
 }
 

@@ -691,3 +691,24 @@ fn metadata_errors_identify_the_requested_operation_before_io() {
         .unwrap_err();
     assert!(error.to_string().contains("at most one output"));
 }
+
+#[test]
+fn a_sheet_named_like_a_cell_is_unambiguous_with_an_explicit_range() {
+    let mut request = XlsReadRequest::default();
+    let values = [
+        Value::from("A1"),
+        Value::from("B1:B2"),
+        Value::from(" -BaSiC "),
+    ];
+    for (role, value) in runmat_builtins::xlsread_selectors(4)
+        .unwrap()
+        .iter()
+        .zip(&values)
+    {
+        parse_selector(*role, value, &mut request).unwrap();
+    }
+    assert!(matches!(request.sheet,Some(SheetSelector::Name(ref n)) if n=="A1"));
+    assert!(request.range.is_some());
+    assert!(parse_selector(XlsReadSelector::Mode, &Value::from("other"), &mut request).is_err());
+    assert!(parse_selector(XlsReadSelector::Sheet, &Value::Num(0.), &mut request).is_err());
+}
