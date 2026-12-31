@@ -1011,6 +1011,7 @@ fn is_build_file_source(_path: &Path) -> bool {
 enum LooseSourceMode {
     Primary,
     PathLookup,
+    #[cfg(not(target_arch = "wasm32"))]
     Capture,
 }
 
@@ -1021,7 +1022,11 @@ async fn compose_loose_project_async(
     mode: LooseSourceMode,
     primary_text: Option<&str>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
-    let selected_capture = matches!(mode, LooseSourceMode::Capture);
+    let selected_capture = match mode {
+        #[cfg(not(target_arch = "wasm32"))]
+        LooseSourceMode::Capture => true,
+        LooseSourceMode::Primary | LooseSourceMode::PathLookup => false,
+    };
     let mut out = CompanionSourceDiscovery {
         source_catalog: context.source_catalog.clone(),
         project_symbol_aliases: project_symbol_aliases(context.source_catalog.as_ref()),
