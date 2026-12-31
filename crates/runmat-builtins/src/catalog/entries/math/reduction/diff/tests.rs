@@ -114,3 +114,108 @@ fn symbolic_order_and_variable_roles_accept_both_public_orders() {
         assert_eq!(result.outputs[0].kind, ValueKindFact::Symbolic);
     }
 }
+
+#[test]
+fn numeric_controls_validate_before_identity_and_defer_unknown_scalars() {
+    use LiteralValue::{Matrix, Number, Unknown, Vector};
+    let data = numeric(NumericClass::Single, &[3, 5]);
+    for dim in [Number(0.), Number(-1.), Number(1.5), Number(f64::INFINITY)] {
+        assert!(!invoke(
+            vec![data.clone(), scalar(), scalar()],
+            vec![Unknown, Number(0.), dim],
+            1
+        )
+        .diagnostics
+        .is_empty());
+    }
+    for bad in [
+        ValueKindFact::Logical,
+        ValueKindFact::String,
+        ValueKindFact::Character,
+    ] {
+        for i in [1, 2] {
+            let mut arguments = vec![data.clone(), scalar(), scalar()];
+            arguments[i] = ValueFact::scalar(bad.clone());
+            assert!(!invoke(arguments, vec![Unknown; 3], 1)
+                .diagnostics
+                .is_empty());
+        }
+    }
+    let result = invoke(
+        vec![data.clone(), scalar(), scalar()],
+        vec![
+            Unknown,
+            Vector(vec![Number(2.)]),
+            Matrix(vec![vec![Number(2.)]]),
+        ],
+        1,
+    );
+    assert!(result.diagnostics.is_empty());
+    assert_eq!(
+        result.outputs[0].shape,
+        ShapeFact::from(vec![Some(3), Some(3)])
+    );
+    let deferred = invoke(
+        vec![data.clone(), scalar()],
+        vec![Unknown, Vector(vec![Unknown])],
+        1,
+    );
+    assert!(deferred.diagnostics.is_empty());
+    assert_eq!(deferred.outputs[0].shape, ShapeFact::Unknown);
+    let result = invoke(
+        vec![data, numeric(NumericClass::Double, &[0, 0])],
+        vec![Unknown; 2],
+        1,
+    );
+    assert!(result.diagnostics.is_empty());
+    assert_eq!(
+        result.outputs[0].shape,
+        ShapeFact::from(vec![Some(2), Some(5)])
+    );
+}
+
+#[test]
+fn all_difference_signatures_have_distinct_control_roles() {
+    let mut labels = std::collections::HashSet::new();
+    for (symbolic, roles, expected) in [(false, [None, None], 3), (true, [None, None], 5)] {
+        let mut count = 0;
+        for n in 0..=2 {
+            for form in DifferenceForm::candidates(symbolic, n, roles) {
+                count += 1;
+                assert!(labels.insert(form.signature.label));
+                let known = [0, 1].map(|i| Some(form.variable == Some(i)));
+                let mut selected = DifferenceForm::candidates(symbolic, n, known);
+                assert_eq!(
+                    selected.next().unwrap().signature.label,
+                    form.signature.label
+                );
+                assert!(selected.next().is_none());
+            }
+        }
+        assert_eq!(count, expected);
+    }
+    assert_eq!(labels.len(), DIFF_DESCRIPTOR.signatures.len());
+    for pair in [[true, true], [false, false]] {
+        assert!(DifferenceForm::candidates(true, 2, pair.map(Some))
+            .next()
+            .is_none());
+    }
+    let sym = ValueFact::scalar(ValueKindFact::Symbolic);
+    let text = ValueFact::scalar(ValueKindFact::String);
+    for name in ["x y", "1x", ""] {
+        assert!(!invoke(
+            vec![sym.clone(), text.clone()],
+            vec![LiteralValue::Unknown, LiteralValue::String(name.into())],
+            1
+        )
+        .diagnostics
+        .is_empty());
+    }
+    assert!(!invoke(
+        vec![sym, text.clone(), text],
+        vec![LiteralValue::Unknown; 3],
+        1
+    )
+    .diagnostics
+    .is_empty());
+}

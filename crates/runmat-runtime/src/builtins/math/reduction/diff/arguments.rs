@@ -1,4 +1,5 @@
 use super::*;
+use runmat_builtins::DifferenceForm;
 
 fn symbolic_variable(value: &Value) -> BuiltinResult<Option<String>> {
     symbolic_variable_name_from_value(value).map_err(|source| {
@@ -22,33 +23,38 @@ pub(super) fn parse_symbolic_diff_args(
     expr: &runmat_value::SymbolicExpr,
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<(String, u32)> {
-    match args.len() {
-        0 => Ok((infer_symbolic_diff_variable(expr)?, 1)),
-        1 => {
-            if let Some(variable) = symbolic_variable(&args[0])? {
-                Ok((variable, 1))
-            } else {
-                Ok((
-                    infer_symbolic_diff_variable(expr)?,
-                    parse_symbolic_order(&args[0])?,
-                ))
-            }
-        }
-        2 => {
-            if let Some(variable) = symbolic_variable(&args[0])? {
-                Ok((variable, parse_symbolic_order(&args[1])?))
-            } else if let Some(variable) = symbolic_variable(&args[1])? {
-                Ok((variable, parse_symbolic_order(&args[0])?))
-            } else {
-                Err(diff_invalid_argument(
-                    "diff: symbolic differentiation expects a variable and optional order",
-                ))
-            }
-        }
-        _ => Err(diff_invalid_argument(
+    if args.len() > 2 {
+        return Err(diff_invalid_argument(
             "diff: symbolic differentiation supports at most two trailing arguments",
-        )),
+        ));
     }
+    let mut variables = [None, None];
+    for (i, value) in args.iter().enumerate() {
+        variables[i] = symbolic_variable(value)?;
+    }
+    let form = DifferenceForm::candidates(
+        true,
+        args.len(),
+        variables.each_ref().map(|v| Some(v.is_some())),
+    )
+    .next()
+    .ok_or_else(|| {
+        diff_invalid_argument(
+            "diff: symbolic differentiation expects a variable and optional order",
+        )
+    })?;
+    let variable = match form.variable {
+        Some(i) => variables[i]
+            .take()
+            .ok_or_else(|| diff_invalid_argument("diff: expected a symbolic variable"))?,
+        None => infer_symbolic_diff_variable(expr)?,
+    };
+    let order = form
+        .order
+        .map(|i| parse_symbolic_order(&args[i]))
+        .transpose()?
+        .unwrap_or(1);
+    Ok((variable, order))
 }
 
 pub(super) fn infer_symbolic_diff_variable(
@@ -75,35 +81,27 @@ pub(super) fn parse_symbolic_order(value: &Value) -> BuiltinResult<u32> {
             "diff: symbolic differentiation order must be numeric",
         ));
     };
-    if !order.is_finite() || order < 0.0 || (order.round() - order).abs() > 1.0e-12 {
-        return Err(diff_invalid_argument(
-            "diff: symbolic differentiation order must be a nonnegative integer",
-        ));
-    }
-    if order > u32::MAX as f64 {
-        return Err(diff_invalid_argument(
-            "diff: symbolic differentiation order is too large",
-        ));
-    }
-    Ok(order as u32)
+    DifferenceForm::symbolic_order(order).map_err(diff_invalid_argument)
 }
 
 pub(super) fn parse_arguments(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<(usize, Option<usize>)> {
-    match args.len() {
-        0 => Ok((1, None)),
-        1 => {
-            let order = parse_order(&args[0])?;
-            Ok((order.unwrap_or(1), None))
-        }
-        2 => {
-            let order = parse_order(&args[0])?.unwrap_or(1);
-            let dim = parse_dimension_arg(&args[1])?;
-            Ok((order, dim))
-        }
-        _ => Err(diff_invalid_argument("diff: unsupported arguments")),
-    }
+    let form = DifferenceForm::candidates(false, args.len(), [None; 2])
+        .next()
+        .ok_or_else(|| diff_invalid_argument("diff: unsupported arguments"))?;
+    let order = form
+        .order
+        .map(|i| parse_order(&args[i]))
+        .transpose()?
+        .flatten()
+        .unwrap_or(1);
+    let dim = form
+        .dimension
+        .map(|i| parse_dimension_arg(&args[i]))
+        .transpose()?
+        .flatten();
+    Ok((order, dim))
 }
 
 pub(super) fn parse_order(value: &Value) -> BuiltinResult<Option<usize>> {

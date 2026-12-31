@@ -270,3 +270,54 @@ pub const DIFF_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &DIFF_ERRORS,
 };
+
+/// Positions relative to the controls after the data or expression.
+/// Unknown symbolic roles may select several signatures until execution.
+pub struct DifferenceForm {
+    pub signature: &'static BuiltinSignatureDescriptor,
+    pub variable: Option<usize>,
+    pub order: Option<usize>,
+    pub dimension: Option<usize>,
+}
+
+impl DifferenceForm {
+    pub fn candidates(
+        symbolic: bool,
+        controls: usize,
+        variables: [Option<bool>; 2],
+    ) -> impl Iterator<Item = Self> {
+        DIFF_DESCRIPTOR
+            .signatures
+            .iter()
+            .filter_map(move |signature| {
+                let (first, rest) = signature.inputs.split_first()?;
+                if rest.len() != controls || (first.name == "expr") != symbolic {
+                    return None;
+                }
+                if symbolic
+                    && rest.iter().zip(variables).any(|(param, is_variable)| {
+                        is_variable.is_some_and(|v| v != (param.name == "var"))
+                    })
+                {
+                    return None;
+                }
+                let slot = |name| rest.iter().position(|param| param.name == name);
+                Some(Self {
+                    signature,
+                    variable: slot("var"),
+                    order: slot("n"),
+                    dimension: slot("dim"),
+                })
+            })
+    }
+
+    pub fn symbolic_order(n: f64) -> Result<u32, &'static str> {
+        if !n.is_finite() || n < 0.0 || (n.round() - n).abs() > 1e-12 {
+            return Err("diff: symbolic differentiation order must be a nonnegative integer");
+        }
+        if n > u32::MAX as f64 {
+            return Err("diff: symbolic differentiation order is too large");
+        }
+        Ok(n.round() as u32)
+    }
+}

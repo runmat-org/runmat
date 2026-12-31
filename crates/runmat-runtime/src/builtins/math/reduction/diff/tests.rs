@@ -656,3 +656,31 @@ fn diff_wgpu_matches_cpu() {
         assert!((a - b).abs() < tol, "|{a} - {b}| >= {tol}");
     }
 }
+
+#[test]
+fn diff_zero_order_still_validates_dimension_and_symbolic_controls_are_distinct() {
+    for dimension in [0., -1., 1.5, f64::INFINITY] {
+        assert!(parse_arguments(
+            test_support::builtin_arguments(vec![Value::Num(0.), Value::Num(dimension)]).view()
+        )
+        .is_err());
+    }
+    let x = SymbolicExpr::variable("x");
+    for args in [
+        vec![Value::from("x"), Value::from("y")],
+        vec![Value::Num(1.), Value::Num(2.)],
+    ] {
+        assert!(
+            parse_symbolic_diff_args(&x, test_support::builtin_arguments(args).view()).is_err()
+        );
+    }
+    for args in [
+        vec![Value::from("x"), Value::Num(2.)],
+        vec![Value::Num(2.), Value::from("x")],
+    ] {
+        assert_eq!(
+            parse_symbolic_diff_args(&x, test_support::builtin_arguments(args).view()).unwrap(),
+            ("x".into(), 2)
+        );
+    }
+}
