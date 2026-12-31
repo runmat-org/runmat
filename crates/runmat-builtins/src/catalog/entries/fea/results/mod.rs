@@ -25,7 +25,7 @@ const EXAMPLES: &[BuiltinExample] = &[
         fixture: BOX_STUDY,
         requirements: NATIVE_CAD_MESHING,
         verification: BuiltinExampleVerification::Assertions {
-            source: "assert(isa(results, 'fea.Results'));\nassert(strcmp(results.run_id, run.steps(1).run_id));\nassert(results.summary.field_count > 0);",
+            source: "assert(isa(results, 'fea.Results'));\nassert(strcmp(results.run_id, run.steps{1}.run_id));\nassert(results.summary.field_count > 0);",
         },
     },
     BuiltinExample {
@@ -33,7 +33,7 @@ const EXAMPLES: &[BuiltinExample] = &[
         title: "Reopen results by run id, metadata only",
         program: concat!(
             fea_box_run_setup!(),
-            "runId = run.steps(1).run_id;\n",
+            "runId = run.steps{1}.run_id;\n",
             "results = fea.results(runId, \"IncludeFieldValues\", false, \"IncludeDiagnostics\", true);",
         ),
         display_output: None,

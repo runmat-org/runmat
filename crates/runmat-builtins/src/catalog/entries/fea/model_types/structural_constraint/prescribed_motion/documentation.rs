@@ -41,7 +41,7 @@ const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     fixture: BLOCK_GEOMETRY,
     requirements: BuiltinExampleRequirements::NONE,
     verification: BuiltinExampleVerification::Assertions {
-        source: "assert(strcmp(class(constraint), 'fea.StructuralConstraint'));\nm = constraint.constraint.kind.prescribed_motion.translations;\nassert(strcmp(m.dof, 'uz'));\nassert(strcmp(m.history.acceleration_driven.acceleration, 'base_shake'));",
+        source: "assert(strcmp(class(constraint), 'fea.StructuralConstraint'));\nm = constraint.constraint.kind.prescribed_motion.translations;\nassert(strcmp(m{1}.dof, 'uz'));\nassert(strcmp(m{1}.history.acceleration_driven.acceleration, 'base_shake'));",
     },
 }];
 

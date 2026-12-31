@@ -41,7 +41,7 @@ const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     fixture: BLOCK_GEOMETRY,
     requirements: BuiltinExampleRequirements::NONE,
     verification: BuiltinExampleVerification::Assertions {
-        source: "assert(strcmp(class(constraint), 'fea.FluidConstraint'));\nc = constraint.constraint.kind.prescribed_velocity.value.constant;\nassert(numel(c) == 3);\nassert(c(1).meters_per_second == 1.5);",
+        source: "assert(strcmp(class(constraint), 'fea.FluidConstraint'));\nc = constraint.constraint.kind.prescribed_velocity.value.constant;\nassert(numel(c) == 3);\nassert(c{1}.meters_per_second == 1.5);",
     },
 }];
 

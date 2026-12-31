@@ -20,7 +20,7 @@ const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     program: concat!(
         fea_box_run_setup!(),
         "repeat = fea.run(study);\n",
-        "comparison = fea.compare(run.steps(1).run_id, repeat.steps(1).run_id);",
+        "comparison = fea.compare(run.steps{1}.run_id, repeat.steps{1}.run_id);",
     ),
     display_output: None,
     compatibility: BuiltinExampleCompatibility::RunMat,
@@ -40,7 +40,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
     related: &["fea.run", "fea.results", "fea.trends", "fea.stepResult"],
     sections: &[
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
-            "Both arguments are run id strings of solved procedure steps, typically `run.steps(k).run_id` or `stepRun.run_id`. The runs are read from the analysis artifact store.",
+            "Both arguments are run id strings of solved procedure steps, typically `run.steps{k}.run_id` or `stepRun.run_id`. The runs are read from the analysis artifact store.",
             "The `fea.Compare` result reports `baseline_run_id` and `candidate_run_id`; logical flags `run_status_changed` and `numerically_acceptable_changed`; `quality_reason_count_delta` (candidate minus baseline); and `solve_ms_delta` in milliseconds when both runs recorded a solve time.",
             "For nonlinear runs it also reports `failed_increment_delta`, `max_iteration_delta`, `nonlinear_spike_count_delta`, and `nonlinear_stall_count_delta`. These deltas are empty when either run has no nonlinear results. Count deltas are exact signed integers.",
             "Comparison only reads stored runs; it does not re-solve or modify either run.",
@@ -54,7 +54,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
     ],
     examples: EXAMPLES,
     faqs: &[
-        BuiltinDocumentationFaq { question: "Can I pass fea.RunResult objects instead of run ids?", answer: "No. Pass run id strings, for example `run.steps(1).run_id`; a multi-step run has one run id per step." },
+        BuiltinDocumentationFaq { question: "Can I pass fea.RunResult objects instead of run ids?", answer: "No. Pass run id strings, for example `run.steps{1}.run_id`; a multi-step run has one run id per step." },
         BuiltinDocumentationFaq { question: "Does fea.compare compare field values?", answer: "No. It compares run status, quality reasons, nonlinear convergence counts, and solve time. Compare field values with `fea.field` and ordinary RunMat arithmetic." },
     ],
     links: &[doc_links::EVIDENCE, doc_links::OPERATION_REFERENCE],

@@ -1,8 +1,8 @@
 //! Shared example resources for the FEA operation surface.
 //!
 //! `box.brep` is the repository's exact 1 m x 2 m x 3 m test solid
-//! (`docs/simulation/examples/geometry/box.brep`). Face `face_000001` is the
-//! `x = 0` face and `face_000002` the `x = 1 m` face. `box_static.fea` is the
+//! (`docs/simulation/examples/geometry/box.brep`). `Face 1` is the
+//! `x = 0` face and `Face 2` the `x = 1 m` face. `box_static.fea` is the
 //! same linear-static study in the `.fea` language, so a reader can run the
 //! example with `runmat run box_static.fea` and compare it with the script
 //! form built by [`fea_box_model_setup`].
@@ -312,9 +312,9 @@ pub const BOX_STATIC_FEA: &str = concat!(
     "geometry box {\n",
     "    file = \"./box.brep\"\n",
     "    units = m\n",
-    "    region body : solid { select id \"solid_000001\"; expect exactly_one }\n",
-    "    region support : face { select id \"face_000001\"; expect exactly_one }\n",
-    "    region tip : face { select id \"face_000002\"; expect exactly_one }\n",
+    "    region body : solid { select id \"persistent-entity:sha256:eb1929ea502ba35824eceb7a1aa23719ab7fa023c89662b8de06cc458560a3f0\"; expect exactly_one }\n",
+    "    region support : face { select id \"persistent-entity:sha256:8af3f3e08304762c1332b213d0ecd818feb256a2d233fd3e99e8978e41ae7a23\"; expect exactly_one }\n",
+    "    region tip : face { select id \"persistent-entity:sha256:db5e0a2817b1cfb20a910953eda8e66c0ed46aa95c61e200de19fec0ab781129\"; expect exactly_one }\n",
     "}\n",
     "\n",
     "mesh box on geometry.box {\n",
@@ -379,9 +379,9 @@ macro_rules! fea_box_model_setup {
             "part = geometry.load(\"box.brep\", \"Units\", \"m\");\n",
             "steel = fea.material(\"steel\", \"YoungsModulusPa\", 200e9, \"PoissonRatio\", 0.3, \"MassDensityKgPerM3\", 7850);\n",
             "body = fea.materialAssignment(fea.PropertyRegionTarget.allSolids(part), steel);\n",
-            "support = fea.StructuralConstraint.fixed(\"support\", geometry.region(part, \"face_000001\"));\n",
+            "support = fea.StructuralConstraint.fixed(\"support\", geometry.region(part, \"name:Face 1\"));\n",
             "tipForce = fea.ForceSignal.constantNewtons(\"tip_force\", [1000 0 0]);\n",
-            "tipLoad = fea.StructuralExcitation.force(\"tip_load\", geometry.region(part, \"face_000002\"), tipForce);\n",
+            "tipLoad = fea.StructuralExcitation.force(\"tip_load\", geometry.region(part, \"name:Face 2\"), tipForce);\n",
             "service = fea.ExcitationCase.always(\"service\", {tipLoad});\n",
             "staticStep = fea.StructuralStep.static(\"static\");\n",
             "model = fea.model(\"box_model\", part, \"Materials\", {steel}, \"MaterialAssignments\", {body}, ...\n",

@@ -42,7 +42,7 @@ const EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     fixture: BLOCK_GEOMETRY,
     requirements: BuiltinExampleRequirements::NONE,
     verification: BuiltinExampleVerification::Assertions {
-        source: "assert(strcmp(class(constraint), 'fea.StructuralConstraint'));\np = constraint.constraint.kind.prescribed;\nassert(strcmp(p.translations.dof, 'uz'));\nassert(p.translations.value.constant.meters == 0);\nassert(isempty(p.rotations));",
+        source: "assert(strcmp(class(constraint), 'fea.StructuralConstraint'));\np = constraint.constraint.kind.prescribed;\nassert(strcmp(p.translations{1}.dof, 'uz'));\nassert(p.translations{1}.value.constant.meters == 0);\nassert(isempty(p.rotations));",
     },
 }];
 

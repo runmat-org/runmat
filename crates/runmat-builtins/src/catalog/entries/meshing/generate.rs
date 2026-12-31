@@ -74,7 +74,7 @@ const EXAMPLES: &[BuiltinExample] = &[
             "    'ElementOrder', 'tet4', 'Seed', 42);\n",
             "solverMesh.element_count",
         ),
-        "assert(isa(solverMesh, 'meshing.Mesh'));\nassert(isa(solverMesh.element_count, 'uint64'));\nassert(solverMesh.element_count > 0);\nassert(numel(solverMesh.canonical_digest) == 64);",
+        "assert(isa(solverMesh, 'meshing.Mesh'));\nassert(isa(solverMesh.element_count, 'uint64'));\nassert(solverMesh.element_count > 0);\nassert(strlength(solverMesh.canonical_digest) == 64);",
     ),
     native_example(
         "quadratic-reproducible",

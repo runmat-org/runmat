@@ -23,13 +23,13 @@ const EXAMPLES: &[BuiltinExample] = &[
     BuiltinExample {
         id: "loaded-face",
         title: "Observe the boundary of a loaded region",
-        program: "part = geometry.load(\"box.brep\", \"Units\", \"m\");\ntipFace = geometry.region(part, \"face_000002\");\ntarget = fea.ObservationTarget.boundary(tipFace);",
+        program: "part = geometry.load(\"box.brep\", \"Units\", \"m\");\ntipFace = geometry.region(part, \"name:Face 2\");\ntarget = fea.ObservationTarget.boundary(tipFace);",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::RunMat,
         harness: BuiltinExampleHarness::NativeFilesystem,
         fixture: BOX_STUDY,
         requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Assertions { source: "assert(strcmp(class(target), 'fea.ObservationTarget'));\nassert(strcmp(target.value.spatial.region.region_id, 'face_000002'));\nassert(strcmp(target.value.spatial.region.entity_dimension, 'face'));" },
+        verification: BuiltinExampleVerification::Assertions { source: "assert(strcmp(class(target), 'fea.ObservationTarget'));\nassert(strcmp(target.value.spatial.region.region_id, tipFace.region_id));\nassert(strcmp(target.value.spatial.region.entity_dimension, 'face'));" },
     },
 ];
 

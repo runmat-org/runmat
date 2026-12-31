@@ -22,14 +22,14 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Input and result",
             paragraphs: &[
                 "`path` is scalar text. The result is a `geometry.Asset` with source, revision, unit, mesh, region, and mapping metadata; the imported payload is retained so that `geometry.region`, `geometry.listRegions`, `geometry.meshes`, `mesh(asset)`, and `meshing.generate` can use it. The asset records the SHA-256 of the bytes it was imported from.",
-                "STEP, IGES, and BREP import as exact CAD through the native OCCT importer, with one region per face (`face_000001`, `face_000002`, ...). Without OCCT, STEP is imported metadata-only: exchange facts are available but there is no topology or render mesh. STL, OBJ, PLY, and glTF import through the portable mesh importer as a single `region_default` region.",
+                "STEP, IGES, and BREP import as exact CAD through the native OCCT importer, with one region per face and one per solid, each with a permanent `persistent-entity:sha256:` ID. Without OCCT, STEP is imported metadata-only: exchange facts are available but there is no topology or render mesh. STL, OBJ, PLY, and glTF import through the portable mesh importer as a single `region_default` region.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Units",
             paragraphs: &[
                 "The only option is `'Units'`, which sets the length unit of the asset's coordinates: `'m'` (the default), `'mm'`, or `'in'`. The longer spellings `'meter'`, `'meters'`, `'metre'`, `'metres'`, `'millimeter'`, `'millimeters'`, `'millimetre'`, `'millimetres'`, `'inch'`, and `'inches'` are also accepted, and matching is case-insensitive. Give the option at most once.",
-                "Formats that do not declare a unit (BREP, STL, OBJ, PLY, and glTF) are read as being in that unit. STEP files declare their own units, and the declared unit always governs how the file is read; the geometry is then expressed in the requested unit. The unit in effect is reported in `asset.units` as `'meter'`, `'millimeter'`, or `'inch'`.",
+                "Formats that do not declare a unit (BREP, STL, OBJ, PLY, and glTF) are read as being in that unit. STEP files declare their own units, and the declared unit always governs how the file is read; the geometry is then expressed in the requested unit. `asset.coordinate_units.scale` is the length of one coordinate unit in meters: `1`, `0.001`, or `0.0254`. `asset.coordinate_units` is empty when neither the file nor `'Units'` gives a unit.",
                 "Meshing and analysis work in SI units. `meshing.generate` re-reads the source with the asset's unit, so a BREP or other undeclared-unit file modeled in millimeters must be loaded with `'Units', 'mm'` to mesh at the right scale.",
             ],
         },
@@ -58,33 +58,33 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             fixture: TRIANGLE_STL,
             requirements: BuiltinExampleRequirements::NONE,
             verification: BuiltinExampleVerification::Assertions {
-                source: "assert(isa(asset,'geometry.Asset')); assert(~isempty(asset.regions)); assert(strcmp(asset.units, 'meter'));",
+                source: "assert(isa(asset,'geometry.Asset')); assert(~isempty(asset.regions)); assert(isempty(asset.coordinate_units));",
             },
         },
         BuiltinExample {
             id: "millimeter-mesh",
             title: "Import an STL modeled in millimeters",
-            program: "asset = geometry.load('part.stl', 'Units', 'mm');\nasset.units",
+            program: "asset = geometry.load('part.stl', 'Units', 'mm');\nasset.coordinate_units.scale",
             display_output: None,
             compatibility: BuiltinExampleCompatibility::RunMat,
             harness: BuiltinExampleHarness::NativeFilesystem,
             fixture: TRIANGLE_STL,
             requirements: BuiltinExampleRequirements::NONE,
             verification: BuiltinExampleVerification::Assertions {
-                source: "assert(isa(asset, 'geometry.Asset')); assert(strcmp(asset.units, 'millimeter'));",
+                source: "assert(isa(asset, 'geometry.Asset')); assert(asset.coordinate_units.scale == 0.001);",
             },
         },
         BuiltinExample {
             id: "exact-cad",
-            title: "Import an exact CAD solid and list its faces",
-            program: "part = geometry.load('box.brep', 'Units', 'm');\nfirstFace = part.regions{1};\nfirstFace.region_id",
+            title: "Import an exact CAD solid and read its first face",
+            program: "part = geometry.load('box.brep', 'Units', 'm');\nfirstFace = part.regions{1};\nfirstFace.name",
             display_output: None,
             compatibility: BuiltinExampleCompatibility::RunMat,
             harness: BuiltinExampleHarness::NativeFilesystem,
             fixture: BOX_BREP,
             requirements: NATIVE_CAD,
             verification: BuiltinExampleVerification::Assertions {
-                source: "assert(numel(part.regions) == 6); assert(strcmp(firstFace.region_id, 'face_000001')); assert(strcmp(part.units, 'meter'));",
+                source: "assert(numel(part.regions) == 7); assert(strcmp(firstFace.name, 'Face 1')); assert(part.coordinate_units.scale == 1);",
             },
         },
         BuiltinExample {
