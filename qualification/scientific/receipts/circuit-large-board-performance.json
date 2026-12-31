@@ -3,7 +3,7 @@
   "cohort": "circuit-large-board-performance",
   "policy_sha256": "5d7b3c3ebbcd9a6078cbb23c5c9b7505fbdea9e8babeab7fede05e083b1f4001",
   "measured": {
-    "source_revision": "dfd93d795083c081bb8980a90115b82b736b09af",
+    "source_revision": "b6c28b2a41e39b5e12620f19e3e5fe7fff59fe03",
     "target": "macos-aarch64",
     "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,7 +27,7 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "8cff8fe6ba165b64b3766b27b0374cf9c3f3e643d7ef434fcae1f052de71d9d8",
+    "log_sha256": "955c06ff393b5d40eb135b9d8cf4a5519610452461b9e704de6998d27a8b790d",
     "log_location": "circuit-large-board-performance.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 1,
     "failed": 0,
@@ -39,8 +39,8 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "610b329fa30b80cde923a45df65b1eb699aa62951b52b54028e187884deb6b38",
-      "files": 29553,
+      "sha256": "1f86ff6f452caa6d068dd372ec1ee6ba20feb84ce1d095fa3848c42ce3351156",
+      "files": 29555,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
@@ -49,33 +49,33 @@
         "location": "release/deps/runtime_scale-606b71e417b5c137"
       }
     ],
-    "test_seconds": 66.67,
+    "test_seconds": 62.13,
     "source_verification": {
       "status": "verified",
-      "revision": "dfd93d795083c081bb8980a90115b82b736b09af",
-      "files": 30945,
+      "revision": "b6c28b2a41e39b5e12620f19e3e5fe7fff59fe03",
+      "files": 30947,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "dfd93d795083c081bb8980a90115b82b736b09af",
+          "revision": "b6c28b2a41e39b5e12620f19e3e5fe7fff59fe03",
           "host": "the measuring host",
-          "tracked_files": 30945,
+          "tracked_files": 30947,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-28T20:55:45Z",
+          "checked_at": "2026-12-31T01:12:07Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "dfd93d795083c081bb8980a90115b82b736b09af",
+          "revision": "b6c28b2a41e39b5e12620f19e3e5fe7fff59fe03",
           "host": "the measuring host",
-          "tracked_files": 30945,
+          "tracked_files": 30947,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-28T23:39:50Z",
+          "checked_at": "2026-12-31T01:47:34Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.9 qualification run on the frozen candidate dfd93d7950 (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU), and the load log is kept with the test log."
+  "scope": "Fresh 0.7.9 qualification run on the frozen candidate b6c28b2a41 (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU), and the load log is kept with the test log."
 }
