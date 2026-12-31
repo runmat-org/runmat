@@ -3,6 +3,7 @@ use crate::builtins::plotting::figure::figure_builtin;
 use crate::builtins::plotting::state::set_colormap_with_length;
 use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
 use crate::builtins::plotting::{clear_figure, reset_hold_state_for_run};
+use runmat_value::IntValue;
 
 fn setup() -> crate::builtins::plotting::state::PlotTestLockGuard {
     let guard = lock_plot_registry();
@@ -152,6 +153,12 @@ fn length_argument_validates_nonnegative_integer() {
 
 #[test]
 fn length_argument_reads_typed_integer_tensor_exactly() {
+    fn colormap_length(value: &Value, builtin: &'static str) -> BuiltinResult<usize> {
+        parse_length_arg(
+            &crate::builtins::common::test_support::builtin_arguments(vec![value.clone()]),
+            builtin,
+        )
+    }
     let length = runmat_value::Tensor::new_integer(
         runmat_value::IntegerStorage::U64(vec![MAX_PALETTE_LENGTH as u64]),
         vec![1, 1],
@@ -273,4 +280,123 @@ fn parse_rgb_colormap_tensor_recognizes_generated_maps_and_custom_gradient() {
     assert_eq!(rows.as_ref()[1][0], 1.0);
     assert!((rows.as_ref()[1][1] - 128.0_f32 / 255.0_f32).abs() < f32::EPSILON);
     assert_eq!(rows.as_ref()[1][2], 0.0);
+}
+
+#[test]
+fn palette_forms_match_dispatch_for_lengths_counts_and_output_geometry() {
+    use futures::executor::block_on;
+    use runmat_types::{
+        CallRequest, LiteralContext, LiteralValue, NumericClass, OutputSelection,
+        RequestedOutputCount, ShapeFact,
+    };
+    let _guard = setup();
+    let default_rows = current_colormap_length();
+    let cases = [
+        (vec![], vec![], Some(default_rows)),
+        (
+            vec![Value::Tensor(
+                Tensor::from_f32(vec![4.], vec![1, 1]).unwrap(),
+            )],
+            vec![LiteralValue::Number(4.)],
+            Some(4),
+        ),
+        (
+            vec![Value::Num(f64::INFINITY)],
+            vec![LiteralValue::Number(f64::INFINITY)],
+            None,
+        ),
+        (
+            vec![Value::Num(MAX_PALETTE_LENGTH as f64 + 1.)],
+            vec![LiteralValue::Number(MAX_PALETTE_LENGTH as f64 + 1.)],
+            None,
+        ),
+        (
+            vec![Value::Num(0.)],
+            vec![LiteralValue::Number(0.)],
+            Some(0),
+        ),
+        (
+            vec![Value::Num(3.)],
+            vec![LiteralValue::Number(3.)],
+            Some(3),
+        ),
+        (
+            vec![Value::from(7u64)],
+            vec![LiteralValue::Integer {
+                text: "7".into(),
+                class: NumericClass::UInt64,
+            }],
+            Some(7),
+        ),
+        (
+            vec![Value::from(u64::MAX)],
+            vec![LiteralValue::Integer {
+                text: u64::MAX.to_string(),
+                class: NumericClass::UInt64,
+            }],
+            None,
+        ),
+        (vec![Value::Num(-1.)], vec![LiteralValue::Number(-1.)], None),
+        (vec![Value::Num(1.5)], vec![LiteralValue::Number(1.5)], None),
+        (
+            vec![Value::Num(f64::NAN)],
+            vec![LiteralValue::Number(f64::NAN)],
+            None,
+        ),
+        (vec![Value::Bool(true)], vec![], None),
+        (vec![Value::Complex(3., 1.)], vec![], None),
+        (
+            vec![Value::Tensor(
+                Tensor::new(vec![1., 2.], vec![1, 2]).unwrap(),
+            )],
+            vec![],
+            None,
+        ),
+        (vec![Value::Num(1.), Value::Num(2.)], vec![], None),
+    ];
+    for &entry in runmat_builtins::named_palette_entries() {
+        let name = entry.identity.name;
+        for (args, literals, rows) in &cases {
+            for outputs in 0..=2 {
+                let request = CallRequest {
+                    arguments: args.iter().map(crate::value_fact::value_fact).collect(),
+                    literals: LiteralContext::new(literals.clone()),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                };
+                let inferred = runmat_builtins::infer_catalog_call(entry, &request);
+                let result = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    name, args, outputs,
+                ));
+                let expected = rows.is_some() && outputs <= 1;
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    expected,
+                    "{name} {args:?} {outputs} {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    result.is_ok(),
+                    expected,
+                    "{name} {args:?} {outputs} {:?}",
+                    result.as_ref().err()
+                );
+                if expected && outputs == 1 {
+                    let actual = result.unwrap().try_into_single().unwrap();
+                    let Value::Tensor(t) = actual.value() else {
+                        panic!("{name} expected tensor")
+                    };
+                    assert_eq!(t.shape(), &[rows.unwrap(), 3], "{name}");
+                    assert_eq!(
+                        inferred.outputs[0].kind,
+                        crate::value_fact::value_fact(actual.value()).kind
+                    );
+                    let known = if args.is_empty() { None } else { *rows };
+                    assert_eq!(
+                        inferred.outputs[0].shape,
+                        ShapeFact::from(vec![known, Some(3)])
+                    );
+                }
+            }
+        }
+    }
 }

@@ -1,6 +1,9 @@
 use crate::BuiltinCatalogEntry;
 mod shared;
-pub use shared::{MAX_PALETTE_LENGTH, PALETTE_INVALID_ARGUMENT};
+pub use shared::{
+    bind_palette, PaletteError, PaletteLength, PaletteScalar, MAX_PALETTE_LENGTH,
+    PALETTE_INVALID_ARGUMENT,
+};
 #[cfg(test)]
 mod tests;
 mod autumn;
@@ -67,3 +70,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &viridis::VIRIDIS_CATALOG_ENTRY,
     &winter::WINTER_CATALOG_ENTRY,
 ];
+
+pub fn named_palette_entries() -> &'static [&'static BuiltinCatalogEntry] {
+    ENTRIES
+}

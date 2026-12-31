@@ -1,9 +1,12 @@
 //! MATLAB-compatible colormap array generators.
 
-use runmat_builtins::{MAX_PALETTE_LENGTH, PALETTE_INVALID_ARGUMENT};
+use runmat_builtins::{
+    bind_palette, PaletteError, PaletteLength, PaletteScalar, MAX_PALETTE_LENGTH,
+    PALETTE_INVALID_ARGUMENT,
+};
 use runmat_macros::runtime_builtin;
 use runmat_plot::plots::surface::ColorMap;
-use runmat_value::{IntValue, Tensor, Value};
+use runmat_value::{Tensor, Value};
 
 use super::state::current_colormap_length;
 use crate::builtins::common::tensor as tensor_utils;
@@ -116,57 +119,44 @@ fn parse_length_arg(
     args: &crate::call::BuiltinArguments,
     builtin: &'static str,
 ) -> BuiltinResult<usize> {
-    match args.len() {
-        0 => Ok(current_colormap_length()),
-        1 => colormap_length(&args[0], builtin),
-        _ => Err(invalid(builtin, "expected zero or one input argument")),
-    }
-}
+    let entry = runmat_builtins::builtin_catalog_entry_by_name(builtin)
+        .ok_or_else(|| invalid(builtin, "missing palette declaration"))?;
+    let input = if args.len() == 1 {
+        Some(&args[0])
+    } else {
+        None
+    };
 
-fn colormap_length(value: &Value, builtin: &'static str) -> BuiltinResult<usize> {
-    if let Some(length) = exact_integer_scalar(value) {
-        return colormap_integer_length(&length, builtin);
-    }
-    let raw = match value {
-        Value::Num(value) => *value,
+    let value = input.and_then(|value| match value {
+        Value::Int(n) => Some(PaletteScalar::Integer(n.to_i128())),
+        Value::Num(n) => Some(PaletteScalar::Real(*n)),
         Value::Tensor(tensor) if tensor_utils::is_scalar_tensor(tensor) => {
-            tensor_utils::tensor_value_f64(tensor, 0)
+            match tensor.integer_storage() {
+                Some(storage) => storage
+                    .value_at(0)
+                    .map(|n| PaletteScalar::Integer(n.to_i128())),
+                None => Some(PaletteScalar::Real(tensor_utils::tensor_value_f64(
+                    tensor, 0,
+                ))),
+            }
         }
-        _ => return Err(invalid(builtin, "colormap length must be a numeric scalar")),
-    };
-    if !raw.is_finite() || raw.fract() != 0.0 || raw < 0.0 {
-        return Err(invalid(
-            builtin,
-            "colormap length must be a nonnegative integer",
-        ));
-    }
-    if raw > MAX_PALETTE_LENGTH as f64 {
-        return Err(invalid(builtin, "colormap length is too large"));
-    }
-    Ok(raw as usize)
-}
-
-fn exact_integer_scalar(value: &Value) -> Option<IntValue> {
-    match value {
-        Value::Int(value) => Some(value.clone()),
-        Value::Tensor(tensor) if tensor_utils::is_scalar_tensor(tensor) => tensor
-            .integer_storage()
-            .and_then(|storage| storage.value_at(0)),
         _ => None,
+    });
+    if input.is_some() && value.is_none() {
+        return Err(invalid(builtin, PaletteError::Type.message()));
     }
-}
-
-fn colormap_integer_length(value: &IntValue, builtin: &'static str) -> BuiltinResult<usize> {
-    let Some(length) = value.try_to_usize() else {
-        return Err(invalid(
-            builtin,
-            "colormap length must be a nonnegative integer",
-        ));
-    };
-    if length > MAX_PALETTE_LENGTH {
-        return Err(invalid(builtin, "colormap length is too large"));
+    let fact = input.map(crate::value_fact::value_fact);
+    match bind_palette(
+        entry.descriptor,
+        args.len(),
+        crate::output_count::current_output_count().unwrap_or(1),
+        fact.as_ref().map(|f| (f, value)),
+    ) {
+        Ok(PaletteLength::Current) => Ok(current_colormap_length()),
+        Ok(PaletteLength::Exact(n)) => Ok(n),
+        Ok(PaletteLength::Unknown) => Err(invalid(builtin, PaletteError::Type.message())),
+        Err(error) => Err(invalid(builtin, error.message())),
     }
-    Ok(length)
 }
 
 fn rgb_tensor_from_colors(colors: &[[f64; 3]]) -> Tensor {
