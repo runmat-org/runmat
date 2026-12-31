@@ -1,7 +1,10 @@
 use super::*;
 use futures::executor::block_on;
 use num_complex::Complex64;
-use runmat_builtins::BESSELJ_ERROR_INVALID_INPUT;
+use runmat_builtins::{
+    BESSELJ_ERROR_INVALID_ARGUMENT, BESSELJ_ERROR_INVALID_INPUT, BESSELJ_ERROR_SIZE_MISMATCH,
+    BESSELJ_ERROR_TOO_MANY_OUTPUTS,
+};
 use runmat_value::{ComplexTensor, NumericDType, Tensor};
 
 fn call(order: Value, argument: Value, rest: Vec<Value>) -> BuiltinResult<Value> {

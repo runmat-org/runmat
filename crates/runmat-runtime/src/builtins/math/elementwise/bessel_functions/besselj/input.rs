@@ -1,9 +1,4 @@
-use runmat_builtins::{BESSELJ_ERROR_INVALID_ARGUMENT, BESSELJ_ERROR_INVALID_INPUT};
 use runmat_value::{ComplexElement, NumericDType, Value};
-
-use crate::BuiltinResult;
-
-use super::error;
 
 pub(super) enum Order<'a> {
     Scalar(f64),
@@ -21,7 +16,7 @@ pub(super) enum Argument<'a> {
 }
 
 impl<'a> Order<'a> {
-    pub(super) fn parse(value: &'a Value) -> BuiltinResult<Self> {
+    pub(super) fn parse(value: &'a Value) -> Result<Self, &'static str> {
         match value {
             Value::Num(number) => Ok(Self::Scalar(*number)),
             Value::Tensor(tensor) => match tensor.numeric_dtype() {
@@ -33,9 +28,9 @@ impl<'a> Order<'a> {
                     tensor.as_f32_slice().expect("single storage"),
                     tensor.shape(),
                 )),
-                _ => Err(invalid("nu must be real single or double")),
+                _ => Err("nu must be real single or double"),
             },
-            _ => Err(invalid("nu must be real single or double")),
+            _ => Err("nu must be real single or double"),
         }
     }
 
@@ -69,7 +64,7 @@ impl<'a> Order<'a> {
 }
 
 impl<'a> Argument<'a> {
-    pub(super) fn parse(value: &'a Value) -> BuiltinResult<Self> {
+    pub(super) fn parse(value: &'a Value) -> Result<Self, &'static str> {
         match value {
             Value::Num(number) => Ok(Self::RealScalar(*number)),
             Value::Complex(real, imaginary) => Ok(Self::ComplexScalar(*real, *imaginary)),
@@ -82,7 +77,7 @@ impl<'a> Argument<'a> {
                     tensor.as_f32_slice().expect("single storage"),
                     tensor.shape(),
                 )),
-                _ => Err(invalid("Z must be real or complex single/double")),
+                _ => Err("Z must be real or complex single/double"),
             },
             Value::ComplexTensor(tensor) => match tensor.numeric_dtype() {
                 NumericDType::F64 => Ok(Self::ComplexDouble(
@@ -93,9 +88,9 @@ impl<'a> Argument<'a> {
                     tensor.as_f32_slice().expect("complex single storage"),
                     tensor.shape(),
                 )),
-                _ => Err(invalid("Z must be real or complex single/double")),
+                _ => Err("Z must be real or complex single/double"),
             },
-            _ => Err(invalid("Z must be real or complex single/double")),
+            _ => Err("Z must be real or complex single/double"),
         }
     }
 
@@ -157,43 +152,22 @@ pub(super) fn shape<'a>(order: &Order<'a>, argument: &Argument<'a>) -> Option<&'
     if argument.len() == 1 {
         return order_shape;
     }
-    if order_shape == argument_shape {
-        argument_shape
-    } else {
-        None
-    }
+    let order_shape = order_shape?;
+    let argument_shape = argument_shape?;
+    let rank = order_shape.len().max(argument_shape.len());
+    (0..rank)
+        .all(|axis| order_shape.get(axis).unwrap_or(&1) == argument_shape.get(axis).unwrap_or(&1))
+        .then_some(order_shape)
 }
 
-pub(super) fn scale(value: &Value) -> BuiltinResult<bool> {
-    let number = match value {
-        Value::Num(number) => *number,
+pub(super) fn scalar(value: &Value) -> Option<f64> {
+    match value {
+        Value::Num(number) => Some(*number),
         Value::Tensor(tensor) if tensor.len() == 1 => match tensor.numeric_dtype() {
-            NumericDType::F64 => tensor.as_f64_slice().expect("double storage")[0],
-            NumericDType::F32 => f64::from(tensor.as_f32_slice().expect("single storage")[0]),
-            _ => {
-                return Err(error(
-                    &BESSELJ_ERROR_INVALID_ARGUMENT,
-                    "scale must be 0 or 1",
-                ))
-            }
+            NumericDType::F64 => Some(tensor.as_f64_slice()?[0]),
+            NumericDType::F32 => Some(f64::from(tensor.as_f32_slice()?[0])),
+            _ => None,
         },
-        _ => {
-            return Err(error(
-                &BESSELJ_ERROR_INVALID_ARGUMENT,
-                "scale must be 0 or 1",
-            ))
-        }
-    };
-    match number {
-        0.0 => Ok(false),
-        1.0 => Ok(true),
-        _ => Err(error(
-            &BESSELJ_ERROR_INVALID_ARGUMENT,
-            "scale must be 0 or 1",
-        )),
+        _ => None,
     }
-}
-
-fn invalid(detail: &'static str) -> crate::RuntimeError {
-    error(&BESSELJ_ERROR_INVALID_INPUT, detail)
 }

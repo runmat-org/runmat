@@ -13,7 +13,7 @@ pub enum MathInferenceRule {
     AngleConversion(AngleConversionInferenceRule),
     Atan2,
     Bsxfun,
-    BesselJ,
+    Bessel(crate::BesselFamily),
     BinaryArithmetic(BinaryArithmeticInferenceRule),
     MatrixArithmetic(MatrixArithmeticInferenceRule),
     Bitwise(BitwiseInferenceRule),

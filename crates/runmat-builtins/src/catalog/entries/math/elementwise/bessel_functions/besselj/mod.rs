@@ -24,21 +24,21 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "First-kind Bessel values, preserving output shape and single/double precision.",
 }];
-const ORDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+pub(super) const ORDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "nu",
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Dense real single or double order, scalar or equal size to Z.",
 };
-const ARGUMENT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+pub(super) const ARGUMENT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Z",
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Dense real or complex single/double argument, scalar or equal size to nu.",
 };
-const SCALE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+pub(super) const SCALE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "scale",
     ty: BuiltinParamType::NumericScalar,
     arity: BuiltinParamArity::Required,
@@ -128,8 +128,13 @@ const INTEGER_INPUTS: [BuiltinIntegerInputCapability; 2] = [
     },
 ];
 pub const BESSELJ_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] =
+    integer_capabilities("besselj with fixed-width integer input");
+
+pub(super) const fn integer_capabilities(
+    form: &'static str,
+) -> [BuiltinIntegerCapabilityDescriptor; 1] {
     [BuiltinIntegerCapabilityDescriptor {
-        form: "besselj with fixed-width integer input",
+        form,
         inputs: &INTEGER_INPUTS,
         computation_domain: BuiltinIntegerComputationDomain::FloatingPoint,
         output_class: BuiltinIntegerOutputClassRule::NotApplicable,
@@ -137,7 +142,8 @@ pub const BESSELJ_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] 
         backend: BuiltinIntegerBackendRule::HostOnly,
         overload: BuiltinIntegerOverloadKind::ElementwiseShapePreserving,
         notes: "Use an explicit single/double conversion; ordinary numeric literals are double.",
-    }];
+    }]
+}
 
 const BINDINGS: [BuiltinBindingDeclaration; 1] = crate::REQUIRED_DEFAULT_BINDING;
 const EFFECTS: [EffectKind; 2] = [EffectKind::MaySuspend, EffectKind::MayThrow];
@@ -150,7 +156,9 @@ pub const BESSELJ_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     descriptor: &BESSELJ_DESCRIPTOR,
     contract: BuiltinContractDeclaration {
         maturity: BuiltinContractMaturity::Incomplete,
-        inference_rule: BuiltinInferenceRule::Math(MathInferenceRule::BesselJ),
+        inference_rule: BuiltinInferenceRule::Math(MathInferenceRule::Bessel(
+            crate::BesselFamily::J,
+        )),
         compatibility: BuiltinCompatibility::Matlab,
         async_behavior: BuiltinAsyncBehavior::MaySuspend,
         purity: BuiltinPurity::Pure,
