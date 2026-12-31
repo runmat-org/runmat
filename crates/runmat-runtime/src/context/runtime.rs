@@ -350,6 +350,9 @@ pub struct RuntimeContextFields {
     /// suspended sibling callbacks or a session-global reentry flag.
     #[cfg(not(target_arch = "wasm32"))]
     mex_callback_ancestry: crate::foreign::MexCallbackAncestry,
+    // Only the isolated callback dispatcher may extend this lineage.
+    #[cfg(not(target_arch = "wasm32"))]
+    mex_driver_lineage: Option<Rc<MexDriverLineage>>,
     #[cfg(not(target_arch = "wasm32"))]
     python_reentry: Option<
         Rc<super::foreign_callback_lineage::CallbackLineage<runmat_python::PythonReentryAuthority>>,
@@ -608,6 +611,8 @@ impl RuntimeContext {
             native_invocation_lineage: None,
             #[cfg(not(target_arch = "wasm32"))]
             mex_callback_ancestry: crate::foreign::MexCallbackAncestry::ROOT,
+            #[cfg(not(target_arch = "wasm32"))]
+            mex_driver_lineage: None,
             #[cfg(not(target_arch = "wasm32"))]
             python_reentry: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -1815,6 +1820,7 @@ impl RuntimeContext {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.fields_mut().mex_callback_ancestry = parent.mex_callback_ancestry;
+            self.fields_mut().mex_driver_lineage = parent.mex_driver_lineage.clone();
             self.fields_mut().python_reentry = parent.python_reentry.clone();
             self.fields_mut().java_reentry = parent.java_reentry.clone();
         }
@@ -1859,6 +1865,10 @@ impl RuntimeContext {
     /// language state and services. Previously cloned contexts stay bound to
     /// their own invocation generation.
     pub fn with_cancellation_token(mut self, cancellation: CancellationToken) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.fields_mut().mex_driver_lineage = None;
+        }
         self.fields_mut().profiler_parent = None;
         self.fields_mut().cancellation = Rc::new(RefCell::new(cancellation));
         self.fields_mut().prepared_host_execution = None;
@@ -2973,4 +2983,57 @@ fn selected_invocation_filesystem() -> Option<runmat_filesystem::InvocationFiles
     active
         .service_ports()
         .selected_filesystem_for_active_context()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct MexDriverLineage {
+    origin: CancellationToken,
+    selected: CancellationToken,
+    previous: Option<Rc<MexDriverLineage>>,
+}
+
+impl RuntimeContext {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn for_mex_callback(self, local: CancellationToken) -> Self {
+        let origin = self.cancellation();
+        let selected = origin.or(&local);
+        let previous = self.mex_driver_lineage.clone();
+        let mut callback = self.with_cancellation_token(selected.clone());
+        callback.fields_mut().mex_driver_lineage = Some(Rc::new(MexDriverLineage {
+            origin,
+            selected,
+            previous,
+        }));
+        callback
+    }
+
+    /// A MEX callback adds its own cancellation source while the original
+    /// invocation is suspended. Match only exact dispatcher-created edges.
+    /// Rebinding a token or composing arbitrary tokens grants no reentry.
+    pub fn accepts_driver_origin(&self, driver: &Self) -> bool {
+        if self.local_identity() != driver.local_identity() {
+            return false;
+        }
+        let expected = driver.cancellation();
+        let current = self.cancellation();
+        if expected.same_generation(&current) {
+            return true;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut child = &current;
+            let mut cursor = self.mex_driver_lineage.as_deref();
+            while let Some(edge) = cursor {
+                if !edge.selected.same_generation(child) {
+                    return false;
+                }
+                if expected.same_generation(&edge.origin) {
+                    return true;
+                }
+                child = &edge.origin;
+                cursor = edge.previous.as_deref();
+            }
+        }
+        false
+    }
 }

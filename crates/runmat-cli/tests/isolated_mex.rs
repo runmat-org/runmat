@@ -666,3 +666,40 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {{
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
+
+#[test]
+fn callback_into_user_function_from_script_run_in_function() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("callback_probe.c");
+    fs::write(
+        &source,
+        r#"
+#include "mex.h"
+void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
+    if (n!=1 || m!=1) mexErrMsgTxt("expected one input and one output");
+    mxArray *x=mxDuplicateArray(in[0]);
+    if (mexCallMATLAB(1,out,1,&x,"local_step")) mexErrMsgTxt("callback failed");
+    mxDestroyArray(x);
+}
+"#,
+    )
+    .unwrap();
+    MexBuild::new(&source, dir.path()).compile().unwrap();
+    for (file, code) in [
+        ("local_step.m", "function y=local_step(x);y=plus_one(x);end"),
+        ("plus_one.m", "function y=plus_one(x);y=x+1;end"),
+        ("wrap.m", "function y=wrap(x);y=callback_probe(x);end"),
+        ("probe.m", "assert(wrap(41)==42);disp('nested passed');"),
+        ("harness.m", "function harness();run('probe.m');end"),
+        ("start.m", "harness();"),
+    ] {
+        fs::write(dir.path().join(file), code).unwrap();
+    }
+    let output = run_script(dir.path(), "start.m", "");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("nested passed"));
+}

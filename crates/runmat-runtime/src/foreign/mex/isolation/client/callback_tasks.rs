@@ -112,8 +112,7 @@ impl ClientCallbackTasks {
 }
 
 fn callback_runtime(origin: RuntimeContext, cancellation: &CancellationSource) -> RuntimeContext {
-    let combined = origin.cancellation().or(&cancellation.token());
-    origin.with_cancellation_token(combined)
+    origin.for_mex_callback(cancellation.token())
 }
 
 #[cfg(test)]
@@ -147,6 +146,22 @@ mod tests {
         }
         let first_runtime = callback_runtime(parent.clone(), tasks.active.get(&(7, 1)).unwrap());
         let second_runtime = callback_runtime(parent.clone(), tasks.active.get(&(7, 2)).unwrap());
+        assert!(first_runtime.accepts_driver_origin(&parent));
+        assert!(!first_runtime.accepts_driver_origin(&second_runtime));
+        assert!(!parent.accepts_driver_origin(&first_runtime));
+        let nested = callback_runtime(first_runtime.clone(), &CancellationSource::new());
+        assert!(nested.accepts_driver_origin(&parent));
+        assert!(nested.accepts_driver_origin(&first_runtime));
+        assert!(!nested.accepts_driver_origin(&second_runtime));
+        let rebound = first_runtime
+            .clone()
+            .with_cancellation_token(parent.cancellation().or(&CancellationSource::new().token()));
+        assert!(!rebound.accepts_driver_origin(&parent));
+        {
+            let _scope = first_runtime.scoped_cancellation_token(CancellationSource::new().token());
+            assert!(!first_runtime.accepts_driver_origin(&parent));
+        }
+        assert!(first_runtime.accepts_driver_origin(&parent));
         assert!(tasks.has_pending());
 
         tasks

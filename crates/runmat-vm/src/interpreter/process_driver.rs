@@ -181,11 +181,7 @@ impl DriverState {
         let Some(authority) = &self.authority else {
             return Err(driver_unavailable());
         };
-        if authority.local_identity() != context.local_identity()
-            || !authority
-                .cancellation()
-                .same_generation(&context.cancellation())
-        {
+        if !context.accepts_driver_origin(authority) {
             return Err(queue_allocation_error(
                 context,
                 HostAllocationError::StaleAuthority,
