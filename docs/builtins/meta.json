@@ -16220,6 +16220,318 @@
       ]
     },
     {
+      "name": "besselh",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "H = besselh(nu,Z)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "H",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Hankel values"
+            }
+          ]
+        },
+        {
+          "label": "H = besselh(nu,K,Z)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "K",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Hankel function kind, 1 (default) or 2."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "H",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Hankel values"
+            }
+          ]
+        },
+        {
+          "label": "H = besselh(nu,K,Z,scale)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "K",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Hankel function kind, 1 (default) or 2."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            },
+            {
+              "name": "scale",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Use besselh(nu,K,Z,1) to multiply by exp(-iZ) for K = 1 or exp(iZ) for K = 2. A scale of 0 returns the ordinary result."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "H",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Hankel values"
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BESSELH.INVALID_ARGUMENT",
+          "identifier": "RunMat:besselh:InvalidArgument",
+          "when": "The number of arguments or a scalar option is invalid.",
+          "message": "besselh: invalid argument"
+        },
+        {
+          "code": "RM.BESSELH.INVALID_INPUT",
+          "identifier": "RunMat:besselh:InvalidInput",
+          "when": "The order or argument has an unsupported class or storage type.",
+          "message": "besselh: invalid input"
+        },
+        {
+          "code": "RM.BESSELH.SIZE_MISMATCH",
+          "identifier": "RunMat:besselh:SizeMismatch",
+          "when": "Nonscalar nu and Z have different dimensions.",
+          "message": "besselh: size mismatch"
+        },
+        {
+          "code": "RM.BESSELH.NUMERICAL",
+          "identifier": "RunMat:besselh:NumericalFailure",
+          "when": "The backend reports invalid input, overflow, precision loss or nonconvergence.",
+          "message": "besselh: numerical failure"
+        },
+        {
+          "code": "RM.BESSELH.INTERNAL",
+          "identifier": "RunMat:besselh:Internal",
+          "when": "RunMat could not construct the result.",
+          "message": "besselh: internal error"
+        },
+        {
+          "code": "RM.BESSELH.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:besselh:TooManyOutputs",
+          "when": "The call requests more than one output.",
+          "message": "besselh: too many output arguments"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "besselh with fixed-width integer input",
+          "inputs": [
+            {
+              "name": "nu",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Fixed-width integer order classes are not silently converted."
+            },
+            {
+              "name": "Z",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Fixed-width integer argument classes are not silently converted."
+            }
+          ],
+          "computation_domain": "FloatingPoint",
+          "output_class": "NotApplicable",
+          "overflow": "NotApplicable",
+          "backend": "HostOnly",
+          "overload": "ElementwiseShapePreserving",
+          "notes": "Use an explicit single/double conversion; ordinary numeric literals are double."
+        }
+      ]
+    },
+    {
+      "name": "besseli",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "I = besseli(nu,Z)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "I",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "modified Bessel function of the first kind"
+            }
+          ]
+        },
+        {
+          "label": "I = besseli(nu,Z,scale)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            },
+            {
+              "name": "scale",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Use besseli(nu,Z,1) to multiply by exp(-abs(real(Z))). A scale of 0 returns the ordinary result."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "I",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "modified Bessel function of the first kind"
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BESSELI.INVALID_ARGUMENT",
+          "identifier": "RunMat:besseli:InvalidArgument",
+          "when": "The number of arguments or a scalar option is invalid.",
+          "message": "besseli: invalid argument"
+        },
+        {
+          "code": "RM.BESSELI.INVALID_INPUT",
+          "identifier": "RunMat:besseli:InvalidInput",
+          "when": "The order or argument has an unsupported class or storage type.",
+          "message": "besseli: invalid input"
+        },
+        {
+          "code": "RM.BESSELI.SIZE_MISMATCH",
+          "identifier": "RunMat:besseli:SizeMismatch",
+          "when": "Nonscalar nu and Z have different dimensions.",
+          "message": "besseli: size mismatch"
+        },
+        {
+          "code": "RM.BESSELI.NUMERICAL",
+          "identifier": "RunMat:besseli:NumericalFailure",
+          "when": "The backend reports invalid input, overflow, precision loss or nonconvergence.",
+          "message": "besseli: numerical failure"
+        },
+        {
+          "code": "RM.BESSELI.INTERNAL",
+          "identifier": "RunMat:besseli:Internal",
+          "when": "RunMat could not construct the result.",
+          "message": "besseli: internal error"
+        },
+        {
+          "code": "RM.BESSELI.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:besseli:TooManyOutputs",
+          "when": "The call requests more than one output.",
+          "message": "besseli: too many output arguments"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "besseli with fixed-width integer input",
+          "inputs": [
+            {
+              "name": "nu",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Fixed-width integer order classes are not silently converted."
+            },
+            {
+              "name": "Z",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Fixed-width integer argument classes are not silently converted."
+            }
+          ],
+          "computation_domain": "FloatingPoint",
+          "output_class": "NotApplicable",
+          "overflow": "NotApplicable",
+          "backend": "HostOnly",
+          "overload": "ElementwiseShapePreserving",
+          "notes": "Use an explicit single/double conversion; ordinary numeric literals are double."
+        }
+      ]
+    },
+    {
       "name": "besselj",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -16329,6 +16641,276 @@
       "integer_capabilities": [
         {
           "form": "besselj with fixed-width integer input",
+          "inputs": [
+            {
+              "name": "nu",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Fixed-width integer order classes are not silently converted."
+            },
+            {
+              "name": "Z",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Fixed-width integer argument classes are not silently converted."
+            }
+          ],
+          "computation_domain": "FloatingPoint",
+          "output_class": "NotApplicable",
+          "overflow": "NotApplicable",
+          "backend": "HostOnly",
+          "overload": "ElementwiseShapePreserving",
+          "notes": "Use an explicit single/double conversion; ordinary numeric literals are double."
+        }
+      ]
+    },
+    {
+      "name": "besselk",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "K = besselk(nu,Z)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "K",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "modified Bessel function of the second kind"
+            }
+          ]
+        },
+        {
+          "label": "K = besselk(nu,Z,scale)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            },
+            {
+              "name": "scale",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Use besselk(nu,Z,1) to multiply by exp(Z). A scale of 0 returns the ordinary result."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "K",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "modified Bessel function of the second kind"
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BESSELK.INVALID_ARGUMENT",
+          "identifier": "RunMat:besselk:InvalidArgument",
+          "when": "The number of arguments or a scalar option is invalid.",
+          "message": "besselk: invalid argument"
+        },
+        {
+          "code": "RM.BESSELK.INVALID_INPUT",
+          "identifier": "RunMat:besselk:InvalidInput",
+          "when": "The order or argument has an unsupported class or storage type.",
+          "message": "besselk: invalid input"
+        },
+        {
+          "code": "RM.BESSELK.SIZE_MISMATCH",
+          "identifier": "RunMat:besselk:SizeMismatch",
+          "when": "Nonscalar nu and Z have different dimensions.",
+          "message": "besselk: size mismatch"
+        },
+        {
+          "code": "RM.BESSELK.NUMERICAL",
+          "identifier": "RunMat:besselk:NumericalFailure",
+          "when": "The backend reports invalid input, overflow, precision loss or nonconvergence.",
+          "message": "besselk: numerical failure"
+        },
+        {
+          "code": "RM.BESSELK.INTERNAL",
+          "identifier": "RunMat:besselk:Internal",
+          "when": "RunMat could not construct the result.",
+          "message": "besselk: internal error"
+        },
+        {
+          "code": "RM.BESSELK.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:besselk:TooManyOutputs",
+          "when": "The call requests more than one output.",
+          "message": "besselk: too many output arguments"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "besselk with fixed-width integer input",
+          "inputs": [
+            {
+              "name": "nu",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Fixed-width integer order classes are not silently converted."
+            },
+            {
+              "name": "Z",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Fixed-width integer argument classes are not silently converted."
+            }
+          ],
+          "computation_domain": "FloatingPoint",
+          "output_class": "NotApplicable",
+          "overflow": "NotApplicable",
+          "backend": "HostOnly",
+          "overload": "ElementwiseShapePreserving",
+          "notes": "Use an explicit single/double conversion; ordinary numeric literals are double."
+        }
+      ]
+    },
+    {
+      "name": "bessely",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "Y = bessely(nu,Z)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bessel function of the second kind"
+            }
+          ]
+        },
+        {
+          "label": "Y = bessely(nu,Z,scale)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real single or double order, scalar or equal size to Z."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense real or complex single/double argument, scalar or equal size to nu."
+            },
+            {
+              "name": "scale",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Use bessely(nu,Z,1) to multiply by exp(-abs(imag(Z))). A scale of 0 returns the ordinary result."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Bessel function of the second kind"
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BESSELY.INVALID_ARGUMENT",
+          "identifier": "RunMat:bessely:InvalidArgument",
+          "when": "The number of arguments or a scalar option is invalid.",
+          "message": "bessely: invalid argument"
+        },
+        {
+          "code": "RM.BESSELY.INVALID_INPUT",
+          "identifier": "RunMat:bessely:InvalidInput",
+          "when": "The order or argument has an unsupported class or storage type.",
+          "message": "bessely: invalid input"
+        },
+        {
+          "code": "RM.BESSELY.SIZE_MISMATCH",
+          "identifier": "RunMat:bessely:SizeMismatch",
+          "when": "Nonscalar nu and Z have different dimensions.",
+          "message": "bessely: size mismatch"
+        },
+        {
+          "code": "RM.BESSELY.NUMERICAL",
+          "identifier": "RunMat:bessely:NumericalFailure",
+          "when": "The backend reports invalid input, overflow, precision loss or nonconvergence.",
+          "message": "bessely: numerical failure"
+        },
+        {
+          "code": "RM.BESSELY.INTERNAL",
+          "identifier": "RunMat:bessely:Internal",
+          "when": "RunMat could not construct the result.",
+          "message": "bessely: internal error"
+        },
+        {
+          "code": "RM.BESSELY.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:bessely:TooManyOutputs",
+          "when": "The call requests more than one output.",
+          "message": "bessely: too many output arguments"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "bessely with fixed-width integer input",
           "inputs": [
             {
               "name": "nu",
@@ -188663,6 +189245,81 @@
           "message": "listSecrets: no secret vault is available in this session"
         }
       ]
+    },
+    {
+      "name": "listdlg",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "[indx, tf] = listdlg('ListString', items, Name, Value, ...)",
+          "inputs": [
+            {
+              "name": "name",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Option name. Supply ListString in any position."
+            },
+            {
+              "name": "value",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Value for the preceding option."
+            },
+            {
+              "name": "options",
+              "ty": {
+                "BoundedNameValuePairs": 7
+              },
+              "arity": "Variadic",
+              "default": null,
+              "description": "Set PromptString, SelectionMode, ListSize, InitialValue, Name, OKString or CancelString."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "indx",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One-based indices in list order, or an empty array on cancellation."
+            },
+            {
+              "name": "tf",
+              "ty": "LogicalArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "True when the user confirms the selection."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM-LISTDLG-ARGUMENT",
+          "identifier": "RunMat:listdlg:InvalidArgument",
+          "when": "An option, value or output count is invalid.",
+          "message": "invalid list dialog arguments"
+        },
+        {
+          "code": "RM-LISTDLG-UNAVAILABLE",
+          "identifier": "RunMat:host:ListDialogUnavailable",
+          "when": "The selected host cannot show a list dialog.",
+          "message": "The active host does not provide list dialogs"
+        },
+        {
+          "code": "RM-LISTDLG-RESPONSE",
+          "identifier": "RunMat:listdlg:InvalidHostResponse",
+          "when": "The host returns duplicate, out-of-range or excess indices.",
+          "message": "invalid list dialog response"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "Initial selections and pixel sizes are positive integer controls. Returned row indices are double."
+      }
     },
     {
       "name": "listener",
