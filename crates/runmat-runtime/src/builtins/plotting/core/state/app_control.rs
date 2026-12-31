@@ -182,11 +182,12 @@ mod reparent;
 mod discovery;
 #[cfg(any(test, feature = "app-ui"))]
 pub(super) use discovery::publish_retained_graphics_handles;
+pub(crate) use discovery::{
+    collect_graphics_handles, find_subtree, read_axes_children, read_figure_children,
+    resolve_children, SubtreeTraversal,
+};
 #[cfg(any(test, feature = "app-ui"))]
 pub(crate) use discovery::{find_menu_roots, select_menu_figure_alias};
-pub(crate) use discovery::{
-    find_subtree, read_axes_children, read_figure_children, resolve_children, SubtreeTraversal,
-};
 #[path = "app_control/clear.rs"]
 mod clear;
 pub(crate) use clear::{clear_selected_figure, AppClearMode};

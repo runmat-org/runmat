@@ -7,11 +7,14 @@ use runmat_builtins::{
 };
 
 use runmat_macros::runtime_builtin;
-use runmat_value::{IntValue, NumericDType, Tensor, Value};
+use runmat_value::{
+    GraphicsReceiverKind, GraphicsReceiverRef, IntValue, NumericDType, Tensor, Value,
+};
 
 use super::properties::{resolve_plot_handle, PlotHandle};
 use super::state::{
-    copy_plot_child_to_parent, validate_plot_child_copy_source, CopyParentTarget, FigureError,
+    copy_selected_plot_child_to_parent, validate_plot_child_copy_source, CopyParentTarget,
+    FigureError,
 };
 use crate::builtins::common::tensor as tensor_utils;
 use crate::builtins::plotting::op_common::handles::numeric_handle_from_integer;
@@ -80,9 +83,17 @@ fn copyobj_impl(
         )?;
     }
 
-    let sources = handle_list(source, "source")?;
+    let (sources, receivers) = copy_sources(source)?;
     let parents = parent_target_list(parent)?;
     let plan = copy_plan(&sources, &parents)?;
+    let class = receivers
+        .first()
+        .map(|receiver| {
+            super::state::graphics_receiver_class(receiver).ok_or_else(|| {
+                copyobj_error(&COPYOBJ_ERROR_INVALID_ARGUMENT, "source chart is retired")
+            })
+        })
+        .transpose()?;
 
     for &(source_handle, _) in &plan.pairs {
         validate_copy_source(source_handle)?;
@@ -90,9 +101,33 @@ fn copyobj_impl(
 
     work.check()?;
     let mut copied = Vec::with_capacity(plan.pairs.len());
-    for (source_handle, target) in plan.pairs {
+    for (index, (source_handle, target)) in plan.pairs.into_iter().enumerate() {
         work.check()?;
-        copied.push(copy_plot_child(source_handle, target)?);
+        let receiver = receivers.get(if sources.is_scalar { 0 } else { index });
+        copied.push(copy_plot_child(source_handle, target, receiver)?);
+    }
+
+    if let Some(class) = class {
+        let result = super::state::chart_objects(
+            class,
+            BUILTIN_NAME,
+            &copied,
+            crate::context::legacy::active().as_ref(),
+            true,
+        )?
+        .ok_or_else(|| {
+            copyobj_error(
+                &COPYOBJ_ERROR_INTERNAL,
+                "could not publish copied chart handles",
+            )
+        })?;
+        return match result {
+            Value::ObjectArray(array) => array
+                .try_with_shape(plan.output_shape.into())
+                .map(Value::ObjectArray)
+                .map_err(|message| copyobj_error(&COPYOBJ_ERROR_INTERNAL, message)),
+            scalar => Ok(scalar),
+        };
     }
 
     if plan.scalar_output {
@@ -213,7 +248,11 @@ fn validate_copy_source(source_handle: f64) -> BuiltinResult<()> {
     }
 }
 
-fn copy_plot_child(source_handle: f64, target: CopyParentTarget) -> BuiltinResult<f64> {
+fn copy_plot_child(
+    source_handle: f64,
+    target: CopyParentTarget,
+    receiver: Option<&GraphicsReceiverRef>,
+) -> BuiltinResult<f64> {
     match resolve_plot_handle(&Value::Num(source_handle), BUILTIN_NAME)
         .map_err(|err| copyobj_error(&COPYOBJ_ERROR_INVALID_ARGUMENT, err.message))?
     {
@@ -230,13 +269,57 @@ fn copy_plot_child(source_handle: f64, target: CopyParentTarget) -> BuiltinResul
                 "Composite chart handles cannot be copied in this release",
             ))
         }
-        PlotHandle::PlotChild(_, _) => copy_plot_child_to_parent(source_handle, target)
-            .map_err(|err| map_copy_error(&COPYOBJ_ERROR_INTERNAL, err)),
+        PlotHandle::PlotChild(_, _) => {
+            copy_selected_plot_child_to_parent(source_handle, target, receiver)
+                .map_err(|err| map_copy_error(&COPYOBJ_ERROR_INTERNAL, err))
+        }
         _ => Err(copyobj_error(
             &COPYOBJ_ERROR_INVALID_ARGUMENT,
             "only plot-child graphics objects can be copied in this release",
         )),
     }
+}
+
+fn copy_sources(value: &Value) -> BuiltinResult<(HandleList, Vec<GraphicsReceiverRef>)> {
+    let (values, shape) = match value {
+        Value::HandleObject(_) => (std::slice::from_ref(value), vec![1, 1]),
+        Value::ObjectArray(array) => (array.data(), array.shape().to_vec()),
+        _ => return Ok((handle_list(value, "source")?, Vec::new())),
+    };
+    let invalid = || {
+        copyobj_error(
+            &COPYOBJ_ERROR_INVALID_ARGUMENT,
+            "expected live chart handles of one class",
+        )
+    };
+    let mut handles = Vec::with_capacity(values.len());
+    let mut receivers = Vec::with_capacity(values.len());
+    let mut class = None;
+    for value in values {
+        let selected = super::properties::select_graphics_property(value, BUILTIN_NAME)?
+            .ok_or_else(invalid)?;
+        let receiver = selected.receiver();
+        let GraphicsReceiverKind::PlotChild { id } = receiver.kind() else {
+            return Err(invalid());
+        };
+        let current = super::state::graphics_receiver_class(receiver).ok_or_else(invalid)?;
+        if class
+            .replace(current)
+            .is_some_and(|previous| previous != current)
+        {
+            return Err(invalid());
+        }
+        handles.push(id as f64);
+        receivers.push(receiver.clone());
+    }
+    Ok((
+        HandleList {
+            handles,
+            shape,
+            is_scalar: values.len() == 1,
+        },
+        receivers,
+    ))
 }
 
 fn handle_list(value: &Value, role: &'static str) -> BuiltinResult<HandleList> {

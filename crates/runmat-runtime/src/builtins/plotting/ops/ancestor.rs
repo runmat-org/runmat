@@ -65,6 +65,36 @@ fn ancestor_impl(
     };
 
     match &args[0] {
+        Value::ObjectArray(array) => {
+            let mut objects = Vec::new();
+            let mut aliases = Vec::new();
+            for element in array.data() {
+                let result = ancestor_object(runtime, element, &types, toplevel)?;
+                match result {
+                    Value::Num(id) => aliases.push(id),
+                    Value::Tensor(t) if t.len() == 0 => continue,
+                    _ => objects.push(crate::execution::RootedValue::in_optional_context(
+                        result, runtime,
+                    )?),
+                }
+            }
+            if objects.is_empty() {
+                if aliases.is_empty() {
+                    return Ok(empty_handle_array());
+                }
+                let len = aliases.len();
+                return Ok(Value::Tensor(Tensor::new(aliases, vec![1, len])?));
+            }
+            if !aliases.is_empty() {
+                return Err(invalid_argument(
+                    "cannot combine numeric and object ancestors",
+                ));
+            }
+            Ok(
+                app_control::collect_graphics_handles(runtime, objects, BUILTIN_NAME, true)?
+                    .with_owned(|value| value),
+            )
+        }
         Value::Tensor(tensor) => ancestor_array(tensor, &types, toplevel, runtime),
         value @ Value::HandleObject(_) => ancestor_object(runtime, value, &types, toplevel),
         value => ancestor_result(
@@ -115,6 +145,41 @@ fn ancestor_object(
                     .map_err(|_| invalid_argument("figure identity is unavailable"))?
                     .ok_or_else(|| invalid_argument("figure is no longer available"))?;
                 return super::state::retain_figure_object(receiver, runtime, BUILTIN_NAME);
+            }
+            return Ok(empty_handle_array());
+        }
+        GraphicsReceiverKind::PlotChild { .. } => {
+            let snapshot = selection
+                .child_snapshot()
+                .map_err(|err| super::properties::map_figure_error(BUILTIN_NAME, err))?;
+            let (figure, index) = snapshot.child.figure_axes();
+            let matches_self = types.matches(AncestorKind::Chart(snapshot.child.class_identity()));
+            let axes = types.matches(AncestorKind::Axes)
+                && !matches!(
+                    snapshot.child.as_ref(),
+                    super::state::PlotChildHandleState::Canvas { .. }
+                );
+            let parent = types.matches(AncestorKind::Figure);
+            if types.matches(AncestorKind::Root) && (toplevel || !(matches_self || axes || parent))
+            {
+                return Ok(Value::Num(0.0));
+            }
+            if matches_self && !(toplevel && (axes || parent)) {
+                return Ok(value.clone());
+            }
+            if axes && !(toplevel && parent) {
+                let target =
+                    super::state::PropertyMutationTarget::selected(selection).with_runtime(runtime);
+                return super::state::publish_axes_handle_for_property(&target, figure, index)
+                    .map(Value::Num)
+                    .map_err(|err| super::properties::map_figure_error(BUILTIN_NAME, err));
+            }
+            if parent {
+                return super::state::retain_figure_object(
+                    selection.figure_receiver().clone(),
+                    runtime,
+                    BUILTIN_NAME,
+                );
             }
             return Ok(empty_handle_array());
         }

@@ -174,7 +174,7 @@ fn copyobj_dispatches_plot_child_copies() {
         set(h2, 'DisplayName', 'copy'); \
         if ~strcmp(get(h, 'DisplayName'), 'source'); error('source property should remain independent'); end; \
         hv = copyobj([h h2], ax2); \
-        if numel(hv) ~= 2; error('copy array shape mismatch'); end; \
+        if ~isequal(size(hv), [1 2]); error('copy array shape mismatch'); end; \
         if ~isgraphics(hv(1)) || ~isgraphics(hv(2)); error('copy array handles invalid'); end;";
     execute_source(input).expect("execute copyobj script");
 }
@@ -183,8 +183,10 @@ fn copyobj_dispatches_plot_child_copies() {
 fn copyobj_dispatches_gated_integer_handle_aliases() {
     let _guard = disable_interactive_plots_for_test();
     let _compat = runmat_runtime::compatibility::push_runmat_extensions_enabled(true);
+    // line returns a numeric alias. plot returns a typed receiver and
+    // does not promise conversion of object identities to integers.
     let input = "\
-        h = plot(1:3, [1 4 9]); \
+        h = line(1:3, [1 4 9]); \
         ax2 = subplot(1,2,2); \
         h2 = copyobj(uint64(h), uint64(ax2)); \
         if ~isgraphics(h2); error('integer handle alias copy failed'); end; \

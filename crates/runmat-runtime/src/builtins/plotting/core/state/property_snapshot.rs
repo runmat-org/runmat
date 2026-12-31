@@ -21,6 +21,7 @@ pub(crate) struct FigurePropertySnapshot {
 }
 
 pub(crate) struct AxesPropertySnapshot {
+    pub(crate) parent_receiver: Option<GraphicsReceiverRef>,
     pub(crate) selection: Option<GraphicsPropertySelection>,
     pub(crate) handle: FigureHandle,
     pub(crate) index: usize,
@@ -333,6 +334,10 @@ fn axes_snapshot_from_registry(
         color,
     );
     Ok(AxesPropertySnapshot {
+        parent_receiver: state
+            .figure_receiver
+            .clone()
+            .filter(|_| state.figure_value.is_some()),
         selection,
         handle,
         index,

@@ -117,6 +117,7 @@ fn render(
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     let AxesPropertySnapshot {
+        parent_receiver,
         selection,
         handle,
         index: axes_index,
@@ -196,16 +197,20 @@ fn render(
         if app_grid {
             return grid_property("parent");
         }
-        if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui {
-            if let Some(selection) = &selection {
-                return super::super::state::graphics_receiver_object(
-                    selection.figure_receiver().clone(),
-                )
+        // Even numeric axes aliases can belong to a retained figure. Resolve
+        // the captured lease, never a replacement using the same number.
+        let receiver = parent_receiver.as_ref().or_else(|| {
+            selection
+                .as_ref()
+                .filter(|_| meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui)
+                .map(|selection| selection.figure_receiver())
+        });
+        if let Some(receiver) = receiver {
+            return super::super::state::graphics_receiver_object(receiver.clone())
                 .map_err(|error| plotting_error_with_source(builtin, error.to_string(), error))?
                 .ok_or_else(|| {
                     map_figure_error(builtin, super::super::state::FigureError::StalePlotSnapshot)
                 });
-            }
         }
         Ok(Value::Num(handle.as_u32() as f64))
     };

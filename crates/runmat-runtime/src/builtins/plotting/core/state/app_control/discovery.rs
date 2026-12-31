@@ -1202,27 +1202,41 @@ fn resolve_handles(
             };
             values.push(RootedValue::in_optional_context(value, runtime)?);
         }
-        if values.len() == 1 {
-            values.pop().expect("one rooted graphics handle")
-        } else {
-            let family = BuiltinObjectArrayFamily::GraphicsHandle;
-            let class = family
-                .common_class(values.iter().map(|child| Some(child.value())))
-                .ok_or_else(|| failure(name, "app handle has an unexpected graphics class"))?;
-            let mut output = ObjectArrayConstruction::with_capacity(
-                runtime,
-                Class::BuiltinFamily(family, class),
-                values.len(),
-                &[values.len(), 1],
-                0,
-                false,
-            )?;
-            for child in &values {
-                output.push(child.value().clone())?;
-            }
-            output.finish()?
-        }
+        collect_graphics_handles(runtime, values, name, false)?
     };
     work.check()?;
     Ok(value)
+}
+
+pub(crate) fn collect_graphics_handles(
+    runtime: Option<&RuntimeContext>,
+    mut values: Vec<RootedValue>,
+    name: &'static str,
+    row: bool,
+) -> BuiltinResult<RootedValue> {
+    Ok(if values.len() == 1 {
+        values.pop().expect("one rooted graphics handle")
+    } else {
+        let family = BuiltinObjectArrayFamily::GraphicsHandle;
+        let class = family
+            .common_class(values.iter().map(|child| Some(child.value())))
+            .ok_or_else(|| failure(name, "app handle has an unexpected graphics class"))?;
+        let shape = if row {
+            [1, values.len()]
+        } else {
+            [values.len(), 1]
+        };
+        let mut output = ObjectArrayConstruction::with_capacity(
+            runtime,
+            Class::BuiltinFamily(family, class),
+            values.len(),
+            &shape,
+            0,
+            false,
+        )?;
+        for child in &values {
+            output.push(child.value().clone())?;
+        }
+        output.finish()?
+    })
 }

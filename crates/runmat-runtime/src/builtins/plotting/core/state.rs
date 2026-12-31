@@ -4375,6 +4375,14 @@ pub fn copy_plot_child_to_parent(
     source_handle: f64,
     target: CopyParentTarget,
 ) -> Result<f64, FigureError> {
+    copy_selected_plot_child_to_parent(source_handle, target, None)
+}
+
+pub(crate) fn copy_selected_plot_child_to_parent(
+    source_handle: f64,
+    target: CopyParentTarget,
+    source: Option<&GraphicsReceiverRef>,
+) -> Result<f64, FigureError> {
     if !source_handle.is_finite() || source_handle <= 0.0 {
         return Err(FigureError::InvalidPlotObjectHandle);
     }
@@ -4382,6 +4390,15 @@ pub fn copy_plot_child_to_parent(
     let (new_handle, target_figure, figure_clone) = {
         let mut reg = registry();
         let source_key = source_handle.round() as u64;
+        // A prior copy can notify the host before the next pair is copied.
+        // Never redirect an object to a replacement at the same numeric key.
+        if let Some(receiver) = source {
+            if !matches!(receiver.kind(), GraphicsReceiverKind::PlotChild { id } if id == source_key)
+                || graphics_receiver::graphics_receiver_class_in_registry(&reg, receiver).is_none()
+            {
+                return Err(FigureError::InvalidPlotObjectHandle);
+            }
+        }
         let source_state = reg
             .plot_children
             .get(&source_key)
