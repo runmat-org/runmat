@@ -158,13 +158,10 @@ fn admitted_controls(
     rest: FunctionArgumentView<'_>,
 ) -> BuiltinResult<super::cumulative::options::Options> {
     super::cumulative::admission::input(CumulativeKind::Minimum, value)?;
-    let mut parsed = super::cumulative::options::parse(rest)
+    let parsed = super::cumulative::options::parse(CumulativeKind::Minimum, rest)
         .map_err(|e| cummin_error_with_detail(&CUMMIN_ERROR_INVALID_ARGUMENT, e))?;
     if matches!(value, Value::GpuTensor(_)) && parsed.explicit_missing {
         crate::compatibility::ensure_builtin_extension_enabled(&GPU_NANFLAG_EXTENSION, NAME)?;
-    }
-    if !parsed.explicit_missing {
-        parsed.missing = CumminNanMode::Omit;
     }
     Ok(parsed)
 }

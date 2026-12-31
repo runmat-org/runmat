@@ -95,7 +95,7 @@ async fn cumprod_builtin(
         NAME,
     )?;
     super::cumulative::admission::input(CumulativeKind::Product, &value)?;
-    let parsed = super::cumulative::options::parse(rest.view())
+    let parsed = super::cumulative::options::parse(CumulativeKind::Product, rest.view())
         .map_err(|e| cumprod_error_with_detail(&CUMPROD_ERROR_INVALID_ARGUMENT, e))?;
     if matches!(&value, Value::GpuTensor(_)) && parsed.explicit_missing {
         crate::compatibility::ensure_builtin_extension_enabled(&GPU_NANFLAG_EXTENSION, NAME)?;

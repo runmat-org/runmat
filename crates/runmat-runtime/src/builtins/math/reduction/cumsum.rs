@@ -95,7 +95,7 @@ async fn cumsum_builtin(
     )?;
     if crate::builtins::duration::is_duration_object(&value) {
         let (tensor, metadata) = crate::builtins::array::shape::temporal::project(&value, false)?;
-        let parsed = super::cumulative::options::parse(rest.view())
+        let parsed = super::cumulative::options::parse(CumulativeKind::Sum, rest.view())
             .map_err(|e| cumsum_error_with_detail(&CUMSUM_ERROR_INVALID_ARGUMENT, e))?;
         let result = host_value(
             Value::Tensor(tensor),
@@ -108,7 +108,7 @@ async fn cumsum_builtin(
         return metadata.restore_value(result).await;
     }
     super::cumulative::admission::input(CumulativeKind::Sum, &value)?;
-    let parsed = super::cumulative::options::parse(rest.view())
+    let parsed = super::cumulative::options::parse(CumulativeKind::Sum, rest.view())
         .map_err(|e| cumsum_error_with_detail(&CUMSUM_ERROR_INVALID_ARGUMENT, e))?;
 
     match value {

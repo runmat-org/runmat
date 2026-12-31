@@ -56,7 +56,7 @@ pub(in crate::builtins::math) fn scan_geometry(
     shape: &[usize],
     arguments: FunctionArgumentView<'_>,
 ) -> BuiltinResult<ScanGeometry> {
-    let parsed = super::options::parse(arguments).map_err(|e| super::failure(kind, e))?;
+    let parsed = super::options::parse(kind, arguments).map_err(|e| super::failure(kind, e))?;
     let dimension = parsed
         .dimension
         .unwrap_or_else(|| super::super::cumsum::default_dimension_from_shape(shape));

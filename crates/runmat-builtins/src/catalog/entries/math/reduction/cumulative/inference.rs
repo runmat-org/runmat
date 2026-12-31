@@ -1,4 +1,4 @@
-use super::{CumulativeControl, CumulativeKind};
+use super::{CumulativeControl, CumulativeKind, ScanArgument};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, AliasFact, CallContract, CallInference, CallRequest, DynamicReason,
@@ -12,13 +12,12 @@ pub(super) fn infer(
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() || request.arguments.len() > 4 {
+    if let Err(message) = controls(kind, request) {
         diagnostics.push(InferenceDiagnostic::error(
             entry.descriptor.errors[0].code,
-            "cumulative scans require one input and at most three controls",
+            message,
         ));
     }
-    controls(request, entry, &mut diagnostics);
     let output = match request.arguments.first() {
         Some(input)
             if match kind {
@@ -101,55 +100,82 @@ pub(super) fn infer(
     inferred
 }
 
-fn controls(
-    request: &CallRequest,
-    entry: &BuiltinCatalogEntry,
-    diagnostics: &mut Vec<InferenceDiagnostic>,
-) {
-    let (mut dimension, mut direction, mut missing) = (false, false, false);
-    for index in 1..request.arguments.len() {
-        let Some(literal) = request.literals.literal_args.get(index) else {
-            continue;
-        };
-        let valid = match CumulativeControl::from_literal(literal) {
-            Some(CumulativeControl::Direction(_)) => {
-                let valid = !direction;
-                direction = true;
-                valid
-            }
-            Some(CumulativeControl::Missing(_)) => {
-                let valid = !missing;
-                missing = true;
-                valid
-            }
-            None => match literal {
-                LiteralValue::Empty => true,
-                LiteralValue::Vector(values) if values.is_empty() => true,
-                LiteralValue::Unknown | LiteralValue::Symbolic(_) => true,
-                LiteralValue::Integer { .. } => {
-                    let valid = !dimension
-                        && literal
-                            .integer_value_i128()
-                            .is_some_and(|n| n > 0 && usize::try_from(n).is_ok());
-                    dimension = true;
-                    valid
-                }
-                LiteralValue::Number(_) | LiteralValue::Real { .. } => {
-                    let valid = !dimension
-                        && crate::ResolveContext::numeric_from_literal(literal)
-                            .and_then(|v| runmat_types::decode_shape_dimension(v).ok())
-                            .is_some_and(|n| n > 0);
-                    dimension = true;
-                    valid
-                }
-                _ => false,
-            },
-        };
-        if !valid {
-            diagnostics.push(InferenceDiagnostic::error(
-                entry.descriptor.errors[0].code,
-                "invalid or repeated cumulative dimension, direction, or missing-value control",
-            ));
+fn scan_argument(
+    fact: &ValueFact,
+    literal: Option<&LiteralValue>,
+) -> Result<ScanArgument, &'static str> {
+    use ScanArgument::*;
+    let invalid = "invalid cumulative scan control";
+    match literal {
+        Some(LiteralValue::Empty) => return Ok(Empty),
+        Some(LiteralValue::Vector(values)) if values.is_empty() => return Ok(Empty),
+        Some(value @ LiteralValue::Integer { .. }) => {
+            return value
+                .integer_value_i128()
+                .and_then(|n| usize::try_from(n).ok())
+                .map(Dimension)
+                .ok_or(invalid);
+        }
+        Some(value @ (LiteralValue::Number(_) | LiteralValue::Real { .. })) => {
+            return crate::ResolveContext::numeric_from_literal(value)
+                .and_then(|n| runmat_types::dimension::decode_scalar_dimension(n, false).ok())
+                .map(Dimension)
+                .ok_or(invalid);
+        }
+        None | Some(LiteralValue::Unknown | LiteralValue::Symbolic(_)) => {}
+        Some(value) => {
+            return CumulativeControl::from_literal(value)
+                .map(ScanArgument::Option)
+                .ok_or(invalid)
         }
     }
+    let count = fact.shape.element_count();
+    match fact.kind {
+        ValueKindFact::Unknown => Ok(Unknown),
+        ValueKindFact::Character => {
+            if fact.shape.known_dims().is_some_and(|dims| {
+                dims.len() > 2 || dims.first().is_some_and(|n| n.is_some_and(|n| n != 1))
+            }) {
+                Err(invalid)
+            } else {
+                Ok(UnknownText)
+            }
+        }
+        ValueKindFact::String if count.is_none_or(|n| n == 1) => Ok(UnknownText),
+        ValueKindFact::Numeric(_) | ValueKindFact::Logical if count == Some(0) => Ok(Empty),
+        ValueKindFact::Numeric(n)
+            if n.domain != NumericDomain::Complex
+                && fact.storage != StorageFact::Sparse
+                && !matches!(
+                    fact.residency,
+                    ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+                ) =>
+        {
+            match count {
+                Some(1) => Ok(UnknownDimension),
+                None => Ok(Unknown),
+                _ => Err(invalid),
+            }
+        }
+        ValueKindFact::Logical if count.is_none() => Ok(Empty),
+        _ => Err(invalid),
+    }
+}
+
+fn controls(kind: CumulativeKind, request: &CallRequest) -> Result<(), &'static str> {
+    let mut controls = [ScanArgument::Unknown; 4];
+    let Some((_, tail)) = request.arguments.split_first() else {
+        return Err("cumulative scan requires an input");
+    };
+    if tail.len() > controls.len() {
+        return Err("too many cumulative scan controls");
+    }
+    for (i, fact) in tail.iter().enumerate() {
+        controls[i] = scan_argument(fact, request.literals.literal_args.get(i + 1))?;
+    }
+    kind.bind_scan(
+        &controls[..tail.len()],
+        request.outputs.requested.known_count().unwrap_or(1),
+    )?;
+    Ok(())
 }
