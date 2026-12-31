@@ -52,9 +52,7 @@ fn count(value: &LiteralValue) -> Option<usize> {
     if let LiteralValue::Integer { .. } = value {
         return usize::try_from(value.integer_value_i128()?).ok();
     }
-    let value = crate::ResolveContext::numeric_from_literal(value)?;
-    (value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value < usize::MAX as f64)
-        .then_some(value as usize)
+    crate::MovingControls::count(number(value)?).ok()
 }
 
 fn scalar(value: &LiteralValue) -> &LiteralValue {
@@ -86,84 +84,156 @@ fn count_trim(window: &LiteralValue) -> Option<usize> {
     }
 }
 
+fn number(value: &LiteralValue) -> Option<f64> {
+    match scalar(value) {
+        LiteralValue::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
+        other => crate::ResolveContext::numeric_from_literal(other),
+    }
+}
+
+fn dynamic(value: &LiteralValue) -> bool {
+    match value {
+        LiteralValue::Unknown | LiteralValue::Symbolic(_) => true,
+        LiteralValue::Integer { .. } => value.integer_value_i128().is_none(),
+        LiteralValue::Vector(v) => v.iter().any(dynamic),
+        LiteralValue::Matrix(rows) => rows.iter().flatten().any(dynamic),
+        _ => false,
+    }
+}
+
+fn token(value: &LiteralValue) -> crate::MovingToken {
+    use crate::{MovingKeyword, MovingToken};
+    if dynamic(value) {
+        return MovingToken::Dynamic;
+    }
+    match text(value) {
+        Some(word) => MovingToken::Text(MovingKeyword::recognize(|s| word.eq_ignore_ascii_case(s))),
+        None => MovingToken::Numeric,
+    }
+}
+
+fn validate_points(points: &LiteralValue) -> Result<Option<usize>, &'static str> {
+    let mut previous = None;
+    let mut len = 0;
+    let mut accept = |point: &LiteralValue| {
+        if dynamic(point) {
+            previous = None;
+        } else {
+            let current = number(point).ok_or("expected numeric SamplePoints")?;
+            if !current.is_finite() || previous.is_some_and(|last| current <= last) {
+                return Err("SamplePoints must be finite and strictly increasing");
+            }
+            previous = Some(current);
+        }
+        len += 1;
+        Ok(())
+    };
+    match points {
+        LiteralValue::Unknown => return Ok(None),
+        LiteralValue::Empty => (),
+        LiteralValue::Vector(values) => values.iter().try_for_each(&mut accept)?,
+        LiteralValue::Matrix(rows) => rows.iter().flatten().try_for_each(&mut accept)?,
+        point => accept(point)?,
+    }
+    if len == 0 {
+        return Err("SamplePoints must not be empty");
+    }
+    Ok(Some(len))
+}
+
 pub(super) fn shape(
-    source: &ShapeFact,
     request: &CallRequest,
-    operation: MovingOperation,
-) -> Option<ShapeFact> {
-    let literals = &request.literals.literal_args;
-    let window = literals.get(1)?;
-    let mut axis = None;
-    let mut normalization = !operation.dispersion();
-    let mut discard = false;
-    let mut non_shrink = false;
-    let mut samples = false;
-    let mut index = 2;
-    while index < request.arguments.len() {
-        let value = literals.get(index)?;
-        if let Some(option) = text(value) {
-            if ["omitnan", "omitmissing", "includenan", "includemissing"]
-                .iter()
-                .any(|known| option.eq_ignore_ascii_case(known))
-            {
-                index += 1;
-                continue;
-            }
-            if option.eq_ignore_ascii_case("Endpoints") {
-                let endpoint = literals.get(index + 1)?;
-                non_shrink =
-                    !text(endpoint).is_some_and(|text| text.eq_ignore_ascii_case("shrink"));
-                discard = if let Some(endpoint) = text(endpoint) {
-                    if endpoint.eq_ignore_ascii_case("discard") {
-                        true
-                    } else if endpoint.eq_ignore_ascii_case("shrink")
-                        || endpoint.eq_ignore_ascii_case("fill")
-                    {
-                        false
-                    } else {
-                        return None;
-                    }
-                } else {
-                    crate::ResolveContext::numeric_from_literal(scalar(endpoint))?;
-                    false
-                };
-                index += 2;
-                continue;
-            }
-            if option.eq_ignore_ascii_case("SamplePoints") {
-                if samples {
-                    return None;
-                }
-                literals.get(index + 1)?;
-                samples = true;
-                index += 2;
-                continue;
-            }
-            return None;
-        }
-        if !normalization {
-            let value = scalar(value);
-            if matches!(value, LiteralValue::Empty)
-                || matches!(value, LiteralValue::Vector(values) if values.is_empty())
-                || matches!(count(value), Some(0 | 1))
-            {
-                normalization = true;
-                index += 1;
-                continue;
-            }
-            return None;
-        }
-        if axis.is_some() {
-            return None;
-        }
-        axis = Some(count(scalar(value))?.checked_sub(1)?);
-        index += 1;
+    entry: &BuiltinCatalogEntry,
+) -> Result<ShapeFact, &'static str> {
+    use crate::{MovingControls, MovingKeyword, MovingToken};
+    if request.arguments.len() < 2 {
+        return Ok(ShapeFact::Unknown);
     }
-    if samples && non_shrink {
-        return None;
+    let literal = |i: usize| {
+        request
+            .literals
+            .literal_args
+            .get(i)
+            .unwrap_or(&LiteralValue::Unknown)
+    };
+    let control = |i: usize| literal(i + 2);
+    let Some((_, plan)) =
+        MovingControls::bind(entry.descriptor, request.arguments.len() - 2, |i| {
+            token(control(i))
+        })?
+    else {
+        return Ok(ShapeFact::Unknown);
+    };
+    if let Some(i) = plan.weight {
+        let weight = control(i);
+        if !matches!(weight, LiteralValue::Empty)
+            && !matches!(weight,LiteralValue::Vector(v) if v.is_empty())
+            && number(weight)
+                .and_then(MovingControls::population)
+                .is_none()
+        {
+            return Err("normalization flag must be 0 or 1");
+        }
     }
-    let trim = if samples { 0 } else { count_trim(window)? };
-    let mut dims = source.known_dims()?;
+    let axis = if let Some(i) = plan.dimension {
+        let dim = scalar(control(i));
+        let dim = if let Some(integer) = dim.integer_value_i128() {
+            usize::try_from(integer).ok()
+        } else {
+            number(dim)
+                .and_then(|v| runmat_types::dimension::decode_scalar_dimension(v, false).ok())
+        };
+        Some(
+            dim.and_then(|d| d.checked_sub(1))
+                .ok_or("dimension must be a positive integer")?,
+        )
+    } else {
+        None
+    };
+    let discard = if let Some(i) = plan.endpoint {
+        let value = control(i);
+        if token(value) == MovingToken::Numeric && number(value).is_none() {
+            return Err("expected scalar fill value");
+        }
+        token(value) == MovingToken::Text(MovingKeyword::Discard)
+    } else {
+        false
+    };
+    let window = literal(1);
+    if request.arguments[1]
+        .shape
+        .element_count()
+        .is_some_and(|n| n != 1 && n != 2)
+    {
+        return Err("window must be scalar or a two-element vector");
+    }
+    let samples = if let Some(i) = plan.points {
+        validate_points(control(i))?.or_else(|| request.arguments[i + 2].shape.element_count())
+    } else {
+        None
+    };
+    if dynamic(window) {
+        return Ok(ShapeFact::Unknown);
+    }
+    let trim = if plan.points.is_some() {
+        let span = |v: &LiteralValue| number(v).is_some_and(|v| v.is_finite() && v >= 0.);
+        let valid = match window {
+            LiteralValue::Vector(v) if v.len() == 2 => v.iter().all(span),
+            LiteralValue::Matrix(v) if v.iter().flatten().count() == 2 => {
+                v.iter().flatten().all(span)
+            }
+            _ => span(window) && number(window).is_some_and(|v| v > 0.),
+        };
+        if !valid {
+            return Err("invalid sample-point window");
+        }
+        0
+    } else {
+        count_trim(window).ok_or("invalid moving window length")?
+    };
+    let Some(mut dims) = request.arguments[0].shape.known_dims() else {
+        return Ok(ShapeFact::Unknown);
+    };
     let axis = if let Some(axis) = axis {
         axis
     } else {
@@ -176,19 +246,29 @@ pub(super) fn shape(
                     selected = Some(index);
                     break;
                 }
-                None => return None,
+                None => return Ok(ShapeFact::Unknown),
             }
         }
         selected.unwrap_or(0)
     };
-    let rank = dims.len().max(axis.checked_add(1)?);
+    if let Some(len) = samples {
+        if dims
+            .get(axis)
+            .copied()
+            .unwrap_or(Some(1))
+            .is_some_and(|n| n != len)
+        {
+            return Err("SamplePoints length must match the selected dimension length");
+        }
+    }
+    let rank = dims.len().max(axis + 1);
     if rank > dims.len() {
         // A huge literal dimension must not allocate its runtime shape in the
         // compiler; preserve the known rank without materializing all extents.
-        return Some(ShapeFact::Ranked { rank });
+        return Ok(ShapeFact::Ranked { rank });
     }
     if discard {
         dims[axis] = dims[axis].map(|extent| extent.saturating_sub(trim));
     }
-    Some(ShapeFact::from(dims))
+    Ok(ShapeFact::from(dims))
 }

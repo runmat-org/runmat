@@ -22,7 +22,7 @@ macro_rules! moving_descriptor {
             NANFLAG,
             crate::catalog::entries::math::reduction::moving_window_contract::PARAM_OPTIONS,
         ];
-        const SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
+        const SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
             BuiltinSignatureDescriptor {
                 label: concat!("M = ", $name, "(A, k)"),
                 inputs: &crate::catalog::entries::math::reduction::moving_window_contract::INPUTS_A_K,
@@ -56,6 +56,11 @@ macro_rules! moving_descriptor {
             BuiltinSignatureDescriptor {
                 label: concat!("M = ", $name, "(A, k, dim, nanflag, Name, Value)"),
                 inputs: &INPUTS_WITH_DIM_NAN_OPTIONS,
+                outputs: &crate::catalog::entries::math::reduction::moving_window_contract::OUTPUT_Y,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("M = ", $name, "(A, k, dim, nanflag)"),
+                inputs: &[crate::catalog::entries::math::reduction::moving_window_contract::PARAM_A,crate::catalog::entries::math::reduction::moving_window_contract::PARAM_K,crate::catalog::entries::math::reduction::moving_window_contract::PARAM_DIM,NANFLAG],
                 outputs: &crate::catalog::entries::math::reduction::moving_window_contract::OUTPUT_Y,
             },
         ];
@@ -97,7 +102,7 @@ pub(in crate::catalog::entries::math::reduction) use moving_descriptor;
 
 macro_rules! moving_stdvar_descriptor {
     ($name:literal) => {
-        const SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
+        const SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
             BuiltinSignatureDescriptor {
                 label: concat!("M = ", $name, "(A, k)"),
                 inputs: &crate::catalog::entries::math::reduction::moving_window_contract::INPUTS_A_K,
@@ -151,6 +156,11 @@ macro_rules! moving_stdvar_descriptor {
             BuiltinSignatureDescriptor {
                 label: concat!("M = ", $name, "(A, k, w, dim, nanflag, Name, Value)"),
                 inputs: &crate::catalog::entries::math::reduction::moving_window_contract::INPUTS_A_K_W_DIM_NANFLAG_NV,
+                outputs: &crate::catalog::entries::math::reduction::moving_window_contract::OUTPUT_Y,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("M = ", $name, "(A, k, nanflag, Name, Value)"),
+                inputs: &crate::catalog::entries::math::reduction::moving_window_contract::INPUTS_A_K_NANFLAG_NV,
                 outputs: &crate::catalog::entries::math::reduction::moving_window_contract::OUTPUT_Y,
             },
         ];

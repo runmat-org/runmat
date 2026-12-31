@@ -9,102 +9,37 @@ use samples::{parse_sample_points, parse_sample_window};
 pub(super) async fn parse_moving_args(
     name: &'static str,
     op: MovingOp,
+    controls: runmat_builtins::MovingControls,
     k: &Value,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<ParsedMoving> {
-    let mut dim = None;
-    let mut nan_mode = op.default_nan_mode();
-    let mut endpoints = Endpoints::Shrink;
-    let mut sample_points: Option<Vec<f64>> = None;
-    let mut normalization = VarianceNormalization::Sample;
-    let mut normalization_seen = false;
-    let mut idx = 0;
-    while idx < rest.len() {
-        if let Some(keyword) = keyword(&rest[idx]) {
-            match keyword {
-                Keyword::Omit => {
-                    nan_mode = NanMode::Omit;
-                    idx += 1;
-                    continue;
-                }
-                Keyword::Include => {
-                    nan_mode = NanMode::Include;
-                    idx += 1;
-                    continue;
-                }
-                Keyword::Endpoints => {
-                    let Some(value) = rest.get(idx + 1) else {
-                        return Err(invalid_argument(
-                            name,
-                            format!("{name}: Endpoints requires a value"),
-                        ));
-                    };
-                    endpoints = parse_endpoints(name, value)?;
-                    idx += 2;
-                    continue;
-                }
-                Keyword::SamplePoints => {
-                    let Some(value) = rest.get(idx + 1) else {
-                        return Err(invalid_argument(
-                            name,
-                            format!("{name}: SamplePoints requires a value"),
-                        ));
-                    };
-                    if sample_points.is_some() {
-                        return Err(invalid_argument(
-                            name,
-                            format!("{name}: multiple SamplePoints options provided"),
-                        ));
-                    }
-                    sample_points = Some(parse_sample_points(name, value).await?);
-                    idx += 2;
-                    continue;
-                }
-                _ => {
-                    if rest.get(idx + 1).is_some() && !looks_like_dimension(&rest[idx]).await? {
-                        return Err(invalid_argument(
-                            name,
-                            format!(
-                                "{name}: unrecognised option '{}'",
-                                value_as_string(name, &rest[idx])?.unwrap_or_default()
-                            ),
-                        ));
-                    }
-                }
-            }
-        }
-
-        if op.uses_variance_normalization() && !normalization_seen {
-            if let Some(parsed_normalization) = parse_variance_normalization(name, &rest[idx])? {
-                normalization = parsed_normalization;
-                normalization_seen = true;
-                idx += 1;
-                continue;
-            }
-        }
-
-        if dim.is_none() {
-            if let Some(parsed_dim) = tensor::dimension_from_value_async(&rest[idx], name, false)
+    let nan_mode = match controls.omit {
+        None => op.default_nan_mode(),
+        Some(true) => NanMode::Omit,
+        Some(false) => NanMode::Include,
+    };
+    let normalization = match controls.weight {
+        Some(index) => parse_variance_normalization(name, &rest[index])?
+            .ok_or_else(|| invalid_argument(name, "normalization flag must be 0 or 1"))?,
+        None => VarianceNormalization::Sample,
+    };
+    let dim = match controls.dimension {
+        None => None,
+        Some(index) => Some(
+            tensor::dimension_from_value_async(&rest[index], name, false)
                 .await
                 .map_err(|err| invalid_argument(name, err))?
-            {
-                dim = Some(parsed_dim);
-                idx += 1;
-                continue;
-            }
-        }
-
-        return Err(invalid_argument(
-            name,
-            format!("{name}: unrecognised argument {:?}", rest[idx]),
-        ));
-    }
-    if sample_points.is_some() && !matches!(endpoints, Endpoints::Shrink) {
-        return Err(invalid_argument(
-            name,
-            format!("{name}: SamplePoints currently requires Endpoints 'shrink'"),
-        ));
-    }
+                .ok_or_else(|| invalid_argument(name, "dimension must be a positive scalar"))?,
+        ),
+    };
+    let endpoints = match controls.endpoint {
+        Some(index) => parse_endpoints(name, &rest[index])?,
+        None => Endpoints::Shrink,
+    };
+    let sample_points = match controls.points {
+        Some(index) => Some(parse_sample_points(name, &rest[index]).await?),
+        None => None,
+    };
     let window = if sample_points.is_some() {
         parse_sample_window(name, k).await?
     } else {
@@ -118,13 +53,6 @@ pub(super) async fn parse_moving_args(
         sample_points,
         normalization,
     })
-}
-
-async fn looks_like_dimension(value: &Value) -> BuiltinResult<bool> {
-    tensor::dimension_from_value_async(value, "moving", false)
-        .await
-        .map(|dim| dim.is_some())
-        .map_err(|err| invalid_argument("moving", err))
 }
 
 fn parse_endpoints(name: &'static str, value: &Value) -> BuiltinResult<Endpoints> {

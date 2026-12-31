@@ -31,15 +31,42 @@ pub(super) fn infer(
     entry: &BuiltinCatalogEntry,
     operation: MovingOperation,
 ) -> CallInference {
+    let shape = controls::shape(request, entry);
     let output = request.arguments.first().map_or_else(
         || ValueFact::unknown(DynamicReason::RuntimeValue),
-        |input| output(input, request, operation),
+        |input| {
+            output(
+                input,
+                shape.as_ref().ok().cloned().unwrap_or(ShapeFact::Unknown),
+                operation,
+            )
+        },
     );
     let mut contract = CallContract::fixed(vec![output]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
     controls::validate_shapes(request, &mut result.diagnostics);
+    if let Some(data) = request.arguments.first() {
+        if let Some(n) = data.numeric() {
+            if (n.class.integer_class().is_some()
+                && (operation.dispersion() || n.domain == NumericDomain::Complex))
+                || (n.domain == NumericDomain::Complex
+                    && matches!(data.residency, ResidencyFact::Device { .. }))
+            {
+                result.diagnostics.push(InferenceDiagnostic::error(
+                    "RM.MOVING_WINDOW.INVALID_INPUT",
+                    "unsupported moving-window data class or residency",
+                ));
+            }
+        }
+    }
+    if let Err(message) = shape {
+        result.diagnostics.push(InferenceDiagnostic::error(
+            "RM.MOVING_WINDOW.INVALID_ARGUMENT",
+            message,
+        ));
+    }
     if request.arguments.len() < 2 {
         result.diagnostics.push(InferenceDiagnostic::error(
             "RM.MOVING_WINDOW.INVALID_ARGUMENT",
@@ -49,7 +76,7 @@ pub(super) fn infer(
     result
 }
 
-fn output(input: &ValueFact, request: &CallRequest, operation: MovingOperation) -> ValueFact {
+fn output(input: &ValueFact, shape: ShapeFact, operation: MovingOperation) -> ValueFact {
     if input.storage == StorageFact::Sparse {
         return ValueFact::unknown(DynamicReason::UnsupportedRepresentation);
     }
@@ -76,7 +103,7 @@ fn output(input: &ValueFact, request: &CallRequest, operation: MovingOperation) 
     } else {
         domain
     };
-    let shape = controls::shape(&input.shape, request, operation).unwrap_or(ShapeFact::Unknown);
+
     let storage = if input.residency == ResidencyFact::Host {
         match shape.element_count() {
             Some(1) if class == NumericClass::Double => StorageFact::Scalar,

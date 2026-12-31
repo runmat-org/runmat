@@ -61,7 +61,7 @@ pub(in crate::catalog::entries::math::reduction) const PARAM_OPTIONS: BuiltinPar
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Name-value options, including \"Endpoints\".",
+        description: "Name-value pairs for Endpoints and SamplePoints.",
     };
 
 pub(in crate::catalog::entries::math::reduction) const INPUTS_A_K: [BuiltinParamDescriptor; 2] =
@@ -109,3 +109,5 @@ pub(in crate::catalog::entries::math::reduction) const INPUTS_A_K_W_DIM_NANFLAG_
     PARAM_NANFLAG,
     PARAM_OPTIONS,
 ];
+
+pub(in crate::catalog::entries::math::reduction) const INPUTS_A_K_NANFLAG_NV: [BuiltinParamDescriptor; 4] = [PARAM_A, PARAM_K, PARAM_NANFLAG, PARAM_OPTIONS];

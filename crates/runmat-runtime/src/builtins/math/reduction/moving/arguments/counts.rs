@@ -125,14 +125,13 @@ pub(in crate::builtins::math::reduction::moving) fn parse_variance_normalization
             _ => None,
         }
     } else {
-        let raw = scalar.materialize_f64();
-        if raw.abs() <= f64::EPSILON {
-            Some(VarianceNormalization::Sample)
-        } else if (raw - 1.0).abs() <= f64::EPSILON {
-            Some(VarianceNormalization::Population)
-        } else {
-            None
-        }
+        runmat_builtins::MovingControls::population(scalar.materialize_f64()).map(|population| {
+            if population {
+                VarianceNormalization::Population
+            } else {
+                VarianceNormalization::Sample
+            }
+        })
     };
     normalization
         .map(Some)

@@ -325,6 +325,20 @@ impl WindowSpec {
 }
 
 impl MovingOp {
+    fn descriptor(self) -> &'static runmat_builtins::BuiltinDescriptor {
+        match self {
+            Self::Sum => &movsum::DESCRIPTOR,
+            Self::Mean => &movmean::DESCRIPTOR,
+            Self::Prod => &movprod::DESCRIPTOR,
+            Self::Min => &movmin::DESCRIPTOR,
+            Self::Max => &movmax::DESCRIPTOR,
+            Self::Median => &movmedian::DESCRIPTOR,
+            Self::Std => &movstd::DESCRIPTOR,
+            Self::Var => &movvar::DESCRIPTOR,
+        }
+    }
+
+
     fn default_nan_mode(self) -> NanMode {
         match self {
             MovingOp::Min | MovingOp::Max => NanMode::Omit,
@@ -1113,32 +1127,8 @@ fn nonnegative_integer_value(
 }
 
 fn nonnegative_integer(name: &'static str, raw: f64, what: &str) -> BuiltinResult<usize> {
-    if !raw.is_finite() {
-        return Err(invalid_argument(
-            name,
-            format!("{name}: {what} must be finite"),
-        ));
-    }
-    let rounded = raw.round();
-    if (rounded - raw).abs() > 1e-9 {
-        return Err(invalid_argument(
-            name,
-            format!("{name}: {what} must be an integer"),
-        ));
-    }
-    if rounded < 0.0 {
-        return Err(invalid_argument(
-            name,
-            format!("{name}: {what} must be nonnegative"),
-        ));
-    }
-    if rounded > usize::MAX as f64 || (usize::BITS == 64 && rounded == usize::MAX as f64) {
-        return Err(invalid_argument(
-            name,
-            format!("{name}: {what} is too large"),
-        ));
-    }
-    Ok(rounded as usize)
+    runmat_builtins::MovingControls::count(raw)
+        .map_err(|message| invalid_argument(name, format!("{name}: {what} {message}")))
 }
 
 fn positive_span(name: &'static str, raw: f64, what: &str) -> BuiltinResult<f64> {
@@ -2309,3 +2299,6 @@ mod tests {
         assert!(expect_tensor(explicit).materialize_f64()[0].is_nan());
     }
 }
+
+#[cfg(test)]
+mod contract_tests;

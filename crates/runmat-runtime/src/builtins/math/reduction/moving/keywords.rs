@@ -1,17 +1,7 @@
 //! Borrow the original text storage; count-window parsing needs no String copy.
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Keyword {
-    Omit,
-    Include,
-    Endpoints,
-    SamplePoints,
-    Shrink,
-    Discard,
-    Fill,
-    Other,
-}
+pub(super) use runmat_builtins::MovingKeyword as Keyword;
 
 pub(super) fn keyword(value: &Value) -> Option<Keyword> {
     let is_text = matches!(value, Value::String(_))
@@ -20,22 +10,7 @@ pub(super) fn keyword(value: &Value) -> Option<Keyword> {
     if !is_text {
         return None;
     }
-    for (text, keyword) in [
-        ("omitnan", Keyword::Omit),
-        ("omitmissing", Keyword::Omit),
-        ("includenan", Keyword::Include),
-        ("includemissing", Keyword::Include),
-        ("endpoints", Keyword::Endpoints),
-        ("samplepoints", Keyword::SamplePoints),
-        ("shrink", Keyword::Shrink),
-        ("discard", Keyword::Discard),
-        ("fill", Keyword::Fill),
-    ] {
-        if text_eq(value, text) {
-            return Some(keyword);
-        }
-    }
-    Some(Keyword::Other)
+    Some(Keyword::recognize(|text| text_eq(value, text)))
 }
 
 fn text_eq(value: &Value, expected: &str) -> bool {
