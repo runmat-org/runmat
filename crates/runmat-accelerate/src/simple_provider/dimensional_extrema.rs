@@ -31,9 +31,8 @@ impl InProcessProvider {
                 data.len() == logical_len_for_shape("dimensional extrema", input.shape())?,
                 "dimensional extrema payload extent mismatch"
             );
+            let shape = crate::kernel_math::extrema_shape(input.shape(), dim);
             if data.len() == 0 {
-                // Empty min/max preserves the original empty shape, not an
-                // artificial nonempty reduction filled with infinities.
                 let values = match data {
                     InProcessNumericData::F32(_) => InProcessNumericData::F32(Vec::new()),
                     InProcessNumericData::F64(_) => InProcessNumericData::F64(Vec::new()),
@@ -41,13 +40,8 @@ impl InProcessProvider {
                         InProcessNumericData::Integer(empty_integer_like(values))
                     }
                 };
-                (values, Vec::new(), input.shape().to_vec())
+                (values, Vec::new(), shape)
             } else {
-                let shape = if dim == 0 {
-                    vec![1, input.shape()[1]]
-                } else {
-                    vec![input.shape()[0], 1]
-                };
                 match data {
                     InProcessNumericData::F32(values) => {
                         let (values, indices) =

@@ -201,9 +201,13 @@ fn asymmetric_native_dimensions_preserve_values_after_transpose() {
 }
 
 #[test]
-fn empty_native_extrema_preserve_shape_and_integer_class() {
+fn empty_native_extrema_reduce_only_selected_axis_and_preserve_class() {
     let provider = InProcessProvider::new();
-    for shape in [vec![0, 3], vec![3, 0], vec![0, 0]] {
+    for (shape, expected) in [
+        (vec![0, 3], [[0, 3], [0, 1]]),
+        (vec![3, 0], [[1, 0], [3, 0]]),
+        (vec![0, 0], [[0, 0], [0, 0]]),
+    ] {
         for data in [
             InProcessNumericData::F32(vec![]),
             InProcessNumericData::F64(vec![]),
@@ -215,8 +219,8 @@ fn empty_native_extrema_preserve_shape_and_integer_class() {
             for dim in [0, 1] {
                 for minimum in [true, false] {
                     let output = result(&provider, &input, dim, minimum).unwrap();
-                    assert_eq!(output.values.shape(), shape);
-                    assert_eq!(output.indices.shape(), shape);
+                    assert_eq!(output.values.shape(), expected[dim]);
+                    assert_eq!(output.indices.shape(), expected[dim]);
                     assert_eq!(
                         output.values.physical().element_type(),
                         input.physical().element_type()

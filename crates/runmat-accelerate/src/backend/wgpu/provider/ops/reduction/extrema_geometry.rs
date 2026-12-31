@@ -31,7 +31,7 @@ pub(super) fn geometry(
             rows: 0,
             cols: 0,
             length: 0,
-            shape: shape.to_vec(),
+            shape: crate::kernel_math::extrema_shape(shape, dim),
             groups: 0,
         });
     }
@@ -48,11 +48,7 @@ pub(super) fn geometry(
         rows: shape[0] as u32,
         cols: shape[1] as u32,
         length,
-        shape: if dim == 0 {
-            vec![1, shape[1]]
-        } else {
-            vec![shape[0], 1]
-        },
+        shape: crate::kernel_math::extrema_shape(shape, dim),
         groups: groups as u32,
     })
 }
@@ -76,9 +72,12 @@ mod tests {
         assert!(geometry(&[(1 << 24) + 1, 1], 0, NumericPrecision::F32, 64, 65535).is_err());
         assert!(geometry(&[(1 << 24) + 1, 1], 0, NumericPrecision::F64, 64, 65535).is_ok());
         for shape in [vec![0, 3], vec![3, 0], vec![usize::MAX, 0]] {
-            let plan = geometry(&shape, 1, NumericPrecision::F32, 64, 1).unwrap();
-            assert_eq!(plan.shape, shape);
-            assert_eq!((plan.length, plan.groups), (0, 0));
+            for dim in [0, 1] {
+                let plan = geometry(&shape, dim, NumericPrecision::F32, 64, 1).unwrap();
+                assert_eq!(plan.shape[dim], usize::from(shape[dim] != 0));
+                assert_eq!(plan.shape[1 - dim], shape[1 - dim]);
+                assert_eq!((plan.length, plan.groups), (0, 0));
+            }
         }
         assert!(geometry(&[2, 3, 4], 0, NumericPrecision::F32, 64, 65535).is_err());
     }

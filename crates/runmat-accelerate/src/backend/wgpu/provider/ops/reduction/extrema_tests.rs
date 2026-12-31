@@ -108,7 +108,7 @@ async fn dimensional_extrema_include_nan_layout_empty_and_workgroup_boundary() {
         provider.download(&result.indices).await.unwrap().data,
         vec![1.0; length]
     );
-    for shape in [[0, 3], [3, 0]] {
+    for (shape, expected) in [([0, 3], [[0, 3], [0, 1]]), ([3, 0], [[1, 0], [3, 0]])] {
         let empty = upload(&[], &shape);
         for dim in [0, 1] {
             for minimum in [true, false] {
@@ -118,8 +118,8 @@ async fn dimensional_extrema_include_nan_layout_empty_and_workgroup_boundary() {
                     provider.reduce_max_dim(&empty, dim).await
                 }
                 .unwrap();
-                assert_eq!(result.values.shape(), shape);
-                assert_eq!(result.indices.shape(), shape);
+                assert_eq!(result.values.shape(), expected[dim]);
+                assert_eq!(result.indices.shape(), expected[dim]);
                 assert!(provider
                     .download(&result.values)
                     .await
