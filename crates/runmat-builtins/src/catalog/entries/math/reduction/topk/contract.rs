@@ -93,20 +93,40 @@ pub const TOPK_ERRORS: [BuiltinErrorDescriptor; 3] = [
 
 /// Both top-k functions have one positional layout per input count.
 pub struct TopKForm {
+    pub signature: &'static BuiltinSignatureDescriptor,
     pub dimension: Option<usize>,
     pub option: Option<usize>,
 }
 
 impl TopKForm {
     pub fn select(descriptor: &BuiltinDescriptor, count: usize) -> Option<Self> {
-        let inputs = descriptor
+        Self::for_outputs(descriptor, count, 1)
+    }
+
+    pub fn for_outputs(
+        descriptor: &BuiltinDescriptor,
+        count: usize,
+        outputs: usize,
+    ) -> Option<Self> {
+        let signature = descriptor
             .signatures
             .iter()
-            .find(|s| s.inputs.len() == count)?
-            .inputs;
+            .find(|s| s.inputs.len() == count && s.outputs.len() == outputs.max(1))?;
+        let inputs = signature.inputs;
         Some(Self {
+            signature,
             dimension: inputs.iter().position(|p| p.name == "dim"),
             option: inputs.iter().position(|p| p.name == "optionName"),
+        })
+    }
+
+    pub fn count(value: f64) -> Result<usize, &'static str> {
+        use runmat_types::dimension::ScalarDimensionValueError::*;
+        runmat_types::dimension::decode_scalar_dimension(value, true).map_err(|e| match e {
+            NonFinite => "k must be finite",
+            Fractional => "k must be an integer",
+            BelowMinimum => "k must be nonnegative",
+            OutsidePlatformRange => "k is outside the supported range",
         })
     }
 

@@ -5,19 +5,47 @@ use runmat_types::*;
 
 /// Read exact integer literals without routing wide controls through binary64.
 fn control(request: &CallRequest, index: usize) -> Option<usize> {
-    match request.literals.literal_args.get(index)? {
+    let literal = request.literals.literal_args.get(index)?;
+    let literal = match literal {
+        LiteralValue::Vector(values) if values.len() == 1 => &values[0],
+        LiteralValue::Matrix(rows) if rows.len() == 1 && rows[0].len() == 1 => &rows[0][0],
+        other => other,
+    };
+    match literal {
         LiteralValue::Bool(value) => Some(usize::from(*value)),
-        LiteralValue::Integer { text, .. } => text.parse().ok(),
-        literal => {
-            let value = LiteralContext::numeric_from_literal(literal)?;
-            let rounded = value.round();
-            (value.is_finite()
-                && value >= 0.0
-                && (value - rounded).abs() <= 1e-6
-                && rounded < usize::MAX as f64)
-                .then_some(rounded as usize)
-        }
+        LiteralValue::Integer { .. } => usize::try_from(literal.integer_value_i128()?).ok(),
+        other => TopKForm::count(LiteralContext::numeric_from_literal(other)?).ok(),
     }
+}
+
+fn invalid_control(request: &CallRequest, index: usize, decoded: Option<usize>) -> bool {
+    let fact = &request.arguments[index];
+    if fact.shape.element_count().is_some_and(|count| count != 1)
+        || !matches!(
+            fact.kind,
+            ValueKindFact::Logical
+                | ValueKindFact::Numeric(NumericFact {
+                    domain: NumericDomain::Real,
+                    ..
+                })
+                | ValueKindFact::Unknown
+        )
+    {
+        return true;
+    }
+    decoded.is_none()
+        && request
+            .literals
+            .literal_args
+            .get(index)
+            .is_some_and(|literal| match literal {
+                LiteralValue::Unknown | LiteralValue::Symbolic(_) => false,
+                LiteralValue::Vector(v) => !matches!(v.as_slice(), [LiteralValue::Unknown]),
+                LiteralValue::Matrix(rows) => {
+                    !(rows.len() == 1 && matches!(rows[0].as_slice(), [LiteralValue::Unknown]))
+                }
+                _ => true,
+            })
 }
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -52,22 +80,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     }
     let k = control(request, 1);
-    if let Some(value) = request.arguments.get(1) {
-        if value.shape.element_count().is_some_and(|count| count != 1)
-            || matches!(value.kind, ValueKindFact::String | ValueKindFact::Character)
-            || request.literals.literal_args.get(1).is_some_and(|literal| {
-                !matches!(literal, LiteralValue::Unknown | LiteralValue::Bool(_)) && k.is_none()
-            })
-        {
-            diagnostics.push(argument_error(
-                "RM-TOPK-K",
-                "k must be a nonnegative integer scalar in range",
-                1,
-            ));
-        }
+    if request.arguments.len() >= 2 && invalid_control(request, 1, k) {
+        diagnostics.push(argument_error(
+            "RM-TOPK-K",
+            "k must be a nonnegative integer scalar in range",
+            1,
+        ));
     }
-    let form = TopKForm::select(entry.descriptor, request.arguments.len());
-    if form.is_none() && request.arguments.len() >= 2 {
+    let form = TopKForm::for_outputs(
+        entry.descriptor,
+        request.arguments.len(),
+        request.outputs.requested.known_count().unwrap_or(1),
+    );
+    if form.is_none()
+        && request.arguments.len() >= 2
+        && TopKForm::select(entry.descriptor, request.arguments.len()).is_none()
+    {
         diagnostics.push(argument_error(
             "RM-TOPK-ARITY",
             "unexpected top-k arguments",
@@ -77,21 +105,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let axis = form.as_ref().and_then(|f| f.dimension);
     let dimension = axis.and_then(|i| control(request, i));
     if let Some(i) = axis {
-        if dimension == Some(0)
-            || matches!(
-                request.arguments[i].kind,
-                ValueKindFact::String | ValueKindFact::Character
-            )
-            || request.arguments[i]
-                .shape
-                .element_count()
-                .is_some_and(|n| n != 1)
-            || request
-                .literals
-                .literal_args
-                .get(i)
-                .is_some_and(|lit| !matches!(lit, LiteralValue::Unknown) && dimension.is_none())
-        {
+        if dimension == Some(0) || invalid_control(request, i, dimension) {
             diagnostics.push(argument_error(
                 "RM-TOPK-DIM",
                 "dimension must be a positive integer scalar",
@@ -104,10 +118,19 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             let valid = match request.literals.literal_string_at(slot) {
                 Some(text) if slot == i => TopKForm::accepts_option(&text),
                 Some(text) => TopKComparison::parse(&text).is_some(),
-                None => matches!(
-                    request.arguments[slot].kind,
-                    ValueKindFact::Unknown | ValueKindFact::Character | ValueKindFact::String
-                ),
+                None => {
+                    let arg = &request.arguments[slot];
+                    match arg.kind {
+                        ValueKindFact::Unknown => true,
+                        ValueKindFact::String => arg.shape.element_count().is_none_or(|n| n == 1),
+                        ValueKindFact::Character => arg
+                            .shape
+                            .known_dims()
+                            .and_then(|dims| dims.first().copied().flatten())
+                            .is_none_or(|rows| rows == 1),
+                        _ => false,
+                    }
+                }
             };
             if !valid {
                 diagnostics.push(argument_error(

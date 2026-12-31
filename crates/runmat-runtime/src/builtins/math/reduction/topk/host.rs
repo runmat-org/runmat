@@ -77,44 +77,23 @@ pub(super) fn evaluate_real(
         });
     }
 
-    let input_strides = compute_strides(&shape);
-    let output_strides = compute_strides(&output_shape);
-    let output_len = checked_element_count(kind, &output_shape)?;
-    let mut selected = vec![0usize; output_len];
-    let mut indices = vec![0.0; output_len];
-    let mut coords = vec![0usize; output_shape.len()];
-    for out_base in 0..output_len {
-        if coords.get(axis).copied().unwrap_or(0) != 0 {
-            increment_coords(&mut coords, &output_shape);
-            continue;
-        }
-        let mut entries = Vec::with_capacity(axis_len);
-        for reduce_idx in 0..axis_len {
-            let mut input_coords = coords.clone();
-            if axis >= input_coords.len() {
-                input_coords.resize(axis + 1, 0);
-            }
-            input_coords[axis] = reduce_idx;
-            let input_index = map_linear_index(&input_coords, &input_strides);
-            entries.push(RealEntry {
-                value: storage.value_at(input_index).ok_or_else(|| {
-                    topk_internal(kind, format!("input index {input_index} is out of bounds"))
-                })?,
-                index: reduce_idx,
+    let (selected, indices) = select_slices(
+        kind,
+        &shape,
+        axis,
+        take,
+        |index, input_index| {
+            Ok(RealEntry {
+                value: storage
+                    .value_at(input_index)
+                    .ok_or_else(|| topk_internal(kind, "invalid selection index"))?,
+                index,
                 source_index: input_index,
-            });
-        }
-        entries.sort_by(|a, b| compare_real_entries(kind, args.comparison, a, b));
-        for (rank, entry) in entries.iter().take(take).enumerate() {
-            let mut out_coords = coords.clone();
-            out_coords[axis] = rank;
-            let out_idx = map_linear_index(&out_coords, &output_strides);
-            selected[out_idx] = entry.source_index;
-            indices[out_idx] = (entry.index + 1) as f64;
-        }
-        let _ = out_base;
-        increment_coords(&mut coords, &output_shape);
-    }
+            })
+        },
+        |a, b| compare_real_entries(kind, args.comparison, a, b),
+        |entry| (entry.source_index, entry.index),
+    )?;
 
     let values = storage
         .gather(&selected)
@@ -135,7 +114,6 @@ pub(super) fn evaluate_complex(
 ) -> BuiltinResult<TopKEvaluation> {
     let shape = normalize_shape(tensor.shape().to_vec());
     let storage = tensor.into_complex_storage();
-    let comparison_values = storage.materialize_f64();
     let dim = selected_dim(&shape, args.dim);
     let axis = dim.saturating_sub(1);
     let axis_len = shape.get(axis).copied().unwrap_or(1);
@@ -164,42 +142,22 @@ pub(super) fn evaluate_complex(
         });
     }
 
-    let input_strides = compute_strides(&shape);
-    let output_strides = compute_strides(&output_shape);
-    let output_len = checked_element_count(kind, &output_shape)?;
-    let mut selected = vec![0usize; output_len];
-    let mut indices = vec![0.0; output_len];
-    let mut coords = vec![0usize; output_shape.len()];
-    for out_base in 0..output_len {
-        if coords.get(axis).copied().unwrap_or(0) != 0 {
-            increment_coords(&mut coords, &output_shape);
-            continue;
-        }
-        let mut entries = Vec::with_capacity(axis_len);
-        for reduce_idx in 0..axis_len {
-            let mut input_coords = coords.clone();
-            if axis >= input_coords.len() {
-                input_coords.resize(axis + 1, 0);
-            }
-            input_coords[axis] = reduce_idx;
-            let input_index = map_linear_index(&input_coords, &input_strides);
-            entries.push(ComplexEntry {
+    let comparison_values = storage.materialize_f64();
+    let (selected, indices) = select_slices(
+        kind,
+        &shape,
+        axis,
+        take,
+        |index, input_index| {
+            Ok(ComplexEntry {
                 value: comparison_values[input_index],
-                index: reduce_idx,
+                index,
                 source_index: input_index,
-            });
-        }
-        entries.sort_by(|a, b| compare_complex_entries(kind, args.comparison, a, b));
-        for (rank, entry) in entries.iter().take(take).enumerate() {
-            let mut out_coords = coords.clone();
-            out_coords[axis] = rank;
-            let out_idx = map_linear_index(&out_coords, &output_strides);
-            selected[out_idx] = entry.source_index;
-            indices[out_idx] = (entry.index + 1) as f64;
-        }
-        let _ = out_base;
-        increment_coords(&mut coords, &output_shape);
-    }
+            })
+        },
+        |a, b| compare_complex_entries(kind, args.comparison, a, b),
+        |entry| (entry.source_index, entry.index),
+    )?;
 
     let values = storage
         .gather(&selected)
@@ -211,4 +169,47 @@ pub(super) fn evaluate_complex(
         values: complex_tensor_into_value(values),
         indices: tensor::tensor_into_value(indices),
     })
+}
+
+/// Walk each column-major slice once. The comparators use the original
+/// position to break ties, so partial selection preserves first occurrences.
+fn select_slices<T>(
+    kind: TopKKind,
+    shape: &[usize],
+    axis: usize,
+    take: usize,
+    entry: impl Fn(usize, usize) -> BuiltinResult<T>,
+    compare: impl Fn(&T, &T) -> Ordering,
+    position: impl Fn(&T) -> (usize, usize),
+) -> BuiltinResult<(Vec<usize>, Vec<f64>)> {
+    let len = checked_element_count(kind, shape)?;
+    let stride = checked_element_count(kind, &shape[..axis])?;
+    let width = shape[axis];
+    // Callers handle empty inputs, zero counts and trailing axes separately.
+    let input_block = stride * width;
+    let output_block = stride * take;
+    let output_len = len / width * take;
+    let mut selected = vec![0; output_len];
+    let mut indices = vec![0.; output_len];
+    let mut entries = Vec::with_capacity(width);
+    for page in 0..len / input_block {
+        for offset in 0..stride {
+            entries.clear();
+            let base = page * input_block + offset;
+            for index in 0..width {
+                entries.push(entry(index, base + index * stride)?);
+            }
+            if take < width {
+                entries.select_nth_unstable_by(take, &compare);
+            }
+            entries[..take].sort_unstable_by(&compare);
+            for (rank, item) in entries[..take].iter().enumerate() {
+                let out = page * output_block + offset + rank * stride;
+                let (source, index) = position(item);
+                selected[out] = source;
+                indices[out] = (index + 1) as f64;
+            }
+        }
+    }
+    Ok((selected, indices))
 }

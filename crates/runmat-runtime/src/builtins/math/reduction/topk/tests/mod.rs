@@ -38,3 +38,4 @@ mod integer_classes;
 mod ordering;
 mod provider;
 mod sink;
+mod parity;

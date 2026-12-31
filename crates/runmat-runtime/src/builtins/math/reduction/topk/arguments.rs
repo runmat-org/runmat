@@ -8,7 +8,12 @@ pub(super) async fn parse_topk_args(
         TopKKind::Max => &MAXK_DESCRIPTOR,
         TopKKind::Min => &MINK_DESCRIPTOR,
     };
-    let form = TopKForm::select(descriptor, rest.len() + 1).ok_or_else(|| {
+    let form = TopKForm::for_outputs(
+        descriptor,
+        rest.len() + 1,
+        crate::output_count::current_output_count().unwrap_or(1),
+    )
+    .ok_or_else(|| {
         topk_invalid_argument(
             kind,
             if rest.is_empty() {
@@ -63,23 +68,7 @@ pub(super) async fn parse_k(kind: TopKKind, value: &Value) -> BuiltinResult<usiz
     else {
         return Err(topk_invalid_argument(kind, "k must be a numeric scalar"));
     };
-    if !raw.is_finite() {
-        return Err(topk_invalid_argument(kind, "k must be finite"));
-    }
-    let rounded = raw.round();
-    if (rounded - raw).abs() > 1e-6 {
-        return Err(topk_invalid_argument(kind, "k must be an integer"));
-    }
-    if rounded < 0.0 {
-        return Err(topk_invalid_argument(kind, "k must be nonnegative"));
-    }
-    if rounded > usize::MAX as f64 || (usize::BITS == 64 && rounded == usize::MAX as f64) {
-        return Err(topk_invalid_argument(
-            kind,
-            "k is outside the supported range",
-        ));
-    }
-    Ok(rounded as usize)
+    TopKForm::count(raw).map_err(|message| topk_invalid_argument(kind, message))
 }
 
 pub(super) fn parse_integer_k(kind: TopKKind, value: &IntValue) -> BuiltinResult<usize> {
