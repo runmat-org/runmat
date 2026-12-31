@@ -413,3 +413,20 @@ fn colon_assignment_grows_an_empty_matrix_from_the_rhs() {
         }
     }
 }
+
+#[test]
+fn expanded_brace_selectors_preserve_the_outer_result_context() {
+    for source in [
+        "v={11,22,33}; m=struct('slot',2); assert(max(v{m.slot},19)==22);",
+        "v={11,22,33}; m=struct('slot',[1 3]); assert(isequal([v{m.slot}],[11 33]));",
+        "v={11,22,33}; k={2}; assert(max(v{k{1}},19)==22);",
+        "v={11,22,33}; k={[2 3]}; assert(isequal([v{k{1}}],[22 33]));",
+        "v={11,22,33}; k={1,2}; assert(max(v{k{:}},19)==22);",
+        "v={11,22,33}; k={1,2}; a=v{k{:}}; assert(a==22);",
+        "v={11,22;33,44}; k={2}; [a,b]=v{k{1},:}; assert(a==33 && b==44);",
+        "v={11,22;33,44}; k={2,1}; assert(isequal([v{k{:}}],33));",
+        "v={11,22;33,44}; k={2,1}; d={k}; assert(max(v{d{1}{:}},19)==33);",
+    ] {
+        execute_source(source).unwrap_or_else(|error| panic!("{source}: {error}"));
+    }
+}

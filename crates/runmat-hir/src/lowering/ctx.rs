@@ -3676,14 +3676,12 @@ impl LoweringCtx {
                     HirExprKind::Index(root, indexing)
                 }
             }
-            AstExpr::IndexCell(base, indices, _) => HirExprKind::Index(
-                Box::new(self.lower_expr_semantic(base)?),
-                self.lower_indexing_with_context(
-                    indices,
-                    IndexKind::Brace,
-                    IndexResultContext::ReadCommaList,
-                )?,
-            ),
+            AstExpr::IndexCell(base, indices, _) => self.lower_brace_read(
+                base,
+                indices,
+                runmat_types::SequenceUse::from_requested_outputs(requested_outputs),
+                indexing_context,
+            )?,
             AstExpr::Range(start, step, end, _) => HirExprKind::Range(
                 Box::new(self.lower_expr_semantic(start)?),
                 step.as_ref()
@@ -3957,18 +3955,47 @@ impl LoweringCtx {
         Ok(lowered)
     }
 
+    fn lower_brace_read(
+        &mut self,
+        base: &AstExpr,
+        indices: &[AstExpr],
+        sequence_use: runmat_types::SequenceUse,
+        context: runmat_types::ObjectIndexingContext,
+    ) -> Result<HirExprKind, HirError> {
+        let root = Box::new(self.lower_expr_semantic(base)?);
+        let mut indexing = self.lower_indexing_with_context(
+            indices,
+            IndexKind::Brace,
+            IndexResultContext::ReadCommaList,
+        )?;
+        // A selector may supply several indices. Capture it in source order
+        // before applying the caller's output policy to the selected cells.
+        if indexing.components.iter().any(|component| {
+            matches!(component, IndexComponent::Expr(argument) if argument.expands_call_argument_sequence())
+        }) {
+            return Ok(HirExprKind::SubscriptChain(crate::HirSubscriptChain {
+                root,
+                steps: vec![crate::HirSubscriptStep::Index(indexing)],
+                sequence_use,
+                context,
+            }));
+        }
+        if sequence_use == runmat_types::SequenceUse::ExpandAll {
+            indexing.result_context = IndexResultContext::FunctionArgumentExpansion;
+        }
+        Ok(HirExprKind::Index(root, indexing))
+    }
+
     fn lower_name_value_argument_value(&mut self, value: &AstExpr) -> Result<HirExpr, HirError> {
         if let AstExpr::IndexCell(base, indices, _) = value {
             return Ok(HirExpr {
                 id: self.alloc_expr_id(),
-                kind: HirExprKind::Index(
-                    Box::new(self.lower_expr_semantic(base)?),
-                    self.lower_indexing_with_context(
-                        indices,
-                        IndexKind::Brace,
-                        IndexResultContext::ReadCommaList,
-                    )?,
-                ),
+                kind: self.lower_brace_read(
+                    base,
+                    indices,
+                    runmat_types::SequenceUse::RequireSingle,
+                    runmat_types::ObjectIndexingContext::Expression,
+                )?,
                 span: value.span(),
             });
         }
@@ -3983,14 +4010,12 @@ impl LoweringCtx {
         if let AstExpr::IndexCell(base, indices, _) = arg {
             return Ok(HirExpr {
                 id: self.alloc_expr_id(),
-                kind: HirExprKind::Index(
-                    Box::new(self.lower_expr_semantic(base)?),
-                    self.lower_indexing_with_context(
-                        indices,
-                        IndexKind::Brace,
-                        IndexResultContext::FunctionArgumentExpansion,
-                    )?,
-                ),
+                kind: self.lower_brace_read(
+                    base,
+                    indices,
+                    runmat_types::SequenceUse::ExpandAll,
+                    runmat_types::ObjectIndexingContext::Expression,
+                )?,
                 span: arg.span(),
             });
         }
