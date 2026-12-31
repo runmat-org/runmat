@@ -1,6 +1,7 @@
 use runmat_accelerate_api::{
     GpuTensorHandle, GpuTensorStorage, HostTensorView, ProviderTrapezoidSpacing,
 };
+use runmat_builtins::TrapezoidCoordinates;
 use runmat_value::{ComplexTensor, Tensor, Value};
 
 use crate::builtins::common::{gpu_helpers, tensor};
@@ -186,32 +187,16 @@ pub(crate) fn spacing_from_value(
     let tensor_shape = canonical_shape_tensor(&tensor_value);
     let padded_y_shape = pad_shape_for_dim(y_shape, dim);
 
-    if shapes_equal_with_trailing_ones(&tensor_shape, &padded_y_shape) {
-        tensor_value
-            .reshape_in_place(padded_y_shape)
-            .map_err(|error| integration_error(name, error))?;
-        return Ok(SpacingSpec::Tensor(tensor_value));
-    }
-
-    if is_vector_shape(&tensor_shape) {
-        let expected = padded_y_shape.get(dim - 1).copied().unwrap_or(1);
-        let values = real_tensor_values(&tensor_value);
-        if values.len() != expected {
-            return Err(integration_error(
-                name,
-                format!(
-                    "{name}: X must be a scalar, a vector with {} elements, or the same size as Y",
-                    expected
-                ),
-            ));
+    match TrapezoidCoordinates::classify(&tensor_shape, &padded_y_shape, tensor_value.len(), dim) {
+        TrapezoidCoordinates::Tensor => {
+            tensor_value
+                .reshape_in_place(padded_y_shape)
+                .map_err(|error| integration_error(name, error))?;
+            Ok(SpacingSpec::Tensor(tensor_value))
         }
-        return Ok(SpacingSpec::Vector(values));
+        TrapezoidCoordinates::Vector => Ok(SpacingSpec::Vector(real_tensor_values(&tensor_value))),
+        error => Err(coordinate_error(name, error)),
     }
-
-    Err(integration_error(
-        name,
-        format!("{name}: X must be a scalar, vector, or the same size as Y"),
-    ))
 }
 
 pub(crate) fn spacing_from_gpu_or_host_value_for_provider(
@@ -248,26 +233,11 @@ pub(crate) fn spacing_from_gpu_or_host_value_for_provider(
         if len == 1 {
             return Ok(GpuIntegrationSpacing::ScalarHandle { handle });
         }
-        if shapes_equal_with_trailing_ones(handle.shape(), &padded_y_shape) {
-            return Ok(GpuIntegrationSpacing::Tensor { handle });
-        }
-        if is_vector_shape(handle.shape()) {
-            let expected = padded_y_shape.get(dim - 1).copied().unwrap_or(1);
-            if len != expected {
-                return Err(integration_error(
-                    name,
-                    format!(
-                        "{name}: X must be a scalar, a vector with {} elements, or the same size as Y",
-                        expected
-                    ),
-                ));
-            }
-            return Ok(GpuIntegrationSpacing::Vector { handle });
-        }
-        return Err(integration_error(
-            name,
-            format!("{name}: X must be a scalar, vector, or the same size as Y"),
-        ));
+        return match TrapezoidCoordinates::classify(handle.shape(), &padded_y_shape, len, dim) {
+            TrapezoidCoordinates::Tensor => Ok(GpuIntegrationSpacing::Tensor { handle }),
+            TrapezoidCoordinates::Vector => Ok(GpuIntegrationSpacing::Vector { handle }),
+            error => Err(coordinate_error(name, error)),
+        };
     }
 
     match spacing_from_value(name, Some(value), y_shape, dim)? {
@@ -418,13 +388,14 @@ fn real_tensor_to_complex(name: &str, tensor: &Tensor) -> BuiltinResult<ComplexT
     ComplexTensor::new(data, shape).map_err(|err| integration_error(name, format!("{name}: {err}")))
 }
 
-fn is_vector_shape(shape: &[usize]) -> bool {
-    shape.iter().filter(|&&extent| extent > 1).count() <= 1
-}
-
-fn shapes_equal_with_trailing_ones(lhs: &[usize], rhs: &[usize]) -> bool {
-    let len = lhs.len().max(rhs.len());
-    (0..len).all(|idx| lhs.get(idx).copied().unwrap_or(1) == rhs.get(idx).copied().unwrap_or(1))
+fn coordinate_error(name: &str, error: TrapezoidCoordinates) -> RuntimeError {
+    let message = match error {
+        TrapezoidCoordinates::WrongLength(expected) => format!(
+            "{name}: X must be a scalar, a vector with {expected} elements, or the same size as Y"
+        ),
+        _ => format!("{name}: X must be a scalar, vector, or the same size as Y"),
+    };
+    integration_error(name, message)
 }
 
 #[cfg(test)]
@@ -518,3 +489,6 @@ mod tests {
         assert_eq!(complex.materialize_f64(), vec![(-2.0, 0.0), (5.0, 0.0)]);
     }
 }
+
+#[cfg(test)]
+mod parity;

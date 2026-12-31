@@ -126,3 +126,72 @@ impl ProductControl {
         })
     }
 }
+
+/// Shared role selection for the four trapz and cumtrapz signatures.
+pub struct TrapezoidForm {
+    pub signature: &'static crate::BuiltinSignatureDescriptor,
+    pub samples: usize,
+    pub spacing: Option<usize>,
+    pub dimension: Option<usize>,
+}
+
+impl TrapezoidForm {
+    /// A scalar first argument selects spacing. Otherwise a real scalar
+    /// or empty second control selects a dimension. Defer ambiguous facts.
+    pub fn select(
+        entry: &'static crate::BuiltinDescriptor,
+        count: usize,
+        scalar_first: Option<bool>,
+        dimension_candidate: Option<bool>,
+    ) -> Option<Self> {
+        let dimension = match count {
+            1 => false,
+            2 => match (scalar_first, dimension_candidate) {
+                (Some(true), _) | (_, Some(false)) => false,
+                (Some(false), Some(true)) => true,
+                _ => return None,
+            },
+            3 => true,
+            _ => return None,
+        };
+        let signature = entry.signatures.iter().find(|s| {
+            s.inputs.len() == count && s.inputs.iter().any(|p| p.name == "dim") == dimension
+        })?;
+        let index = |name| signature.inputs.iter().position(|p| p.name == name);
+        Some(Self {
+            signature,
+            samples: index("Y")?,
+            spacing: index("X"),
+            dimension: index("dim"),
+        })
+    }
+}
+
+/// Non-scalar coordinates either give a point for every sample, or a
+/// single vector along the integration axis. Trailing singleton axes agree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrapezoidCoordinates {
+    Tensor,
+    Vector,
+    WrongLength(usize),
+    WrongShape,
+}
+impl TrapezoidCoordinates {
+    pub fn classify(x: &[usize], y: &[usize], count: usize, dimension: usize) -> Self {
+        if (0..x.len().max(y.len())).all(|i| x.get(i).unwrap_or(&1) == y.get(i).unwrap_or(&1)) {
+            return Self::Tensor;
+        }
+        if x.iter().filter(|&&n| n > 1).count() > 1 {
+            return Self::WrongShape;
+        }
+        let Some(axis) = dimension.checked_sub(1) else {
+            return Self::WrongShape;
+        };
+        let expected = y.get(axis).copied().unwrap_or(1);
+        if count == expected {
+            Self::Vector
+        } else {
+            Self::WrongLength(expected)
+        }
+    }
+}

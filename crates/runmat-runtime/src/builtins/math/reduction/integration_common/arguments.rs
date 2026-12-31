@@ -13,21 +13,23 @@ pub(in crate::builtins::math::reduction) fn parse_integration_arguments<'a>(
     first: &'a Value,
     rest: FunctionArgumentView<'a>,
 ) -> BuiltinResult<IntegrationArguments<'a>> {
-    let (y, spacing, dimension) = match rest.len() {
-        0 => (first, None, None),
-        1 if is_dimension_candidate(rest.get(0).expect("one argument"))
-            && !is_scalar_like(first) =>
-        {
-            (first, None, rest.get(0))
+    let form = runmat_builtins::TrapezoidForm::select(
+        kind.catalog_entry().descriptor,
+        rest.len() + 1,
+        Some(is_scalar_like(first)),
+        rest.get(0).map(is_dimension_candidate),
+    )
+    .ok_or_else(|| argument_error(kind, "expected Y, Y/dim, X/Y, or X/Y/dim"))?;
+    let arg = |i: usize| {
+        if i == 0 {
+            first
+        } else {
+            rest.get(i - 1).expect("selected integration argument")
         }
-        1 => (rest.get(0).expect("one argument"), Some(first), None),
-        2 => (
-            rest.get(0).expect("two arguments"),
-            Some(first),
-            rest.get(1),
-        ),
-        _ => return Err(argument_error(kind, "expected Y, Y/dim, X/Y, or X/Y/dim")),
     };
+    let y = arg(form.samples);
+    let spacing = form.spacing.map(arg);
+    let dimension = form.dimension.map(arg);
     let dim = dimension
         .map(|value| {
             parse_optional_dim(kind.catalog_entry().identity.name, value)
