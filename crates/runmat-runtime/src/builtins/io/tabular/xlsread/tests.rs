@@ -673,6 +673,6 @@ fn xlsfinfo_returns_legacy_text_and_names() {
         panic!("expected status")
     };
     assert!(matches!(&results[0], Value::CharArray(c) if c.cols==0));
-    fs::remove_file(path).unwrap();
+    fs::remove_file(&path).unwrap();
     assert!(info(1).is_err());
 }
