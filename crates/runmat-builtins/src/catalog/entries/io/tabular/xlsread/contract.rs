@@ -62,7 +62,7 @@ const XLSREAD_OUTPUT_RAW: BuiltinParamDescriptor = BuiltinParamDescriptor {
 const XLSREAD_OUTPUTS_ALL: [BuiltinParamDescriptor; 3] =
     [XLSREAD_OUTPUT_NUM, XLSREAD_OUTPUT_TXT, XLSREAD_OUTPUT_RAW];
 
-const XLSREAD_INPUTS_FILENAME: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+pub(super) const XLSREAD_INPUTS_FILENAME: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "filename",
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Required,
@@ -70,13 +70,7 @@ const XLSREAD_INPUTS_FILENAME: [BuiltinParamDescriptor; 1] = [BuiltinParamDescri
     description: "Spreadsheet file path.",
 }];
 const XLSREAD_INPUTS_FILENAME_SELECTOR: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Spreadsheet file path.",
-    },
+    XLSREAD_INPUTS_FILENAME[0],
     BuiltinParamDescriptor {
         name: "sheetOrRange",
         ty: BuiltinParamType::Any,
@@ -86,13 +80,7 @@ const XLSREAD_INPUTS_FILENAME_SELECTOR: [BuiltinParamDescriptor; 2] = [
     },
 ];
 const XLSREAD_INPUTS_FILENAME_SHEET_RANGE: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Spreadsheet file path.",
-    },
+    XLSREAD_INPUTS_FILENAME[0],
     BuiltinParamDescriptor {
         name: "sheet",
         ty: BuiltinParamType::Any,
@@ -109,13 +97,7 @@ const XLSREAD_INPUTS_FILENAME_SHEET_RANGE: [BuiltinParamDescriptor; 3] = [
     },
 ];
 const XLSREAD_INPUTS_FILENAME_SHEET_RANGE_BASIC: [BuiltinParamDescriptor; 4] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Spreadsheet file path.",
-    },
+    XLSREAD_INPUTS_FILENAME[0],
     BuiltinParamDescriptor {
         name: "sheet",
         ty: BuiltinParamType::Any,

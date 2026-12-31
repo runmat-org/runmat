@@ -1,4 +1,4 @@
-use crate::catalog::entries::io::text_admission::{finish, input, reject, Role};
+use crate::catalog::entries::io::text_admission::finish;
 use crate::*;
 use runmat_types::{CapabilityRequirement, EffectKind, ExecutionStackRequirement};
 
@@ -52,11 +52,7 @@ fn infer(
     entry: &BuiltinCatalogEntry,
 ) -> runmat_types::CallInference {
     use runmat_types::*;
-    let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1 {
-        reject(&mut diagnostics, 0, "sheetnames requires a filename");
-    }
-    input(request, 0, Role::Scalar, &mut diagnostics);
+    let diagnostics = super::inference::metadata_inputs(request, entry);
     finish(
         request,
         entry,
@@ -71,13 +67,7 @@ fn infer(
 const SHEETNAMES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "names = sheetnames(filename)",
-        inputs: &[BuiltinParamDescriptor {
-            name: "filename",
-            ty: BuiltinParamType::StringScalar,
-            arity: BuiltinParamArity::Required,
-            default: None,
-            description: "Workbook path.",
-        }],
+        inputs: &super::contract::XLSREAD_INPUTS_FILENAME,
         outputs: &[BuiltinParamDescriptor {
             name: "names",
             ty: BuiltinParamType::Any,

@@ -35,21 +35,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    if request
-        .arguments
-        .first()
-        .is_some_and(|value| !super::super::super::repl_fs::text_input::scalar(value))
-        || request
-            .literals
-            .literal_string_at(0)
-            .is_some_and(|text| text.trim().is_empty())
-    {
-        result.diagnostics.push(argument_error(
-            "RM-CATALOG-XLSREAD-FILENAME",
-            "filename must be nonempty scalar text",
-            0,
-        ));
-    }
+    filename(
+        request,
+        &mut result.diagnostics,
+        "RM-CATALOG-XLSREAD-FILENAME",
+    );
     if argc == 4
         && request.literals.literal_string_at(3).is_some_and(|mode| {
             !matches!(
@@ -65,4 +55,45 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     }
     result
+}
+
+pub(super) fn filename(
+    request: &CallRequest,
+    diagnostics: &mut Vec<InferenceDiagnostic>,
+    code: &'static str,
+) {
+    if request
+        .arguments
+        .first()
+        .is_some_and(|value| !super::super::super::repl_fs::text_input::scalar(value))
+        || request
+            .literals
+            .literal_string_at(0)
+            .is_some_and(|text| text.trim().is_empty())
+    {
+        diagnostics.push(argument_error(
+            code,
+            "filename must be nonempty scalar text",
+            0,
+        ));
+    }
+}
+
+pub(super) fn metadata_inputs(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> Vec<InferenceDiagnostic> {
+    let mut diagnostics = Vec::new();
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(argument_error(
+            "RM-TEXT-IO-INPUT",
+            "expected one workbook filename",
+            0,
+        ));
+    }
+    filename(request, &mut diagnostics, "RM-TEXT-IO-INPUT");
+    diagnostics
 }

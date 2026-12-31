@@ -1,4 +1,3 @@
-use crate::catalog::entries::io::text_admission::{input, reject, Role};
 use crate::*;
 use runmat_types::{CapabilityRequirement, EffectKind, ExecutionStackRequirement};
 
@@ -52,11 +51,7 @@ fn infer(
     entry: &BuiltinCatalogEntry,
 ) -> runmat_types::CallInference {
     use runmat_types::*;
-    let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1 {
-        reject(&mut diagnostics, 0, "xlsfinfo requires a filename");
-    }
-    input(request, 0, Role::Scalar, &mut diagnostics);
+    let diagnostics = super::inference::metadata_inputs(request, entry);
     let text = ValueFact::proven(
         ValueKindFact::Character,
         ShapeFact::from(vec![None, None]),
@@ -89,13 +84,7 @@ fn infer(
 const XLSFINFO_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "[status, sheets, xlFormat] = xlsfinfo(filename)",
-        inputs: &[BuiltinParamDescriptor {
-            name: "filename",
-            ty: BuiltinParamType::StringScalar,
-            arity: BuiltinParamArity::Required,
-            default: None,
-            description: "Workbook path.",
-        }],
+        inputs: &super::contract::XLSREAD_INPUTS_FILENAME,
         outputs: &[
             result("status", "Workbook description or empty text."),
             result("sheets", "Row cell array of worksheet names."),

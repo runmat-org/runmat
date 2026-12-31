@@ -121,6 +121,12 @@ async fn sheetnames_builtin(
             .with_identifier("RunMat:sheetnames:ReadFailed")
             .build()
     };
+    if !runmat_builtins::SHEETNAMES_CATALOG_ENTRY
+        .descriptor
+        .accepts_counts(1, crate::output_count::current_output_count().unwrap_or(1))
+    {
+        return Err(error("expected at most one output".into()));
+    }
     let resolved = resolve_path(&filename, home_directory().as_deref())
         .map_err(|_| error("expected a nonempty filename".to_string()))?;
     let owner = TabularFsOwner::capture(Some(&resolved)).map_err(|e| error(e.to_string()))?;
@@ -474,10 +480,14 @@ async fn xlsfinfo_builtin(
             .build()
     };
     let requested = crate::output_count::current_output_count();
-    if requested.is_some_and(|n| n > 3) {
+    if !runmat_builtins::XLSFINFO_CATALOG_ENTRY
+        .descriptor
+        .accepts_counts(1, requested.unwrap_or(1))
+    {
         return Err(error("expected at most three outputs".into()));
     }
-    let resolved = resolve_path(&filename, home_directory().as_deref())?;
+    let resolved = resolve_path(&filename, home_directory().as_deref())
+        .map_err(|_| error("expected a nonempty filename".into()))?;
     let owner = TabularFsOwner::capture(Some(&resolved)).map_err(|e| error(e.to_string()))?;
     let selected = owner.path(resolved).map_err(|e| error(e.to_string()))?;
     let mut cooperation = TabularCooperation::new(runtime.as_ref(), "xlsfinfo");

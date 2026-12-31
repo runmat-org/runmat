@@ -676,3 +676,18 @@ fn xlsfinfo_returns_legacy_text_and_names() {
     fs::remove_file(&path).unwrap();
     assert!(info(1).is_err());
 }
+
+#[test]
+fn metadata_errors_identify_the_requested_operation_before_io() {
+    for input in [Value::Num(1.0), Value::from("   ")] {
+        let names =
+            futures::executor::block_on(sheetnames_builtin(None, input.clone())).unwrap_err();
+        assert_eq!(names.identifier(), Some("RunMat:sheetnames:ReadFailed"));
+        let info = futures::executor::block_on(xlsfinfo_builtin(None, input)).unwrap_err();
+        assert_eq!(info.identifier(), Some("RunMat:xlsfinfo:ReadFailed"));
+    }
+    let _scope = crate::output_count::push_output_count(Some(2)).unwrap();
+    let error = futures::executor::block_on(sheetnames_builtin(None, Value::from("missing.xlsx")))
+        .unwrap_err();
+    assert!(error.to_string().contains("at most one output"));
+}
