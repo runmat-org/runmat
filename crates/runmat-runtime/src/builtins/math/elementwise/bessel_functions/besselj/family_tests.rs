@@ -226,7 +226,18 @@ fn checker_and_runtime_agree_on_every_form_and_invalid_controls() {
         let num = Value::Num;
         let row = Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap());
         let column = Value::Tensor(Tensor::new(vec![1., 2.], vec![2, 1]).unwrap());
+        let mut covered = std::collections::BTreeSet::new();
         let mut forms = vec![
+            (
+                vec![
+                    Value::Tensor(Tensor::from_f32(vec![0., 1.], vec![2, 1]).unwrap()),
+                    num(1.),
+                ],
+                true,
+            ),
+            (vec![num(0.5), num(-1.)], true),
+            (vec![num(0.), Value::Complex(1., 2.)], true),
+            (vec![num(0.)], false),
             (vec![num(0.), num(1.)], true),
             (vec![num(0.), num(1.), num(1.)], true),
             (
@@ -277,10 +288,41 @@ fn checker_and_runtime_agree_on_every_form_and_invalid_controls() {
                     actual.is_ok(),
                     expected,
                     "{name} {args:?} {n} {:?}",
-                    actual.err()
+                    actual.as_ref().err()
                 );
+                if expected {
+                    let form = family.select(args.len()).unwrap();
+                    covered.insert(form.signature.label);
+                    let values = actual.unwrap();
+                    assert_eq!(inferred.outputs.len(), n, "{name} {args:?}");
+                    // A statement has no requested outputs. The dispatcher can
+                    // still retain the implicit ans value for display.
+                    if n == 0 {
+                        assert!(values.value().len() <= 1);
+                        continue;
+                    }
+                    assert_eq!(values.value().len(), n, "{name} {args:?}");
+                    for (value, fact) in values.value().iter().zip(&inferred.outputs) {
+                        let observed = crate::value_fact::value_fact(value);
+                        assert!(
+                            fact.shape.is_proven_equivalent(&observed.shape),
+                            "{name} {args:?}: {:?} vs {:?}",
+                            fact.shape,
+                            observed.shape
+                        );
+                        if matches!(family, BesselFamily::Y | BesselFamily::K)
+                            && matches!(args[form.argument], Value::Tensor(_))
+                        {
+                            // The checker has no signs for the elements of Z.
+                            assert!(matches!(fact.kind, runmat_types::ValueKindFact::Unknown));
+                        } else {
+                            assert_eq!(observed.kind, fact.kind, "{name} {args:?}");
+                        }
+                    }
+                }
             }
         }
+        assert_eq!(covered.len(), entry.descriptor.signatures.len(), "{name}");
     }
 }
 
