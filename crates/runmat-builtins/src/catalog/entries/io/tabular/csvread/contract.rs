@@ -188,3 +188,36 @@ pub const CSVREAD_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &CSVREAD_ERRORS,
 };
+
+/// Indices into the controls following the filename (and matrix for writes).
+#[derive(Clone, Copy, Debug)]
+pub struct CsvControls {
+    pub offsets: Option<[usize; 2]>,
+    pub range: Option<usize>,
+}
+
+impl CsvControls {
+    pub fn read(argc: usize) -> Option<Self> {
+        Self::from_signature(&CSVREAD_DESCRIPTOR, argc, 1)
+    }
+    pub fn write(argc: usize) -> Option<Self> {
+        Self::from_signature(&crate::CSVWRITE_DESCRIPTOR, argc, 2)
+    }
+    fn from_signature(descriptor: &BuiltinDescriptor, argc: usize, prefix: usize) -> Option<Self> {
+        let form = descriptor
+            .signatures
+            .iter()
+            .find(|f| f.accepts_input_count(argc))?;
+        let controls = &form.inputs[prefix..];
+        let position = |name: &str| controls.iter().position(|p| p.name == name);
+        let offsets = match (position("row"), position("col")) {
+            (Some(row), Some(col)) => Some([row, col]),
+            (None, None) => None,
+            _ => return None,
+        };
+        Some(Self {
+            offsets,
+            range: position("range"),
+        })
+    }
+}

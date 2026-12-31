@@ -468,3 +468,62 @@ fn csvwrite_output_and_resident_gates_run_before_side_effects_or_provider_access
     assert!(!path.exists(), "output arity must precede file creation");
     drop(too_many_outputs);
 }
+
+#[test]
+fn csvwrite_catalog_matches_bytes_and_rejects_invalid_offsets_before_truncation() {
+    use crate::value_fact::value_fact;
+    let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+    let n = Value::Num;
+    for (ok, tail) in [
+        (true, vec![]),
+        (true, vec![n(1.), n(2.)]),
+        (true, vec![Value::Bool(true), n(2.)]),
+        (false, vec![n(1.)]),
+        (false, vec![n(-1.), n(0.)]),
+        (false, vec![n(0.), n(1.5)]),
+        (false, vec![n(0.), n(0.), n(1.)]),
+        (false, vec![Value::String("row".into()), n(0.)]),
+    ] {
+        for count in 0..=2 {
+            let path = temp_path("csv");
+            fs::write(&path, "preserve").unwrap();
+            let filename = Value::String(path.to_string_lossy().to_string().into());
+            let data = Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap());
+            let args: Vec<_> = [filename.clone(), data.clone()]
+                .into_iter()
+                .chain(tail.iter().cloned())
+                .collect();
+            let (inferred, rejected) = super::super::infer_file_call("csvwrite", &args, count);
+            assert_eq!(rejected, !ok || count > 1, "{tail:?} -> {count}");
+            let _scope = crate::output_count::push_output_count(Some(count)).unwrap();
+            let result = csvwrite_builtin(filename, data, tail.clone());
+            assert_eq!(result.is_err(), rejected, "{tail:?} -> {count}: {result:?}");
+            let text = fs::read_to_string(&path).unwrap();
+            fs::remove_file(path).unwrap();
+            if rejected {
+                assert_eq!(text, "preserve");
+                continue;
+            }
+            let nl = line_ending();
+            assert_eq!(
+                text,
+                if tail.is_empty() {
+                    format!("1,2{nl}")
+                } else {
+                    format!("{nl},,1,2{nl}")
+                }
+            );
+            let Value::OutputList(values) = result.unwrap() else {
+                panic!("expected output list")
+            };
+            assert_eq!(values.len(), count);
+            assert_eq!(inferred.outputs.len(), count);
+            for (v, predicted) in values.iter().zip(inferred.outputs) {
+                assert!(matches!(v,Value::Num(x) if *x==text.len() as f64));
+                let fact = value_fact(v);
+                assert_eq!(fact.kind, predicted.kind);
+                assert_eq!(fact.shape, predicted.shape);
+            }
+        }
+    }
+}

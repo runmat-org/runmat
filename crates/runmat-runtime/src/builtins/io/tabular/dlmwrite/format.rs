@@ -27,7 +27,7 @@ pub(super) fn format_numeric(value: f64, precision: &PrecisionSpec) -> BuiltinRe
             Ok(rendered)
         }
         PrecisionSpec::Format(spec) => {
-            let rendered = c_format(value, spec)?;
+            let rendered = render(spec, value);
             if value == 0.0 && rendered.starts_with("-") {
                 Ok(rendered.trim_start_matches('-').to_string())
             } else {
@@ -59,238 +59,77 @@ pub(super) fn c_format(value: f64, spec: &str) -> BuiltinResult<String> {
 }
 
 pub(super) fn format_float(value: f64, spec: &str) -> BuiltinResult<String> {
-    let parsed = ParsedFormat::parse(spec)?;
-    Ok(parsed.render(value))
+    let parsed =
+        DlmWriteFormat::parse(spec).map_err(|e| dlmwrite_error_with(&DLMWRITE_ERROR_FORMAT, e))?;
+    Ok(render(&parsed, value))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FloatSpecifier {
-    Fixed,
-    Exponent,
-    General,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SignFlag {
-    None,
-    Plus,
-    Space,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct ParsedFormat {
-    specifier: FloatSpecifier,
-    uppercase: bool,
-    alternate: bool,
-    sign: SignFlag,
-    left_adjust: bool,
-    zero_pad: bool,
-    width: Option<usize>,
-    precision: Option<usize>,
-}
-
-impl ParsedFormat {
-    pub(super) fn parse(input: &str) -> BuiltinResult<Self> {
-        use std::iter::Peekable;
-        use std::str::Chars;
-
-        fn parse_number(
-            chars: &mut Peekable<Chars<'_>>,
-            label: &str,
-        ) -> BuiltinResult<Option<usize>> {
-            let mut value: usize = 0;
-            let mut saw_digit = false;
-            while let Some(&ch) = chars.peek() {
-                if ch.is_ascii_digit() {
-                    saw_digit = true;
-                    value = value
-                        .checked_mul(10)
-                        .and_then(|v| v.checked_add((ch as u8 - b'0') as usize))
-                        .ok_or_else(|| {
-                            dlmwrite_error_with(
-                                &DLMWRITE_ERROR_FORMAT,
-                                format!("dlmwrite: {label} too large in precision format"),
-                            )
-                        })?;
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            if saw_digit && value > MAX_NUMERIC_FORMAT_FIELD {
-                return Err(dlmwrite_error_with(
-                    &DLMWRITE_ERROR_FORMAT,
-                    format!("dlmwrite: {label} exceeds maximum supported precision format size"),
-                ));
-            }
-            Ok(if saw_digit { Some(value) } else { None })
+use runmat_builtins::{
+    DlmWriteFormat, DlmWriteSign as SignFlag, DlmWriteSpecifier as FloatSpecifier,
+};
+fn render(parsed: &DlmWriteFormat, value: f64) -> String {
+    let negative = value.is_sign_negative();
+    let magnitude = if negative { -value } else { value };
+    let mut body = match parsed.specifier {
+        FloatSpecifier::Fixed => {
+            format_fixed_body(magnitude, parsed.precision.unwrap_or(6), parsed.alternate)
         }
-
-        let mut chars = input.chars().peekable();
-        match chars.next() {
-            Some('%') => {}
-            _ => {
-                return Err(dlmwrite_error_with(
-                    &DLMWRITE_ERROR_FORMAT,
-                    "dlmwrite: precision format must start with '%'",
-                ));
-            }
-        }
-
-        let mut left_adjust = false;
-        let mut sign = SignFlag::None;
-        let mut zero_pad = false;
-        let mut alternate = false;
-        while let Some(&ch) = chars.peek() {
-            match ch {
-                '-' => {
-                    left_adjust = true;
-                    zero_pad = false;
-                    chars.next();
-                }
-                '+' => {
-                    sign = SignFlag::Plus;
-                    chars.next();
-                }
-                ' ' => {
-                    if sign != SignFlag::Plus {
-                        sign = SignFlag::Space;
-                    }
-                    chars.next();
-                }
-                '0' => {
-                    if !left_adjust {
-                        zero_pad = true;
-                    }
-                    chars.next();
-                }
-                '#' => {
-                    alternate = true;
-                    chars.next();
-                }
-                _ => break,
-            }
-        }
-
-        let width = parse_number(&mut chars, "field width")?;
-        let precision = if matches!(chars.peek(), Some('.')) {
-            chars.next();
-            parse_number(&mut chars, "precision")?.or(Some(0))
-        } else {
-            None
-        };
-
-        if matches!(chars.peek(), Some('l' | 'L' | 'h')) {
-            return Err(dlmwrite_error_with(
-                &DLMWRITE_ERROR_FORMAT,
-                "dlmwrite: length modifiers are not supported in precision formats",
-            ));
-        }
-
-        let spec_ch = chars.next().ok_or_else(|| {
-            dlmwrite_error_with(
-                &DLMWRITE_ERROR_FORMAT,
-                "dlmwrite: incomplete precision format",
-            )
-        })?;
-        if chars.next().is_some() {
-            return Err(dlmwrite_error_with(
-                &DLMWRITE_ERROR_FORMAT,
-                "dlmwrite: unexpected trailing characters in precision format",
-            ));
-        }
-
-        let (specifier, uppercase) = match spec_ch {
-            'f' => (FloatSpecifier::Fixed, false),
-            'F' => (FloatSpecifier::Fixed, true),
-            'e' => (FloatSpecifier::Exponent, false),
-            'E' => (FloatSpecifier::Exponent, true),
-            'g' => (FloatSpecifier::General, false),
-            'G' => (FloatSpecifier::General, true),
-            other => {
-                return Err(dlmwrite_error_with(
-                    &DLMWRITE_ERROR_FORMAT,
-                    format!("dlmwrite: unsupported precision format specifier '{other}'"),
-                ));
-            }
-        };
-
-        Ok(Self {
-            specifier,
-            uppercase,
-            alternate,
-            sign,
-            left_adjust,
-            zero_pad: zero_pad && !left_adjust,
-            width,
-            precision,
-        })
+        FloatSpecifier::Exponent => format_exponential_body(
+            magnitude,
+            parsed.precision.unwrap_or(6),
+            parsed.alternate,
+            parsed.uppercase,
+        ),
+        FloatSpecifier::General => format_general_body(
+            magnitude,
+            parsed.precision.unwrap_or(6),
+            parsed.alternate,
+            parsed.uppercase,
+        ),
+    };
+    if parsed.uppercase {
+        body.make_ascii_uppercase();
     }
 
-    pub(super) fn render(&self, value: f64) -> String {
-        let negative = value.is_sign_negative();
-        let magnitude = if negative { -value } else { value };
-        let mut body = match self.specifier {
-            FloatSpecifier::Fixed => {
-                format_fixed_body(magnitude, self.precision.unwrap_or(6), self.alternate)
-            }
-            FloatSpecifier::Exponent => format_exponential_body(
-                magnitude,
-                self.precision.unwrap_or(6),
-                self.alternate,
-                self.uppercase,
-            ),
-            FloatSpecifier::General => format_general_body(
-                magnitude,
-                self.precision.unwrap_or(6),
-                self.alternate,
-                self.uppercase,
-            ),
-        };
-        if self.uppercase {
-            body.make_ascii_uppercase();
+    let mut prefix = String::new();
+    if negative {
+        prefix.push('-');
+    } else {
+        match parsed.sign {
+            SignFlag::Plus => prefix.push('+'),
+            SignFlag::Space => prefix.push(' '),
+            SignFlag::None => {}
         }
-
-        let mut prefix = String::new();
-        if negative {
-            prefix.push('-');
-        } else {
-            match self.sign {
-                SignFlag::Plus => prefix.push('+'),
-                SignFlag::Space => prefix.push(' '),
-                SignFlag::None => {}
-            }
-        }
-
-        let total_len = prefix.len() + body.len();
-        if let Some(width) = self.width {
-            if width > total_len {
-                let pad = width - total_len;
-                if self.left_adjust {
-                    let mut result = prefix;
-                    result.push_str(&body);
-                    result.extend(std::iter::repeat_n(' ', pad));
-                    return result;
-                } else if self.zero_pad {
-                    let mut result = String::with_capacity(width);
-                    result.push_str(&prefix);
-                    result.extend(std::iter::repeat_n('0', pad));
-                    result.push_str(&body);
-                    return result;
-                } else {
-                    let mut result = String::with_capacity(width);
-                    result.extend(std::iter::repeat_n(' ', pad));
-                    result.push_str(&prefix);
-                    result.push_str(&body);
-                    return result;
-                }
-            }
-        }
-
-        let mut result = prefix;
-        result.push_str(&body);
-        result
     }
+
+    let total_len = prefix.len() + body.len();
+    if let Some(width) = parsed.width {
+        if width > total_len {
+            let pad = width - total_len;
+            if parsed.left_adjust {
+                let mut result = prefix;
+                result.push_str(&body);
+                result.extend(std::iter::repeat_n(' ', pad));
+                return result;
+            } else if parsed.zero_pad {
+                let mut result = String::with_capacity(width);
+                result.push_str(&prefix);
+                result.extend(std::iter::repeat_n('0', pad));
+                result.push_str(&body);
+                return result;
+            } else {
+                let mut result = String::with_capacity(width);
+                result.extend(std::iter::repeat_n(' ', pad));
+                result.push_str(&prefix);
+                result.push_str(&body);
+                return result;
+            }
+        }
+    }
+
+    let mut result = prefix;
+    result.push_str(&body);
+    result
 }
 
 pub(super) fn format_fixed_body(value: f64, precision: usize, alternate: bool) -> String {

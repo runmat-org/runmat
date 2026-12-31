@@ -63,61 +63,21 @@ pub(super) fn parse_range(value: &Value) -> BuiltinResult<RangeSpec> {
 }
 
 pub(super) fn parse_range_string(text: &str) -> BuiltinResult<RangeSpec> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Err(dlmread_error_with(
-            &DLMREAD_ERROR_RANGE,
-            "dlmread: Range string cannot be empty",
-        ));
+    if text.contains(':') && !text.contains("..") {
+        crate::compatibility::ensure_builtin_extension_enabled(
+            &DLMREAD_COLON_RANGE_EXTENSION,
+            BUILTIN_NAME,
+        )?;
     }
-    let parts: Vec<&str> = if trimmed.contains("..") {
-        trimmed.split("..").collect()
-    } else {
-        if trimmed.contains(':') {
-            crate::compatibility::ensure_builtin_extension_enabled(
-                &DLMREAD_COLON_RANGE_EXTENSION,
-                BUILTIN_NAME,
-            )?;
-        }
-        trimmed.split(':').collect()
-    };
-    if parts.len() > 2 {
-        return Err(dlmread_error_with(
-            &DLMREAD_ERROR_RANGE,
-            format!("dlmread: invalid Range specification '{trimmed}'"),
-        ));
-    }
-    let start = parse_cell_reference(parts[0])?;
-    if start.col.is_none() {
-        return Err(dlmread_error_with(
-            &DLMREAD_ERROR_RANGE,
-            "dlmread: Range must specify a starting column",
-        ));
-    }
-    let end = if parts.len() == 2 {
-        Some(parse_cell_reference(parts[1])?)
-    } else {
-        None
-    };
-    if let Some(ref end_ref) = end {
-        if end_ref.col.is_none() {
-            return Err(dlmread_error_with(
-                &DLMREAD_ERROR_RANGE,
-                "dlmread: Range end must include a column reference",
-            ));
-        }
-    }
-    let start_row = start.row.unwrap_or(0);
-    let start_col = start.col.unwrap();
-    let end_row = end.as_ref().and_then(|r| r.row);
-    let end_col = end.as_ref().and_then(|r| r.col);
-    let spec = RangeSpec {
-        start_row,
-        start_col,
-        end_row,
-        end_col,
-    };
-    validate_range(spec)
+    let bounds = runmat_builtins::DelimitedRange::parse(text)
+        .and_then(runmat_builtins::DelimitedRange::ordered)
+        .map_err(|e| dlmread_error_with(&DLMREAD_ERROR_RANGE, format!("dlmread: {e}")))?;
+    Ok(RangeSpec {
+        start_row: bounds.start_row,
+        start_col: bounds.start_col,
+        end_row: bounds.end_row,
+        end_col: bounds.end_col,
+    })
 }
 
 pub(super) fn parse_range_numeric(value: &Value) -> BuiltinResult<RangeSpec> {
@@ -203,99 +163,13 @@ pub(super) fn non_negative_index(value: f64, position: usize) -> BuiltinResult<u
             "dlmread: Range indices must be integers",
         ));
     }
-    usize::try_from(rounded as i64).map_err(|_| {
+    usize::try_from(rounded as i128).map_err(|_| {
         dlmread_error_with(
             &DLMREAD_ERROR_RANGE,
             format!(
                 "dlmread: Range index {} is too large to fit in usize",
                 position + 1
             ),
-        )
-    })
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct CellReference {
-    row: Option<usize>,
-    col: Option<usize>,
-}
-
-pub(super) fn parse_cell_reference(token: &str) -> BuiltinResult<CellReference> {
-    let mut letters = String::new();
-    let mut digits = String::new();
-    for ch in token.trim().chars() {
-        if ch == '$' {
-            continue;
-        }
-        if ch.is_ascii_alphabetic() {
-            letters.push(ch.to_ascii_uppercase());
-        } else if ch.is_ascii_digit() {
-            digits.push(ch);
-        } else {
-            return Err(dlmread_error_with(
-                &DLMREAD_ERROR_RANGE,
-                format!("dlmread: invalid Range component '{token}'"),
-            ));
-        }
-    }
-    if letters.is_empty() && digits.is_empty() {
-        return Err(dlmread_error_with(
-            &DLMREAD_ERROR_RANGE,
-            "dlmread: Range references cannot be empty",
-        ));
-    }
-    let col = if letters.is_empty() {
-        None
-    } else {
-        Some(column_index_from_letters(&letters)?)
-    };
-    let row = if digits.is_empty() {
-        None
-    } else {
-        let parsed = digits.parse::<usize>().map_err(|_| {
-            dlmread_error_with(
-                &DLMREAD_ERROR_RANGE,
-                format!(
-                    "dlmread: invalid row index '{}' in Range component '{token}'",
-                    digits
-                ),
-            )
-        })?;
-        if parsed == 0 {
-            return Err(dlmread_error_with(
-                &DLMREAD_ERROR_RANGE,
-                "dlmread: Range rows must be >= 1",
-            ));
-        }
-        Some(parsed - 1)
-    };
-    Ok(CellReference { row, col })
-}
-
-pub(super) fn column_index_from_letters(letters: &str) -> BuiltinResult<usize> {
-    let mut value: usize = 0;
-    for ch in letters.chars() {
-        if !ch.is_ascii_uppercase() {
-            return Err(dlmread_error_with(
-                &DLMREAD_ERROR_RANGE,
-                format!("dlmread: invalid column designator '{letters}' in Range"),
-            ));
-        }
-        let digit = (ch as u8 - b'A' + 1) as usize;
-        value = value
-            .checked_mul(26)
-            .and_then(|v| v.checked_add(digit))
-            .ok_or_else(|| {
-                dlmread_error_with(
-                    &DLMREAD_ERROR_RANGE,
-                    "dlmread: Range column index overflowed",
-                )
-            })?;
-    }
-    value.checked_sub(1).ok_or_else(|| {
-        dlmread_error_with(
-            &DLMREAD_ERROR_RANGE,
-            "dlmread: Range column index underflowed",
         )
     })
 }

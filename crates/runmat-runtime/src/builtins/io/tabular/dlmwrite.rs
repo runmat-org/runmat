@@ -18,7 +18,6 @@ use crate::builtins::common::tensor;
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult, RuntimeError};
 
 const BUILTIN_NAME: &str = "dlmwrite";
-const MAX_NUMERIC_FORMAT_FIELD: usize = 4096;
 const MAX_DLMWRITE_LAYOUT_FIELDS: usize = 50_000_000;
 
 use super::cooperation::{await_io, TabularCooperation};

@@ -427,3 +427,53 @@ fn csvread_resident_control_gate_precedes_provider_and_file_access() {
     assert_eq!(CSVREAD_EXTENSIONS.len(), 3);
     assert_eq!(CSVREAD_INTEGER_CAPABILITIES[0].inputs.len(), 3);
 }
+
+#[test]
+fn csvread_catalog_agrees_on_offsets_ranges_and_output_limits() {
+    let path = write_temp_file(&["1,2,3", "4,5,6", "7,8,9"]);
+    let filename = Value::String(path.to_string_lossy().to_string().into());
+    let n = Value::Num;
+    for (size, tail) in [
+        (0, vec![n(0.), n(0.), Value::String("1A..B2".into())]),
+        (3, vec![]),
+        (2, vec![n(1.), n(1.)]),
+        (2, vec![n(1.), n(1.), Value::String("B2..C3".into())]),
+        (
+            2,
+            vec![
+                n(1.),
+                n(1.),
+                Value::Tensor(Tensor::new(vec![1., 1., 2., 2.], vec![1, 4]).unwrap()),
+            ],
+        ),
+        (0, vec![n(1.)]),
+        (0, vec![n(-1.), n(0.)]),
+        (0, vec![n(1.5), n(0.)]),
+        (0, vec![n(0.), n(0.), n(1.)]),
+        (0, vec![n(0.), n(0.), Value::String(" ".into())]),
+        (0, vec![Value::Bool(true), n(0.)]),
+    ] {
+        for count in 0..=2 {
+            let args: Vec<_> = std::iter::once(filename.clone())
+                .chain(tail.iter().cloned())
+                .collect();
+            let (inferred, rejected) = super::super::infer_file_call("csvread", &args, count);
+            assert_eq!(rejected, size == 0 || count > 1, "{tail:?} -> {count}");
+            let _scope = crate::output_count::push_output_count(Some(count)).unwrap();
+            let result = csvread_builtin(filename.clone(), tail.clone());
+            assert_eq!(result.is_err(), rejected, "{tail:?} -> {count}: {result:?}");
+            if rejected {
+                continue;
+            }
+            assert_eq!(inferred.outputs.len(), count);
+            let Value::Tensor(matrix) = result.unwrap() else {
+                panic!("expected a matrix")
+            };
+            assert_eq!(matrix.shape(), &[size, size]);
+            if size == 2 {
+                assert_eq!(matrix.materialize_f64(), vec![5., 8., 6., 9.]);
+            }
+        }
+    }
+    fs::remove_file(path).unwrap();
+}

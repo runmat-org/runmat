@@ -8,3 +8,6 @@ mod tests;
 
 pub use contract::*;
 pub use entry::*;
+
+mod range;
+pub use range::DelimitedRange;

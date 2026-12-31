@@ -132,7 +132,8 @@ fn valid_value(request: &CallRequest, i: usize, role: super::DlmWriteControl) ->
         }
         let literal = request.literals.literal_string_at(i);
         return match role {
-            Delimiter | Precision => literal.is_none_or(|s| !s.is_empty()),
+            Delimiter => literal.is_none_or(|s| !s.is_empty()),
+            Precision => literal.is_none_or(|s| super::DlmWriteFormat::parse(&s).is_ok()),
             Append => literal.is_none_or(|s| super::dlmwrite_append(&s).is_some()),
             Newline => literal.is_none_or(|s| super::DlmWriteNewline::parse(&s).is_some()),
             AppendFlag => true,
@@ -148,7 +149,7 @@ fn valid_value(request: &CallRequest, i: usize, role: super::DlmWriteControl) ->
         return true;
     }
     let (min, max) = if role == Precision {
-        (1, u32::MAX as i128)
+        (1, super::DLMWRITE_FORMAT_LIMIT as i128)
     } else {
         (0, usize::MAX as i128)
     };

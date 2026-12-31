@@ -84,7 +84,11 @@ async fn csvwrite_builtin(
 ) -> crate::BuiltinResult<Value> {
     let mut cooperation = TabularCooperation::new(runtime.as_ref(), BUILTIN_NAME);
     let requested_outputs = crate::output_count::current_output_count();
-    if requested_outputs.is_some_and(|count| count > 1) {
+    if requested_outputs.is_some_and(|count| {
+        runmat_builtins::CSVWRITE_DESCRIPTOR
+            .output_limit(None)
+            .is_some_and(|limit| count > limit)
+    }) {
         return Err(csvwrite_error_with(
             &CSVWRITE_ERROR_DATA_INPUT,
             "csvwrite: too many output arguments",
@@ -107,17 +111,18 @@ async fn csvwrite_builtin(
             BUILTIN_NAME,
         )?;
     }
-    if !matches!(rest.len(), 0 | 2) {
-        return Err(csvwrite_error_with(
+    let controls = runmat_builtins::CsvControls::write(rest.len() + 2).ok_or_else(|| {
+        csvwrite_error_with(
             &CSVWRITE_ERROR_OFFSETS,
             "csvwrite: offsets must be provided as two numeric arguments (row, column)",
-        ));
-    }
+        )
+    })?;
     preflight_data(&data)?;
-    for (index, label) in [(0, "row offset"), (1, "column offset")] {
-        if let Some(value) = rest.get(index) {
-            if !matches!(value, Value::GpuTensor(_)) {
-                parse_offset(value, label)?;
+    let mut offsets = [0, 0];
+    if let Some(indices) = controls.offsets {
+        for (slot, i) in indices.into_iter().enumerate() {
+            if !matches!(rest[i], Value::GpuTensor(_)) {
+                offsets[slot] = parse_offset(&rest[i], OFFSET_LABELS[slot])?;
             }
         }
     }
@@ -151,21 +156,22 @@ async fn csvwrite_builtin(
             )
         })?;
 
-    let mut gathered_offsets = Vec::with_capacity(rest.len());
-    for value in &rest {
-        gathered_offsets.push(
-            await_io(
-                runtime.as_ref(),
-                BUILTIN_NAME,
-                gather_if_needed_async(value),
-            )
-            .await?
-            .map_err(map_control_flow)?,
-        );
-        cooperation.completed(0).await?;
+    if let Some(indices) = controls.offsets {
+        for (slot, i) in indices.into_iter().enumerate() {
+            if matches!(rest[i], Value::GpuTensor(_)) {
+                let value = await_io(
+                    runtime.as_ref(),
+                    BUILTIN_NAME,
+                    gather_if_needed_async(&rest[i]),
+                )
+                .await?
+                .map_err(map_control_flow)?;
+                offsets[slot] = parse_offset(&value, OFFSET_LABELS[slot])?;
+                cooperation.completed(0).await?;
+            }
+        }
     }
-    let (row_offset, col_offset) = parse_offsets(&gathered_offsets)?;
-
+    let [row_offset, col_offset] = offsets;
     let gathered_data = await_io(
         runtime.as_ref(),
         BUILTIN_NAME,
@@ -300,20 +306,7 @@ fn resolve_path(value: &Value) -> BuiltinResult<PathBuf> {
     Ok(Path::new(&expanded).to_path_buf())
 }
 
-fn parse_offsets(args: &[Value]) -> BuiltinResult<(usize, usize)> {
-    match args.len() {
-        0 => Ok((0, 0)),
-        2 => {
-            let row = parse_offset(&args[0], "row offset")?;
-            let col = parse_offset(&args[1], "column offset")?;
-            Ok((row, col))
-        }
-        _ => Err(csvwrite_error_with(
-            &CSVWRITE_ERROR_OFFSETS,
-            "csvwrite: offsets must be provided as two numeric arguments (row, column)",
-        )),
-    }
-}
+const OFFSET_LABELS: [&str; 2] = ["row offset", "column offset"];
 
 fn parse_offset(value: &Value, context: &str) -> BuiltinResult<usize> {
     match value {

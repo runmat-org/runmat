@@ -10,7 +10,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
-    if !matches!(request.arguments.len(), 2 | 4) {
+    let controls = crate::CsvControls::write(request.arguments.len());
+    if controls.is_none() {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-CSVWRITE-ARITY",
             "csvwrite requires filename and data, with an optional row-col pair",
@@ -50,7 +51,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             1,
         ));
     }
-    for index in 2..request.arguments.len().min(4) {
+    for offset in controls.and_then(|c| c.offsets).into_iter().flatten() {
+        let index = offset + 2;
         if definitely_invalid_offset(&request.arguments[index])
             || request
                 .literals
@@ -98,9 +100,18 @@ fn definitely_invalid_offset(value: &ValueFact) -> bool {
 }
 
 fn invalid_literal_offset(value: &LiteralValue) -> bool {
+    let invalid = |n: f64| {
+        !n.is_finite()
+            || n.round() < 0.0
+            || (n - n.round()).abs() > 1e-9
+            || n.round() as u128 > usize::MAX as u128
+    };
     match value {
-        LiteralValue::Number(n) => !n.is_finite() || *n < 0.0 || n.fract() != 0.0,
-        LiteralValue::Integer { .. } => value.integer_value_i128().is_some_and(|n| n < 0),
+        LiteralValue::Number(n) => invalid(*n),
+        LiteralValue::Real { text, .. } => text.parse().is_ok_and(invalid),
+        LiteralValue::Integer { .. } => value
+            .integer_value_i128()
+            .is_some_and(|n| usize::try_from(n).is_err()),
         _ => false,
     }
 }

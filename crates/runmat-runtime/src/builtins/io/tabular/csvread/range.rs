@@ -62,59 +62,19 @@ pub(super) fn parse_range(value: &Value) -> BuiltinResult<RangeSpec> {
 }
 
 pub(super) fn parse_range_string(text: &str) -> BuiltinResult<RangeSpec> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Err(csvread_error_with(
-            &CSVREAD_ERROR_RANGE,
-            "csvread: Range string cannot be empty",
-        ));
+    if text.contains(':') && !text.contains("..") {
+        crate::compatibility::ensure_builtin_extension_enabled(
+            &CSVREAD_COLON_RANGE_EXTENSION,
+            BUILTIN_NAME,
+        )?;
     }
-    let (separator, extension) = if trimmed.contains("..") {
-        ("..", None)
-    } else if trimmed.contains(':') {
-        (":", Some(&CSVREAD_COLON_RANGE_EXTENSION))
-    } else {
-        ("..", None)
-    };
-    if let Some(extension) = extension {
-        crate::compatibility::ensure_builtin_extension_enabled(extension, BUILTIN_NAME)?;
-    }
-    let parts: Vec<&str> = trimmed.split(separator).collect();
-    if parts.len() > 2 {
-        return Err(csvread_error_with(
-            &CSVREAD_ERROR_RANGE,
-            format!("csvread: invalid Range specification '{trimmed}'"),
-        ));
-    }
-    let start = parse_cell_reference(parts[0])?;
-    if start.col.is_none() {
-        return Err(csvread_error_with(
-            &CSVREAD_ERROR_RANGE,
-            "csvread: Range must specify a starting column",
-        ));
-    }
-    let end = if parts.len() == 2 {
-        Some(parse_cell_reference(parts[1])?)
-    } else {
-        None
-    };
-    if let Some(ref end_ref) = end {
-        if end_ref.col.is_none() {
-            return Err(csvread_error_with(
-                &CSVREAD_ERROR_RANGE,
-                "csvread: Range end must include a column reference",
-            ));
-        }
-    }
-    let start_row = start.row.unwrap_or(0);
-    let start_col = start.col.unwrap();
-    let end_row = end.as_ref().and_then(|r| r.row);
-    let end_col = end.as_ref().and_then(|r| r.col);
+    let bounds = runmat_builtins::DelimitedRange::parse(text)
+        .map_err(|e| csvread_error_with(&CSVREAD_ERROR_RANGE, format!("csvread: {e}")))?;
     Ok(RangeSpec {
-        start_row,
-        start_col,
-        end_row,
-        end_col,
+        start_row: bounds.start_row,
+        start_col: bounds.start_col,
+        end_row: bounds.end_row,
+        end_col: bounds.end_col,
     })
 }
 
@@ -196,99 +156,13 @@ fn non_negative_index(value: f64, position: usize) -> BuiltinResult<usize> {
             "csvread: Range indices must be integers",
         ));
     }
-    usize::try_from(rounded as i64).map_err(|_| {
+    usize::try_from(rounded as i128).map_err(|_| {
         csvread_error_with(
             &CSVREAD_ERROR_RANGE,
             format!(
                 "csvread: Range index {} is too large to fit in usize",
                 position + 1
             ),
-        )
-    })
-}
-
-#[derive(Clone, Copy)]
-struct CellReference {
-    row: Option<usize>,
-    col: Option<usize>,
-}
-
-fn parse_cell_reference(token: &str) -> BuiltinResult<CellReference> {
-    let mut letters = String::new();
-    let mut digits = String::new();
-    for ch in token.trim().chars() {
-        if ch == '$' {
-            continue;
-        }
-        if ch.is_ascii_alphabetic() {
-            letters.push(ch.to_ascii_uppercase());
-        } else if ch.is_ascii_digit() {
-            digits.push(ch);
-        } else {
-            return Err(csvread_error_with(
-                &CSVREAD_ERROR_RANGE,
-                format!("csvread: invalid Range component '{token}'"),
-            ));
-        }
-    }
-    if letters.is_empty() && digits.is_empty() {
-        return Err(csvread_error_with(
-            &CSVREAD_ERROR_RANGE,
-            "csvread: Range references cannot be empty",
-        ));
-    }
-    let col = if letters.is_empty() {
-        None
-    } else {
-        Some(column_index_from_letters(&letters)?)
-    };
-    let row = if digits.is_empty() {
-        None
-    } else {
-        let parsed = digits.parse::<usize>().map_err(|_| {
-            csvread_error_with(
-                &CSVREAD_ERROR_RANGE,
-                format!(
-                    "csvread: invalid row index '{}' in Range component '{token}'",
-                    digits
-                ),
-            )
-        })?;
-        if parsed == 0 {
-            return Err(csvread_error_with(
-                &CSVREAD_ERROR_RANGE,
-                "csvread: Range rows must be >= 1",
-            ));
-        }
-        Some(parsed - 1)
-    };
-    Ok(CellReference { row, col })
-}
-
-fn column_index_from_letters(letters: &str) -> BuiltinResult<usize> {
-    let mut value: usize = 0;
-    for ch in letters.chars() {
-        if !ch.is_ascii_uppercase() {
-            return Err(csvread_error_with(
-                &CSVREAD_ERROR_RANGE,
-                format!("csvread: invalid column designator '{letters}' in Range"),
-            ));
-        }
-        let digit = (ch as u8 - b'A' + 1) as usize;
-        value = value
-            .checked_mul(26)
-            .and_then(|v| v.checked_add(digit))
-            .ok_or_else(|| {
-                csvread_error_with(
-                    &CSVREAD_ERROR_RANGE,
-                    "csvread: Range column index overflowed",
-                )
-            })?;
-    }
-    value.checked_sub(1).ok_or_else(|| {
-        csvread_error_with(
-            &CSVREAD_ERROR_RANGE,
-            "csvread: Range column index underflowed",
         )
     })
 }

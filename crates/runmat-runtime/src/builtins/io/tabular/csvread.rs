@@ -87,7 +87,21 @@ async fn csvread_builtin(
             BUILTIN_NAME,
         )?;
     }
-    preflight_host_controls(rest.view())?;
+    let controls = runmat_builtins::CsvControls::read(rest.len() + 1).ok_or_else(|| {
+        csvread_error_with(
+            &CSVREAD_ERROR_ARG_CONFIG,
+            "csvread: expected filename, optional row and col, and optional range",
+        )
+    })?;
+    if crate::output_count::current_output_count()
+        .is_some_and(|n| !runmat_builtins::CSVREAD_DESCRIPTOR.accepts_counts(rest.len() + 1, n))
+    {
+        return Err(csvread_error_with(
+            &CSVREAD_ERROR_ARG_CONFIG,
+            "csvread: too many output arguments",
+        ));
+    }
+    let prepared = read_controls(rest.view(), controls, true)?;
     let known_path = if matches!(path, Value::GpuTensor(_)) {
         None
     } else {
@@ -108,12 +122,16 @@ async fn csvread_builtin(
     .await?
     .map_err(map_control_flow)?;
     cooperation.completed(0).await?;
-    let options = await_io(
-        runtime.as_ref(),
-        BUILTIN_NAME,
-        parse_arguments(runtime.as_ref(), &rest),
-    )
-    .await??;
+    let options = if rest.iter().any(|v| matches!(v, Value::GpuTensor(_))) {
+        await_io(
+            runtime.as_ref(),
+            BUILTIN_NAME,
+            parse_arguments(runtime.as_ref(), &rest, controls),
+        )
+        .await??
+    } else {
+        prepared
+    };
     cooperation.completed(0).await?;
     let resolved = resolve_path(&gathered_path)?;
     let selected = owner.path(resolved).map_err(|source| {
@@ -170,26 +188,26 @@ async fn csvread_builtin(
     Ok(value)
 }
 
-fn preflight_host_controls(rest: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<()> {
-    if !matches!(rest.len(), 0 | 2 | 3) {
-        return Err(csvread_error_with(
-            &CSVREAD_ERROR_ARG_CONFIG,
-            "csvread: expected filename, optional row and col, and optional range",
-        ));
-    }
-    for (index, name) in [(0, "row"), (1, "col")] {
-        if let Some(value) = rest.get(index) {
-            if !matches!(value, Value::GpuTensor(_)) {
-                value_to_start_index(value, name)?;
-            }
+fn read_controls(
+    rest: crate::call::FunctionArgumentView<'_>,
+    controls: runmat_builtins::CsvControls,
+    defer_resident: bool,
+) -> BuiltinResult<CsvReadOptions> {
+    let mut options = CsvReadOptions::default();
+    if let Some([row, col]) = controls.offsets {
+        if !defer_resident || !matches!(rest[row], Value::GpuTensor(_)) {
+            options.start_row = value_to_start_index(&rest[row], "row")?;
+        }
+        if !defer_resident || !matches!(rest[col], Value::GpuTensor(_)) {
+            options.start_col = value_to_start_index(&rest[col], "col")?;
         }
     }
-    if let Some(range) = rest.get(2) {
-        if !matches!(range, Value::GpuTensor(_)) {
-            parse_range(range)?;
+    if let Some(i) = controls.range {
+        if !defer_resident || !matches!(rest[i], Value::GpuTensor(_)) {
+            options.range = Some(parse_range(&rest[i])?);
         }
     }
-    Ok(())
+    Ok(options)
 }
 
 #[derive(Debug, Default)]
@@ -202,6 +220,7 @@ struct CsvReadOptions {
 async fn parse_arguments(
     runtime: Option<&crate::context::RuntimeContext>,
     args: &crate::call::BuiltinArguments,
+    controls: runmat_builtins::CsvControls,
 ) -> BuiltinResult<CsvReadOptions> {
     let gathered = args
         .try_map_preserving_roots_async(args.len(), runtime, async |index| {
@@ -210,32 +229,7 @@ async fn parse_arguments(
                 .map_err(map_control_flow)
         })
         .await?;
-    match gathered.len() {
-        0 => Ok(CsvReadOptions::default()),
-        2 => {
-            let start_row = value_to_start_index(&gathered[0], "row")?;
-            let start_col = value_to_start_index(&gathered[1], "col")?;
-            Ok(CsvReadOptions {
-                start_row,
-                start_col,
-                range: None,
-            })
-        }
-        3 => {
-            let start_row = value_to_start_index(&gathered[0], "row")?;
-            let start_col = value_to_start_index(&gathered[1], "col")?;
-            let range = parse_range(&gathered[2])?;
-            Ok(CsvReadOptions {
-                start_row,
-                start_col,
-                range: Some(range),
-            })
-        }
-        _ => Err(csvread_error_with(
-            &CSVREAD_ERROR_ARG_CONFIG,
-            "csvread: expected csvread(filename[, row, col[, range]])",
-        )),
-    }
+    read_controls(gathered.view(), controls, false)
 }
 
 fn value_to_start_index(value: &Value, name: &str) -> BuiltinResult<usize> {

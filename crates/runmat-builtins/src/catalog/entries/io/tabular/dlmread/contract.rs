@@ -69,174 +69,110 @@ const DLMREAD_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Numeric matrix parsed from the delimited text file.",
 }];
-const DLMREAD_INPUTS_FILENAME: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const PATH: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "filename",
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Delimited text file path.",
-}];
-const DLMREAD_INPUTS_FILENAME_DELIMITER: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimited text file path.",
-    },
-    BuiltinParamDescriptor {
-        name: "delimiter",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimiter as string/char or numeric code.",
-    },
-];
-const DLMREAD_INPUTS_FILENAME_ROW_COL: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimited text file path.",
-    },
-    BuiltinParamDescriptor {
-        name: "row",
-        ty: BuiltinParamType::IntegerScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Zero-based starting row offset.",
-    },
-    BuiltinParamDescriptor {
-        name: "col",
-        ty: BuiltinParamType::IntegerScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Zero-based starting column offset.",
-    },
-];
-const DLMREAD_INPUTS_FILENAME_DELIMITER_RANGE: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimited text file path.",
-    },
-    BuiltinParamDescriptor {
-        name: "delimiter",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimiter as string/char or numeric code.",
-    },
-    BuiltinParamDescriptor {
-        name: "range",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Range as A1-style string or numeric range vector.",
-    },
-];
-const DLMREAD_INPUTS_FILENAME_DELIMITER_ROW_COL: [BuiltinParamDescriptor; 4] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimited text file path.",
-    },
-    BuiltinParamDescriptor {
-        name: "delimiter",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimiter as string/char or numeric code.",
-    },
-    BuiltinParamDescriptor {
-        name: "row",
-        ty: BuiltinParamType::IntegerScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Zero-based starting row offset.",
-    },
-    BuiltinParamDescriptor {
-        name: "col",
-        ty: BuiltinParamType::IntegerScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Zero-based starting column offset.",
-    },
-];
-const DLMREAD_INPUTS_FILENAME_DELIMITER_ROW_COL_RANGE: [BuiltinParamDescriptor; 5] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimited text file path.",
-    },
-    BuiltinParamDescriptor {
-        name: "delimiter",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimiter as string/char or numeric code.",
-    },
-    BuiltinParamDescriptor {
-        name: "row",
-        ty: BuiltinParamType::IntegerScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Zero-based starting row offset.",
-    },
-    BuiltinParamDescriptor {
-        name: "col",
-        ty: BuiltinParamType::IntegerScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Zero-based starting column offset.",
-    },
-    BuiltinParamDescriptor {
-        name: "range",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Range as A1-style string or numeric range vector.",
-    },
-];
-const DLMREAD_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
-    BuiltinSignatureDescriptor {
-        label: "M = dlmread(filename)",
-        inputs: &DLMREAD_INPUTS_FILENAME,
-        outputs: &DLMREAD_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "M = dlmread(filename, delimiter)",
-        inputs: &DLMREAD_INPUTS_FILENAME_DELIMITER,
-        outputs: &DLMREAD_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "M = dlmread(filename, row, col)",
-        inputs: &DLMREAD_INPUTS_FILENAME_ROW_COL,
-        outputs: &DLMREAD_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "M = dlmread(filename, delimiter, range)",
-        inputs: &DLMREAD_INPUTS_FILENAME_DELIMITER_RANGE,
-        outputs: &DLMREAD_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "M = dlmread(filename, delimiter, row, col)",
-        inputs: &DLMREAD_INPUTS_FILENAME_DELIMITER_ROW_COL,
-        outputs: &DLMREAD_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "M = dlmread(filename, delimiter, row, col, range)",
-        inputs: &DLMREAD_INPUTS_FILENAME_DELIMITER_ROW_COL_RANGE,
-        outputs: &DLMREAD_OUTPUT,
-    },
-];
+};
+const DELIMITER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "delimiter",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Delimiter as string/char or numeric code.",
+};
+const ROW: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "row",
+    ty: BuiltinParamType::IntegerScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Zero-based starting row offset.",
+};
+const COLUMN: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "col",
+    ty: BuiltinParamType::IntegerScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Zero-based starting column offset.",
+};
+const RANGE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "range",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Range as A1-style string or numeric range vector.",
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DlmReadControl {
+    Delimiter,
+    Row,
+    Column,
+    Range,
+}
+impl DlmReadControl {
+    const fn parameter(self) -> BuiltinParamDescriptor {
+        match self {
+            Self::Delimiter => DELIMITER,
+            Self::Row => ROW,
+            Self::Column => COLUMN,
+            Self::Range => RANGE,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DlmReadForm {
+    pub controls: &'static [DlmReadControl],
+    pub composed: bool,
+}
+macro_rules! declare_reads {
+    ($($label:literal => $composed:literal [$($role:ident),*]),+ $(,)?) => {
+        const DLMREAD_SIGNATURES: &[BuiltinSignatureDescriptor] = &[$(
+            BuiltinSignatureDescriptor {
+                label: $label,
+                inputs: &[PATH, $(DlmReadControl::$role.parameter()),*],
+                outputs: &DLMREAD_OUTPUT,
+            }
+        ),+];
+        const FORMS: &[DlmReadForm] = &[$(
+            DlmReadForm {
+                controls: &[$(DlmReadControl::$role),*],
+                composed: $composed,
+            }
+        ),+];
+    }
+}
+declare_reads! {
+    "M = dlmread(filename)" => false [],
+    "M = dlmread(filename, delimiter)" => false [Delimiter],
+    "M = dlmread(filename, row, col)" => true [Row, Column],
+    "M = dlmread(filename, delimiter, range)" => false [Delimiter, Range],
+    "M = dlmread(filename, delimiter, row, col)" => false [Delimiter, Row, Column],
+    "M = dlmread(filename, delimiter, row, col, range)" => true [Delimiter, Row, Column, Range],
+    "M = dlmread(filename, range)" => true [Range],
+    "M = dlmread(filename, row, col, range)" => true [Row, Column, Range],
+}
+
+pub fn dlmread_range_text(text: &str) -> bool {
+    text.chars().any(|ch| ch.is_ascii_digit() || ch == ':')
+}
+
+/// A runtime call always supplies a definite range decision. Static analysis
+/// can retain both interpretations when the last control depends on file input.
+pub fn dlmread_forms(
+    controls: usize,
+    trailing_range: Option<bool>,
+) -> impl Iterator<Item = &'static DlmReadForm> {
+    FORMS.iter().filter(move |form| {
+        form.controls.len() == controls
+            && trailing_range
+                .is_none_or(|range| range == (form.controls.last() == Some(&DlmReadControl::Range)))
+    })
+}
+
 pub const DLMREAD_ERROR_ARG_CONFIG: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DLMREAD.ARG_CONFIG",
     identifier: None,
@@ -310,7 +246,7 @@ pub const DLMREAD_ERRORS: [BuiltinErrorDescriptor; 10] = [
     DLMREAD_ERROR_TENSOR_BUILD,
 ];
 pub const DLMREAD_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &DLMREAD_SIGNATURES,
+    signatures: DLMREAD_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &DLMREAD_ERRORS,

@@ -53,7 +53,7 @@ impl LineEnding {
 #[derive(Clone, Debug)]
 pub(super) enum PrecisionSpec {
     Significant(u32),
-    Format(String),
+    Format(runmat_builtins::DlmWriteFormat),
 }
 
 pub(super) fn parse_arguments(
@@ -221,10 +221,13 @@ pub(super) fn parse_precision_value(value: &Value) -> BuiltinResult<PrecisionSpe
                     "dlmwrite: precision must be a positive integer",
                 ));
             }
-            if rounded > u32::MAX as f64 {
+            if rounded > runmat_builtins::DLMWRITE_FORMAT_LIMIT as f64 {
                 return Err(dlmwrite_error_with(
                     &DLMWRITE_ERROR_OPTION,
-                    "dlmwrite: precision must be a positive integer",
+                    format!(
+                        "dlmwrite: precision must be between 1 and {}",
+                        runmat_builtins::DLMWRITE_FORMAT_LIMIT
+                    ),
                 ));
             }
             Ok(PrecisionSpec::Significant(rounded as u32))
@@ -275,10 +278,13 @@ pub(super) fn integer_precision_value(value: &IntValue) -> BuiltinResult<Precisi
             "dlmwrite: precision must be a positive integer",
         ));
     };
-    if digits == 0 || digits > u32::MAX as u64 {
+    if digits == 0 || digits > runmat_builtins::DLMWRITE_FORMAT_LIMIT as u64 {
         return Err(dlmwrite_error_with(
             &DLMWRITE_ERROR_OPTION,
-            "dlmwrite: precision must be a positive integer",
+            format!(
+                "dlmwrite: precision must be between 1 and {}",
+                runmat_builtins::DLMWRITE_FORMAT_LIMIT
+            ),
         ));
     }
     Ok(PrecisionSpec::Significant(digits as u32))
@@ -291,7 +297,9 @@ pub(super) fn parse_precision_format(text: &str) -> BuiltinResult<PrecisionSpec>
             "dlmwrite: precision format string must not be empty",
         ));
     }
-    Ok(PrecisionSpec::Format(text.to_string()))
+    runmat_builtins::DlmWriteFormat::parse(text)
+        .map(PrecisionSpec::Format)
+        .map_err(|e| dlmwrite_error_with(&DLMWRITE_ERROR_FORMAT, e))
 }
 
 pub(super) fn parse_newline_value(value: &Value) -> BuiltinResult<LineEnding> {

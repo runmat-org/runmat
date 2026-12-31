@@ -76,65 +76,32 @@ pub(super) async fn parse_arguments(
 
     let mut options = DlmReadOptions::default();
 
-    match gathered.len() {
-        0 => Ok(options),
-        1 => {
-            if is_range_candidate(&gathered[0]) {
-                require_composed_range_extension()?;
-                options.range = Some(parse_range(&gathered[0])?);
-            } else {
-                options.delimiter = parse_delimiter(&gathered[0])?;
-            }
-            Ok(options)
-        }
-        2 => {
-            if is_range_candidate(&gathered[1]) {
-                options.delimiter = parse_delimiter(&gathered[0])?;
-                options.range = Some(parse_range(&gathered[1])?);
-            } else {
-                require_composed_range_extension()?;
-                options.start_row = value_to_start_index(&gathered[0], "row")?;
-                options.start_col = value_to_start_index(&gathered[1], "col")?;
-            }
-            Ok(options)
-        }
-        3 => {
-            if is_range_candidate(&gathered[2]) {
-                require_composed_range_extension()?;
-                options.start_row = value_to_start_index(&gathered[0], "row")?;
-                options.start_col = value_to_start_index(&gathered[1], "col")?;
-                options.range = Some(parse_range(&gathered[2])?);
-            } else if is_delimiter_value(&gathered[0]) {
-                options.delimiter = parse_delimiter(&gathered[0])?;
-                options.start_row = value_to_start_index(&gathered[1], "row")?;
-                options.start_col = value_to_start_index(&gathered[2], "col")?;
-            } else {
-                return Err(dlmread_error_with(
-                    &DLMREAD_ERROR_ARG_CONFIG,
-                    "dlmread: expected dlmread(filename[, delimiter][, row, col][, range])",
-                ));
-            }
-            Ok(options)
-        }
-        4 => {
-            require_composed_range_extension()?;
-            if !is_range_candidate(&gathered[3]) {
-                return Err(dlmread_error_with(
-                    &DLMREAD_ERROR_ARG_CONFIG,
-                    "dlmread: expected Range as final argument",
-                ));
-            }
-            options.delimiter = parse_delimiter(&gathered[0])?;
-            options.start_row = value_to_start_index(&gathered[1], "row")?;
-            options.start_col = value_to_start_index(&gathered[2], "col")?;
-            options.range = Some(parse_range(&gathered[3])?);
-            Ok(options)
-        }
-        _ => Err(dlmread_error_with(
-            &DLMREAD_ERROR_ARG_CONFIG,
-            "dlmread: expected dlmread(filename[, delimiter][, row, col][, range])",
-        )),
+    use runmat_builtins::{dlmread_forms, DlmReadControl::*};
+    let range = gathered
+        .len()
+        .checked_sub(1)
+        .is_some_and(|i| is_range_candidate(&gathered[i]));
+    let form = dlmread_forms(gathered.len(), Some(range))
+        .next()
+        .ok_or_else(|| {
+            dlmread_error_with(
+                &DLMREAD_ERROR_ARG_CONFIG,
+                "dlmread: expected Range as final argument",
+            )
+        })?;
+    if form.composed {
+        require_composed_range_extension()?;
     }
+    for (i, role) in form.controls.iter().enumerate() {
+        let value = &gathered[i];
+        match role {
+            Delimiter => options.delimiter = parse_delimiter(value)?,
+            Row => options.start_row = value_to_start_index(value, "row")?,
+            Column => options.start_col = value_to_start_index(value, "col")?,
+            Range => options.range = Some(parse_range(value)?),
+        }
+    }
+    Ok(options)
 }
 
 pub(super) fn require_composed_range_extension() -> BuiltinResult<()> {
@@ -144,36 +111,15 @@ pub(super) fn require_composed_range_extension() -> BuiltinResult<()> {
     )
 }
 
-pub(super) fn is_delimiter_value(value: &Value) -> bool {
-    match value {
-        Value::String(_) | Value::CharArray(_) | Value::StringArray(_) => true,
-        Value::Int(_) | Value::Num(_) => true,
-        Value::Tensor(t) => tensor::is_scalar_tensor(t),
-        _ => false,
-    }
-}
-
 pub(super) fn is_range_candidate(value: &Value) -> bool {
     match value {
         Value::String(_) | Value::CharArray(_) | Value::StringArray(_) => {
             crate::builtins::common::validation::value_text_scalar_string(value)
-                .is_some_and(|text| looks_like_range_string(&text))
+                .is_some_and(|text| runmat_builtins::dlmread_range_text(&text))
         }
-        Value::Tensor(t) => tensor_len(t) == 2 || tensor_len(t) == 4,
+        Value::Tensor(t) => matches!(t.len(), 2 | 4),
         _ => false,
     }
-}
-
-pub(super) fn tensor_len(tensor: &Tensor) -> usize {
-    tensor.len()
-}
-
-pub(super) fn looks_like_range_string(text: &str) -> bool {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    trimmed.chars().any(|ch| ch.is_ascii_digit()) || trimmed.contains(':')
 }
 
 pub(super) fn parse_delimiter(value: &Value) -> BuiltinResult<DelimiterSpec> {
@@ -292,7 +238,7 @@ pub(super) fn value_to_start_index(value: &Value, name: &str) -> BuiltinResult<u
                     format!("dlmread: {name} must be an integer"),
                 ));
             }
-            usize::try_from(rounded as i64).map_err(|_| {
+            usize::try_from(rounded as i128).map_err(|_| {
                 dlmread_error_with(
                     &DLMREAD_ERROR_INDEX,
                     format!("dlmread: {name} is too large"),

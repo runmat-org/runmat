@@ -496,12 +496,7 @@ fn dlmwrite_rejects_non_numeric_inputs() {
 #[test]
 fn dlmwrite_catalog_and_files_agree_for_positional_named_and_mixed_calls() {
     use crate::value_fact::value_fact;
-    use runmat_types::{
-        CallRequest, InferenceSeverity, LiteralContext, LiteralValue, OutputSelection,
-        RequestedOutputCount,
-    };
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-    let entry = runmat_builtins::builtin_catalog_entry_by_name("dlmwrite").unwrap();
     let t = |s: &str| Value::String(s.into());
     let n = Value::Num;
     for (ok, tail) in [
@@ -538,6 +533,9 @@ fn dlmwrite_catalog_and_files_agree_for_positional_named_and_mixed_calls() {
         ),
         (false, vec![t("precision")]),
         (false, vec![t("precision"), n(0.)]),
+        (false, vec![t("precision"), n(4097.)]),
+        (false, vec![t("precision"), t("%n")]),
+        (false, vec![t("precision"), t("%.4097f")]),
         (false, vec![t(";"), n(1.)]),
         (false, vec![t(";"), n(-1.), n(0.)]),
         (false, vec![t("roffset"), n(0.5)]),
@@ -555,26 +553,7 @@ fn dlmwrite_catalog_and_files_agree_for_positional_named_and_mixed_calls() {
                 .into_iter()
                 .chain(tail.iter().cloned())
                 .collect();
-            let request = CallRequest {
-                arguments: args.iter().map(value_fact).collect(),
-                literals: LiteralContext::new(
-                    args.iter()
-                        .map(|v| match v {
-                            Value::Num(x) => LiteralValue::Number(*x),
-                            Value::String(s) => {
-                                LiteralValue::String(s.as_str().unwrap().to_owned())
-                            }
-                            _ => LiteralValue::Unknown,
-                        })
-                        .collect(),
-                ),
-                outputs: OutputSelection::new(RequestedOutputCount::Exactly(count)),
-            };
-            let inferred = runmat_builtins::infer_catalog_call(entry, &request);
-            let rejected = inferred
-                .diagnostics
-                .iter()
-                .any(|d| d.severity == InferenceSeverity::Error);
+            let (inferred, rejected) = super::super::infer_file_call("dlmwrite", &args, count);
             assert_eq!(rejected, !ok || count > 1, "{tail:?} -> {count}");
             let _scope = crate::output_count::push_output_count(Some(count)).unwrap();
             let result = dlmwrite_builtin(filename, data, tail.clone());

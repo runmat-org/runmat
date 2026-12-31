@@ -14,7 +14,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
 
-    if !matches!(request.arguments.len(), 1 | 3 | 4) {
+    let controls = crate::CsvControls::read(request.arguments.len());
+    if controls.is_none() {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-CSVREAD-ARITY",
             "csvread requires filename, optional row and col, and optional range",
@@ -43,7 +44,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    for index in 1..request.arguments.len().min(3) {
+    for offset in controls.and_then(|c| c.offsets).into_iter().flatten() {
+        let index = offset + 1;
         if definitely_invalid_offset(&request.arguments[index])
             || request
                 .literals
@@ -58,15 +60,17 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    if request
-        .arguments
-        .get(3)
-        .is_some_and(definitely_invalid_range)
-    {
+    if let Some(index) = controls.and_then(|c| c.range).map(|i| i + 1).filter(|&i| {
+        definitely_invalid_range(&request.arguments[i])
+            || request
+                .literals
+                .literal_string_at(i)
+                .is_some_and(|s| crate::DelimitedRange::parse(&s).is_err())
+    }) {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-CSVREAD-RANGE",
             "range must be scalar text or a numeric vector",
-            3,
+            index,
         ));
     }
     result
@@ -88,9 +92,18 @@ fn definitely_invalid_offset(value: &ValueFact) -> bool {
 }
 
 fn invalid_literal_offset(value: &LiteralValue) -> bool {
+    let invalid = |n: f64| {
+        !n.is_finite()
+            || n < 0.0
+            || (n - n.round()).abs() > f64::EPSILON
+            || n.round() as u128 >= usize::MAX as u128
+    };
     match value {
-        LiteralValue::Number(n) => !n.is_finite() || *n < 0.0 || n.fract() != 0.0,
-        LiteralValue::Integer { .. } => value.integer_value_i128().is_some_and(|n| n < 0),
+        LiteralValue::Number(n) => invalid(*n),
+        LiteralValue::Real { text, .. } => text.parse().is_ok_and(invalid),
+        LiteralValue::Integer { .. } => value
+            .integer_value_i128()
+            .is_some_and(|n| usize::try_from(n).is_err()),
         _ => false,
     }
 }
@@ -99,7 +112,13 @@ fn definitely_invalid_range(value: &ValueFact) -> bool {
     match value.kind {
         ValueKindFact::Unknown => false,
         ValueKindFact::Character | ValueKindFact::String => !scalar_text(value),
-        ValueKindFact::Numeric(fact) => fact.domain == NumericDomain::Complex,
+        ValueKindFact::Numeric(fact) => {
+            fact.domain == NumericDomain::Complex
+                || value
+                    .shape
+                    .element_count()
+                    .is_some_and(|n| !matches!(n, 2 | 4))
+        }
         _ => true,
     }
 }

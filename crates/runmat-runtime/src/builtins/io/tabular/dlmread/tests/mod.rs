@@ -408,3 +408,66 @@ fn dlmread_space_delimiter() {
     }
     fs::remove_file(path).ok();
 }
+
+#[test]
+fn dlmread_catalog_matches_every_declared_form_and_rejects_invalid_controls() {
+    use crate::value_fact::value_fact;
+    let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+    let path = write_temp_file(&["1,2,3", "4,5,6", "7,8,9"]);
+    let filename = Value::String(path.to_string_lossy().to_string().into());
+    let t = |s: &str| Value::String(s.into());
+    let n = Value::Num;
+    let range = || Value::Tensor(BuiltinTensor::new(vec![1., 1., 2., 2.], vec![1, 4]).unwrap());
+    for (size, tail) in [
+        (0, vec![t(","), t("B2..A1")]),
+        (3, vec![]),
+        (3, vec![t(",")]),
+        (2, vec![n(1.), n(1.)]),
+        (2, vec![t(","), range()]),
+        (2, vec![t(","), n(1.), n(1.)]),
+        (2, vec![t(","), n(0.), n(0.), range()]),
+        (2, vec![t("B2..C3")]),
+        (2, vec![n(0.), n(0.), range()]),
+        (3, vec![n(44.)]),
+        (0, vec![t(","), n(1.)]),
+        (0, vec![n(-1.), n(0.)]),
+        (0, vec![n(0xd800 as f64)]),
+        (0, vec![n(1e30), n(0.)]),
+        (0, vec![t(","), n(0.), n(0.), n(0.)]),
+        (0, vec![t(","), t("a"), n(1.)]),
+        (0, vec![Value::Bool(true)]),
+        (0, vec![range(), n(0.)]),
+    ] {
+        for count in 0..=2 {
+            let args: Vec<_> = std::iter::once(filename.clone())
+                .chain(tail.iter().cloned())
+                .collect();
+            let (inferred, rejected) = super::super::infer_file_call("dlmread", &args, count);
+            assert_eq!(rejected, size == 0 || count > 1, "{tail:?} -> {count}");
+            let _scope = crate::output_count::push_output_count(Some(count)).unwrap();
+            let result = dlmread_builtin(filename.clone(), tail.clone());
+            assert_eq!(result.is_err(), rejected, "{tail:?} -> {count}: {result:?}");
+            if rejected {
+                continue;
+            }
+            let result = result.unwrap();
+            assert_eq!(inferred.outputs.len(), count);
+            if count == 1 {
+                assert_eq!(value_fact(&result).kind, inferred.outputs[0].kind);
+            }
+            let Value::Tensor(matrix) = result else {
+                panic!("expected a matrix")
+            };
+            assert_eq!(matrix.shape(), &[size, size]);
+            if size == 2 {
+                assert_eq!(matrix.materialize_f64(), vec![5., 8., 6., 9.]);
+            } else {
+                assert_eq!(
+                    matrix.materialize_f64(),
+                    vec![1., 4., 7., 2., 5., 8., 3., 6., 9.]
+                );
+            }
+        }
+    }
+    fs::remove_file(path).unwrap();
+}

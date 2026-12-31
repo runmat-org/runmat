@@ -10,7 +10,6 @@ use std::char;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-#[cfg(test)]
 use runmat_builtins::DLMREAD_DESCRIPTOR;
 use runmat_builtins::{
     BuiltinErrorDescriptor, DLMREAD_COLON_RANGE_EXTENSION, DLMREAD_COMPOSED_RANGE_EXTENSION,
@@ -98,7 +97,17 @@ async fn dlmread_builtin(
             BUILTIN_NAME,
         )?;
     }
-    if rest.len() > 4 {
+    if crate::output_count::current_output_count().is_some_and(|n| {
+        DLMREAD_DESCRIPTOR
+            .output_limit(None)
+            .is_some_and(|limit| n > limit)
+    }) {
+        return Err(dlmread_error_with(
+            &DLMREAD_ERROR_ARG_CONFIG,
+            "dlmread: too many output arguments",
+        ));
+    }
+    if !DLMREAD_DESCRIPTOR.accepts_input_count(rest.len() + 1) {
         return Err(dlmread_error_with(
             &DLMREAD_ERROR_ARG_CONFIG,
             "dlmread: expected dlmread(filename[, delimiter][, row, col][, range])",
