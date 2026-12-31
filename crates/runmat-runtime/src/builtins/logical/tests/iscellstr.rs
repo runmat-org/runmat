@@ -2,19 +2,11 @@
 
 use super::metadata::MetadataBoundary;
 use crate::BuiltinResult;
-use runmat_builtins::{
-    MetadataPredicate, ISCELLSTR_CATALOG_ENTRY, ISCELLSTR_ERROR_INTERNAL,
-    ISCELLSTR_ERROR_TOO_MANY_OUTPUTS,
-};
+use runmat_builtins::ISCELLSTR_CATALOG_ENTRY;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
-const BOUNDARY: MetadataBoundary = MetadataBoundary::new(
-    &ISCELLSTR_CATALOG_ENTRY,
-    &ISCELLSTR_ERROR_INTERNAL,
-    &ISCELLSTR_ERROR_TOO_MANY_OUTPUTS,
-    MetadataPredicate::CellString,
-);
+const BOUNDARY: MetadataBoundary = MetadataBoundary::new(&ISCELLSTR_CATALOG_ENTRY);
 
 #[runtime_builtin(
     name = "iscellstr",

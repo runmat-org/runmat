@@ -6,10 +6,7 @@ use crate::builtins::common::spec::{
     ReductionNaN, ResidencyPolicy, ScalarType, ShapeRequirements,
 };
 use crate::BuiltinResult;
-use runmat_builtins::{
-    MetadataPredicate, ISGPUARRAY_CATALOG_ENTRY, ISGPUARRAY_ERROR_INTERNAL,
-    ISGPUARRAY_ERROR_TOO_MANY_OUTPUTS,
-};
+use runmat_builtins::ISGPUARRAY_CATALOG_ENTRY;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -38,12 +35,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     emits_nan: false,
     notes: "Scalar metadata query that forms a fusion boundary.",
 };
-const BOUNDARY: MetadataBoundary = MetadataBoundary::new(
-    &ISGPUARRAY_CATALOG_ENTRY,
-    &ISGPUARRAY_ERROR_INTERNAL,
-    &ISGPUARRAY_ERROR_TOO_MANY_OUTPUTS,
-    MetadataPredicate::GpuArray,
-);
+const BOUNDARY: MetadataBoundary = MetadataBoundary::new(&ISGPUARRAY_CATALOG_ENTRY);
 #[runtime_builtin(
     name = "isgpuarray",
     binding_variant = "default",

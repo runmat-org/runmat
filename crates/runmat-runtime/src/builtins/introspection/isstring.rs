@@ -1,4 +1,5 @@
 //! Runtime binding for canonical string-array predicate.
+use crate::builtins::logical::tests::metadata::MetadataBoundary;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -8,10 +9,9 @@ use runmat_value::Value;
     builtin_path = "crate::builtins::introspection::isstring"
 )]
 fn isstring_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    Ok(Value::Bool(matches!(
-        value,
-        Value::String(_) | Value::StringArray(_)
-    )))
+    const BOUNDARY: MetadataBoundary =
+        MetadataBoundary::new(&runmat_builtins::ISSTRING_CATALOG_ENTRY);
+    BOUNDARY.execute(value)
 }
 
 #[cfg(test)]

@@ -6,10 +6,7 @@ use crate::builtins::common::spec::{
     ReductionNaN, ResidencyPolicy, ShapeRequirements,
 };
 use crate::BuiltinResult;
-use runmat_builtins::{
-    MetadataPredicate, ISNUMERIC_CATALOG_ENTRY, ISNUMERIC_ERROR_INTERNAL,
-    ISNUMERIC_ERROR_TOO_MANY_OUTPUTS,
-};
+use runmat_builtins::ISNUMERIC_CATALOG_ENTRY;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -25,12 +22,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     emits_nan: false,
     notes: "Scalar metadata query that forms a fusion boundary.",
 };
-const BOUNDARY: MetadataBoundary = MetadataBoundary::new(
-    &ISNUMERIC_CATALOG_ENTRY,
-    &ISNUMERIC_ERROR_INTERNAL,
-    &ISNUMERIC_ERROR_TOO_MANY_OUTPUTS,
-    MetadataPredicate::Numeric,
-);
+const BOUNDARY: MetadataBoundary = MetadataBoundary::new(&ISNUMERIC_CATALOG_ENTRY);
 #[runtime_builtin(
     name = "isnumeric",
     binding_variant = "default",

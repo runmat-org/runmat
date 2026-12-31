@@ -13,4 +13,4 @@ pub mod isnumeric;
 pub mod isreal;
 pub mod issparse;
 pub mod isstruct;
-mod metadata;
+pub(in crate::builtins) mod metadata;

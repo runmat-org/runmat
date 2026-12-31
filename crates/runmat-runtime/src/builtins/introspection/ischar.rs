@@ -1,4 +1,5 @@
 //! Runtime binding for canonical character-array predicate.
+use crate::builtins::logical::tests::metadata::MetadataBoundary;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -8,7 +9,9 @@ use runmat_value::Value;
     builtin_path = "crate::builtins::introspection::ischar"
 )]
 fn ischar_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    Ok(Value::Bool(matches!(value, Value::CharArray(_))))
+    const BOUNDARY: MetadataBoundary =
+        MetadataBoundary::new(&runmat_builtins::ISCHAR_CATALOG_ENTRY);
+    BOUNDARY.execute(value)
 }
 
 #[cfg(test)]

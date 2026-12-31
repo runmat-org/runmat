@@ -6,9 +6,7 @@ use crate::builtins::common::spec::{
     ReductionNaN, ResidencyPolicy, ScalarType, ShapeRequirements,
 };
 use crate::BuiltinResult;
-use runmat_builtins::{
-    MetadataPredicate, ISREAL_CATALOG_ENTRY, ISREAL_ERROR_INTERNAL, ISREAL_ERROR_TOO_MANY_OUTPUTS,
-};
+use runmat_builtins::ISREAL_CATALOG_ENTRY;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -38,12 +36,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     emits_nan: false,
     notes: "Scalar metadata query that forms a fusion boundary.",
 };
-const BOUNDARY: MetadataBoundary = MetadataBoundary::new(
-    &ISREAL_CATALOG_ENTRY,
-    &ISREAL_ERROR_INTERNAL,
-    &ISREAL_ERROR_TOO_MANY_OUTPUTS,
-    MetadataPredicate::Real,
-);
+const BOUNDARY: MetadataBoundary = MetadataBoundary::new(&ISREAL_CATALOG_ENTRY);
 #[runtime_builtin(
     name = "isreal",
     binding_variant = "default",

@@ -6,10 +6,7 @@ use crate::builtins::common::spec::{
     ReductionNaN, ResidencyPolicy, ShapeRequirements,
 };
 use crate::BuiltinResult;
-use runmat_builtins::{
-    MetadataPredicate, ISSPARSE_CATALOG_ENTRY, ISSPARSE_ERROR_INTERNAL,
-    ISSPARSE_ERROR_TOO_MANY_OUTPUTS,
-};
+use runmat_builtins::ISSPARSE_CATALOG_ENTRY;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -25,12 +22,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     emits_nan: false,
     notes: "Scalar metadata query that forms a fusion boundary.",
 };
-const BOUNDARY: MetadataBoundary = MetadataBoundary::new(
-    &ISSPARSE_CATALOG_ENTRY,
-    &ISSPARSE_ERROR_INTERNAL,
-    &ISSPARSE_ERROR_TOO_MANY_OUTPUTS,
-    MetadataPredicate::Sparse,
-);
+const BOUNDARY: MetadataBoundary = MetadataBoundary::new(&ISSPARSE_CATALOG_ENTRY);
 #[runtime_builtin(
     name = "issparse",
     binding_variant = "default",

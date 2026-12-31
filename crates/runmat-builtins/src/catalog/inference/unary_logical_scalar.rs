@@ -8,7 +8,10 @@ pub(super) fn infer(
     diagnostic_code: &'static str,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1 {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             diagnostic_code,
             format!("{} requires exactly one input", entry.identity.name),
@@ -36,10 +39,10 @@ mod tests {
     use super::*;
     use crate::{
         BuiltinAsyncBehavior, BuiltinBindingAvailability, BuiltinBindingDeclaration,
-        BuiltinCompatibility, BuiltinCompletionPolicy, BuiltinContractDeclaration,
-        BuiltinContractMaturity, BuiltinDescriptor, BuiltinDocumentation, BuiltinFusionPolicy,
-        BuiltinInferenceRule, BuiltinLinkContract, BuiltinOutputMode, BuiltinPlacementContract,
-        BuiltinPurity, BuiltinSemanticKind, LogicalInferenceRule, MetadataPredicate,
+        BuiltinCompatibility, BuiltinContractDeclaration, BuiltinContractMaturity,
+        BuiltinDescriptor, BuiltinDocumentation, BuiltinFusionPolicy, BuiltinInferenceRule,
+        BuiltinLinkContract, BuiltinPlacementContract, BuiltinPurity, BuiltinSemanticKind,
+        LogicalInferenceRule, MetadataPredicate,
     };
     use runmat_types::{OutputSelection, RequestedOutputCount};
 
@@ -74,12 +77,7 @@ mod tests {
     }
 
     fn test_entry() -> BuiltinCatalogEntry {
-        static DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-            signatures: &[],
-            output_mode: BuiltinOutputMode::Fixed,
-            completion_policy: BuiltinCompletionPolicy::Public,
-            errors: &[],
-        };
+        static DESCRIPTOR: BuiltinDescriptor = crate::ISCHAR_DESCRIPTOR;
         static BINDINGS: [BuiltinBindingDeclaration; 1] = [BuiltinBindingDeclaration {
             variant: "default",
             availability: BuiltinBindingAvailability::Required,

@@ -11,13 +11,13 @@ fn universal_type_query_returns_host_logical_for_known_unknown_and_device_facts(
         ValueFact::unknown(DynamicReason::RuntimeValue),
     ] {
         input.residency = ResidencyFact::Device { provider: None };
-        let inferred = inference::infer(
+        let inferred = crate::infer_catalog_call(
+            &ISSTRING_CATALOG_ENTRY,
             &CallRequest {
                 arguments: vec![input],
                 literals: LiteralContext::default(),
                 outputs: OutputSelection::new(RequestedOutputCount::One),
             },
-            &ISSTRING_CATALOG_ENTRY,
         );
         assert!(
             inferred.diagnostics.is_empty(),

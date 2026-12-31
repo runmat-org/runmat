@@ -1,4 +1,5 @@
 //! Runtime binding for canonical object predicate.
+use crate::builtins::logical::tests::metadata::MetadataBoundary;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -8,7 +9,9 @@ use runmat_value::Value;
     builtin_path = "crate::builtins::introspection::isobject"
 )]
 fn isobject_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    Ok(Value::Bool(isobject_value(&value)))
+    const BOUNDARY: MetadataBoundary =
+        MetadataBoundary::new(&runmat_builtins::ISOBJECT_CATALOG_ENTRY);
+    BOUNDARY.execute(value)
 }
 
 pub(crate) fn isobject_value(value: &Value) -> bool {
@@ -33,7 +36,9 @@ pub(crate) fn isobject_value(value: &Value) -> bool {
     builtin_path = "crate::builtins::introspection::isobject"
 )]
 fn isenum_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    Ok(Value::Bool(is_enumeration(&value)))
+    const BOUNDARY: MetadataBoundary =
+        MetadataBoundary::new(&runmat_builtins::ISENUM_CATALOG_ENTRY);
+    BOUNDARY.execute(value)
 }
 
 pub(crate) fn is_enumeration(value: &Value) -> bool {

@@ -6,7 +6,7 @@ use runmat_value::Value;
 use crate::builtins::common::gpu_helpers;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
-pub(super) struct MetadataBoundary {
+pub(in crate::builtins) struct MetadataBoundary {
     entry: &'static BuiltinCatalogEntry,
     internal: &'static BuiltinErrorDescriptor,
     too_many_outputs: &'static BuiltinErrorDescriptor,
@@ -14,12 +14,16 @@ pub(super) struct MetadataBoundary {
 }
 
 impl MetadataBoundary {
-    pub(super) const fn new(
-        entry: &'static BuiltinCatalogEntry,
-        internal: &'static BuiltinErrorDescriptor,
-        too_many_outputs: &'static BuiltinErrorDescriptor,
-        predicate: MetadataPredicate,
-    ) -> Self {
+    pub(in crate::builtins) const fn new(entry: &'static BuiltinCatalogEntry) -> Self {
+        let runmat_builtins::BuiltinInferenceRule::Logical(
+            runmat_builtins::LogicalInferenceRule::MetadataPredicate(predicate),
+        ) = entry.contract.inference_rule
+        else {
+            panic!("expected a metadata predicate")
+        };
+        let [internal, too_many_outputs] = entry.descriptor.errors else {
+            panic!("expected internal and output errors")
+        };
         Self {
             entry,
             internal,
@@ -28,7 +32,7 @@ impl MetadataBoundary {
         }
     }
 
-    pub(super) fn execute(&self, value: Value) -> BuiltinResult<Value> {
+    pub(in crate::builtins) fn execute(&self, value: Value) -> BuiltinResult<Value> {
         self.reject_excess_outputs()?;
         let result = match &value {
             Value::GpuTensor(handle) => self.classify_resident(handle)?,
@@ -39,13 +43,18 @@ impl MetadataBoundary {
 
     fn classify_resident(&self, handle: &GpuTensorHandle) -> BuiltinResult<bool> {
         match self.predicate {
-            MetadataPredicate::GpuArray => {
+            MetadataPredicate::Object | MetadataPredicate::GpuArray => {
                 return Ok(runmat_accelerate_api::handle_is_explicit(handle));
             }
-            MetadataPredicate::Cell | MetadataPredicate::CellString | MetadataPredicate::Struct => {
-                return Ok(false)
-            }
-            MetadataPredicate::Logical
+            MetadataPredicate::Character
+            | MetadataPredicate::String
+            | MetadataPredicate::Enumeration
+            | MetadataPredicate::Cell
+            | MetadataPredicate::CellString
+            | MetadataPredicate::Struct => return Ok(false),
+            MetadataPredicate::Float
+            | MetadataPredicate::Integer
+            | MetadataPredicate::Logical
             | MetadataPredicate::Numeric
             | MetadataPredicate::Real
             | MetadataPredicate::Sparse => {}
@@ -54,9 +63,22 @@ impl MetadataBoundary {
         let storage = runmat_accelerate_api::handle_storage(handle);
         let logical = runmat_accelerate_api::handle_is_logical(handle);
         Ok(match self.predicate {
-            MetadataPredicate::GpuArray => unreachable!("handled before metadata validation"),
-            MetadataPredicate::Cell | MetadataPredicate::CellString | MetadataPredicate::Struct => {
+            MetadataPredicate::Object | MetadataPredicate::GpuArray => {
                 unreachable!("handled before metadata validation")
+            }
+            MetadataPredicate::Character
+            | MetadataPredicate::String
+            | MetadataPredicate::Enumeration
+            | MetadataPredicate::Cell
+            | MetadataPredicate::CellString
+            | MetadataPredicate::Struct => {
+                unreachable!("handled before metadata validation")
+            }
+            MetadataPredicate::Float => {
+                !logical && runmat_accelerate_api::handle_integer_type(handle).is_none()
+            }
+            MetadataPredicate::Integer => {
+                runmat_accelerate_api::handle_integer_type(handle).is_some()
             }
             MetadataPredicate::Logical => logical,
             MetadataPredicate::Numeric => !logical,
@@ -85,6 +107,16 @@ impl MetadataBoundary {
                 _ => false,
             },
             MetadataPredicate::GpuArray => false,
+            MetadataPredicate::Character => matches!(value, Value::CharArray(_)),
+            MetadataPredicate::String => matches!(value, Value::String(_) | Value::StringArray(_)),
+            MetadataPredicate::Float => crate::builtins::introspection::isa::is_float(value),
+            MetadataPredicate::Integer => crate::builtins::introspection::isa::is_integer(value),
+            MetadataPredicate::Object => {
+                crate::builtins::introspection::isobject::isobject_value(value)
+            }
+            MetadataPredicate::Enumeration => {
+                crate::builtins::introspection::isobject::is_enumeration(value)
+            }
             MetadataPredicate::Logical => match value {
                 Value::Bool(_) | Value::LogicalArray(_) => true,
                 Value::SparseTensor(value) => value.is_logical(),
@@ -139,7 +171,9 @@ impl MetadataBoundary {
     }
 
     fn reject_excess_outputs(&self) -> BuiltinResult<()> {
-        if matches!(crate::output_count::current_output_count(), Some(count) if count > 1) {
+        if crate::output_count::current_output_count()
+            .is_some_and(|count| !self.entry.descriptor.accepts_counts(1, count))
+        {
             return Err(self.error(self.too_many_outputs, "only one output is defined"));
         }
         Ok(())
@@ -225,4 +259,92 @@ fn fact_is_real(value: &ValueFact) -> bool {
         }) | ValueKindFact::Logical
             | ValueKindFact::Character
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::executor::block_on;
+    use runmat_builtins::{infer_catalog_call, BuiltinInferenceRule, LogicalInferenceRule};
+    use runmat_types::{CallRequest, OutputSelection, RequestedOutputCount};
+    use runmat_value::CharArray;
+
+    #[test]
+    fn metadata_predicates_agree_with_dispatch_on_counts_and_scalar_results() {
+        let cases: [(Value, &[&str]); 5] = [
+            (Value::Num(2.0), &["isfloat", "isnumeric", "isreal"]),
+            (Value::from(u64::MAX), &["isinteger", "isnumeric", "isreal"]),
+            (Value::Bool(false), &["islogical", "isreal"]),
+            (
+                Value::CharArray(CharArray::new_row("text")),
+                &["ischar", "isreal"],
+            ),
+            (Value::String("text".to_string().into()), &["isstring"]),
+        ];
+        let mut tested = Vec::new();
+        for &entry in runmat_builtins::builtin_catalog_entries() {
+            if !matches!(
+                entry.contract.inference_rule,
+                BuiltinInferenceRule::Logical(LogicalInferenceRule::MetadataPredicate(_))
+            ) {
+                continue;
+            }
+            let name = entry.identity.name;
+            tested.push(name);
+            for (input, positives) in &cases {
+                for (inputs, outputs) in [(1, 1), (1, 0), (0, 1), (2, 1), (1, 2)] {
+                    let args = vec![input.clone(); inputs];
+                    let expected = inputs == 1 && outputs <= 1;
+                    let request = CallRequest {
+                        arguments: args.iter().map(crate::value_fact::value_fact).collect(),
+                        literals: Default::default(),
+                        outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                    };
+                    let inferred = infer_catalog_call(entry, &request);
+                    let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                        name, &args, outputs,
+                    ));
+                    assert_eq!(
+                        entry.descriptor.accepts_counts(inputs, outputs),
+                        expected,
+                        "{name}"
+                    );
+                    assert_eq!(
+                        inferred.diagnostics.is_empty(),
+                        expected,
+                        "{name}({inputs}) -> {outputs} {:?}",
+                        inferred.diagnostics
+                    );
+                    assert_eq!(
+                        actual.is_ok(),
+                        expected,
+                        "{name}({inputs}) -> {outputs} {:?}",
+                        actual.as_ref().err()
+                    );
+                    if expected && outputs == 1 {
+                        assert_eq!(
+                            inferred.outputs,
+                            vec![ValueFact::scalar(ValueKindFact::Logical)],
+                            "{name}"
+                        );
+                        let result = actual.unwrap().try_into_single().unwrap();
+                        assert!(
+                            matches!(result.value(), Value::Bool(v) if *v == positives.contains(&name)),
+                            "{name}({input:?})"
+                        );
+                    }
+                }
+            }
+        }
+        for name in [
+            "ischar",
+            "isstring",
+            "isfloat",
+            "isinteger",
+            "isobject",
+            "isenum",
+        ] {
+            assert!(tested.contains(&name), "{name}");
+        }
+    }
 }

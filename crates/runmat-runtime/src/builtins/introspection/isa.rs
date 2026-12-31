@@ -1,5 +1,6 @@
 //! Runtime binding for canonical class/category membership query.
 use crate::builtins::introspection::class_identity::value_is_instance_of;
+use crate::builtins::logical::tests::metadata::MetadataBoundary;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_accelerate_api::{handle_integer_type, handle_is_logical};
 use runmat_builtins::{BuiltinErrorDescriptor, ISA_ERROR_TYPE_NAME_INVALID};
@@ -105,10 +106,12 @@ fn is_numeric(value: &Value) -> bool {
     builtin_path = "crate::builtins::introspection::isa"
 )]
 fn isfloat_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    Ok(Value::Bool(is_float(&value)))
+    const BOUNDARY: MetadataBoundary =
+        MetadataBoundary::new(&runmat_builtins::ISFLOAT_CATALOG_ENTRY);
+    BOUNDARY.execute(value)
 }
 
-fn is_float(value: &Value) -> bool {
+pub(in crate::builtins) fn is_float(value: &Value) -> bool {
     match value {
         Value::Num(_) | Value::Complex(_, _) => true,
         Value::Tensor(tensor) => tensor.integer_storage().is_none(),
@@ -128,10 +131,12 @@ fn is_float(value: &Value) -> bool {
     builtin_path = "crate::builtins::introspection::isa"
 )]
 fn isinteger_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    Ok(Value::Bool(is_integer(&value)))
+    const BOUNDARY: MetadataBoundary =
+        MetadataBoundary::new(&runmat_builtins::ISINTEGER_CATALOG_ENTRY);
+    BOUNDARY.execute(value)
 }
 
-fn is_integer(value: &Value) -> bool {
+pub(in crate::builtins) fn is_integer(value: &Value) -> bool {
     match value {
         Value::Int(_) => true,
         Value::Tensor(tensor) => tensor.integer_storage().is_some(),
