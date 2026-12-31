@@ -4,6 +4,7 @@ pub use super::directory_lifecycle::*;
 pub use super::directory_listing::*;
 pub use super::environment::*;
 pub use super::exist::*;
+pub use super::file_dialog::listdlg::{ListDialogForm, ListDialogOption};
 pub use super::file_transfer::*;
 pub use super::fileattrib::*;
 pub use super::genpath::*;

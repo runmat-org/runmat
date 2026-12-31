@@ -335,12 +335,13 @@ pub(crate) use host_clipboard::{
 };
 pub use host_clipboard::{ClipboardRequest, ClipboardResponse, RuntimeClipboardService};
 pub(crate) use host_dialog::{
-    ask_question, input_unavailable, question_unavailable, request_input, select_directory,
-    select_file_open, select_file_save,
+    ask_question, input_unavailable, list_unavailable, question_unavailable, request_input,
+    select_directory, select_file_open, select_file_save, select_list,
 };
 pub use host_dialog::{
     InputDialogField, InputDialogRequest, InputDialogResponse, InputDialogWindowStyle,
-    QuestionDialogInterpreter, QuestionDialogRequest, QuestionDialogResponse,
+    ListDialogRequest, ListDialogResponse, QuestionDialogInterpreter, QuestionDialogRequest,
+    QuestionDialogResponse,
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};

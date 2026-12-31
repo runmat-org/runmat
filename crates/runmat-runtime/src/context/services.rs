@@ -687,6 +687,15 @@ pub trait RuntimeHostService {
         Box::pin(async { Err(super::host_dialog::question_unavailable()) })
     }
 
+    /// Present a modal list on the selected host. Start presentation on first
+    /// poll and dismiss the dialog when the caller drops the future.
+    fn select_list(
+        &self,
+        _request: Rc<super::ListDialogRequest>,
+    ) -> RuntimeServiceFuture<Result<super::ListDialogResponse, RuntimeError>> {
+        Box::pin(async { Err(super::host_dialog::list_unavailable()) })
+    }
+
     /// Present a text input dialog on this session's owning application.
     /// Start presentation on first poll and retire it on future drop.
     fn request_input(

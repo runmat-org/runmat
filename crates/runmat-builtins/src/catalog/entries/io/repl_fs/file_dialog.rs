@@ -4,6 +4,7 @@ use runmat_types::{
 };
 
 mod inputdlg;
+pub(super) mod listdlg;
 mod questdlg;
 mod clipboard;
 mod demo;
@@ -13,6 +14,7 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &clipboard::CLIPBOARD_CATALOG_ENTRY,
     &demo::ENTRY,
     &inputdlg::INPUTDLG_CATALOG_ENTRY,
+    &listdlg::LISTDLG_CATALOG_ENTRY,
     &questdlg::QUESTDLG_CATALOG_ENTRY,
     &web::ENTRY,
 ];

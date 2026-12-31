@@ -4,8 +4,9 @@ use runmat_filesystem::{
 };
 use runmat_runtime::context::{
     ClipboardRequest, ClipboardResponse, ExternalWebLaunch, ExternalWebTarget, HostInteraction,
-    InputDialogRequest, InputDialogResponse, PropertyInspectorRequest, PropertyInspectorResponse,
-    QuestionDialogRequest, QuestionDialogResponse, RuntimeHostService, RuntimeServiceFuture,
+    InputDialogRequest, InputDialogResponse, ListDialogRequest, ListDialogResponse,
+    PropertyInspectorRequest, PropertyInspectorResponse, QuestionDialogRequest,
+    QuestionDialogResponse, RuntimeHostService, RuntimeServiceFuture,
 };
 use runmat_runtime::{interaction::InteractionResponse, RuntimeError};
 use std::cell::RefCell;
@@ -30,6 +31,7 @@ pub(crate) struct JsDialogHost {
     provider: Option<Arc<JsFsProvider>>,
     question: RefCell<Option<js_sys::Function>>,
     input: RefCell<Option<js_sys::Function>>,
+    list: RefCell<Option<js_sys::Function>>,
     clipboard: RefCell<Option<js_sys::Function>>,
     external_web: RefCell<Option<js_sys::Function>>,
     inspector: RefCell<Option<js_sys::Function>>,
@@ -57,6 +59,13 @@ impl JsDialogHost {
 
     pub(crate) fn input_handler(&self) -> Option<js_sys::Function> {
         self.input.borrow().clone()
+    }
+    pub(crate) fn set_list_handler(&self, handler: Option<js_sys::Function>) {
+        self.list.replace(handler);
+    }
+
+    pub(crate) fn list_handler(&self) -> Option<js_sys::Function> {
+        self.list.borrow().clone()
     }
     pub(crate) fn set_clipboard_handler(&self, handler: Option<js_sys::Function>) {
         self.clipboard.replace(handler);
@@ -156,6 +165,12 @@ impl RuntimeHostService for JsDialogHost {
     ) -> RuntimeServiceFuture<Result<InputDialogResponse, RuntimeError>> {
         present_on_host(self.input_handler(), request, HostRequestKind::Input)
     }
+    fn select_list(
+        &self,
+        request: Rc<ListDialogRequest>,
+    ) -> RuntimeServiceFuture<Result<ListDialogResponse, RuntimeError>> {
+        present_on_host(self.list_handler(), request, HostRequestKind::List)
+    }
     fn request_clipboard(
         &self,
         request: Rc<ClipboardRequest>,
@@ -192,6 +207,7 @@ impl RuntimeHostService for JsDialogHost {
 enum HostRequestKind {
     Question,
     Input,
+    List,
     Clipboard,
     ExternalWeb,
     Inspector,
@@ -202,6 +218,7 @@ impl HostRequestKind {
         match self {
             Self::Question => "question dialog",
             Self::Input => "input dialog",
+            Self::List => "list dialog",
             Self::Clipboard => "clipboard operation",
             Self::ExternalWeb => "external browser launch",
             Self::Inspector => "Property Inspector",
@@ -213,6 +230,10 @@ impl HostRequestKind {
             Self::Question => (
                 "The active host does not provide question dialogs",
                 "RunMat:host:QuestionDialogUnavailable",
+            ),
+            Self::List => (
+                "The active host does not provide list dialogs",
+                "RunMat:host:ListDialogUnavailable",
             ),
             Self::Input => (
                 "The active host does not provide input dialogs",
@@ -239,6 +260,7 @@ impl HostRequestKind {
         let identifier = match self {
             Self::Question => "RunMat:host:QuestionDialogFailed",
             Self::Input => "RunMat:host:InputDialogFailed",
+            Self::List => "RunMat:host:ListDialogFailed",
             Self::Clipboard => "RunMat:host:ClipboardFailed",
             Self::ExternalWeb => "RunMat:host:ExternalWebFailed",
             Self::Inspector => "RunMat:host:PropertyInspectorFailed",

@@ -41,6 +41,7 @@ import {
   type AppGraphicsInputEvent,
   type AppGraphicsEditorEvent,
   type InputDialogHandler,
+  type ListDialogHandler,
   type ClipboardHandler,
   type ExternalWebHandler,
   type QuestionDialogHandler,
@@ -209,6 +210,7 @@ interface NativeSession {
   openActiveAppEditorContext?: (surface: number, run: number, epoch: number, focus: number, trigger: import("./index.js").AppEditorContextTrigger) => Promise<unknown>;
   setInputHandler?: (handler: ((req: InputRequest) => unknown) | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
+  setListDialogHandler?: (handler: ListDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
   setPropertyInspectorHandler?: (handler: import("./index.js").PropertyInspectorHandler | null) => void;
   applyPropertyInspectorEdit?: (property: string, value: import("./index.js").PropertyInspectorValue) => Promise<import("./index.js").PropertyInspectorRow[]>;
@@ -481,11 +483,12 @@ describe("initRunMat wiring", () => {
 
   it("forwards selected host presenters without replacing the request abort signal", async () => {
     const setInputDialogHandler = vi.fn();
+    const setListDialogHandler = vi.fn();
     const setQuestionDialogHandler = vi.fn();
     const setClipboardHandler = vi.fn();
     const setExternalWebHandler = vi.fn<(handler: ExternalWebHandler | null) => void>();
     const native = createMockNativeSession({
-      setInputDialogHandler, setQuestionDialogHandler, setClipboardHandler, setExternalWebHandler
+      setListDialogHandler, setInputDialogHandler, setQuestionDialogHandler, setClipboardHandler, setExternalWebHandler
     });
     __internals.setNativeModuleOverride({
       stringElementWireSchemaVersion: () => 1, default: async () => {},
@@ -520,6 +523,21 @@ describe("initRunMat wiring", () => {
     expect(setClipboardHandler).toHaveBeenLastCalledWith(null);
     native.setClipboardHandler = undefined;
     await expect(session.setClipboardHandler!(clipboard)).rejects.toThrow("does not expose setClipboardHandler");
+    const select: ListDialogHandler = (request, signal) => {
+      expect(signal).toBe(controller.signal);
+      expect(request.initial).toEqual([1]);
+      return { kind: "selected", indices: [0, 2] };
+    };
+    await session.setListDialogHandler!(select);
+    const presenter = setListDialogHandler.mock.calls[0][0] as ListDialogHandler;
+    expect(await presenter({
+      title: "Colors", prompt: ["Pick colors"], items: ["Red", "Blue", "Green"],
+      multiple: true, initial: [1], list_size: [160, 300], ok_label: "OK", cancel_label: "Cancel"
+    }, controller.signal)).toEqual({ kind: "selected", indices: [0, 2] });
+    await session.setListDialogHandler!(null);
+    expect(setListDialogHandler).toHaveBeenLastCalledWith(null);
+    native.setListDialogHandler = undefined;
+    await expect(session.setListDialogHandler!(select)).rejects.toThrow("does not expose setListDialogHandler");
     await session.setInputDialogHandler!(null);
     expect(setInputDialogHandler).toHaveBeenLastCalledWith(null);
     expect(setQuestionDialogHandler).toHaveBeenCalledTimes(1);
@@ -540,6 +558,7 @@ describe("initRunMat wiring", () => {
     native.setExternalWebHandler = undefined;
     await expect(session.setExternalWebHandler!(launch)).rejects.toThrow("does not expose setExternalWebHandler");
     session.dispose();
+    await expect(session.setListDialogHandler!(select)).rejects.toThrow("disposed");
     await expect(session.setInputDialogHandler!(input)).rejects.toThrow("disposed");
     await expect(session.setClipboardHandler!(clipboard)).rejects.toThrow("disposed");
     await expect(session.setExternalWebHandler!(launch)).rejects.toThrow("disposed");

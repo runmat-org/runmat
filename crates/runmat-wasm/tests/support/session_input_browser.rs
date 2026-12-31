@@ -176,7 +176,7 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
     );
     assert_eq!(input_calls.get(), 4);
     // Cancel an actual suspended script, then retire the browser request.
-    for input_dialog in [false, true] {
+    for dialog in ["question", "input", "list"] {
         let (started, wait_for_dialog) = futures::channel::oneshot::channel();
         let mut started = Some(started);
         let pending = Closure::<dyn FnMut(JsValue, web_sys::AbortSignal) -> JsValue>::new(
@@ -191,7 +191,11 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
                 promise.into()
             },
         );
-        if input_dialog {
+        if dialog == "list" {
+            runtime
+                .set_list_dialog_handler(pending.as_ref().clone())
+                .unwrap();
+        } else if dialog == "input" {
             runtime
                 .set_input_dialog_handler(pending.as_ref().clone())
                 .unwrap();
@@ -203,7 +207,9 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
         use futures::future::{select, Either};
         let run = Box::pin(shared::execute_script_with_runtime(
             &runtime,
-            if input_dialog {
+            if dialog == "list" {
+                "listdlg('ListString',{'Wait'});"
+            } else if dialog == "input" {
                 "inputdlg('Wait');"
             } else {
                 "questdlg('Wait');"
@@ -216,6 +222,7 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
             Either::Right((Ok((signal, resolve)), run)) => (signal, resolve, run),
             Either::Right((Err(error), _)) => panic!("presenter never started: {error}"),
         };
+        assert!(runtime.set_list_dialog_handler(JsValue::NULL).is_err());
         assert!(runtime.set_input_dialog_handler(JsValue::NULL).is_err());
         assert!(runtime.set_question_dialog_handler(JsValue::NULL).is_err());
         runtime.cancel_execution();
@@ -227,7 +234,9 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
                 &serde_wasm_bindgen::to_value(&QuestionDialogResponse::Dismissed).unwrap(),
             )
             .unwrap();
-        if input_dialog {
+        if dialog == "list" {
+            runtime.set_list_dialog_handler(JsValue::NULL).unwrap();
+        } else if dialog == "input" {
             runtime.set_input_dialog_handler(JsValue::NULL).unwrap();
         } else {
             runtime.set_question_dialog_handler(JsValue::NULL).unwrap();
@@ -388,4 +397,58 @@ async fn clipboard_uses_fake_selected_host_and_shared_request_retirement() {
     let absent = shared::execute_script_with_runtime(&runtime, "clipboard('paste');").await;
     assert!(absent.error.is_some());
     runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
+async fn list_dialog_keeps_row_identity_and_is_scoped_to_the_selected_session() {
+    use runmat_runtime::context::{ListDialogRequest, ListDialogResponse};
+    let options = js_sys::Object::new();
+    js_sys::Reflect::set(&options, &"enableGpu".into(), &JsValue::FALSE).unwrap();
+    let runtime = runmat_wasm::init_runmat(options.into()).await.unwrap();
+    let calls = Rc::new(Cell::new(0));
+    let observed = Rc::clone(&calls);
+    let handler = Closure::<dyn FnMut(JsValue, web_sys::AbortSignal) -> JsValue>::new(
+        move |request: JsValue, signal: web_sys::AbortSignal| {
+            let request: ListDialogRequest = serde_wasm_bindgen::from_value(request).unwrap();
+            assert_eq!(request.items, ["A", "B", "A"]);
+            assert_eq!(request.initial, [1]);
+            assert!(request.multiple);
+            assert!(!signal.aborted());
+            let response = match observed.get() {
+                0 => ListDialogResponse::Selected {
+                    indices: vec![0, 2],
+                },
+                1 => ListDialogResponse::Dismissed,
+                _ => ListDialogResponse::Selected { indices: vec![3] },
+            };
+            observed.set(observed.get() + 1);
+            js_sys::Promise::resolve(&serde_wasm_bindgen::to_value(&response).unwrap()).into()
+        },
+    );
+    runtime
+        .set_list_dialog_handler(handler.as_ref().clone())
+        .unwrap();
+    runtime.set_fs_provider(shared::test_fs_provider()).unwrap();
+    runtime.reset_session().unwrap();
+    let query = "[rows,ok]=listdlg('ListString',{'A','B','A'},'InitialValue',2);";
+    for check in [
+        "assert(ok && isequal(rows,[1 3]));",
+        "assert(~ok && isempty(rows));",
+    ] {
+        let result =
+            shared::execute_script_with_runtime(&runtime, &format!("{query}{check}")).await;
+        assert!(result.error.is_none(), "{:?}", result.error);
+    }
+    assert!(shared::execute_script_with_runtime(&runtime, query)
+        .await
+        .error
+        .is_some());
+    runtime.set_list_dialog_handler(JsValue::NULL).unwrap();
+    assert!(shared::execute_script_with_runtime(&runtime, query)
+        .await
+        .error
+        .is_some());
+    assert_eq!(calls.get(), 3);
+    runtime.dispose();
+    assert!(runtime.set_list_dialog_handler(JsValue::NULL).is_err());
 }

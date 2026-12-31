@@ -567,6 +567,7 @@ geometry.subtract
 geometry.transform
 geometry.union
 geometry.withRegion
+listdlg
 meshing.boundaryFaces
 meshing.elements
 meshing.evidence

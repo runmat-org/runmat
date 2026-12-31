@@ -2850,6 +2850,12 @@ impl RunMatWasm {
             .as_ref()
             .and_then(|host| host.input_handler());
         host.set_input_handler(input);
+        let list = self
+            .dialog_host
+            .borrow()
+            .as_ref()
+            .and_then(|host| host.list_handler());
+        host.set_list_handler(list);
         let clipboard = self
             .dialog_host
             .borrow()
@@ -2952,6 +2958,37 @@ impl RunMatWasm {
         } else if handler.is_some() {
             let host = std::rc::Rc::new(JsDialogHost::default());
             host.set_input_handler(handler);
+            self.session.borrow_mut().install_host_service(host.clone());
+            *selected = Some(host);
+        }
+        Ok(())
+    }
+
+    /// Install the session's listdlg presenter. Request retirement is shared
+    /// with question dialogs and belongs to the active Runtime invocation.
+    #[wasm_bindgen(js_name = setListDialogHandler)]
+    pub fn set_list_dialog_handler(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        if self.in_flight_session.get() {
+            return Err(js_error(
+                "Cannot change the list dialog handler during execution",
+            ));
+        }
+        let handler = if handler.is_null() || handler.is_undefined() {
+            None
+        } else {
+            Some(
+                handler
+                    .dyn_into::<js_sys::Function>()
+                    .map_err(|_| js_error("setListDialogHandler expects a Function or null"))?,
+            )
+        };
+        let mut selected = self.dialog_host.borrow_mut();
+        if let Some(host) = selected.as_ref() {
+            host.set_list_handler(handler);
+        } else if handler.is_some() {
+            let host = std::rc::Rc::new(JsDialogHost::default());
+            host.set_list_handler(handler);
             self.session.borrow_mut().install_host_service(host.clone());
             *selected = Some(host);
         }
@@ -3087,6 +3124,7 @@ impl RunMatWasm {
         if let Some(host) = self.dialog_host.borrow().as_ref() {
             host.set_question_handler(None);
             host.set_input_handler(None);
+            host.set_list_handler(None);
             host.set_clipboard_handler(None);
             host.set_external_web_handler(None);
             host.set_inspector_handler(None);

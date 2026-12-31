@@ -308,6 +308,23 @@ while the session is idle. Pass `null` to clear a handler. A missing presenter
 or older Wasm module reports an explicit error; this browser hook does not
 establish native or worker dialog support.
 
+For `listdlg`, register a presenter on the session that owns the window.
+
+```ts
+await session.setListDialogHandler!(async (request, signal) => {
+  const indices = await presentList(request, signal);
+  return indices === null ? { kind: "dismissed" } : { kind: "selected", indices };
+});
+```
+
+Your application supplies `presentList`. Render `items` in order, select the rows
+in `initial` and show Select All only when `multiple` is true. Use `list_size`
+for width and height in pixels. Close the window if `signal` aborts. Use
+zero-based indices in both directions so repeated labels stay distinct.
+For example, selecting the first and third rows returns `[0, 2]` to the host
+bridge and `[1 3]` to the script. Dismissal returns an empty selection and
+a false confirmation flag. Clear the handler with `null` while idle.
+
 Text clipboard operations use the same selected session host:
 
 ```ts

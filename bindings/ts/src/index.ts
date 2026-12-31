@@ -929,6 +929,28 @@ export type InputDialogHandler = (
   signal: AbortSignal
 ) => InputDialogResponse | Promise<InputDialogResponse>;
 
+/** Indices are zero-based on the host. RunMat converts them to one-based row numbers. */
+export interface ListDialogRequest {
+  readonly title: string;
+  readonly prompt: readonly string[];
+  readonly items: readonly string[];
+  readonly multiple: boolean;
+  readonly initial: readonly number[];
+  readonly list_size: readonly [number, number];
+  readonly ok_label: string;
+  readonly cancel_label: string;
+}
+
+export type ListDialogResponse =
+  | { kind: "selected"; indices: number[] }
+  | { kind: "dismissed" };
+
+/** Close the presenter when the supplied signal aborts. */
+export type ListDialogHandler = (
+  request: ListDialogRequest,
+  signal: AbortSignal
+) => ListDialogResponse | Promise<ListDialogResponse>;
+
 export type ClipboardRequest =
   | { readonly kind: "read_text" }
   | { readonly kind: "write_text"; readonly text: string };
@@ -1632,6 +1654,7 @@ export interface RunMatSessionHandle {
   setInputHandler(handler: InputHandler | null): Promise<void>;
   setQuestionDialogHandler?(handler: QuestionDialogHandler | null): Promise<void>;
   setInputDialogHandler?(handler: InputDialogHandler | null): Promise<void>;
+  setListDialogHandler?(handler: ListDialogHandler | null): Promise<void>;
   setClipboardHandler?(handler: ClipboardHandler | null): Promise<void>;
   setPropertyInspectorHandler?(handler: PropertyInspectorHandler | null): Promise<void>;
   /** Apply one Property Inspector edit while the session is idle; resolves to the refreshed rows. */
@@ -1803,6 +1826,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   setInputHandler?: (handler: InputHandler | null) => void;
   setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
+  setListDialogHandler?: (handler: ListDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
   setPropertyInspectorHandler?: (handler: PropertyInspectorHandler | null) => void;
   applyPropertyInspectorEdit?: (property: string, value: PropertyInspectorValue) => Promise<PropertyInspectorRow[]>;
@@ -3719,6 +3743,14 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose setInputDialogHandler.");
     }
     this.native.setInputDialogHandler(handler);
+  }
+
+  async setListDialogHandler(handler: ListDialogHandler | null): Promise<void> {
+    this.ensureActive();
+    if (typeof this.native.setListDialogHandler !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose setListDialogHandler.");
+    }
+    this.native.setListDialogHandler(handler);
   }
 
   async setClipboardHandler(handler: ClipboardHandler | null): Promise<void> {

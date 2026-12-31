@@ -97,6 +97,64 @@ impl From<InputDialogWireResponse> for InputDialogResponse {
     }
 }
 
+/// Show plain text items in list order. The host uses zero-based indices
+/// for both the initial selection and the response.
+#[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListDialogRequest {
+    pub title: String,
+    pub prompt: Vec<String>,
+    pub items: Vec<String>,
+    pub multiple: bool,
+    pub initial: Vec<usize>,
+    /// Width and height of the list in pixels.
+    pub list_size: [u32; 2],
+    pub ok_label: String,
+    pub cancel_label: String,
+}
+
+#[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    from = "ListDialogWireResponse"
+)]
+pub enum ListDialogResponse {
+    Selected { indices: Vec<usize> },
+    Dismissed,
+}
+
+// An empty struct variant also rejects unexpected fields on dismissal.
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ListDialogWireResponse {
+    Selected { indices: Vec<usize> },
+    Dismissed {},
+}
+
+impl From<ListDialogWireResponse> for ListDialogResponse {
+    fn from(response: ListDialogWireResponse) -> Self {
+        match response {
+            ListDialogWireResponse::Selected { indices } => Self::Selected { indices },
+            ListDialogWireResponse::Dismissed {} => Self::Dismissed,
+        }
+    }
+}
+
+pub(crate) async fn select_list(
+    runtime: &RuntimeContext,
+    request: Rc<ListDialogRequest>,
+) -> Result<ListDialogResponse, RuntimeError> {
+    present_dialog(runtime, list_unavailable, |host| host.select_list(request)).await
+}
+
+pub(crate) fn list_unavailable() -> RuntimeError {
+    crate::build_runtime_error("The active host does not provide list dialogs")
+        .with_identifier("RunMat:host:ListDialogUnavailable")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+
 pub(crate) async fn ask_question(
     runtime: &RuntimeContext,
     request: Rc<QuestionDialogRequest>,

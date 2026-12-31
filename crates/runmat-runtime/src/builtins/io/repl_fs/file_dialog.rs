@@ -7,6 +7,7 @@ use crate::{BuiltinResult, RuntimeError};
 
 #[path = "inputdlg.rs"]
 pub(crate) mod inputdlg;
+pub(crate) mod listdlg;
 #[path = "questdlg.rs"]
 pub(crate) mod questdlg;
 #[path = "clipboard.rs"]
