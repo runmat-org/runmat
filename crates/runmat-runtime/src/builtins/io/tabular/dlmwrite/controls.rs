@@ -60,116 +60,51 @@ pub(super) fn parse_arguments(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<DlmWriteOptions> {
     let mut options = DlmWriteOptions::default();
-    if args.is_empty() {
-        return Ok(options);
-    }
-
-    let mut idx = 0usize;
-    // Consume any leading '-append' flags.
-    while idx < args.len() {
-        if is_append_flag(&args[idx]) {
-            options.append = true;
-            idx += 1;
-        } else {
-            break;
-        }
-    }
-
-    // Optional positional delimiter.
-    if idx < args.len() && is_positional_delimiter_candidate(&args[idx]) {
-        options.delimiter = parse_delimiter_value(&args[idx])?;
-        idx += 1;
-        // Optional positional row/col offsets if both numeric scalars follow.
-        if idx + 1 < args.len()
-            && is_numeric_scalar(&args[idx])
-            && is_numeric_scalar(&args[idx + 1])
-        {
-            options.roffset = parse_offset_value(&args[idx], "row offset")?;
-            options.coffset = parse_offset_value(&args[idx + 1], "column offset")?;
-            idx += 2;
-        }
-        // Consume any subsequent '-append'.
-        while idx < args.len() {
-            if is_append_flag(&args[idx]) {
-                options.append = true;
-                idx += 1;
+    use runmat_builtins::{dlmwrite_controls, DlmWriteControl::*, DlmWriteSyntax, DlmWriteToken};
+    let tokens: Vec<_> = args
+        .iter()
+        .map(|value| {
+            if is_numeric_scalar(value) {
+                DlmWriteToken::Scalar
+            } else if let Some(text) =
+                crate::builtins::common::validation::value_text_scalar_string(value)
+            {
+                DlmWriteToken::text(&text)
             } else {
-                break;
+                DlmWriteToken::Other
             }
-        }
-    }
-
-    // Remaining arguments should be name-value pairs (allowing additional '-append').
-    while idx < args.len() {
-        if is_append_flag(&args[idx]) {
-            options.append = true;
-            idx += 1;
-            continue;
-        }
-
-        let name = value_to_lowercase_string(&args[idx])
-            .ok_or_else(|| dlmwrite_error(&DLMWRITE_ERROR_ARG_CONFIG))?;
-        idx += 1;
-        if idx >= args.len() {
-            return Err(dlmwrite_error_with(
-                &DLMWRITE_ERROR_ARG_CONFIG,
-                "dlmwrite: name-value arguments must appear in pairs",
-            ));
-        }
-        let value = &args[idx];
-        idx += 1;
-
-        match name.as_str() {
-            "delimiter" => {
-                options.delimiter = parse_delimiter_value(value)?;
-            }
-            "precision" => {
+        })
+        .collect();
+    let controls = dlmwrite_controls(&tokens).map_err(|error| match error {
+        DlmWriteSyntax::MissingValue(_) => dlmwrite_error_with(
+            &DLMWRITE_ERROR_ARG_CONFIG,
+            "dlmwrite: name-value arguments must appear in pairs",
+        ),
+        DlmWriteSyntax::UnknownName(i) => dlmwrite_error_with(
+            &DLMWRITE_ERROR_OPTION,
+            format!(
+                "dlmwrite: unsupported name-value pair '{}'",
+                value_to_lowercase_string(&args[i]).unwrap_or_default()
+            ),
+        ),
+        DlmWriteSyntax::ExpectedName(_) => dlmwrite_error(&DLMWRITE_ERROR_ARG_CONFIG),
+    })?;
+    for (role, index) in controls {
+        let value = &args[index];
+        match role {
+            Delimiter => options.delimiter = parse_delimiter_value(value)?,
+            Precision => {
                 options.precision = parse_precision_value(value)?;
                 options.precision_explicit = true;
             }
-            "newline" => {
-                options.newline = parse_newline_value(value)?;
-            }
-            "roffset" => {
-                options.roffset = parse_offset_value(value, "row offset")?;
-            }
-            "coffset" => {
-                options.coffset = parse_offset_value(value, "column offset")?;
-            }
-            "append" => {
-                options.append = parse_append_value(value)?;
-            }
-            other => {
-                return Err(dlmwrite_error_with(
-                    &DLMWRITE_ERROR_OPTION,
-                    format!("dlmwrite: unsupported name-value pair '{other}'"),
-                ));
-            }
+            Newline => options.newline = parse_newline_value(value)?,
+            Row => options.roffset = parse_offset_value(value, "row offset")?,
+            Column => options.coffset = parse_offset_value(value, "column offset")?,
+            Append => options.append = parse_append_value(value)?,
+            AppendFlag => options.append = true,
         }
     }
-
     Ok(options)
-}
-
-pub(super) fn is_append_flag(value: &Value) -> bool {
-    crate::builtins::common::validation::value_text_scalar_string(value)
-        .is_some_and(|text| text.trim().eq_ignore_ascii_case("-append"))
-}
-
-pub(super) fn is_positional_delimiter_candidate(value: &Value) -> bool {
-    match value {
-        Value::String(_) | Value::CharArray(_) | Value::StringArray(_) => {
-            if let Some(lower) = value_to_lowercase_string(value) {
-                match lower.as_str() {
-                    "delimiter" | "precision" | "newline" | "roffset" | "coffset" | "append"
-                    | "-append" => return false,
-                    _ => {}
-                }
-            }
-            true
-        }
-        _ => false,
-    }
 }
 
 pub(super) fn parse_delimiter_value(value: &Value) -> BuiltinResult<String> {
@@ -366,13 +301,14 @@ pub(super) fn parse_newline_value(value: &Value) -> BuiltinResult<LineEnding> {
             "dlmwrite: newline must be a string scalar or character vector",
         )
     })?;
-    match text.as_str() {
-        "pc" | "windows" | "crlf" => Ok(LineEnding::Pc),
-        "unix" | "lf" => Ok(LineEnding::Unix),
-        "mac" | "cr" => Ok(LineEnding::Mac),
-        other => Err(dlmwrite_error_with(
+    use runmat_builtins::DlmWriteNewline;
+    match DlmWriteNewline::parse(&text) {
+        Some(DlmWriteNewline::Pc) => Ok(LineEnding::Pc),
+        Some(DlmWriteNewline::Mac) => Ok(LineEnding::Mac),
+        Some(DlmWriteNewline::Unix) => Ok(LineEnding::Unix),
+        None => Err(dlmwrite_error_with(
             &DLMWRITE_ERROR_OPTION,
-            format!("dlmwrite: unsupported newline setting '{other}' (expected 'pc' or 'unix')"),
+            format!("dlmwrite: unsupported newline setting '{text}' (expected 'pc' or 'unix')"),
         )),
     }
 }
@@ -382,6 +318,10 @@ pub(super) fn parse_append_value(value: &Value) -> BuiltinResult<bool> {
         Value::Bool(b) => Ok(*b),
         Value::Int(i) => Ok(!i.is_zero()),
         Value::Num(n) => Ok(*n != 0.0),
+        Value::Tensor(t) if tensor::is_scalar_tensor(t) => {
+            Ok(tensor::tensor_value_f64(t, 0) != 0.0)
+        }
+        Value::LogicalArray(a) if a.data.len() == 1 => Ok(a.data[0] != 0),
         _ => crate::builtins::common::validation::value_text_scalar_string(value)
             .ok_or_else(|| {
                 dlmwrite_error_with(
@@ -394,15 +334,12 @@ pub(super) fn parse_append_value(value: &Value) -> BuiltinResult<bool> {
 }
 
 pub(super) fn parse_bool_string(text: &str) -> BuiltinResult<bool> {
-    let lowered = text.trim().to_ascii_lowercase();
-    match lowered.as_str() {
-        "true" | "on" | "yes" | "1" => Ok(true),
-        "false" | "off" | "no" | "0" => Ok(false),
-        _ => Err(dlmwrite_error_with(
+    runmat_builtins::dlmwrite_append(text).ok_or_else(|| {
+        dlmwrite_error_with(
             &DLMWRITE_ERROR_OPTION,
             "dlmwrite: append value must be logical",
-        )),
-    }
+        )
+    })
 }
 
 pub(super) fn extract_scalar(value: &Value) -> BuiltinResult<f64> {

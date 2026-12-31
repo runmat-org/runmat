@@ -492,3 +492,114 @@ fn dlmwrite_rejects_non_numeric_inputs() {
     );
     assert!(message.contains("dlmwrite"));
 }
+
+#[test]
+fn dlmwrite_catalog_and_files_agree_for_positional_named_and_mixed_calls() {
+    use crate::value_fact::value_fact;
+    use runmat_types::{
+        CallRequest, InferenceSeverity, LiteralContext, LiteralValue, OutputSelection,
+        RequestedOutputCount,
+    };
+    let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+    let entry = runmat_builtins::builtin_catalog_entry_by_name("dlmwrite").unwrap();
+    let t = |s: &str| Value::String(s.into());
+    let n = Value::Num;
+    for (ok, tail) in [
+        (true, vec![]),
+        (true, vec![t(";")]),
+        (true, vec![t(";"), n(1.), n(2.)]),
+        (true, vec![t("Precision"), n(3.)]),
+        (
+            true,
+            vec![
+                t("-append"),
+                t("|"),
+                n(0.),
+                n(1.),
+                t("-append"),
+                t("newline"),
+                t("LF"),
+                t("append"),
+                t("off"),
+                t("precision"),
+                t("%.2f"),
+            ],
+        ),
+        (
+            true,
+            vec![
+                t("delimiter"),
+                t("append"),
+                t("roffset"),
+                n(0.),
+                t("coffset"),
+                n(1.),
+            ],
+        ),
+        (false, vec![t("precision")]),
+        (false, vec![t("precision"), n(0.)]),
+        (false, vec![t(";"), n(1.)]),
+        (false, vec![t(";"), n(-1.), n(0.)]),
+        (false, vec![t("roffset"), n(0.5)]),
+        (false, vec![t("coffset"), t("1")]),
+        (false, vec![t("delimiter"), n(1.)]),
+        (false, vec![t("newline"), t("other")]),
+        (false, vec![t("append"), t("maybe")]),
+        (false, vec![t("append"), t("off"), t("unknown"), n(3.)]),
+    ] {
+        for count in 0..=2 {
+            let path = temp_path("txt");
+            let filename = t(path.to_str().unwrap());
+            let data = Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap());
+            let args: Vec<_> = [filename.clone(), data.clone()]
+                .into_iter()
+                .chain(tail.iter().cloned())
+                .collect();
+            let request = CallRequest {
+                arguments: args.iter().map(value_fact).collect(),
+                literals: LiteralContext::new(
+                    args.iter()
+                        .map(|v| match v {
+                            Value::Num(x) => LiteralValue::Number(*x),
+                            Value::String(s) => {
+                                LiteralValue::String(s.as_str().unwrap().to_owned())
+                            }
+                            _ => LiteralValue::Unknown,
+                        })
+                        .collect(),
+                ),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(count)),
+            };
+            let inferred = runmat_builtins::infer_catalog_call(entry, &request);
+            let rejected = inferred
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == InferenceSeverity::Error);
+            assert_eq!(rejected, !ok || count > 1, "{tail:?} -> {count}");
+            let _scope = crate::output_count::push_output_count(Some(count)).unwrap();
+            let result = dlmwrite_builtin(filename, data, tail.clone());
+            assert_eq!(result.is_err(), rejected, "{tail:?} -> {count}: {result:?}");
+            if rejected {
+                assert!(!path.exists());
+                continue;
+            }
+            let bytes = fs::read(&path).unwrap();
+            assert!(!bytes.is_empty());
+            if tail.len() == 11 {
+                assert_eq!(bytes, b"|1.00|2.00\n");
+            }
+            let Value::OutputList(values) = result.unwrap() else {
+                panic!("expected output list")
+            };
+            assert_eq!(values.len(), count);
+            assert_eq!(inferred.outputs.len(), count);
+            for (v, predicted) in values.iter().zip(inferred.outputs) {
+                assert!(matches!(v,Value::Num(x) if *x==bytes.len() as f64));
+                let fact = value_fact(v);
+                assert_eq!(fact.kind, predicted.kind);
+                assert_eq!(fact.shape, predicted.shape);
+            }
+            fs::remove_file(path).unwrap();
+        }
+    }
+}

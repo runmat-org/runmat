@@ -1,6 +1,5 @@
 //! MATLAB-compatible `dlmwrite` builtin for delimiter-separated exports.
 
-#[cfg(test)]
 use runmat_builtins::DLMWRITE_DESCRIPTOR;
 use runmat_builtins::{
     BuiltinErrorDescriptor, DLMWRITE_BYTE_COUNT_OUTPUT_EXTENSION, DLMWRITE_ERROR_ARG_CONFIG,
@@ -83,7 +82,7 @@ async fn dlmwrite_builtin(
 ) -> crate::BuiltinResult<Value> {
     let mut cooperation = TabularCooperation::new(runtime.as_ref(), BUILTIN_NAME);
     let outputs = crate::output_count::current_output_count();
-    if outputs.is_some_and(|count| count > 1) {
+    if outputs.is_some_and(|count| !DLMWRITE_DESCRIPTOR.accepts_counts(2 + rest.len(), count)) {
         return Err(dlmwrite_error_with(
             &DLMWRITE_ERROR_ARG_CONFIG,
             "dlmwrite: too many output arguments",

@@ -297,3 +297,117 @@ pub const DLMWRITE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &DLMWRITE_ERRORS,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DlmWriteControl {
+    Delimiter,
+    Row,
+    Column,
+    Precision,
+    Newline,
+    Append,
+    AppendFlag,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DlmWriteToken {
+    Key(DlmWriteControl),
+    Text,
+    Scalar,
+    Other,
+    Dynamic,
+}
+
+impl DlmWriteToken {
+    pub fn text(text: &str) -> Self {
+        use DlmWriteControl::*;
+        Self::Key(match text.trim().to_ascii_lowercase().as_str() {
+            "delimiter" => Delimiter,
+            "roffset" => Row,
+            "coffset" => Column,
+            "precision" => Precision,
+            "newline" => Newline,
+            "append" => Append,
+            "-append" => AppendFlag,
+            _ => return Self::Text,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DlmWriteSyntax {
+    MissingValue(usize),
+    UnknownName(usize),
+    ExpectedName(usize),
+}
+
+/// Bind the tail after filename and matrix. A dynamic token at a choice point
+/// defers the rest to execution. A named value always occupies one slot.
+pub fn dlmwrite_controls(
+    tokens: &[DlmWriteToken],
+) -> Result<Vec<(DlmWriteControl, usize)>, DlmWriteSyntax> {
+    use DlmWriteControl::*;
+    use DlmWriteToken::*;
+    let mut roles = Vec::new();
+    let mut i = 0;
+    let mut positional = true;
+    while i < tokens.len() {
+        match tokens[i] {
+            Dynamic => break,
+            Key(AppendFlag) => {
+                roles.push((AppendFlag, i));
+                i += 1;
+            }
+            Text if positional => {
+                roles.push((Delimiter, i));
+                i += 1;
+                positional = false;
+                if let [a, b, ..] = &tokens[i..] {
+                    match (a, b) {
+                        (Scalar, Scalar) => {
+                            roles.extend([(Row, i), (Column, i + 1)]);
+                            i += 2;
+                        }
+                        (Scalar, Dynamic) | (Dynamic, Scalar | Dynamic) => break,
+                        _ => {}
+                    }
+                }
+            }
+            Key(role) => {
+                if i + 1 == tokens.len() {
+                    return Err(DlmWriteSyntax::MissingValue(i));
+                }
+                roles.push((role, i + 1));
+                i += 2;
+                positional = false;
+            }
+            Text => return Err(DlmWriteSyntax::UnknownName(i)),
+            Scalar | Other => return Err(DlmWriteSyntax::ExpectedName(i)),
+        }
+    }
+    Ok(roles)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DlmWriteNewline {
+    Unix,
+    Pc,
+    Mac,
+}
+impl DlmWriteNewline {
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text.trim().to_ascii_lowercase().as_str() {
+            "pc" | "windows" | "crlf" => Self::Pc,
+            "unix" | "lf" => Self::Unix,
+            "mac" | "cr" => Self::Mac,
+            _ => return None,
+        })
+    }
+}
+pub fn dlmwrite_append(text: &str) -> Option<bool> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "true" | "on" | "yes" | "1" => Some(true),
+        "false" | "off" | "no" | "0" => Some(false),
+        _ => None,
+    }
+}

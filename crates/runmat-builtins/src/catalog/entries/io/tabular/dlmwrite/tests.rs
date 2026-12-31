@@ -51,3 +51,35 @@ fn definitely_complex_data_is_rejected_but_dynamic_remains_possible() {
             .is_empty()
     );
 }
+
+#[test]
+fn dlmwrite_dynamic_options_defer_only_ambiguous_positions() {
+    use DlmWriteControl::*;
+    use DlmWriteToken::*;
+    assert_eq!(
+        dlmwrite_controls(&[Key(Precision), Dynamic, Key(Newline)]),
+        Err(DlmWriteSyntax::MissingValue(2))
+    );
+    assert_eq!(
+        dlmwrite_controls(&[Text, Dynamic, Scalar]).unwrap(),
+        vec![(Delimiter, 0)]
+    );
+    assert_eq!(
+        dlmwrite_controls(&[
+            Key(AppendFlag),
+            Text,
+            Scalar,
+            Scalar,
+            Key(Append),
+            Key(Precision)
+        ])
+        .unwrap(),
+        vec![
+            (AppendFlag, 0),
+            (Delimiter, 1),
+            (Row, 2),
+            (Column, 3),
+            (Append, 5)
+        ]
+    );
+}
