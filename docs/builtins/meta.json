@@ -281179,7 +281179,7 @@
       "completion_policy": "Public",
       "signatures": [
         {
-          "label": "[B,winsize] = smoothdata(A,dim,method,window)",
+          "label": "[B,winsize] = smoothdata(A,dim,method,window,missingflag,Name,Value)",
           "inputs": [
             {
               "name": "A",
@@ -281189,11 +281189,53 @@
               "description": "Data to smooth."
             },
             {
-              "name": "options",
+              "name": "dimensionOrMethod",
               "ty": "Any",
-              "arity": "Variadic",
+              "arity": "Optional",
               "default": null,
-              "description": "Dimension, method, window and missing-value options."
+              "description": "Dimension, moving method, missing-value flag or option name."
+            },
+            {
+              "name": "methodOrOption",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Moving method, window, flag, option name or value."
+            },
+            {
+              "name": "windowOrOption",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Window, flag, option name or value."
+            },
+            {
+              "name": "missingOrOption",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Missing-value flag, option name or value."
+            },
+            {
+              "name": "optionOrValue",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "SamplePoints, SmoothingFactor, a value or a missing-value flag."
+            },
+            {
+              "name": "remainingOption",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Remaining option name, value or missing-value flag."
+            },
+            {
+              "name": "finalValue",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Final option value or missing-value flag."
             }
           ],
           "outputs": [

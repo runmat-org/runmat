@@ -84,14 +84,14 @@ fn count_trim(window: &LiteralValue) -> Option<usize> {
     }
 }
 
-fn number(value: &LiteralValue) -> Option<f64> {
+pub(in super::super) fn number(value: &LiteralValue) -> Option<f64> {
     match scalar(value) {
         LiteralValue::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
         other => crate::ResolveContext::numeric_from_literal(other),
     }
 }
 
-fn dynamic(value: &LiteralValue) -> bool {
+pub(in super::super) fn dynamic(value: &LiteralValue) -> bool {
     match value {
         LiteralValue::Unknown | LiteralValue::Symbolic(_) => true,
         LiteralValue::Integer { .. } => value.integer_value_i128().is_none(),

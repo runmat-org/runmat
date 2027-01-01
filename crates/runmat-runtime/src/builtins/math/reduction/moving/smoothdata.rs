@@ -79,59 +79,40 @@ pub(super) async fn smoothdata_builtin(
     args: BuiltinArguments,
 ) -> BuiltinResult<Value> {
     let fail = |s: &str| invalid_argument(NAME, s);
-    let mut i = 0;
-    let mut dim = None;
-    if !args.is_empty() && keyword_of(&args[0])?.is_none() {
-        dim = Some(tensor::parse_dimension(&args[0], NAME).map_err(|e| invalid_argument(NAME, e))?);
-        i += 1;
-    }
-    let mut op = MovingOp::Mean;
-    let mut window = None;
-    if i < args.len() {
-        let method = keyword_of(&args[i])?;
-        if let Some("movmean" | "movmedian") = method.as_deref() {
-            if method.as_deref() == Some("movmedian") {
-                op = MovingOp::Median;
-            }
-            i += 1;
-            if i < args.len() && keyword_of(&args[i])?.is_none() {
-                window = Some(args[i].clone());
-                i += 1;
-            }
-        }
-    }
-    let mut factor = None;
-    let mut samples = None;
-    let mut flag = None;
-    while i < args.len() {
-        match keyword_of(&args[i])?.as_deref() {
-            Some("omitnan" | "omitmissing" | "includenan" | "includemissing") if flag.is_none() => {
-                flag = Some(args[i].clone())
-            }
-            Some("smoothingfactor")
-                if i + 1 < args.len() && factor.is_none() && window.is_none() =>
-            {
-                i += 1;
-                factor = Some(
-                    tensor::scalar_f64_from_host_value(&args[i])
-                        .ok()
-                        .flatten()
-                        .filter(|f| (0.0..=1.0).contains(f))
-                        .ok_or_else(|| fail("SmoothingFactor must lie in [0,1]"))?,
-                );
-            }
-            Some("samplepoints") if i + 1 < args.len() && samples.is_none() => {
-                i += 1;
-                samples = Some(args[i].clone());
-            }
-            _ => {
-                return Err(fail(
-                    "expected movmean, movmedian or a supported smoothing option",
-                ))
-            }
-        }
-        i += 1;
-    }
+    use runmat_builtins::{SmoothingControls, SmoothingToken};
+    let tokens = args
+        .iter()
+        .take(SmoothingControls::MAX_CONTROLS + 1)
+        .map(|arg| {
+            Ok(keyword_of(arg)?
+                .as_deref()
+                .map_or(SmoothingToken::Value, SmoothingToken::keyword))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let plan = SmoothingControls::bind(&tokens)
+        .map_err(fail)?
+        .ok_or_else(|| fail("unresolved smoothing control"))?;
+    let dim = plan
+        .dimension
+        .map(|i| tensor::parse_dimension(&args[i], NAME).map_err(|e| invalid_argument(NAME, e)))
+        .transpose()?;
+    let op = if plan.median {
+        MovingOp::Median
+    } else {
+        MovingOp::Mean
+    };
+    let window = plan.window.map(|i| args[i].clone());
+    let flag = plan.flag.map(|i| args[i].clone());
+    let samples = plan.points.map(|i| args[i].clone());
+    let factor = plan
+        .factor
+        .map(|i| {
+            SmoothingControls::factor_value(
+                tensor::scalar_f64_from_host_value(&args[i]).ok().flatten(),
+            )
+            .map_err(fail)
+        })
+        .transpose()?;
     let window = if let Some(w) = window {
         w
     } else {
