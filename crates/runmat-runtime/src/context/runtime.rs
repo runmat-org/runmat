@@ -2969,6 +2969,17 @@ impl RuntimeContext {
         context.fields_mut().console_capture_projection =
             self.selected_console_capture_projection();
         context.fields_mut().output_projection = self.selected_output_projection();
+        // A cleanup completion can re-enter through a handle that predates
+        // the callee's source overlay. Keep the live file and catalog paired
+        // for this poll, without borrowing a sibling program's source ids.
+        super::scope::with_active_runtime_context(|active| {
+            if let Some(active) = active.filter(|active| active.same_source_projection_owner(self))
+            {
+                let fields = context.fields_mut();
+                fields.source_current = active.source_current.clone();
+                fields.source_catalog_view = active.source_catalog_view.clone();
+            }
+        });
         RuntimeContextGuard::enter(context)
     }
 }

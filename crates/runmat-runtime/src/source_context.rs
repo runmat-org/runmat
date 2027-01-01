@@ -1335,6 +1335,18 @@ mod lease_tests {
                             .as_ref(),
                         expected_import
                     );
+                    let _reentered = scoped.enter();
+                    assert_eq!(current_source().as_deref(), Some(expected_program));
+                    assert_eq!(
+                        source_info(imported).unwrap().text.as_ref(),
+                        expected_import
+                    );
+                    {
+                        let _other = runtime().enter();
+                        assert!(current_source().is_none());
+                        assert!(source_info(imported).is_none());
+                    }
+                    assert_eq!(current_source().as_deref(), Some(expected_program));
                     Poll::<()>::Pending
                 })
                 .await;

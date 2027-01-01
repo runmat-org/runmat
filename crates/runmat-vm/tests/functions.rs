@@ -2634,6 +2634,27 @@ fn compiled_compatibility_release_queries_preserve_result_types_and_comparison_d
 }
 
 #[test]
+fn cleanup_in_caller_preserves_helper_source() {
+    let source = r#"
+        result = outer();
+        function out = outer()
+            guard = onCleanup(@() disp('finished'));
+            out = inner();
+        end
+        function path = inner()
+            path = mfilename('fullpath');
+        end
+    "#;
+    let bytecode = compile_source(source).expect("compile cleanup and helper");
+    let vars =
+        test_helpers::interpret_with_program_source(&bytecode, "/tmp/source_owner.m", source)
+            .expect("execute with a live cleanup owner");
+    assert!(vars.iter().any(|v| {
+        matches!(v, runmat_value::Value::CharArray(c) if c.row_string().as_deref() == Some("/tmp/source_owner"))
+    }), "expected the helper's file while cleanup was armed, got {vars:?}");
+}
+
+#[test]
 fn mfilename_reads_current_source_context() {
     let source = r#"
         name = mfilename();
