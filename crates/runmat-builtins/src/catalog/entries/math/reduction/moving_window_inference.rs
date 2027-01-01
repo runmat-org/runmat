@@ -2,6 +2,7 @@
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 mod controls;
+pub(super) use controls::{dynamic, number};
 #[cfg(test)]
 mod tests;
 

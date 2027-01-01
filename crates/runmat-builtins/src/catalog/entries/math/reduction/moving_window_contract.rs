@@ -1,3 +1,5 @@
+mod smoothing;
+pub use smoothing::{SmoothingControls, SmoothingToken};
 mod binding;
 pub use binding::*;
 mod parameters;

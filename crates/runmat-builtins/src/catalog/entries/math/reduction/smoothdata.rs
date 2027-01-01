@@ -131,29 +131,9 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Stable),
 };
-fn infer(
-    request: &runmat_types::CallRequest,
-    entry: &BuiltinCatalogEntry,
-) -> runmat_types::CallInference {
-    use crate::catalog::inference::{argument_error, finish_fixed_outputs};
-    use runmat_types::{DynamicReason, ValueFact};
-    let mut result = ValueFact::unknown(DynamicReason::RuntimeValue);
-    let mut errors = Vec::new();
-    if let Some(x) = request.arguments.first() {
-        result.shape = x.shape.clone();
-    } else {
-        errors.push(argument_error(
-            "RM.SMOOTHDATA.INVALID_ARGUMENT",
-            "Expected data to smooth",
-            0,
-        ));
-    }
-    finish_fixed_outputs(
-        entry,
-        request,
-        vec![result, ValueFact::unknown(DynamicReason::RuntimeValue)],
-        errors,
-    )
-}
+mod inference;
+use inference::infer;
+#[cfg(test)]
+mod tests;
 
 pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&SMOOTHDATA_CATALOG_ENTRY];

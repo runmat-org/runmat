@@ -338,7 +338,6 @@ impl MovingOp {
         }
     }
 
-
     fn default_nan_mode(self) -> NanMode {
         match self {
             MovingOp::Min | MovingOp::Max => NanMode::Omit,
@@ -1597,6 +1596,30 @@ mod tests {
             output.into_numeric_storage().expect("native storage"),
             NumericStorage::F32(vec![1.5, 2.0, 3.0, 3.5])
         );
+    }
+
+    #[test]
+    fn smoothdata_runtime_controls() {
+        let run = |args| {
+            futures::executor::block_on(smoothdata::smoothdata_builtin(
+                None,
+                tensor(vec![1., 9., 3.], vec![1, 3]),
+                crate::builtins::common::test_support::builtin_arguments(args),
+            ))
+        };
+        let median = expect_tensor(run(vec![Value::from("movmedian"), Value::Num(3.)]).unwrap());
+        assert_eq!(median.materialize_f64()[1], 3.);
+        let factor = Value::from("SmoothingFactor");
+        assert!(run(vec![factor.clone(), Value::Num(0.)]).is_ok());
+        assert!(run(vec![factor.clone(), Value::Num(1.1)]).is_err());
+        assert!(run(vec![
+            Value::from("movmean"),
+            Value::Num(3.),
+            factor,
+            Value::Num(0.)
+        ])
+        .is_err());
+        assert!(run(vec![Value::from("omitmissing"), Value::from("includenan")]).is_err());
     }
 
     #[test]
