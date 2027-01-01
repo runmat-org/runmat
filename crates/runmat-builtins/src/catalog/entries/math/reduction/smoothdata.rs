@@ -49,19 +49,45 @@ const DATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Data to smooth.",
 };
+const fn control(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description,
+    }
+}
+
+pub(super) const INPUTS: &[BuiltinParamDescriptor] = &[
+    DATA,
+    control(
+        "dimensionOrMethod",
+        "Dimension, moving method, missing-value flag or option name.",
+    ),
+    control(
+        "methodOrOption",
+        "Moving method, window, flag, option name or value.",
+    ),
+    control("windowOrOption", "Window, flag, option name or value."),
+    control(
+        "missingOrOption",
+        "Missing-value flag, option name or value.",
+    ),
+    control(
+        "optionOrValue",
+        "SamplePoints, SmoothingFactor, a value or a missing-value flag.",
+    ),
+    control(
+        "remainingOption",
+        "Remaining option name, value or missing-value flag.",
+    ),
+    control("finalValue", "Final option value or missing-value flag."),
+];
 const SMOOTHDATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
-        label: "[B,winsize] = smoothdata(A,dim,method,window)",
-        inputs: &[
-            DATA,
-            BuiltinParamDescriptor {
-                name: "options",
-                ty: BuiltinParamType::Any,
-                arity: BuiltinParamArity::Variadic,
-                description: "Dimension, method, window and missing-value options.",
-                ..DATA
-            },
-        ],
+        label: "[B,winsize] = smoothdata(A,dim,method,window,missingflag,Name,Value)",
+        inputs: INPUTS,
         outputs: &[
             BuiltinParamDescriptor {
                 name: "B",

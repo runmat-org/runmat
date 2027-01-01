@@ -35,7 +35,8 @@ pub struct SmoothingControls {
 }
 
 impl SmoothingControls {
-    pub const MAX_CONTROLS: usize = 7; // dimension, method, flag and two name/value pairs
+    pub const MAX_CONTROLS: usize = super::super::smoothdata::INPUTS.len() - 1;
+
     pub fn factor_value(value: Option<f64>) -> Result<f64, &'static str> {
         value
             .filter(|x| (0.0..=1.0).contains(x))
