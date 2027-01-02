@@ -692,3 +692,44 @@ fn uncaught_errors_keep_caller_identifiers_and_loops_stop_at_errors_raised_in_ca
     .expect("try without catch");
     assert!(silent.error.is_none(), "{:?}", silent.error);
 }
+
+#[test]
+fn close_all_only_retires_figures_in_the_calling_session() {
+    use runmat_runtime::builtins::plotting::{figure_graphics_receiver, figure_handles};
+    let _guard = isolate_plot_test();
+    let mut first = gc_test_context(RunMatSession::new).unwrap();
+    let mut second = gc_test_context(RunMatSession::new).unwrap();
+    let run = |session: &mut RunMatSession, code: &str| {
+        let result = runmat_core::execute_text_request_for_testing(session, code).unwrap();
+        assert!(result.error.is_none(), "{code}: {:?}", result.error);
+    };
+    run(
+        &mut first,
+        "figure(40); plot([1 2 3]); figure(41); plot([4 5 6]);",
+    );
+    run(&mut second, "figure(50); plot([7 8 9]);");
+    let receiver = figure_graphics_receiver(50.into()).unwrap().unwrap();
+    run(&mut first, "for i = 1:2, close('all'); end");
+    assert_eq!(figure_handles(), vec![50.into()]);
+    run(&mut first, "close; close all;");
+    assert!(figure_graphics_receiver(50.into())
+        .unwrap()
+        .unwrap()
+        .shares_lease(&receiver));
+    run(&mut second, "close all;");
+    assert!(figure_handles().is_empty());
+}
+
+#[test]
+fn close_all_leaves_unselected_host_figures_alone() {
+    use runmat_runtime::builtins::plotting::{close_figure, figure_handles, new_figure_handle};
+    let _guard = isolate_plot_test();
+    let mut session = gc_test_context(RunMatSession::new).unwrap();
+    let anchor = new_figure_handle();
+    let result =
+        runmat_core::execute_text_request_for_testing(&mut session, "figure(42); close all;")
+            .unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert_eq!(figure_handles(), vec![anchor]);
+    close_figure(Some(anchor)).unwrap();
+}

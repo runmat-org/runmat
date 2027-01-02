@@ -1,110 +1,40 @@
 //! MATLAB-compatible `close` builtin.
 
-use std::collections::BTreeMap;
-
 #[cfg(test)]
 use runmat_value::Value;
 
 #[cfg(test)]
-use super::op_common::figure_actions::parse_close_action;
-use super::op_common::figure_actions::{parse_close_action_view, CloseAction, CloseTarget};
-#[cfg(any(test, feature = "app-ui"))]
-use super::state::FigureHandle;
-use super::state::{close_figure, close_figure_with_builtin, figure_handles};
+use super::op_common::figure_actions::{parse_close_action, CloseTarget};
+use super::op_common::figure_actions::{parse_close_action_view, CloseAction};
+#[cfg(test)]
+use super::state::{figure_handles, FigureHandle};
 
 pub(crate) async fn close_plot_targets(
     runtime: Option<&crate::context::RuntimeContext>,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<f64> {
     let mut retirement = super::state::callbacks::retire_revoked_values_on_exit(runtime);
-    match parse_close_action_view(rest)? {
-        CloseAction::Current => {
-            if figure_handles().is_empty() {
-                return Ok(1.0);
-            }
-            #[cfg(any(test, feature = "app-ui"))]
-            if close_selected_menus(runtime, None, None).await? {
-                return Ok(1.0);
-            }
-            close_figure_with_builtin("close", None)?;
-            retirement.arm();
-            Ok(1.0)
+    let action = parse_close_action_view(rest)?;
+    let all = matches!(action, CloseAction::All);
+    for receiver in super::state::session_close_targets(runtime, action)? {
+        if all && !super::state::graphics_receiver_valid(&receiver) {
+            continue;
         }
-        CloseAction::Handles(handles) => {
-            let mut unique = BTreeMap::new();
-            for target in handles {
-                let id = target.handle().as_u32();
-                // A numeric alias must never discard an exact receiver lease.
-                if matches!(&target, CloseTarget::Receiver(_)) || !unique.contains_key(&id) {
-                    unique.insert(id, target);
-                }
+        #[cfg(any(test, feature = "app-ui"))]
+        if let Some(runtime) = runtime {
+            if super::state::app_menu::close_owned_figure_menus(runtime, &receiver).await? {
+                continue;
             }
-            for target in unique.into_values() {
-                #[cfg(any(test, feature = "app-ui"))]
-                {
-                    let receiver = match &target {
-                        CloseTarget::Receiver(selection) => Some(selection.receiver()),
-                        CloseTarget::Number(_) => None,
-                    };
-                    if close_selected_menus(runtime, Some(target.handle()), receiver).await? {
-                        continue;
-                    }
-                }
-                match target {
-                    CloseTarget::Number(handle) => {
-                        close_figure_with_builtin("close", Some(handle))?
-                    }
-                    CloseTarget::Receiver(selection) => {
-                        super::state::close_figure_receiver("close", selection.receiver())?
-                    }
-                };
-                retirement.arm();
-            }
-            Ok(1.0)
         }
-        CloseAction::All => {
-            let handles = figure_handles();
-            if handles.is_empty() {
-                return Ok(1.0);
+        if let Err(error) = super::state::close_figure_receiver("close", &receiver) {
+            if all && !super::state::graphics_receiver_valid(&receiver) {
+                continue;
             }
-            for handle in handles {
-                #[cfg(any(test, feature = "app-ui"))]
-                if close_selected_menus(runtime, Some(handle), None).await? {
-                    continue;
-                }
-                if close_figure(Some(handle)).is_ok() {
-                    retirement.arm();
-                }
-            }
-            Ok(1.0)
+            return Err(error);
         }
+        retirement.arm();
     }
-}
-
-#[cfg(any(test, feature = "app-ui"))]
-async fn close_selected_menus(
-    runtime: Option<&crate::context::RuntimeContext>,
-    handle: Option<FigureHandle>,
-    receiver: Option<&runmat_value::GraphicsReceiverRef>,
-) -> crate::BuiltinResult<bool> {
-    let Some(runtime) = runtime else {
-        return Ok(false);
-    };
-    let receiver = if let Some(receiver) = receiver {
-        receiver.clone()
-    } else {
-        let Some(handle) = handle.or_else(super::state::current_figure_handle_if_exists) else {
-            return Ok(false);
-        };
-        let Some(receiver) = super::state::figure_graphics_receiver(handle).map_err(|source| {
-            super::plotting_error_with_source("close", source.to_string(), source)
-        })?
-        else {
-            return Ok(false);
-        };
-        receiver
-    };
-    super::state::app_menu::close_owned_figure_menus(runtime, &receiver).await
+    Ok(1.0)
 }
 
 #[cfg(test)]
@@ -210,6 +140,63 @@ pub(crate) mod tests {
         let result = close_plot_targets(&[]).expect("bare close should be safe with no figures");
         assert_eq!(result, 1.0);
         assert!(figure_handles().is_empty());
+    }
+
+    #[test]
+    fn close_respects_session_selection_reuse_and_foreign_targets() {
+        use super::super::state::{
+            current_figure_handle, figure_graphics_receiver, graphics_receiver_valid,
+            new_figure_handle, select_figure, select_figure_identity,
+        };
+        let _guard = setup_plot_tests();
+        let make = || {
+            crate::context::RuntimeContext::new(std::rc::Rc::new(
+                crate::execution::RuntimeExecutionService::new(),
+            ))
+        };
+        let a = make();
+        let b = make();
+        let close = |session: &crate::context::RuntimeContext, values: &[Value]| {
+            futures::executor::block_on(super::close_plot_targets(
+                Some(session),
+                crate::call::FunctionArgumentView::from_slice(values),
+            ))
+        };
+        {
+            let _active = a.enter();
+            select_figure(40.into());
+            select_figure(41.into());
+        }
+        let foreign = {
+            let _active = b.enter();
+            select_figure(2.into());
+            figure_graphics_receiver(2.into()).unwrap().unwrap()
+        };
+        {
+            let _active = a.enter();
+            assert_eq!(current_figure_handle(), FigureHandle::from(41));
+            assert!(select_figure_identity(2.into()).is_none());
+            assert!(close(&a, &[Value::Num(2.)]).is_err());
+            close(&a, &[]).unwrap();
+            assert_eq!(figure_handles(), vec![FigureHandle::from(40)]);
+            assert_ne!(new_figure_handle(), FigureHandle::from(2));
+            close(&a, &[Value::from("all")]).unwrap();
+            assert!(figure_handles().is_empty());
+            close(&a, &[]).unwrap();
+        }
+        {
+            let _active = b.enter();
+            assert!(graphics_receiver_valid(&foreign));
+            assert_eq!(current_figure_handle(), FigureHandle::from(2));
+            close(&b, &[]).unwrap();
+            assert!(!graphics_receiver_valid(&foreign));
+            select_figure(40.into());
+        }
+        {
+            let _active = a.enter();
+            close(&a, &[Value::from("all")]).unwrap();
+        }
+        assert_eq!(figure_handles(), vec![FigureHandle::from(40)]);
     }
 
     #[test]

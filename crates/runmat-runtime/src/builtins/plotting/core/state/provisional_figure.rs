@@ -181,6 +181,7 @@ pub(crate) async fn create_selected_app_figure(
     // The selected presenter proves the first frame; the Figure still needs
     // its language control owner from the Runtime that issued the receiver.
     state.control_owner = FigureState::control_owner_for(runtime);
+    state.session_owner = Some(runtime.local_identity());
     state.tag = tag;
     state.units = language.units;
     state.user_data = language
@@ -238,11 +239,12 @@ pub(crate) fn stage_fresh_native_plot<'a>(
 ) -> BuiltinResult<ProvisionalFigure<'a>> {
     let name = "movegui";
     let (handle, receiver) = super::reserve_figure(name)?;
-    let state = FigureState::new_unowned(
+    let mut state = FigureState::new_unowned(
         handle,
         Some(receiver),
         FigureState::blank(super::FigureKind::Plot),
     );
+    state.session_owner = Some(runtime.local_identity());
     let scene = ProvisionalFigure::scene_for_state(&state);
     let bytes = scene
         .retained_byte_upper_bound()

@@ -567,6 +567,9 @@ struct FigureState {
     // Only the Runtime that issued a live ordinary Figure may attach
     // app-control children through its legacy numeric Figure handle.
     control_owner: Option<crate::context::RuntimeContextLocalId>,
+    // Figure lifetime is session-scoped even when an execution assignment
+    // disallows attaching app controls. Host-created figures have no session.
+    session_owner: Option<crate::context::RuntimeContextLocalId>,
     app_menus: app_menu::MenuTree,
     #[cfg(target_arch = "wasm32")]
     invocation_owner: Option<std::rc::Rc<()>>,
@@ -740,6 +743,7 @@ impl FigureState {
         Self {
             figure: figure.into(),
             control_owner: None,
+            session_owner: crate::context::legacy::active_local_identity(),
             app_menus: app_menu::MenuTree::default(),
             #[cfg(target_arch = "wasm32")]
             invocation_owner: None,
@@ -948,6 +952,8 @@ struct PlotRegistry {
     current: FigureHandle,
     next_handle: FigureHandle,
     figures: HashMap<FigureHandle, FigureState>,
+    // The host can switch the displayed figure between commands.
+    session_current: HashMap<crate::context::RuntimeContextLocalId, FigureHandle>,
     scene_transaction_lease: Option<GraphicsSceneLease>,
     extra_scene_transaction_leases: Vec<GraphicsSceneLease>,
     root_defaults: HashMap<String, RootPropertyEntry>,
@@ -1694,12 +1700,54 @@ impl PlotChildHandleState {
     }
 }
 
+impl PlotRegistry {
+    fn foreign_figure(&self, handle: FigureHandle) -> bool {
+        crate::context::legacy::active_local_identity().is_some_and(|owner| {
+            self.figures
+                .get(&handle)
+                .and_then(|state| state.session_owner)
+                .is_some_and(|id| id != owner)
+        })
+    }
+
+    // Native hosts also access the registry between commands. Preserve
+    // host selections, but never inherit a different session's target.
+    fn restore_session_current(&mut self) {
+        let Some(owner) = crate::context::legacy::active_local_identity() else {
+            return;
+        };
+        if let Some(state) = self.figures.get(&self.current) {
+            if state.session_owner.is_none() || state.session_owner == Some(owner) {
+                return;
+            }
+        }
+        self.current = self
+            .session_current
+            .get(&owner)
+            .copied()
+            .filter(|handle| {
+                self.figures
+                    .get(handle)
+                    .is_some_and(|state| state.session_owner == Some(owner))
+            })
+            .unwrap_or_else(|| self.unused_handle(FigureHandle::default()));
+    }
+
+    fn unused_handle(&self, mut candidate: FigureHandle) -> FigureHandle {
+        while self.figures.contains_key(&candidate) {
+            candidate = FigureHandle::from(candidate.as_u32().wrapping_add(1));
+        }
+        candidate
+    }
+}
+
 impl Default for PlotRegistry {
     fn default() -> Self {
         Self {
             current: FigureHandle::default(),
             next_handle: FigureHandle::default().next(),
             figures: HashMap::new(),
+            session_current: HashMap::new(),
             scene_transaction_lease: None,
             extra_scene_transaction_leases: Vec::new(),
             root_defaults: HashMap::new(),
@@ -1863,9 +1911,10 @@ struct PlotRegistryGuard<'a> {
 impl<'a> PlotRegistryGuard<'a> {
     #[cfg(test)]
     fn new(
-        inner: RegistryBackendGuard<'a>,
+        mut inner: RegistryBackendGuard<'a>,
         _test_lock: Option<std::sync::MutexGuard<'static, ()>>,
     ) -> Self {
+        inner.restore_session_current();
         Self {
             inner,
             _test_lock,
@@ -1881,7 +1930,8 @@ impl<'a> PlotRegistryGuard<'a> {
     }
 
     #[cfg(not(test))]
-    fn new(inner: RegistryBackendGuard<'a>) -> Self {
+    fn new(mut inner: RegistryBackendGuard<'a>) -> Self {
+        inner.restore_session_current();
         Self {
             inner,
             _scene_transaction_lease: None,
@@ -1937,6 +1987,17 @@ impl PlotRegistryGuard<'_> {
 
 impl Drop for PlotRegistryGuard<'_> {
     fn drop(&mut self) {
+        let current = self.inner.current;
+        if let Some(owner) = self
+            .inner
+            .figures
+            .get(&current)
+            .and_then(|s| s.session_owner)
+        {
+            if self.inner.session_current.get(&owner) != Some(&current) {
+                self.inner.session_current.insert(owner, current);
+            }
+        }
         self._scene_transaction_lease = self.inner.scene_transaction_lease.take();
         self._extra_scene_transaction_leases =
             std::mem::take(&mut self.inner.extra_scene_transaction_leases);
@@ -4914,6 +4975,9 @@ pub fn select_figure(handle: FigureHandle) {
 
 pub(crate) fn select_figure_identity(handle: FigureHandle) -> Option<GraphicsReceiverRef> {
     let mut reg = registry();
+    if reg.foreign_figure(handle) {
+        return None;
+    }
     reg.current = handle;
     let maybe_new = match reg.figures.entry(handle) {
         Entry::Occupied(entry) => {
@@ -4938,8 +5002,8 @@ pub fn new_figure_handle() -> FigureHandle {
 }
 pub(crate) fn new_figure_identity() -> (FigureHandle, Option<GraphicsReceiverRef>) {
     let mut reg = registry();
-    let handle = reg.next_handle;
-    reg.next_handle = reg.next_handle.next();
+    let handle = reg.unused_handle(reg.next_handle);
+    reg.next_handle = FigureHandle::from(handle.as_u32().wrapping_add(1));
     reg.current = handle;
     let figure_clone = {
         let state = get_state_for_query(&mut reg, handle);
@@ -5178,7 +5242,7 @@ pub fn axes_handle_exists(handle: FigureHandle, axes_index: usize) -> bool {
 
 pub fn figure_handle_exists(handle: FigureHandle) -> bool {
     let reg = registry();
-    reg.figures.contains_key(&handle)
+    reg.figures.contains_key(&handle) && !reg.foreign_figure(handle)
 }
 
 pub fn axes_metadata_snapshot(
@@ -5391,6 +5455,7 @@ pub fn reset_hold_state_for_run() {
     let held: Vec<_> = reg
         .figures
         .iter()
+        .filter(|(handle, _)| !reg.foreign_figure(**handle))
         .flat_map(|(&handle, state)| {
             (0..state.figure.axes_count()).filter_map(move |index| {
                 (state.axes_next_plot(index) == Some(AxesNextPlot::Add)).then_some((handle, index))
@@ -5402,9 +5467,61 @@ pub fn reset_hold_state_for_run() {
     }
 }
 
+/// Resolve every target before invoking any deletion callback. A callback
+/// can retire a later target and reuse its number, so keep the exact leases.
+pub(crate) fn session_close_targets(
+    runtime: Option<&crate::context::RuntimeContext>,
+    action: super::op_common::figure_actions::CloseAction,
+) -> BuiltinResult<Vec<GraphicsReceiverRef>> {
+    use super::op_common::figure_actions::{CloseAction, CloseTarget};
+    // A host can call the dispatcher outside a session and supply a
+    // runtime solely for callback retirement. In that case its unscoped
+    // figures remain accessible. Never grant access to another session.
+    let active = crate::context::legacy::active_local_identity();
+    let owner = runtime.map(|r| r.local_identity()).or(active);
+    let reg = registry();
+    let resolve = |handle: FigureHandle| {
+        reg.figures
+            .get(&handle)
+            .filter(|state| {
+                state.session_owner == owner || (active.is_none() && state.session_owner.is_none())
+            })
+            .and_then(|state| state.figure_receiver.clone())
+    };
+    match action {
+        CloseAction::Current => {
+            let handle = owner
+                .and_then(|id| reg.session_current.get(&id).copied())
+                .unwrap_or(reg.current);
+            Ok(resolve(handle).into_iter().collect())
+        }
+        CloseAction::All => Ok(reg.figures.keys().copied().filter_map(resolve).collect()),
+        CloseAction::Handles(handles) => {
+            let mut targets = std::collections::BTreeMap::new();
+            for target in handles {
+                let handle = target.handle();
+                let invalid =
+                    || map_figure_error("close", FigureError::InvalidHandle(handle.as_u32()));
+                let receiver = resolve(handle).ok_or_else(invalid)?;
+                if let CloseTarget::Receiver(selection) = target {
+                    if !receiver.shares_lease(selection.receiver()) {
+                        return Err(invalid());
+                    }
+                }
+                targets.insert(handle.as_u32(), receiver);
+            }
+            Ok(targets.into_values().collect())
+        }
+    }
+}
+
 pub fn figure_handles() -> Vec<FigureHandle> {
     let reg = registry();
-    reg.figures.keys().copied().collect()
+    reg.figures
+        .keys()
+        .copied()
+        .filter(|h| !reg.foreign_figure(*h))
+        .collect()
 }
 
 /// Capture leases under the registry lock. Reusing a figure number after
@@ -5419,7 +5536,9 @@ pub(crate) fn root_figure_receivers(
     let mut entries: Vec<_> = reg
         .figures
         .iter()
-        .filter(|(handle, _)| !current_only || **handle == reg.current)
+        .filter(|(handle, _)| {
+            !reg.foreign_figure(**handle) && (!current_only || **handle == reg.current)
+        })
         .filter(|(_, state)| {
             super::style::GraphicsHandleVisibility::parse(state.figure.handle_visibility)
                 .is_some_and(|v| v.discoverable(in_callback, reg.root_show_hidden_handles))
@@ -5530,8 +5649,8 @@ pub fn import_figure(figure: Figure) -> FigureHandle {
     let runtime = crate::context::legacy::active();
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
-    let handle = reg.next_handle;
-    reg.next_handle = reg.next_handle.next();
+    let handle = reg.unused_handle(reg.next_handle);
+    reg.next_handle = FigureHandle::from(handle.as_u32().wrapping_add(1));
     reg.current = handle;
     let state = FigureState::with_figure(handle, figure);
     let figure_clone = state.figure.clone();
@@ -5589,6 +5708,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
         successor.user_data = state.user_data.take();
         successor.units = state.units;
         successor.control_owner = state.control_owner;
+        successor.session_owner = state.session_owner;
         #[cfg(target_arch = "wasm32")]
         {
             // Clearing a figure preserves its existing lifecycle owner. It
@@ -5733,13 +5853,33 @@ fn close_figure_selected_with_notice(
     purge_plot_children_for_figure(&mut reg, handle);
     retirement.arm();
 
-    if reg.current == handle {
-        if let Some((&next_handle, _)) = reg.figures.iter().next() {
-            reg.current = next_handle;
-        } else {
-            let default = FigureHandle::default();
-            reg.current = default;
-            reg.next_handle = default.next();
+    let was_selected = existed
+        .session_owner
+        .is_some_and(|id| reg.session_current.get(&id) == Some(&handle));
+    if reg.current == handle || was_selected {
+        let next = reg
+            .figures
+            .iter()
+            .find(|(_, state)| state.session_owner == existed.session_owner)
+            .map(|(&h, _)| h);
+        if let Some(id) = existed.session_owner.filter(|_| was_selected) {
+            if let Some(h) = next {
+                reg.session_current.insert(id, h);
+            } else {
+                reg.session_current.remove(&id);
+            }
+        }
+        if reg.current == handle {
+            if let Some(next_handle) = next {
+                reg.current = next_handle;
+            } else {
+                // Never redirect subsequent implicit plots to a different session.
+                let default = reg.unused_handle(FigureHandle::default());
+                reg.current = default;
+                if reg.figures.is_empty() {
+                    reg.next_handle = default.next();
+                }
+            }
         }
     }
 
@@ -6139,6 +6279,7 @@ mod tests {
     pub(crate) fn reset_for_tests() {
         let mut reg = registry();
         reg.plot_children.clear();
+        reg.session_current.clear();
         let retired = std::mem::take(&mut reg.figures);
         reg.current = FigureHandle::default();
         reg.next_handle = FigureHandle::default().next();

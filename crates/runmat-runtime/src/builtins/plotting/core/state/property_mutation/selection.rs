@@ -59,7 +59,7 @@ pub(crate) fn select_current_figure_if_exists_for_property(
     handle: FigureHandle,
 ) -> Result<(), FigureError> {
     let mut reg = property.registry(PropertyLocation::Figure(handle))?;
-    if !reg.figures.contains_key(&handle) {
+    if !reg.figures.contains_key(&handle) || reg.foreign_figure(handle) {
         return Err(FigureError::InvalidHandle(handle.as_u32()));
     }
     reg.current = handle;
@@ -110,6 +110,9 @@ fn select_axes(
     source: Option<&GraphicsReceiverRef>,
 ) -> Result<(), FigureError> {
     let mut reg = property.registry(PropertyLocation::Axes(handle, axes_index))?;
+    if reg.foreign_figure(handle) {
+        return Err(FigureError::InvalidHandle(handle.as_u32()));
+    }
     if source.is_some_and(|source| {
         !reg.figures
             .get(&handle)

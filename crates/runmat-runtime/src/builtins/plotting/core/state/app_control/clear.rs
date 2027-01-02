@@ -524,6 +524,7 @@ pub(crate) async fn clear_selected_figure(
         successor.user_data = state.user_data.take();
         successor.units = state.units;
         successor.control_owner = state.control_owner;
+        successor.session_owner = state.session_owner;
         #[cfg(any(test, feature = "app-ui"))]
         {
             retired_menus = menus.transfer(plot_children, state, &mut successor);

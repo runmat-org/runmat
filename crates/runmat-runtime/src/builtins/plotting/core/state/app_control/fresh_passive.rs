@@ -90,6 +90,7 @@ pub(super) async fn create(
     let mut state = FigureState::new_unowned(handle, Some(receiver), figure);
     state.tag = tag;
     state.control_owner = FigureState::control_owner_for(runtime);
+    state.session_owner = Some(runtime.local_identity());
     #[cfg(any(test, feature = "app-ui"))]
     state.retain_app_figure_value(runtime, None, name)?;
     let group = if let Some(group) = group {
