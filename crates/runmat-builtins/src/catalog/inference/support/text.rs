@@ -39,6 +39,17 @@ pub(crate) fn possible_character_row(shape: &ShapeFact) -> bool {
     })
 }
 
+/// A character row or the canonical 0-by-0 empty character array.
+/// A zero row count with an unknown width may still be 0-by-0.
+pub(crate) fn character_row_or_empty(shape: &ShapeFact) -> bool {
+    shape.known_dims().is_none_or(|dims| {
+        let row = dims.first().copied().flatten();
+        let col = dims.get(1).copied().flatten();
+        (row.is_none_or(|n| n == 1) || (row == Some(0) && col.is_none_or(|n| n == 0)))
+            && dims.iter().skip(2).all(|d| d.is_none_or(|n| n == 1))
+    })
+}
+
 /// Shape of the text elements compared by strcmp/strcmpi, not the shape of
 /// the character storage. Character rows each contribute one text element.
 pub(crate) fn text_comparison_shape(value: &ValueFact) -> Option<ShapeFact> {

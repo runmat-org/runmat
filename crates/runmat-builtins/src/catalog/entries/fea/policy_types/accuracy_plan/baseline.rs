@@ -98,7 +98,7 @@ policy_entry!(
             "id",
             StringScalar,
             "Nonempty accuracy-plan identifier.",
-            PolicyArg::Text,
+            PolicyArg::Identifier,
         ),
     ],
     output: ("plan", "Typed fea.AccuracyPlan with the baseline contents."),

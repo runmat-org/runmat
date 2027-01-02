@@ -68,7 +68,7 @@ fn cell_of(element: ValueFact, count: usize) -> ValueFact {
 pub(crate) fn valid(rule: PolicyArg) -> ValueFact {
     match rule.supplied() {
         PolicyArg::Optional(_) => unreachable!("optional rules wrap a supplied rule"),
-        PolicyArg::Text => ValueFact::scalar(ValueKindFact::String),
+        PolicyArg::Text | PolicyArg::Identifier => ValueFact::scalar(ValueKindFact::String),
         PolicyArg::RealScalar | PolicyArg::Count | PolicyArg::ScalarOrVector3 => {
             double(ShapeFact::Scalar)
         }
@@ -85,7 +85,9 @@ pub(crate) fn valid(rule: PolicyArg) -> ValueFact {
 pub(crate) fn wrong(rule: PolicyArg) -> (ValueFact, &'static str) {
     match rule.supplied() {
         PolicyArg::Optional(_) => unreachable!("optional rules wrap a supplied rule"),
-        PolicyArg::Text => (ValueFact::scalar(ValueKindFact::Logical), TEXT),
+        PolicyArg::Text | PolicyArg::Identifier => {
+            (ValueFact::scalar(ValueKindFact::Logical), TEXT)
+        }
         PolicyArg::RealScalar
         | PolicyArg::Count
         | PolicyArg::RealVector { .. }

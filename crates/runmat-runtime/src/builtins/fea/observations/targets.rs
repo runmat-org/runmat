@@ -105,40 +105,26 @@ pub async fn target_path(positions: Value) -> BuiltinResult<Value> {
     )
 }
 macro_rules! id_target {
-    ($function:ident, $name:literal, $descriptor:ident, $value:expr) => {
+    ($function:ident, $name:literal, $value:expr) => {
         #[runtime_builtin(name = $name, binding_variant = "default", builtin_path = "crate::builtins::fea::observations::targets")]
-        pub async fn $function(id: String) -> BuiltinResult<Value> {
-            study_outputs(&$descriptor, $name)?;
-            to_typed_value(
-                $name,
-                TARGET_CLASS,
-                ($value)(nonempty_id($name, "target id", id)?),
-            )
+        pub async fn $function(id: Value) -> BuiltinResult<Value> {
+            let (class, id) = identifier_argument($name, &id)?;
+            to_typed_value($name, class, ($value)(id))
         }
     };
 }
-id_target!(
-    target_interface,
-    "fea.ObservationTarget.interface",
-    FEA_OBSERVATION_TARGET_INTERFACE_DESCRIPTOR,
-    |id| ObservationTarget::Spatial(ExcitationTarget::Interface { interface_id: id })
-);
-id_target!(
-    target_port,
-    "fea.ObservationTarget.port",
-    FEA_OBSERVATION_TARGET_PORT_DESCRIPTOR,
-    |id| ObservationTarget::Spatial(ExcitationTarget::Port { port_id: id })
-);
-id_target!(
-    target_connector,
-    "fea.ObservationTarget.connector",
-    FEA_OBSERVATION_TARGET_CONNECTOR_DESCRIPTOR,
-    |id| ObservationTarget::Connector { connector_id: id }
-);
+id_target!(target_interface, "fea.ObservationTarget.interface", |id| {
+    ObservationTarget::Spatial(ExcitationTarget::Interface { interface_id: id })
+});
+id_target!(target_port, "fea.ObservationTarget.port", |id| {
+    ObservationTarget::Spatial(ExcitationTarget::Port { port_id: id })
+});
+id_target!(target_connector, "fea.ObservationTarget.connector", |id| {
+    ObservationTarget::Connector { connector_id: id }
+});
 id_target!(
     target_constraint,
     "fea.ObservationTarget.constraint",
-    FEA_OBSERVATION_TARGET_CONSTRAINT_DESCRIPTOR,
     |id| ObservationTarget::Constraint { constraint_id: id }
 );
 #[runtime_builtin(

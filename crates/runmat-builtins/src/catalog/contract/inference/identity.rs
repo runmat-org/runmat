@@ -1,3 +1,4 @@
+use crate::fea_contract::catalog_entry::IdentifierForm;
 use crate::fea_contract::quantity_entry::QuantityForm;
 use runmat_types::{CallInference, CallRequest, ValueFact};
 use serde::Serialize;
@@ -12,6 +13,7 @@ pub(crate) type BuiltinFusionFactHandler = fn(&CallRequest) -> Option<ValueFact>
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 enum ConstructorForm {
     Quantity(QuantityForm),
+    Identifier(IdentifierForm),
     Policy(&'static PolicyCall),
     TimeSamples(&'static SignalForm),
     FunctionSignal(&'static SignalForm),
@@ -65,6 +67,25 @@ impl IdentityInferenceRule {
             constructor: None,
             fusion_fact: None,
             structural_dimension_constructor: true,
+        }
+    }
+
+    pub(crate) const fn with_identifier(self, form: IdentifierForm) -> Self {
+        Self {
+            constructor: Some(ConstructorForm::Identifier(form)),
+            ..self
+        }
+    }
+    pub fn identifier(self) -> Option<IdentifierForm> {
+        use crate::fea_contract::policy_types::inference::PolicyArg;
+        match self.constructor {
+            Some(ConstructorForm::Identifier(form)) => Some(form),
+            Some(ConstructorForm::Policy(call))
+                if matches!(call.arguments, [PolicyArg::Identifier]) =>
+            {
+                Some(IdentifierForm::Reference(call.result))
+            }
+            _ => None,
         }
     }
 
@@ -147,7 +168,11 @@ impl IdentityInferenceRule {
     }
 
     pub(crate) fn infer(self, request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-        (self.handler)(request, entry)
+        let mut result = (self.handler)(request, entry);
+        if let Some(form) = self.identifier() {
+            form.validate(request, &mut result);
+        }
+        result
     }
 
     pub(crate) fn fusion_fact(self, request: &CallRequest) -> Option<ValueFact> {

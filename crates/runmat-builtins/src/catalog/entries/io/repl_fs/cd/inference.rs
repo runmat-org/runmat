@@ -17,11 +17,11 @@ pub(in crate::catalog::entries::io::repl_fs) fn infer(
     }
     if let Some(input) = request.arguments.first() {
         let valid = match &input.kind {
-            ValueKindFact::Character => input
-                .shape
-                .known_dims()
-                .is_none_or(|dims| dims.first() == Some(&Some(1))),
-            ValueKindFact::String => input.shape.element_count().is_none_or(|count| count == 1),
+            ValueKindFact::Character => input.shape.known_dims().is_none_or(|dims| {
+                dims.first().copied().flatten().is_none_or(|rows| rows == 1)
+                    && dims.get(1) != Some(&Some(0))
+            }),
+            ValueKindFact::String => !input.shape.is_definitely_nonscalar(),
             ValueKindFact::Unknown => true,
             _ => false,
         };

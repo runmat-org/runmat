@@ -38,10 +38,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         sample_output(request, &mut diagnostics)
     };
     for (index, value) in request.arguments.iter().enumerate().skip(1) {
-        if value.shape.element_count() == Some(0) {
+        if crate::catalog::placeholder::Placeholder::Real.possible(request, index, value) {
             continue;
         }
-        if value.shape.element_count().is_some_and(|count| count != 1)
+        if value.shape.is_definitely_nonscalar()
             || !matches!(
                 value.kind,
                 ValueKindFact::Numeric(NumericFact {

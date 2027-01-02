@@ -7,6 +7,7 @@ use runmat_types::{
 #[derive(Clone, Copy)]
 pub(super) enum Placeholder {
     Real,
+    RealOrLogical,
     Numeric,
     NumericOrLogical,
     Iterative,
@@ -44,9 +45,13 @@ impl Placeholder {
         match value.kind {
             ValueKindFact::Unknown => true,
             ValueKindFact::Numeric(fact) => {
-                fact.domain == NumericDomain::Real || !matches!(self, Self::Real | Self::Statistics)
+                fact.domain == NumericDomain::Real
+                    || !matches!(self, Self::Real | Self::RealOrLogical | Self::Statistics)
             }
-            ValueKindFact::Logical => matches!(self, Self::NumericOrLogical | Self::Statistics),
+            ValueKindFact::Logical => matches!(
+                self,
+                Self::NumericOrLogical | Self::RealOrLogical | Self::Statistics
+            ),
             _ => false,
         }
     }
@@ -129,5 +134,94 @@ mod tests {
         assert!(!Placeholder::Iterative.possible(&r, 0, &r.arguments[0]));
         assert!(Placeholder::NumericOrLogical.possible(&r, 0, &r.arguments[0]));
         assert!(Placeholder::Statistics.possible(&r, 0, &r.arguments[0]));
+    }
+}
+
+#[cfg(test)]
+mod empty_controls {
+    use crate::{builtin_catalog_entry_by_name, infer_catalog_call};
+    use runmat_types::*;
+
+    fn accepted(
+        name: &str,
+        n: usize,
+        index: usize,
+        kind: ValueKindFact,
+        dims: [Option<usize>; 2],
+    ) -> bool {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        let mut arguments = vec![ValueFact::unknown(DynamicReason::RuntimeValue); n];
+        arguments[index] =
+            ValueFact::proven(kind, ShapeFact::from(dims.to_vec()), StorageFact::Dense);
+        let request = CallRequest {
+            arguments,
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+        };
+        !infer_catalog_call(entry, &request)
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == InferenceSeverity::Error)
+    }
+
+    #[test]
+    fn empty_control_types_match_the_runtime_decoders() {
+        let numeric = |domain| {
+            ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Double,
+                domain,
+            })
+        };
+        for (name, n) in [
+            ("gauspuls", 2),
+            ("gpuDevice", 1),
+            ("quad", 4),
+            ("cummax", 2),
+            ("cummin", 2),
+            ("cumsum", 2),
+            ("cumprod", 2),
+        ] {
+            for shape in [[Some(0), Some(1)], [Some(1), Some(0)], [Some(0), Some(0)]] {
+                assert!(
+                    accepted(name, n, n - 1, numeric(NumericDomain::Real), shape),
+                    "{name}"
+                );
+                assert!(
+                    !accepted(name, n, n - 1, numeric(NumericDomain::Complex), shape),
+                    "{name}"
+                );
+                assert_eq!(
+                    accepted(name, n, n - 1, ValueKindFact::Logical, shape),
+                    name != "gauspuls",
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn partial_character_rows_defer_without_admitting_invalid_empty_text() {
+        for (name, n, index) in [
+            ("cd", 1, 0),
+            ("listdlg", 2, 0),
+            ("cellstr", 2, 1),
+            ("MException", 2, 1),
+        ] {
+            let check =
+                |rows, cols| accepted(name, n, index, ValueKindFact::Character, [rows, cols]);
+            assert!(check(None, Some(1)), "{name}");
+            assert!(check(Some(1), None), "{name}");
+            assert!(!check(Some(0), Some(1)), "{name}");
+            assert!(!check(Some(2), Some(1)), "{name}");
+            assert_eq!(check(Some(0), None), name == "MException", "{name}");
+            assert_eq!(check(Some(0), Some(0)), name == "MException", "{name}");
+        }
+        assert!(!accepted(
+            "MException",
+            2,
+            1,
+            ValueKindFact::String,
+            [Some(0), Some(0)]
+        ));
     }
 }

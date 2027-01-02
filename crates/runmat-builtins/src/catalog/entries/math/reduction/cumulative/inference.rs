@@ -142,7 +142,20 @@ fn scan_argument(
             }
         }
         ValueKindFact::String if count.is_none_or(|n| n == 1) => Ok(UnknownText),
-        ValueKindFact::Numeric(_) | ValueKindFact::Logical if count == Some(0) => Ok(Empty),
+        ValueKindFact::Numeric(NumericFact {
+            domain: NumericDomain::Real,
+            ..
+        })
+        | ValueKindFact::Logical
+            if count == Some(0)
+                && fact.storage != StorageFact::Sparse
+                && !matches!(
+                    fact.residency,
+                    ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+                ) =>
+        {
+            Ok(Empty)
+        }
         ValueKindFact::Numeric(n)
             if n.domain != NumericDomain::Complex
                 && fact.storage != StorageFact::Sparse

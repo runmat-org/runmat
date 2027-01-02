@@ -99,7 +99,13 @@ fn diagnostics(request: &CallRequest) -> Vec<runmat_types::InferenceDiagnostic> 
         ));
     }
     for (index, argument) in request.arguments.iter().enumerate().skip(1) {
-        if !text_element(argument) {
+        if !text_element(argument)
+            || matches!(argument.kind, ValueKindFact::Character)
+                && argument
+                    .shape
+                    .known_dims()
+                    .is_some_and(|dims| dims.first() == Some(&Some(0)))
+        {
             diagnostics.push(argument_error(
                 "RM-CATALOG-CELLSTR-FORMAT",
                 "The format and locale must be text scalars",
@@ -140,21 +146,9 @@ fn diagnostics(request: &CallRequest) -> Vec<runmat_types::InferenceDiagnostic> 
 
 fn text_element(value: &ValueFact) -> bool {
     match value.kind {
-        ValueKindFact::String => matches!(value.shape.element_count(), None | Some(1)),
+        ValueKindFact::String => !value.shape.is_definitely_nonscalar(),
         ValueKindFact::Unknown => true,
-        ValueKindFact::Character => character_vector(&value.shape),
+        ValueKindFact::Character => crate::catalog::inference::character_row_or_empty(&value.shape),
         _ => false,
-    }
-}
-
-fn character_vector(shape: &ShapeFact) -> bool {
-    match shape {
-        ShapeFact::Scalar | ShapeFact::Unknown | ShapeFact::Ranked { .. } => true,
-        ShapeFact::Shaped { dims } => matches!(
-            dims.as_slice(),
-            [] | [DimensionFact::Known(1), ..]
-                | [DimensionFact::Unknown, ..]
-                | [DimensionFact::Known(0), DimensionFact::Known(0)]
-        ),
     }
 }

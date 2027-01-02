@@ -49,6 +49,7 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 pub(crate) mod accuracy;
 pub(crate) mod activations;
+mod artifact_access;
 pub(crate) mod boundaries;
 pub(crate) mod classes;
 pub(crate) mod constraints;
@@ -57,7 +58,6 @@ pub(crate) mod domains;
 pub(crate) mod excitations;
 pub(crate) mod execution;
 mod field_access;
-mod artifact_access;
 pub(crate) mod field_selectors;
 pub(crate) mod generator_policies;
 pub(crate) mod initial_conditions;
@@ -77,10 +77,10 @@ pub(crate) mod statistical_field_selectors;
 pub(crate) mod steps;
 pub(crate) mod study_policies;
 mod study_values;
-mod vector_values;
 #[cfg(test)]
 mod test_support;
 pub(crate) mod values;
+mod vector_values;
 mod visualization;
 use boundaries::*;
 use classes::*;
@@ -2555,6 +2555,44 @@ fn operation_error(
                 .unwrap_or(ERROR_OPERATION.identifier.expect("descriptor identifier")),
         )
         .build()
+}
+
+/// Keep the original value until text admission. General String conversion
+/// also formats numbers and logical values, which are invalid identifiers.
+fn identifier_argument(name: &'static str, value: &Value) -> BuiltinResult<(&'static str, String)> {
+    use runmat_builtins::{builtin_catalog_entry_by_name, BuiltinInferenceRule};
+    let missing = || builtin_error(name, &ERROR_INTERNAL, "missing identifier declaration");
+    let entry = builtin_catalog_entry_by_name(name).ok_or_else(missing)?;
+    let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        return Err(missing());
+    };
+    let form = rule.identifier().ok_or_else(missing)?;
+    if !entry
+        .descriptor
+        .accepts_counts(1, crate::output_count::current_output_count().unwrap_or(1))
+    {
+        return Err(builtin_error(
+            name,
+            &ERROR_INPUT,
+            "too many output arguments",
+        ));
+    }
+    if matches!(value,Value::CharArray(chars) if !chars.is_text_row()) {
+        return Err(builtin_error(
+            name,
+            &ERROR_INPUT,
+            "expected a character row",
+        ));
+    }
+    let id = scalar_string(value, name, &ERROR_INPUT)?;
+    if !form.accepts(&id) {
+        return Err(builtin_error(
+            name,
+            &ERROR_INPUT,
+            "identifier must not be empty",
+        ));
+    }
+    Ok((form.class(), id))
 }
 
 fn policy_call(

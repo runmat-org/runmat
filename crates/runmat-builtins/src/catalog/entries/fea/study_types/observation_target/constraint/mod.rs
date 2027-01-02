@@ -6,7 +6,10 @@ use crate::*;
 
 mod documentation;
 
-pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEntryDefinition {
+pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::IdentifierForm::target(
+    &super::inference::CONSTRAINT,
+)
+.attach(catalog_entry::entry(ConstructorEntryDefinition {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     name: "fea.ObservationTarget.constraint",
     documentation: documentation::DOCUMENTATION,
@@ -16,4 +19,4 @@ pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEn
     integer_audit: Some(&FEA_OBSERVATION_STRUCTURAL_INTEGER_AUDIT),
     filesystem_read: false,
     distributed: BuiltinDistributedPolicy::Unsupported,
-});
+}));

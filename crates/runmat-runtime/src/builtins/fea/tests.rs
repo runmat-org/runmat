@@ -2625,7 +2625,8 @@ fn registered_vector_quantities_require_a_row_or_column_and_convert_to_meters() 
     use crate::value_fact::value_fact;
     use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
     use runmat_types::{
-        CallRequest, LiteralContext, OutputSelection, RequestedOutputCount, ValueKindFact,
+        CallRequest, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
+        ValueKindFact,
     };
     ensure_value_classes_registered();
     let components = |dims: &[usize]| {
@@ -2642,6 +2643,22 @@ fn registered_vector_quantities_require_a_row_or_column_and_convert_to_meters() 
             (vec![components(&[1, 3])], true),
             (vec![components(&[3, 1])], true),
             (vec![components(&[1, 1, 3])], false),
+            (
+                vec![Value::SparseTensor(runmat_value::SparseTensor::zeros(1, 3))],
+                false,
+            ),
+            (
+                vec![Value::Tensor(
+                    Tensor::new_2d(vec![1., f64::NAN, 3.], 1, 3).unwrap(),
+                )],
+                false,
+            ),
+            (
+                vec![Value::Tensor(
+                    Tensor::new_2d(vec![f64::NEG_INFINITY, 2., 3.], 3, 1).unwrap(),
+                )],
+                false,
+            ),
             (vec![components(&[1, 3]), components(&[1, 3])], false),
             (vec![Value::Num(1.)], false),
             (vec![Value::Bool(true)], false),
@@ -2650,7 +2667,21 @@ fn registered_vector_quantities_require_a_row_or_column_and_convert_to_meters() 
             for outputs in 0..=2 {
                 let request = CallRequest {
                     arguments: args.iter().map(value_fact).collect(),
-                    literals: LiteralContext::default(),
+                    literals: LiteralContext::new(
+                        args.iter()
+                            .map(|value| match value {
+                                Value::Tensor(tensor) => LiteralValue::Vector(
+                                    tensor
+                                        .materialize_f64()
+                                        .iter()
+                                        .copied()
+                                        .map(LiteralValue::Number)
+                                        .collect(),
+                                ),
+                                _ => LiteralValue::Unknown,
+                            })
+                            .collect(),
+                    ),
                     outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
                 };
                 let inferred = infer_catalog_call(entry, &request);
@@ -2811,6 +2842,23 @@ fn registered_scalar_quantities_check_unit_conversions_and_ranges() {
             }
         }
         check(&[], 1, None);
+        check(
+            &[Value::SparseTensor(runmat_value::SparseTensor::zeros(1, 1))],
+            1,
+            None,
+        );
+        check(
+            &[Value::Int(runmat_value::IntValue::U16(1))],
+            1,
+            Some(form.unit.convert(1.)),
+        );
+        check(
+            &[Value::Tensor(
+                Tensor::from_f32(vec![1.], vec![1, 1]).unwrap(),
+            )],
+            1,
+            Some(form.unit.convert(1.)),
+        );
         check(&[Value::Bool(true)], 1, None);
         check(&[Value::Num(1.), Value::Num(2.)], 1, None);
         check(
@@ -2820,4 +2868,126 @@ fn registered_scalar_quantities_check_unit_conversions_and_ranges() {
         );
     }
     assert_eq!(count, 31, "review the scalar quantity inventory");
+}
+
+#[test]
+fn identifier_constructors_keep_text_and_reject_implicit_formatting() {
+    use crate::value_fact::value_fact;
+    use runmat_builtins::{builtin_catalog_entries, infer_catalog_call, BuiltinInferenceRule};
+    use runmat_types::{
+        CallRequest, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
+        ValueKindFact,
+    };
+    use runmat_value::{CharArray, StringArray};
+    ensure_value_classes_registered();
+    let mut count = 0;
+    for &entry in builtin_catalog_entries() {
+        let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+            continue;
+        };
+        let Some(form) = rule.identifier() else {
+            continue;
+        };
+        let name = entry.identity.name;
+        let class = name.rsplit_once('.').unwrap().0;
+        assert_eq!(class, form.class(), "{name}");
+        assert_eq!(entry.descriptor.signatures.len(), 1);
+        let sig = &entry.descriptor.signatures[0];
+        assert_eq!(sig.inputs.len(), 1);
+        assert_eq!(sig.inputs[0].name, "id");
+        assert_eq!(sig.outputs.len(), 1);
+        count += 1;
+        let id = "slot_1";
+        let blanks = class.ends_with("Step");
+        for (args, literal, valid) in [
+            (vec![Value::from(id)], LiteralValue::String(id.into()), true),
+            (
+                vec![Value::CharArray(CharArray::new_row(id))],
+                LiteralValue::Character(id.into()),
+                true,
+            ),
+            (
+                vec![Value::StringArray(
+                    StringArray::new(vec![id.into()], vec![1, 1]).unwrap(),
+                )],
+                LiteralValue::Unknown,
+                true,
+            ),
+            (
+                vec![Value::StringArray(
+                    StringArray::new(vec![id.into(), id.into()], vec![1, 2]).unwrap(),
+                )],
+                LiteralValue::Unknown,
+                false,
+            ),
+            (
+                vec![Value::CharArray(
+                    CharArray::from_unicode_scalars(vec!['x', 'y'], 2, 1).unwrap(),
+                )],
+                LiteralValue::Unknown,
+                false,
+            ),
+            (
+                vec![Value::from("")],
+                LiteralValue::String(String::new()),
+                false,
+            ),
+            (
+                vec![Value::from("  ")],
+                LiteralValue::String("  ".into()),
+                blanks,
+            ),
+            (vec![Value::Bool(true)], LiteralValue::Unknown, false),
+            (vec![Value::Num(1.)], LiteralValue::Unknown, false),
+            (
+                vec![Value::from(id), Value::from(id)],
+                LiteralValue::Unknown,
+                false,
+            ),
+            (vec![], LiteralValue::Unknown, false),
+        ] {
+            for outputs in 0..=2 {
+                let mut literals = vec![LiteralValue::Unknown; args.len()];
+                if let Some(first) = literals.first_mut() {
+                    *first = literal.clone();
+                }
+                let request = CallRequest {
+                    arguments: args.iter().map(value_fact).collect(),
+                    literals: LiteralContext::new(literals),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                };
+                let inferred = infer_catalog_call(entry, &request);
+                let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    name, &args, outputs,
+                ));
+                let accepted = valid && outputs <= 1;
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    accepted,
+                    "{name} {args:?} {outputs} {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    actual.is_ok(),
+                    accepted,
+                    "{name} {args:?} {outputs} {:?}",
+                    actual.as_ref().err()
+                );
+                if accepted && outputs == 1 {
+                    let ValueKindFact::Object(kind) = &inferred.outputs[0].kind else {
+                        panic!("{name}")
+                    };
+                    assert_eq!(kind.runtime_class.as_ref().unwrap().display_name(), class);
+                    let result = actual.unwrap();
+                    let value = result.value().iter().next().unwrap();
+                    let Value::Object(object) = value else {
+                        panic!("{name}")
+                    };
+                    assert_eq!(object.class_name().display_name(), class);
+                    assert!(inferred.outputs[0].is_scalar());
+                }
+            }
+        }
+    }
+    assert_eq!(count, 30);
 }

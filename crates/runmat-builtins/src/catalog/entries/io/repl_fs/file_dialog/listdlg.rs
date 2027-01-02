@@ -195,8 +195,10 @@ impl ListDialogForm {
 }
 
 fn text(value: &ValueFact) -> bool {
-    super::text(value)
-        || matches!(value.kind, ValueKindFact::Character) && value.shape.element_count() == Some(0)
+    match value.kind {
+        ValueKindFact::Character => crate::catalog::inference::character_row_or_empty(&value.shape),
+        _ => super::text(value),
+    }
 }
 
 fn lines(value: &ValueFact) -> bool {
@@ -261,7 +263,10 @@ fn control(
 
 fn validate(request: &CallRequest) -> Result<(), (usize, &'static str)> {
     let form = ListDialogForm::select(request.arguments.len(), |i| {
-        if !text(&request.arguments[i]) {
+        let key = &request.arguments[i];
+        if !super::text(key)
+            || matches!(key.kind, ValueKindFact::Character) && key.shape.element_count() == Some(0)
+        {
             return Err("option names must be text scalars");
         }
         Ok(request.literals.literal_string_at(i))

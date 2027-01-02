@@ -112,7 +112,7 @@ policy_entry!(
             "id",
             StringScalar,
             "Identifier of a numeric fea.Observation declared on the same procedure step.",
-            PolicyArg::Text,
+            PolicyArg::Identifier,
         ),
     ],
     output: ("target", "Typed fea.AccuracyTarget naming one observation."),

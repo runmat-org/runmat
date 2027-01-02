@@ -71,11 +71,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     );
     if request.arguments.len() > 3 {
         let fact = &request.arguments[3];
-        let empty = fact.shape.element_count() == Some(0)
-            && matches!(
-                fact.kind,
-                ValueKindFact::Numeric(_) | ValueKindFact::Logical
-            );
+        let empty =
+            crate::catalog::placeholder::Placeholder::RealOrLogical.possible(request, 3, fact);
         if !empty {
             finite_scalar(
                 request,

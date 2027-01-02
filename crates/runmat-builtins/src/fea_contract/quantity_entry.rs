@@ -247,6 +247,11 @@ pub struct ScalarQuantity {
 
 fn possible_real_numeric(fact: &ValueFact) -> bool {
     !resident(fact)
+        && !matches!(fact.residency, runmat_types::ResidencyFact::Remote { .. })
+        && !matches!(
+            fact.storage,
+            runmat_types::StorageFact::Sparse | runmat_types::StorageFact::Opaque
+        )
         && match &fact.kind {
             ValueKindFact::Unknown => true,
             ValueKindFact::Numeric(number) => number.domain == NumericDomain::Real,
@@ -295,6 +300,18 @@ pub fn infer_scalar(
     finish_fixed(entry, request, object_fact(quantity.class), diagnostics)
 }
 
+fn nonfinite_component(literal: &runmat_types::LiteralValue) -> bool {
+    use runmat_types::{LiteralContext, LiteralValue};
+    let invalid = |value: &LiteralValue| {
+        LiteralContext::numeric_from_literal(value).is_some_and(|number| !number.is_finite())
+    };
+    match literal {
+        LiteralValue::Vector(values) => values.iter().any(invalid),
+        LiteralValue::Matrix(rows) => rows.iter().flatten().any(invalid),
+        _ => false,
+    }
+}
+
 pub fn infer_vector(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
@@ -303,11 +320,17 @@ pub fn infer_vector(
     let mut diagnostics = Vec::new();
     arity(request, &mut diagnostics);
     if let Some(value) = request.arguments.first() {
-        if !possible_real_numeric(value) || !super::policy_types::inference::possible_vector3(value)
+        if !possible_real_numeric(value)
+            || !super::policy_types::inference::possible_vector3(value)
+            || request
+                .literals
+                .literal_args
+                .first()
+                .is_some_and(nonfinite_component)
         {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FEA-QUANTITY",
-                "the components must be a real 1-by-3 or 3-by-1 numeric vector on the host",
+                "the components must be a finite real 1-by-3 or 3-by-1 numeric vector on the host",
                 0,
             ));
         }
@@ -466,6 +489,38 @@ mod tests {
                 assert!(codes(&result).contains(&"RM-CATALOG-FEA-QUANTITY"));
             }
         }
+    }
+
+    #[test]
+    fn vector_quantities_check_known_components_without_assuming_unknown_values() {
+        let entry = entry();
+        let class = StaticClassIdentity::new("fea.Position");
+        let mut v = real(NumericClass::Single);
+        v.shape = ShapeFact::from(vec![Some(3), Some(1)]);
+        v.storage = runmat_types::StorageFact::Dense;
+        for (component, accepted) in [
+            (LiteralValue::Unknown, true),
+            (LiteralValue::Number(f64::NAN), false),
+            (
+                LiteralValue::Real {
+                    text: "1e40".into(),
+                    class: NumericClass::Single,
+                },
+                false,
+            ),
+        ] {
+            let literal = LiteralValue::Matrix(vec![
+                vec![LiteralValue::Number(1.)],
+                vec![component],
+                vec![LiteralValue::Unknown],
+            ]);
+            let result = infer_vector(&request(vec![v.clone()], vec![literal]), &entry, class);
+            assert_eq!(result.diagnostics.is_empty(), accepted);
+        }
+        v.residency = runmat_types::ResidencyFact::Remote { pool: None };
+        assert!(!infer_vector(&request(vec![v], vec![]), &entry, class)
+            .diagnostics
+            .is_empty());
     }
 
     #[test]

@@ -12,6 +12,22 @@ use super::selector::{
     gpu_device_index_from_float, gpu_device_index_from_integer, GPU_DEVICE_ACTIVE_INDEX,
 };
 
+fn deselects(selector: &ValueFact) -> bool {
+    selector.shape.element_count() == Some(0)
+        && matches!(
+            selector.kind,
+            ValueKindFact::Numeric(NumericFact {
+                domain: NumericDomain::Real,
+                ..
+            }) | ValueKindFact::Logical
+        )
+        && selector.storage != StorageFact::Sparse
+        && !matches!(
+            selector.residency,
+            ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+        )
+}
+
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut fields = BTreeMap::new();
     for property in super::GpuDeviceProperty::ALL {
@@ -26,13 +42,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }));
     output.storage = StorageFact::Opaque;
     output.residency = ResidencyFact::Host;
-    if request.arguments.first().is_some_and(|selector| {
-        selector.shape.element_count() == Some(0)
-            && matches!(
-                selector.kind,
-                ValueKindFact::Numeric(_) | ValueKindFact::Logical
-            )
-    }) {
+    if request.arguments.first().is_some_and(deselects) {
         output = ValueFact::proven(
             ValueKindFact::Numeric(NumericFact {
                 class: NumericClass::Double,
@@ -77,14 +87,7 @@ fn validate_selector(
         return;
     }
     let count = selector.shape.element_count();
-    if count == Some(0)
-        && matches!(
-            selector.kind,
-            ValueKindFact::Numeric(_) | ValueKindFact::Logical
-        )
-        && selector.storage != StorageFact::Sparse
-        && !matches!(selector.residency, ResidencyFact::Device { .. })
-    {
+    if deselects(selector) {
         return;
     }
     match &selector.kind {
@@ -103,7 +106,7 @@ fn validate_selector(
             return;
         }
     }
-    if count.is_some_and(|count| count > 1) {
+    if count.is_some_and(|count| count != 1) {
         diagnostics.push(argument_error(
             "RM.GPU_DEVICE.INVALID_INDEX",
             "gpuDevice requires a scalar selector",

@@ -29,6 +29,8 @@ pub const RESIDENT: &str = "RM-CATALOG-FEA-POLICY-RESIDENT";
 pub enum PolicyArg {
     /// Character row vector or string scalar.
     Text,
+    /// A nonblank object identifier.
+    Identifier,
     /// Real numeric scalar; integer classes are admitted.
     RealScalar,
     /// Nonnegative integer-valued numeric scalar (sample counts, ceilings).
@@ -197,7 +199,9 @@ fn check_argument(fact: &ValueFact, rule: PolicyArg, index: usize) -> Option<Inf
     }
     let failure = match rule.supplied() {
         PolicyArg::Optional(_) => unreachable!("optional rules wrap a supplied rule"),
-        PolicyArg::Text => (!text_scalar(fact)).then_some((TEXT, "expected a text scalar")),
+        PolicyArg::Text | PolicyArg::Identifier => {
+            (!text_scalar(fact)).then_some((TEXT, "expected a text scalar"))
+        }
         PolicyArg::RealScalar | PolicyArg::Count => numeric(fact, Some(1..=1)),
         PolicyArg::RealVector { minimum } => numeric(fact, None).or_else(|| {
             (!possible_vector(&fact.shape, minimum)).then_some((

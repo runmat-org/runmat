@@ -50,13 +50,10 @@ const PLAN_FIELDS: &[&str] = &[
     binding_variant = "default",
     builtin_path = "crate::builtins::fea::accuracy"
 )]
-pub async fn target_observation(id: String) -> BuiltinResult<Value> {
+pub async fn target_observation(id: Value) -> BuiltinResult<Value> {
     const NAME: &str = "fea.AccuracyTarget.observation";
-    to_typed_value(
-        NAME,
-        TARGET_CLASS,
-        AccuracyTarget::Observation(ObservationId(nonempty_id(NAME, "observation id", id)?)),
-    )
+    let (class, id) = identifier_argument(NAME, &id)?;
+    to_typed_value(NAME, class, AccuracyTarget::Observation(ObservationId(id)))
 }
 #[runtime_builtin(
     name = "fea.AccuracyTarget.quantity",
@@ -279,14 +276,10 @@ pub async fn plan(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
     binding_variant = "default",
     builtin_path = "crate::builtins::fea::accuracy"
 )]
-pub async fn baseline_plan(id: String) -> BuiltinResult<Value> {
+pub async fn baseline_plan(id: Value) -> BuiltinResult<Value> {
     const NAME: &str = "fea.AccuracyPlan.baseline";
-    serializable_to_object(
-        NAME,
-        &ERROR_INTERNAL,
-        PLAN_CLASS,
-        &AccuracyPlan::baseline(nonempty_id(NAME, "accuracy plan id", id)?),
-    )
+    let (class, id) = identifier_argument(NAME, &id)?;
+    serializable_to_object(NAME, &ERROR_INTERNAL, class, &AccuracyPlan::baseline(id))
 }
 
 pub(super) fn accuracy_plan(name: &'static str, value: &Value) -> BuiltinResult<AccuracyPlan> {
@@ -663,6 +656,6 @@ mod tests {
             accuracy_plan("test", &value).unwrap(),
             AccuracyPlan::baseline("bracket.accuracy")
         );
-        assert!(block_on(baseline_plan(String::new())).is_err());
+        assert!(block_on(baseline_plan(String::new().into())).is_err());
     }
 }

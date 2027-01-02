@@ -21,67 +21,29 @@ pub(super) const ACTIVATION_CLASS: &str =
 
 const ACTIVATION_FIELDS: &[&str] = &["object", "lifecycle"];
 macro_rules! object_ref_builtin {
-    ($function:ident, $builtin:literal, $variant:ident, $descriptor:ident) => {
-        #[runtime_builtin(
-                                            name = $builtin,
-                                            binding_variant = "default",
-                                            builtin_path = "crate::builtins::fea::activations"
-                                        )]
-        pub async fn $function(id: String) -> BuiltinResult<Value> {
-            crate::builtins::fea::constraints::fixed_outputs(
-                &runmat_builtins::$descriptor,
-                $builtin,
-            )?;
-            to_typed_value(
-                $builtin,
-                OBJECT_REF_CLASS,
-                StepObjectRef::$variant(nonempty_id($builtin, "object id", id)?),
-            )
+    ($function:ident, $builtin:literal, $variant:ident) => {
+        #[runtime_builtin(name = $builtin, binding_variant = "default", builtin_path = "crate::builtins::fea::activations")]
+        pub async fn $function(id: Value) -> BuiltinResult<Value> {
+            let (class, id) = identifier_argument($builtin, &id)?;
+            to_typed_value($builtin, class, StepObjectRef::$variant(id))
         }
     };
 }
 
-object_ref_builtin!(
-    constraint,
-    "fea.StepObjectRef.constraint",
-    Constraint,
-    FEA_STEP_OBJECT_REF_CONSTRAINT_DESCRIPTOR
-);
-object_ref_builtin!(
-    boundary,
-    "fea.StepObjectRef.boundary",
-    Boundary,
-    FEA_STEP_OBJECT_REF_BOUNDARY_DESCRIPTOR
-);
-object_ref_builtin!(
-    connector,
-    "fea.StepObjectRef.connector",
-    Connector,
-    FEA_STEP_OBJECT_REF_CONNECTOR_DESCRIPTOR
-);
-object_ref_builtin!(
-    interface,
-    "fea.StepObjectRef.interface",
-    Interface,
-    FEA_STEP_OBJECT_REF_INTERFACE_DESCRIPTOR
-);
-object_ref_builtin!(
-    excitation,
-    "fea.StepObjectRef.excitation",
-    Excitation,
-    FEA_STEP_OBJECT_REF_EXCITATION_DESCRIPTOR
-);
+object_ref_builtin!(constraint, "fea.StepObjectRef.constraint", Constraint);
+object_ref_builtin!(boundary, "fea.StepObjectRef.boundary", Boundary);
+object_ref_builtin!(connector, "fea.StepObjectRef.connector", Connector);
+object_ref_builtin!(interface, "fea.StepObjectRef.interface", Interface);
+object_ref_builtin!(excitation, "fea.StepObjectRef.excitation", Excitation);
 object_ref_builtin!(
     initial_condition,
     "fea.StepObjectRef.initialCondition",
-    InitialCondition,
-    FEA_STEP_OBJECT_REF_INITIAL_CONDITION_DESCRIPTOR
+    InitialCondition
 );
 object_ref_builtin!(
     material_parameter,
     "fea.StepObjectRef.materialParameter",
-    MaterialParameter,
-    FEA_STEP_OBJECT_REF_MATERIAL_PARAMETER_DESCRIPTOR
+    MaterialParameter
 );
 
 #[runtime_builtin(

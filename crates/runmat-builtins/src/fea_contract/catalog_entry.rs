@@ -164,3 +164,85 @@ pub const fn artifact_writing_entry(definition: ConstructorEntryDefinition) -> B
     entry.contract.capabilities = &[];
     entry
 }
+
+/// Procedure step IDs preserve whitespace. References require a nonblank ID.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum IdentifierForm {
+    Step(runmat_types::StaticClassIdentity),
+    Reference(runmat_types::StaticClassIdentity),
+}
+impl IdentifierForm {
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Step(c) | Self::Reference(c) => c.display_name(),
+        }
+    }
+    pub fn accepts(self, id: &str) -> bool {
+        match self {
+            Self::Step(_) => !id.is_empty(),
+            Self::Reference(_) => !id.trim().is_empty(),
+        }
+    }
+    pub(crate) fn validate(self, request: &CallRequest, result: &mut CallInference) {
+        use runmat_types::{DimensionFact, LiteralValue, ResidencyFact, ShapeFact, ValueKindFact};
+        let [fact] = request.arguments.as_slice() else {
+            return;
+        };
+        if !result.diagnostics.is_empty() {
+            return;
+        }
+        let invalid_shape = match (&fact.kind, &fact.shape) {
+            (ValueKindFact::String, shape) => shape.is_definitely_nonscalar(),
+            (ValueKindFact::Character, ShapeFact::Shaped { dims }) => {
+                dims.iter()
+                    .skip(2)
+                    .any(|d| matches!(d, DimensionFact::Known(n) if *n != 1))
+                    || matches!(dims.get(1), Some(DimensionFact::Known(0)))
+            }
+            _ => false,
+        };
+        let invalid_id = matches!(
+            request.literals.literal_args.first(),
+            Some(LiteralValue::String(id) | LiteralValue::Character(id) | LiteralValue::Keyword(id))
+                if !self.accepts(id)
+        );
+        if invalid_shape || matches!(fact.residency, ResidencyFact::Remote { .. }) || invalid_id {
+            result.diagnostics.push(crate::catalog::argument_error(
+                "RM-CATALOG-FEA-IDENTIFIER",
+                "expected a valid host text identifier",
+                0,
+            ));
+        }
+    }
+    pub(crate) const fn model(
+        call: &super::model_types::inference::ModelObjectCall,
+        step: bool,
+    ) -> Self {
+        assert!(matches!(
+            call.arguments,
+            [super::model_types::inference::ModelArg::Text]
+        ));
+        if step {
+            Self::Step(call.result)
+        } else {
+            Self::Reference(call.result)
+        }
+    }
+    pub(crate) const fn target(
+        call: &super::study_types::inference::StudyConstructorSignature,
+    ) -> Self {
+        use super::study_types::inference::{StudyArgument, StudyResult};
+        assert!(matches!(call.arguments, [StudyArgument::Text]));
+        let StudyResult::Class(class) = call.result else {
+            panic!("expected a fixed target class")
+        };
+        Self::Reference(class)
+    }
+    pub(crate) const fn attach(self, mut entry: BuiltinCatalogEntry) -> BuiltinCatalogEntry {
+        let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+            panic!("expected a constructor rule")
+        };
+        entry.contract.inference_rule = BuiltinInferenceRule::Identity(rule.with_identifier(self));
+        entry
+    }
+}

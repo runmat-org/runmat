@@ -1,5 +1,5 @@
 use super::{LINK, PLACEMENT};
-use crate::catalog::inference::{argument_error, finish_fixed_outputs, known_invalid_text_scalar};
+use crate::catalog::inference::{argument_error, character_row_or_empty, finish_fixed_outputs};
 use crate::diagnostic_identifier::is_exception_identifier;
 use crate::*;
 use runmat_types::{
@@ -242,11 +242,13 @@ fn infer_constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Call
         diagnostics.push(InferenceDiagnostic::error(error.code, error.message));
     }
     for (index, fact) in request.arguments.iter().take(2).enumerate() {
-        if !matches!(
-            fact.kind,
-            ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
-        ) || (known_invalid_text_scalar(fact) && fact.shape.element_count() != Some(0))
-        {
+        let valid = match fact.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::String => !fact.shape.is_definitely_nonscalar(),
+            ValueKindFact::Character => character_row_or_empty(&fact.shape),
+            _ => false,
+        };
+        if !valid {
             diagnostics.push(argument_error(error.code, error.message, index));
         }
     }
