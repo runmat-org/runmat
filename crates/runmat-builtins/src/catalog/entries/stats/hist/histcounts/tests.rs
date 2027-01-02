@@ -164,3 +164,32 @@ fn descriptor_covers_core_forms() {
     assert!(labels.contains(&"[N, edges] = histcounts(X, Name, Value, ...)"));
     assert!(labels.contains(&"[N, edges, bin] = histcounts(X, bins, Name, Value, ...)"));
 }
+
+#[test]
+fn empty_histogram_edges_never_infer_a_wrapped_bin_count() {
+    for shape in [[0, 1], [1, 0], [0, 0], [0, 4], [4, 0]] {
+        for result in [
+            infer(
+                vec![value(&[3, 1]), value(&shape)],
+                vec![LiteralValue::Unknown; 2],
+                2,
+            ),
+            infer(
+                vec![
+                    value(&[3, 1]),
+                    ValueFact::unknown(DynamicReason::RuntimeValue),
+                    value(&shape),
+                ],
+                vec![
+                    LiteralValue::Unknown,
+                    LiteralValue::Character("BinEdges".into()),
+                    LiteralValue::Unknown,
+                ],
+                2,
+            ),
+        ] {
+            assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
+            assert_eq!(result.outputs[1].shape, ShapeFact::Unknown);
+        }
+    }
+}

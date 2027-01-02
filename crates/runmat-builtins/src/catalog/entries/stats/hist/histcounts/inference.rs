@@ -1,5 +1,6 @@
 use super::HistcountsOption;
 use crate::catalog::inference::{argument_error, is_temporal};
+use crate::shape_rules::histogram_edge_bins as edge_bins;
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, CallContract, CallInference, CallRequest, DimensionFact, LiteralValue,
@@ -160,18 +161,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     result.dynamic_outputs = request.outputs.requested.known_count().is_none();
     result.diagnostics.extend(diagnostics);
     result
-}
-
-fn edge_bins(shape: &ShapeFact) -> Option<usize> {
-    let dims = shape.known_dims()?;
-    let mut length = 1usize;
-    let mut non_singletons = 0;
-    for dim in dims {
-        let dim = dim?;
-        non_singletons += usize::from(dim > 1);
-        length = length.checked_mul(dim)?;
-    }
-    (non_singletons == 1 && length > 1).then_some(length - 1)
 }
 
 fn known_positive_bin_count(literal: Option<&LiteralValue>) -> Option<usize> {

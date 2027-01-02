@@ -26,7 +26,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     facts::options(
         request.arguments.get(options_index),
         options_index,
-        false,
+        facts::EmptyOptions::Forbidden,
         &mut diagnostics,
     );
     let x = facts::like(initial);

@@ -36,3 +36,41 @@ fn current_density_time_samples_are_three_component_vectors() {
     ))
     .is_err());
 }
+
+#[test]
+fn current_density_knots_preserve_global_components() {
+    let build = |start, end| {
+        let first = block_on(knots::continuous(Value::Num(0.), start)).unwrap();
+        let last = block_on(knots::continuous(Value::Num(0.1), end)).unwrap();
+        block_on(knots::current_density(
+            "winding".into(),
+            Value::Cell(CellArray::new(vec![first, last], 1, 2).unwrap()),
+            block_on(interpolation_linear()).unwrap(),
+            block_on(extrapolation_reject()).unwrap(),
+        ))
+    };
+    let values = [1.5, -2., 5e6];
+    let value = build(
+        Value::Tensor(Tensor::new_2d(vec![0.; 3], 1, 3).unwrap()),
+        Value::Tensor(Tensor::new_2d(values.to_vec(), 3, 1).unwrap()),
+    )
+    .unwrap();
+    let PhysicalSignal::ElectricCurrentDensity(signal) =
+        physical_signal_from_value("test", &value).unwrap()
+    else {
+        panic!("expected a current-density signal")
+    };
+    assert_eq!(signal.shape, SignalShape::Vector3);
+    assert_eq!(signal.frame, Some(CoordinateFrame::Global));
+    let SignalRepresentation::Tabulated(table) = signal.representation else {
+        panic!("expected tabulated knots")
+    };
+    assert_eq!(table.knots.len(), 2);
+    assert_eq!(
+        table.knots[1].value,
+        runmat_analysis_core::SignalKnotValue::Continuous(SignalOrdinate::Real(
+            SignalValue::Vector3(values.map(ElectricCurrentDensity::new))
+        ))
+    );
+    assert!(build(Value::Num(0.), Value::Num(5e6)).is_err());
+}

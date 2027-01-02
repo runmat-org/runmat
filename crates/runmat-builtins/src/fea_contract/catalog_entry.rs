@@ -60,6 +60,20 @@ pub const fn documentation(definition: ConstructorDocumentationDefinition) -> Bu
     }
 }
 
+/// Bind execution to the positional rules used by the checker.
+pub(crate) const fn policy_entry(
+    definition: ConstructorEntryDefinition,
+    call: &'static super::policy_types::inference::PolicyCall,
+) -> BuiltinCatalogEntry {
+    let rule = IdentityInferenceRule::with_policy(definition.inference, call);
+    let mut entry = entry(definition);
+    entry.contract.inference_rule = BuiltinInferenceRule::Identity(rule);
+    if call.arguments.is_empty() {
+        entry.contract.maturity = BuiltinContractMaturity::Complete;
+    }
+    entry
+}
+
 pub const fn entry(definition: ConstructorEntryDefinition) -> BuiltinCatalogEntry {
     BuiltinCatalogEntry {
         audience: crate::BuiltinCatalogAudience::Public,

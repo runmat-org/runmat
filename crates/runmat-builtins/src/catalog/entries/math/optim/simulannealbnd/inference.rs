@@ -43,7 +43,7 @@ pub(super) fn solver(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Call
     let options = problem
         .and_then(|p| p.fields.get("options"))
         .or_else(|| request.arguments.get(4));
-    facts::options(options, 4, true, &mut diagnostics);
+    facts::options(options, 4, facts::EmptyOptions::Numeric, &mut diagnostics);
     if let Some(ValueFact {
         kind: ValueKindFact::Struct(fields),
         ..

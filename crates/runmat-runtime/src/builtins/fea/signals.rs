@@ -164,206 +164,168 @@ fn constant_signal<Q>(
     })
 }
 
-macro_rules! scalar_signal {
-    (
-        $function:ident, $builtin:literal, $class:expr, $quantity:ty, $variant:path $(,)?
-    ) => {
+fn constant_form(name: &'static str) -> BuiltinResult<(&'static str, SignalShape)> {
+    use runmat_builtins::fea_contract::policy_types::inference::PolicyArg;
+    let call = policy_call(name, 2)?;
+    let missing = || builtin_error(name, &ERROR_INTERNAL, "invalid constant signal declaration");
+    let shape = match call.arguments {
+        [PolicyArg::Text, PolicyArg::RealScalar] => SignalShape::Scalar,
+        [PolicyArg::Text, PolicyArg::RealVector3] => SignalShape::Vector3,
+        _ => return Err(missing()),
+    };
+    Ok((call.result.display_name(), shape))
+}
+
+macro_rules! constant_binding {
+    ($function:ident, $builtin:literal, $quantity:ty, $variant:path $(,)?) => {
         #[runtime_builtin(name = $builtin, binding_variant = "default", builtin_path = "crate::builtins::fea::signals")]
         pub async fn $function(id: String, value: Value) -> BuiltinResult<Value> {
-            let value = finite_numeric_scalar($builtin, &value, "value")?;
-            signal_object(
-                $builtin,
-                $class,
-                constant_signal(
-                    id,
-                    SignalShape::Scalar,
-                    SignalValue::Scalar(<$quantity>::new(value)),
-                    $variant,
-                ),
-            )
+            let (class, shape) = constant_form($builtin)?;
+            let ordinate = match shape {
+                SignalShape::Scalar => SignalValue::Scalar(<$quantity>::new(finite_numeric_scalar($builtin, &value, "value")?)),
+                SignalShape::Vector3 => SignalValue::Vector3(finite_numeric_vector3($builtin, &value, "components")?.map(<$quantity>::new)),
+                _ => return Err(builtin_error($builtin, &ERROR_INTERNAL, "unsupported constant signal shape")),
+            };
+            signal_object($builtin,class,constant_signal(id,shape,ordinate,$variant))
         }
     };
 }
 
-macro_rules! vector_signal {
-    (
-        $function:ident, $builtin:literal, $class:expr, $quantity:ty, $variant:path $(,)?
-    ) => {
-        #[runtime_builtin(name = $builtin, binding_variant = "default", builtin_path = "crate::builtins::fea::signals")]
-        pub async fn $function(id: String, components: Value) -> BuiltinResult<Value> {
-            let components = finite_numeric_vector3($builtin, &components, "components")?;
-            signal_object(
-                $builtin,
-                $class,
-                constant_signal(
-                    id,
-                    SignalShape::Vector3,
-                    SignalValue::Vector3(components.map(|value| <$quantity>::new(value))),
-                    $variant,
-                ),
-            )
-        }
-    };
-}
-
-vector_signal!(
+constant_binding!(
     displacement_constant,
     "fea.DisplacementSignal.constantMeters",
-    DISPLACEMENT_SIGNAL_CLASS,
     Displacement,
     PhysicalSignal::Displacement,
 );
-vector_signal!(
+constant_binding!(
     rotation_constant,
     "fea.RotationSignal.constantRadians",
-    ROTATION_SIGNAL_CLASS,
     Rotation,
     PhysicalSignal::Rotation,
 );
-vector_signal!(
+constant_binding!(
     velocity_constant,
     "fea.VelocitySignal.constantMetersPerSecond",
-    VELOCITY_SIGNAL_CLASS,
     Velocity,
     PhysicalSignal::Velocity,
 );
-vector_signal!(
+constant_binding!(
     acceleration_constant,
     "fea.AccelerationSignal.constantMetersPerSecondSquared",
-    ACCELERATION_SIGNAL_CLASS,
     Acceleration,
     PhysicalSignal::Acceleration,
 );
-vector_signal!(
+constant_binding!(
     angular_velocity_constant,
     "fea.AngularVelocitySignal.constantRadiansPerSecond",
-    ANGULAR_VELOCITY_SIGNAL_CLASS,
     AngularVelocity,
     PhysicalSignal::AngularVelocity,
 );
-vector_signal!(
+constant_binding!(
     angular_acceleration_constant,
     "fea.AngularAccelerationSignal.constantRadiansPerSecondSquared",
-    ANGULAR_ACCELERATION_SIGNAL_CLASS,
     AngularAcceleration,
     PhysicalSignal::AngularAcceleration,
 );
-vector_signal!(
+constant_binding!(
     force_constant,
     "fea.ForceSignal.constantNewtons",
-    FORCE_SIGNAL_CLASS,
     Force,
     PhysicalSignal::Force,
 );
-vector_signal!(
+constant_binding!(
     moment_constant,
     "fea.MomentSignal.constantNewtonMeters",
-    MOMENT_SIGNAL_CLASS,
     Moment,
     PhysicalSignal::Moment,
 );
-vector_signal!(
+constant_binding!(
     traction_constant,
     "fea.TractionSignal.constantPascals",
-    TRACTION_SIGNAL_CLASS,
     Traction,
     PhysicalSignal::Traction,
 );
-scalar_signal!(
+constant_binding!(
     pressure_constant,
     "fea.PressureSignal.constantPascals",
-    PRESSURE_SIGNAL_CLASS,
     Pressure,
     PhysicalSignal::Pressure,
 );
-vector_signal!(
+constant_binding!(
     body_force_constant,
     "fea.BodyForceSignal.constantNewtonsPerCubicMeter",
-    BODY_FORCE_SIGNAL_CLASS,
     BodyForceDensity,
     PhysicalSignal::BodyForceDensity,
 );
-scalar_signal!(
+constant_binding!(
     temperature_constant,
     "fea.TemperatureSignal.constantKelvin",
-    TEMPERATURE_SIGNAL_CLASS,
     Temperature,
     PhysicalSignal::Temperature,
 );
-scalar_signal!(
+constant_binding!(
     temperature_difference_constant,
     "fea.TemperatureDifferenceSignal.constantKelvin",
-    TEMPERATURE_DIFFERENCE_SIGNAL_CLASS,
     TemperatureDifference,
     PhysicalSignal::TemperatureDifference,
 );
-scalar_signal!(
+constant_binding!(
     heat_flux_constant,
     "fea.HeatFluxSignal.constantWattsPerSquareMeter",
-    HEAT_FLUX_SIGNAL_CLASS,
     HeatFlux,
     PhysicalSignal::HeatFlux,
 );
-scalar_signal!(
+constant_binding!(
     heat_generation_constant,
     "fea.HeatGenerationSignal.constantWattsPerCubicMeter",
-    HEAT_GENERATION_SIGNAL_CLASS,
     HeatGenerationDensity,
     PhysicalSignal::HeatGenerationDensity,
 );
-scalar_signal!(
+constant_binding!(
     electric_potential_constant,
     "fea.ElectricPotentialSignal.constantVolts",
-    ELECTRIC_POTENTIAL_SIGNAL_CLASS,
     ElectricPotential,
     PhysicalSignal::ElectricPotential,
 );
-scalar_signal!(
+constant_binding!(
     electric_current_constant,
     "fea.ElectricCurrentSignal.constantAmperes",
-    ELECTRIC_CURRENT_SIGNAL_CLASS,
     ElectricCurrent,
     PhysicalSignal::ElectricCurrent,
 );
-scalar_signal!(
+constant_binding!(
     electric_charge_constant,
     "fea.ElectricChargeSignal.constantCoulombs",
-    ELECTRIC_CHARGE_SIGNAL_CLASS,
     ElectricCharge,
     PhysicalSignal::ElectricCharge,
 );
-vector_signal!(
+constant_binding!(
     current_density_constant,
     "fea.CurrentDensitySignal.constantAmperesPerSquareMeter",
-    CURRENT_DENSITY_SIGNAL_CLASS,
     ElectricCurrentDensity,
     PhysicalSignal::ElectricCurrentDensity,
 );
-scalar_signal!(
+constant_binding!(
     charge_density_constant,
     "fea.ChargeDensitySignal.constantCoulombsPerCubicMeter",
-    CHARGE_DENSITY_SIGNAL_CLASS,
     ElectricChargeDensity,
     PhysicalSignal::ElectricChargeDensity,
 );
-vector_signal!(
+constant_binding!(
     magnetic_vector_potential_constant,
     "fea.MagneticVectorPotentialSignal.constantWebersPerMeter",
-    MAGNETIC_VECTOR_POTENTIAL_SIGNAL_CLASS,
     MagneticVectorPotential,
     PhysicalSignal::MagneticVectorPotential,
 );
-scalar_signal!(
+constant_binding!(
     mass_flow_constant,
     "fea.MassFlowSignal.constantKilogramsPerSecond",
-    MASS_FLOW_SIGNAL_CLASS,
     MassFlowRate,
     PhysicalSignal::MassFlowRate,
 );
-scalar_signal!(
+constant_binding!(
     volume_flow_constant,
     "fea.VolumeFlowSignal.constantCubicMetersPerSecond",
-    VOLUME_FLOW_SIGNAL_CLASS,
     VolumeFlowRate,
     PhysicalSignal::VolumeFlowRate,
 );
@@ -881,6 +843,159 @@ mod tests {
             FORCE_SIGNAL_CLASS,
         );
         assert!(physical_signal_from_value("test", &Value::Object(object)).is_err());
+    }
+
+    #[test]
+    fn registered_signals_agree_with_inference_in_both_orientations() {
+        use crate::value_fact::value_fact;
+        use runmat_builtins::fea_contract::policy_choices::inference::SignalShape as SampleShape;
+        use runmat_builtins::{
+            builtin_catalog_entry_by_name, infer_catalog_call, BuiltinInferenceRule,
+        };
+        use runmat_types::{
+            CallRequest, LiteralContext, OutputSelection, RequestedOutputCount, ValueKindFact,
+        };
+
+        ensure_value_classes_registered();
+        let tensor = |dims: Vec<usize>| {
+            let data = (0..dims.iter().product::<usize>())
+                .map(|k| k as f64)
+                .collect();
+            Value::Tensor(Tensor::new(data, dims).unwrap())
+        };
+        for (class, _, _, constant) in signal_schemas() {
+            let name = time_sample_builtin(class);
+            let entry = builtin_catalog_entry_by_name(name).unwrap();
+            let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+                panic!("{name}")
+            };
+            let form = rule.time_samples().unwrap();
+            assert_eq!(form.class.display_name(), class);
+            let width = match form.shape {
+                SampleShape::Scalar => 1,
+                SampleShape::Vector3 => 3,
+            };
+            let check_call = |name: &'static str, args: &[Value], n, accepted| {
+                let entry = builtin_catalog_entry_by_name(name).unwrap();
+                let request = CallRequest {
+                    arguments: args.iter().map(value_fact).collect(),
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+                };
+                let inferred = infer_catalog_call(entry, &request);
+                let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    name, args, n,
+                ));
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    accepted,
+                    "{name} {n} {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    actual.is_ok(),
+                    accepted,
+                    "{name} {n} {:?}",
+                    actual.as_ref().err()
+                );
+                if accepted && n == 1 {
+                    let result = actual.unwrap();
+                    let value = result.value().iter().next().unwrap();
+                    let observed = value_fact(value);
+                    let (ValueKindFact::Object(expected), ValueKindFact::Object(got)) =
+                        (&inferred.outputs[0].kind, &observed.kind)
+                    else {
+                        panic!("{name}")
+                    };
+                    assert_eq!(
+                        expected.runtime_class.as_ref().unwrap().display_name(),
+                        class
+                    );
+                    assert_eq!(expected.runtime_class, got.runtime_class);
+                    let signal = physical_signal_from_value("test", value).unwrap();
+                    assert!(matches!(
+                        (width, signal.shape()),
+                        (1, SignalShape::Scalar) | (3, SignalShape::Vector3)
+                    ));
+                }
+            };
+            let from_knots = time_knot_builtin(class);
+            let knot =
+                |t| block_on(knots::continuous(Value::Num(t), tensor(vec![1, width]))).unwrap();
+            let knot_values = vec![knot(0.), knot(1.)];
+            let cells =
+                |dims| Value::Cell(CellArray::new_with_shape(knot_values.clone(), dims).unwrap());
+            let mut history = vec![
+                Value::String("pulse".into()),
+                cells(vec![2, 1]),
+                block_on(interpolation_linear()).unwrap(),
+                block_on(extrapolation_reject()).unwrap(),
+            ];
+            check_call(from_knots, &history, 0, true);
+            check_call(from_knots, &history, 1, true);
+            check_call(from_knots, &history, 2, false);
+            check_call(from_knots, &history[..3], 1, false);
+            history[1] = cells(vec![1, 2]);
+            check_call(from_knots, &history, 1, true);
+            history[1] = cells(vec![1, 1, 2]);
+            check_call(from_knots, &history, 1, false);
+            history[1] = Value::Cell(CellArray::new(vec![knot(0.)], 1, 1).unwrap());
+            check_call(from_knots, &history, 1, false);
+            history[1] =
+                Value::Cell(CellArray::new(vec![Value::Num(0.), Value::Num(1.)], 1, 2).unwrap());
+            check_call(from_knots, &history, 1, false);
+            let mut fixed = vec![Value::String("pulse".into()), tensor(vec![1, width])];
+            check_call(constant, &fixed, 0, true);
+            check_call(constant, &fixed, 1, true);
+            check_call(constant, &fixed, 2, false);
+            check_call(constant, &fixed[..1], 1, false);
+            fixed[1] = tensor(vec![width, 1]);
+            check_call(constant, &fixed, 1, true);
+            fixed[1] = tensor(vec![1, 2]);
+            check_call(constant, &fixed, 1, false);
+            fixed[1] = tensor(vec![1, 1, 3]);
+            check_call(constant, &fixed, 1, false);
+            fixed[1] = Value::Bool(true);
+            check_call(constant, &fixed, 1, false);
+            let check = |args: &[Value], n, accepted| check_call(name, args, n, accepted);
+            let mut args = vec![
+                Value::String("pulse".into()),
+                tensor(vec![1, 2]),
+                tensor(vec![2, width]),
+                block_on(interpolation_linear()).unwrap(),
+                block_on(extrapolation_reject()).unwrap(),
+            ];
+            check(&args, 0, true);
+            check(&args, 1, true);
+            check(&args, 2, false);
+            check(&args[..4], 1, false);
+            args[1] = tensor(vec![2, 1]);
+            args[2] = tensor(vec![width, 2]);
+            check(&args, 1, true);
+            args.swap(3, 4);
+            check(&args, 1, false);
+            args.swap(3, 4);
+            for dims in [vec![4, width], vec![2, 2], vec![1, width, 2]] {
+                args[2] = tensor(dims);
+                check(&args, 1, false);
+            }
+        }
+    }
+
+    #[test]
+    fn vector_samples_use_rows_for_square_matrices_and_transpose_columns() {
+        let samples = |rows, cols| {
+            let values = Value::Tensor(
+                Tensor::new_2d((0..rows * cols).map(|k| k as f64).collect(), rows, cols).unwrap(),
+            );
+            finite_numeric_vector3_samples("test", &values, rows * cols / 3, "values").unwrap()
+        };
+        assert_eq!(samples(3, 2), vec![[0., 1., 2.], [3., 4., 5.]]);
+        assert_eq!(samples(2, 3), vec![[0., 2., 4.], [1., 3., 5.]]);
+        assert_eq!(
+            samples(3, 3),
+            vec![[0., 3., 6.], [1., 4., 7.], [2., 5., 8.]]
+        );
     }
 
     #[test]

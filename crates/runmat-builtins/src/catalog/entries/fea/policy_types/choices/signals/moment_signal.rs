@@ -215,7 +215,7 @@ pub(super) mod from_function {
     function_signal_entry!(
         CATALOG_ENTRY,
         name: "fea.MomentSignal.fromFunction",
-        class: crate::fea_contract::policy_types::classes::MOMENT_SIGNAL,
+        form: super::from_time_samples::FORM,
         signature: "signal = fea.MomentSignal.fromFunction(id, callable, domain, sampling, Name, Value)",
         documentation: DOCUMENTATION,
     );

@@ -3,9 +3,7 @@ use std::sync::Once;
 use super::*;
 use crate::builtins::fea::constraints::support::frame::coordinate_frame_from_value;
 use crate::builtins::fea::object_projection::register_value_class;
-use crate::builtins::fea::values::{
-    finite_numeric_scalar, finite_numeric_vector, finite_numeric_vector3,
-};
+use crate::builtins::fea::values::{finite_numeric_scalar, finite_numeric_vector3, policy_vector};
 use crate::class_registry::declaration::{immutable_properties, static_methods};
 use runmat_analysis_core::{
     DirectionalCombination, ModalCombination, ModalTruncationCorrection, ModalTruncationPolicy,

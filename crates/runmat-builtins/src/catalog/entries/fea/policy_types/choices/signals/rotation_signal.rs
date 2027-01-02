@@ -218,7 +218,7 @@ pub(super) mod from_function {
     function_signal_entry!(
         CATALOG_ENTRY,
         name: "fea.RotationSignal.fromFunction",
-        class: crate::fea_contract::policy_types::classes::ROTATION_SIGNAL,
+        form: super::from_time_samples::FORM,
         signature: "signal = fea.RotationSignal.fromFunction(id, callable, domain, sampling, Name, Value)",
         documentation: DOCUMENTATION,
     );

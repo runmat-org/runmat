@@ -83,13 +83,12 @@ fn diagnostics(request: &CallRequest) -> Vec<runmat_types::InferenceDiagnostic> 
 
 fn shape_may_be_vector(shape: &ShapeFact) -> bool {
     match shape {
-        ShapeFact::Scalar | ShapeFact::Ranked { rank: 1 } | ShapeFact::Unknown => true,
+        ShapeFact::Scalar | ShapeFact::Ranked { .. } | ShapeFact::Unknown => true,
         ShapeFact::Shaped { dims } => {
             dims.iter()
-                .filter(|dim| !matches!(dim, DimensionFact::Known(0 | 1)))
+                .filter(|dim| matches!(dim, DimensionFact::Known(n) if *n > 1))
                 .count()
                 <= 1
         }
-        ShapeFact::Ranked { .. } => false,
     }
 }

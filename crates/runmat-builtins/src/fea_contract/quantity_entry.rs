@@ -98,7 +98,87 @@ pub const VECTOR_QUANTITY_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescrip
         notes: "Unit conversion and canonical vector storage are binary64 operations; resident values are rejected without provider execution.",
     }];
 
-/// Admissible range of the canonical SI value, mirroring runtime validation.
+/// The canonical unit is determined by the quantity class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum UnitConversion {
+    Canonical,
+    Millimeters,
+    Micrometers,
+    Celsius,
+    Degrees,
+}
+
+impl UnitConversion {
+    fn coefficients(self) -> (f64, f64) {
+        match self {
+            Self::Canonical => (1.0, 0.0),
+            Self::Millimeters => (1.0e-3, 0.0),
+            Self::Micrometers => (1.0e-6, 0.0),
+            Self::Celsius => (1.0, 273.15),
+            Self::Degrees => (std::f64::consts::PI / 180.0, 0.0),
+        }
+    }
+
+    pub fn convert(self, value: f64) -> f64 {
+        let (scale, offset) = self.coefficients();
+        if offset == 0.0 {
+            value * scale
+        } else {
+            value * scale + offset
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum QuantityInput {
+    /// Name of the field holding the canonical scalar.
+    Scalar(&'static str),
+    /// Three spatial components in meters.
+    Vector,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct QuantityForm {
+    pub class: StaticClassIdentity,
+    pub input: QuantityInput,
+    pub unit: UnitConversion,
+}
+
+impl QuantityForm {
+    pub(crate) const fn attach(self, mut entry: BuiltinCatalogEntry) -> BuiltinCatalogEntry {
+        entry.contract.inference_rule = crate::BuiltinInferenceRule::Identity(
+            crate::IdentityInferenceRule::with_quantity(infer, self),
+        );
+        entry
+    }
+}
+
+pub(crate) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let crate::BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        unreachable!("quantity inference requires an identity rule")
+    };
+    let form = rule
+        .quantity()
+        .expect("quantity inference requires a declared unit");
+    match form.input {
+        QuantityInput::Vector => infer_vector(request, entry, form.class),
+        QuantityInput::Scalar(_) => {
+            let (scale, offset) = form.unit.coefficients();
+            infer_scalar(
+                request,
+                entry,
+                ScalarQuantity {
+                    class: form.class,
+                    scale,
+                    offset,
+                    range: QuantityRange::for_class(form.class.display_name()),
+                },
+            )
+        }
+    }
+}
+
+/// Admissible range of the canonical SI value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QuantityRange {
     /// Any finite real value.
@@ -112,6 +192,38 @@ pub enum QuantityRange {
 }
 
 impl QuantityRange {
+    pub fn for_class(class: &str) -> Self {
+        use super::identities::*;
+        if [
+            FEA_TEMPERATURE_CLASS,
+            FEA_LENGTH_CLASS,
+            FEA_HEAT_TRANSFER_COEFFICIENT_CLASS,
+            FEA_THERMAL_CONTACT_RESISTANCE_CLASS,
+            FEA_FRICTION_COEFFICIENT_CLASS,
+            FEA_RAYLEIGH_MASS_COEFFICIENT_CLASS,
+            FEA_RAYLEIGH_STIFFNESS_COEFFICIENT_CLASS,
+        ]
+        .iter()
+        .any(|id| id.display_name() == class)
+        {
+            Self::NonNegative
+        } else if [
+            FEA_SPECIFIC_ACOUSTIC_IMPEDANCE_CLASS,
+            FEA_FREQUENCY_CLASS,
+            FEA_MASS_DENSITY_CLASS,
+            FEA_DYNAMIC_VISCOSITY_CLASS,
+        ]
+        .iter()
+        .any(|id| id.display_name() == class)
+        {
+            Self::Positive
+        } else if class == FEA_TURBULENCE_INTENSITY_CLASS.display_name() {
+            Self::UnitInterval
+        } else {
+            Self::Finite
+        }
+    }
+
     pub fn admits(self, value: f64) -> bool {
         value.is_finite()
             && match self {
@@ -124,7 +236,7 @@ impl QuantityRange {
 }
 
 /// One scalar quantity constructor: result class, unit conversion
-/// (`canonical = value * scale + offset`), and canonical range.
+/// (`canonical = if offset == 0.0 { value * scale } else { value * scale + offset }`), and canonical range.
 #[derive(Clone, Copy, Debug)]
 pub struct ScalarQuantity {
     pub class: StaticClassIdentity,
@@ -160,9 +272,7 @@ pub fn infer_scalar(
     let mut diagnostics = Vec::new();
     arity(request, &mut diagnostics);
     if let Some(value) = request.arguments.first() {
-        if !possible_real_numeric(value)
-            || matches!(value.shape.element_count(), Some(count) if count != 1)
-        {
+        if !possible_real_numeric(value) || value.shape.is_definitely_nonscalar() {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FEA-QUANTITY",
                 "the value must be a real numeric scalar on the host",
@@ -193,12 +303,11 @@ pub fn infer_vector(
     let mut diagnostics = Vec::new();
     arity(request, &mut diagnostics);
     if let Some(value) = request.arguments.first() {
-        if !possible_real_numeric(value)
-            || matches!(value.shape.element_count(), Some(count) if count != 3)
+        if !possible_real_numeric(value) || !super::policy_types::inference::possible_vector3(value)
         {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FEA-QUANTITY",
-                "the components must be a real numeric vector with three elements on the host",
+                "the components must be a real 1-by-3 or 3-by-1 numeric vector on the host",
                 0,
             ));
         }
@@ -317,25 +426,46 @@ mod tests {
     }
 
     #[test]
+    fn scalar_quantity_rejects_a_known_nonscalar_extent_even_when_length_is_unknown() {
+        let entry = entry();
+        for (extent, valid) in [(0, false), (1, true), (2, false)] {
+            let mut value = real(NumericClass::Double);
+            value.shape = ShapeFact::from(vec![Some(extent), None]);
+            let result = infer_scalar(
+                &request(vec![value], vec![LiteralValue::Unknown]),
+                &entry,
+                CELSIUS,
+            );
+            assert_eq!(result.diagnostics.is_empty(), valid, "{extent}");
+        }
+    }
+
+    #[test]
     fn vector_quantities_require_three_components() {
         let entry = entry();
         let class = StaticClassIdentity::new("fea.Position");
         let mut row = real(NumericClass::Double);
-        row.shape = ShapeFact::from(vec![Some(1), Some(3)]);
-        assert!(infer_vector(
-            &request(vec![row.clone()], vec![LiteralValue::Unknown]),
-            &entry,
-            class
-        )
-        .diagnostics
-        .is_empty());
-        row.shape = ShapeFact::from(vec![Some(1), Some(2)]);
-        let short = infer_vector(
-            &request(vec![row], vec![LiteralValue::Unknown]),
-            &entry,
-            class,
-        );
-        assert!(codes(&short).contains(&"RM-CATALOG-FEA-QUANTITY"));
+        for (dims, accepted) in [
+            (vec![Some(1), Some(3)], true),
+            (vec![Some(3), Some(1)], true),
+            (vec![Some(1), None], true),
+            (vec![None, Some(3)], true),
+            (vec![Some(2), None], false),
+            (vec![None, Some(0)], false),
+            (vec![Some(1), Some(2)], false),
+            (vec![Some(1), Some(1), Some(3)], false),
+        ] {
+            row.shape = ShapeFact::from(dims.clone());
+            let result = infer_vector(
+                &request(vec![row.clone()], vec![LiteralValue::Unknown]),
+                &entry,
+                class,
+            );
+            assert_eq!(result.diagnostics.is_empty(), accepted, "{dims:?}");
+            if !accepted {
+                assert!(codes(&result).contains(&"RM-CATALOG-FEA-QUANTITY"));
+            }
+        }
     }
 
     #[test]

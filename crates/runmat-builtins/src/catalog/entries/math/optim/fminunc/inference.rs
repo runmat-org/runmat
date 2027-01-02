@@ -14,7 +14,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     scalar_facts::callback(request, &mut diagnostics);
     let initial = request.arguments.get(1);
     facts::numeric(initial, 1, false, &mut diagnostics);
-    facts::options(request.arguments.get(2), 2, false, &mut diagnostics);
+    facts::options(
+        request.arguments.get(2),
+        2,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     if let Some(ValueKindFact::Struct(options)) = request.arguments.get(2).map(|value| &value.kind)
     {
         for name in options.fields.keys() {

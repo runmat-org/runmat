@@ -218,7 +218,7 @@ pub(super) mod from_function {
     function_signal_entry!(
         CATALOG_ENTRY,
         name: "fea.TemperatureDifferenceSignal.fromFunction",
-        class: crate::fea_contract::policy_types::classes::TEMPERATURE_DIFFERENCE_SIGNAL,
+        form: super::from_time_samples::FORM,
         signature: "signal = fea.TemperatureDifferenceSignal.fromFunction(id, callable, domain, sampling, Name, Value)",
         documentation: DOCUMENTATION,
     );

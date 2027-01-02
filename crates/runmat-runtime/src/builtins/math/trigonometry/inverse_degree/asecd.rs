@@ -1,10 +1,10 @@
-use super::{execute, Function, Spec};
+use super::{execute, Spec};
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
 pub(super) const SPEC: Spec = Spec {
     name: "asecd",
-    function: Function::Asec,
+    function: runmat_builtins::ASECD_FUNCTION,
     invalid_input: &runmat_builtins::ASECD_ERROR_INVALID_INPUT,
     internal: &runmat_builtins::ASECD_ERROR_INTERNAL,
     integer: &runmat_builtins::ASECD_INTEGER_INPUT_EXTENSION,

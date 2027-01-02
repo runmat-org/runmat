@@ -82822,7 +82822,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Row or column cell array of at least two fea.SignalKnot values with scalar ordinates in amperes per square meter (A/m^2)."
+              "description": "Row or column cell array of at least two fea.SignalKnot values with three-component ordinates in amperes per square meter (A/m^2)."
             },
             {
               "name": "interpolation",
@@ -284029,11 +284029,11 @@
           "label": "S = speye(n)",
           "inputs": [
             {
-              "name": "size",
-              "ty": "NumericArray",
+              "name": "n",
+              "ty": "SizeArg",
               "arity": "Required",
               "default": null,
-              "description": "Integer-valued square size or two-element size vector; negative dimensions become zero."
+              "description": "Square size. Negative dimensions become zero."
             }
           ],
           "outputs": [
@@ -284050,11 +284050,11 @@
           "label": "S = speye(n, typename)",
           "inputs": [
             {
-              "name": "size",
-              "ty": "NumericArray",
+              "name": "n",
+              "ty": "SizeArg",
               "arity": "Required",
               "default": null,
-              "description": "Integer-valued square size or two-element size vector; negative dimensions become zero."
+              "description": "Square size. Negative dimensions become zero."
             },
             {
               "name": "typename",
@@ -284141,11 +284141,11 @@
           "label": "S = speye(sz)",
           "inputs": [
             {
-              "name": "size",
+              "name": "sz",
               "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Integer-valued square size or two-element size vector; negative dimensions become zero."
+              "description": "Two-element size vector. Negative dimensions become zero."
             }
           ],
           "outputs": [
@@ -284162,12 +284162,33 @@
           "label": "S = speye(sz, typename)",
           "inputs": [
             {
-              "name": "size",
+              "name": "sz",
               "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Integer-valued square size or two-element size vector; negative dimensions become zero."
+              "description": "Two-element size vector. Negative dimensions become zero."
             },
+            {
+              "name": "typename",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Sparse storage type: double, single, or logical."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "S",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Sparse matrix."
+            }
+          ]
+        },
+        {
+          "label": "S = speye(typename)",
+          "inputs": [
             {
               "name": "typename",
               "ty": "StringScalar",

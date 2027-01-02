@@ -47,14 +47,14 @@ struct PointContinuityObject {
 }
 
 macro_rules! policy_builtin {
-    ($function:ident, $builtin:literal, $class:expr, $payload:expr $(,)?) => {
+    ($function:ident, $builtin:literal, $payload:expr $(,)?) => {
         #[runtime_builtin(
                                             name = $builtin,
                                             binding_variant = "default",
                                             builtin_path = "crate::builtins::fea::signal_policies"
                                         )]
         pub async fn $function() -> BuiltinResult<Value> {
-            serializable_to_object($builtin, &ERROR_INTERNAL, $class, &$payload)
+            serializable_to_object($builtin, &ERROR_INTERNAL, policy_choice_class($builtin)?, &$payload)
         }
     };
 }
@@ -62,7 +62,6 @@ macro_rules! policy_builtin {
 policy_builtin!(
     interpolation_left_endpoint,
     "fea.SignalInterpolation.leftEndpoint",
-    INTERPOLATION_CLASS,
     InterpolationObject {
         interpolation: SignalInterpolation::LeftEndpoint
     },
@@ -70,7 +69,6 @@ policy_builtin!(
 policy_builtin!(
     point_continuity_left,
     "fea.SignalPointContinuity.left",
-    POINT_CONTINUITY_CLASS,
     PointContinuityObject {
         continuity: SignalPointContinuity::Left
     },
@@ -78,7 +76,6 @@ policy_builtin!(
 policy_builtin!(
     point_continuity_right,
     "fea.SignalPointContinuity.right",
-    POINT_CONTINUITY_CLASS,
     PointContinuityObject {
         continuity: SignalPointContinuity::Right
     },
@@ -86,7 +83,6 @@ policy_builtin!(
 policy_builtin!(
     sample_approach_at,
     "fea.SignalSampleApproach.at",
-    SAMPLE_APPROACH_CLASS,
     SampleApproachObject {
         approach: SignalSampleApproach::At
     },
@@ -94,7 +90,6 @@ policy_builtin!(
 policy_builtin!(
     sample_approach_left_limit,
     "fea.SignalSampleApproach.leftLimit",
-    SAMPLE_APPROACH_CLASS,
     SampleApproachObject {
         approach: SignalSampleApproach::LeftLimit
     },
@@ -102,7 +97,6 @@ policy_builtin!(
 policy_builtin!(
     sample_approach_right_limit,
     "fea.SignalSampleApproach.rightLimit",
-    SAMPLE_APPROACH_CLASS,
     SampleApproachObject {
         approach: SignalSampleApproach::RightLimit
     },
@@ -110,7 +104,6 @@ policy_builtin!(
 policy_builtin!(
     interpolation_right_endpoint,
     "fea.SignalInterpolation.rightEndpoint",
-    INTERPOLATION_CLASS,
     InterpolationObject {
         interpolation: SignalInterpolation::RightEndpoint
     },
@@ -118,7 +111,6 @@ policy_builtin!(
 policy_builtin!(
     interpolation_linear,
     "fea.SignalInterpolation.linear",
-    INTERPOLATION_CLASS,
     InterpolationObject {
         interpolation: SignalInterpolation::Linear
     },
@@ -126,7 +118,6 @@ policy_builtin!(
 policy_builtin!(
     extrapolation_reject,
     "fea.SignalExtrapolation.reject",
-    EXTRAPOLATION_CLASS,
     ExtrapolationObject {
         extrapolation: SignalExtrapolation::Reject
     },
@@ -134,7 +125,6 @@ policy_builtin!(
 policy_builtin!(
     extrapolation_hold_endpoint,
     "fea.SignalExtrapolation.holdEndpoint",
-    EXTRAPOLATION_CLASS,
     ExtrapolationObject {
         extrapolation: SignalExtrapolation::HoldEndpoint
     },
@@ -142,7 +132,6 @@ policy_builtin!(
 policy_builtin!(
     extrapolation_zero,
     "fea.SignalExtrapolation.zero",
-    EXTRAPOLATION_CLASS,
     ExtrapolationObject {
         extrapolation: SignalExtrapolation::Zero
     },

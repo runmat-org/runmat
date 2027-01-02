@@ -150,3 +150,35 @@ fn descriptor_covers_core_forms() {
     assert!(labels.contains(&"N = histcounts2(X, Y, binsX, binsY)"));
     assert!(labels.contains(&"[N, Xedges, Yedges] = histcounts2(X, Y, Name, Value, ...)"));
 }
+
+#[test]
+fn empty_x_or_y_edges_leave_histogram_dimensions_unknown() {
+    for shape in [[0, 1], [1, 0], [0, 0], [0, 4], [4, 0]] {
+        for (x, y) in [(shape, [1, 4]), ([1, 4], shape)] {
+            let result = infer(
+                vec![value(&[3, 1]), value(&[3, 1]), value(&x), value(&y)],
+                vec![LiteralValue::Unknown; 4],
+                3,
+            );
+            assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
+        }
+        for option in ["XBinEdges", "YBinEdges"] {
+            let result = infer(
+                vec![
+                    value(&[3, 1]),
+                    value(&[3, 1]),
+                    ValueFact::unknown(DynamicReason::RuntimeValue),
+                    value(&shape),
+                ],
+                vec![
+                    LiteralValue::Unknown,
+                    LiteralValue::Unknown,
+                    LiteralValue::Character(option.into()),
+                    LiteralValue::Unknown,
+                ],
+                3,
+            );
+            assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
+        }
+    }
+}

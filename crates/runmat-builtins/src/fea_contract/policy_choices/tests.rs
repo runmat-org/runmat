@@ -41,7 +41,7 @@ mod force_function {
     function_signal_entry!(
         FIXTURE_CATALOG_ENTRY,
         name: "fea.ForceSignal.fromFunctionFixture",
-        class: crate::fea_contract::policy_types::classes::FORCE_SIGNAL,
+        form: super::force_samples::FORM,
         signature: "signal = fea.ForceSignal.fromFunctionFixture(id, callable, domain, sampling, Name, Value)",
         documentation: crate::BuiltinDocumentation::EMPTY,
     );
@@ -284,4 +284,79 @@ fn function_signals_check_callable_policies_and_name_value_options() {
         .any(|(code, _)| code == ARITY));
     let unknown = vec![ValueFact::unknown(DynamicReason::RuntimeValue); 6];
     assert!(run(entry, unknown).diagnostics.is_empty());
+}
+
+#[test]
+fn sampled_signals_check_extents_even_when_element_counts_match_or_overflow() {
+    use super::inference::{SampleLayout, SignalShape};
+    let check = |times, values| {
+        run(
+            &force_samples::FIXTURE_CATALOG_ENTRY,
+            vec![
+                text(),
+                times,
+                values,
+                object(SIGNAL_INTERPOLATION),
+                object(SIGNAL_EXTRAPOLATION),
+            ],
+        )
+    };
+    let times = double(&[1, 4]);
+    for dims in [&[2, 2, 3][..], &[1, 4, 3], &[0, 3]] {
+        assert!(codes(&check(times.clone(), double(dims))).contains(&(SHAPE.into(), Some(2))));
+    }
+    let mut partial = double(&[4, 3]);
+    partial.shape = ShapeFact::from(vec![Some(5), None]);
+    assert!(codes(&check(times.clone(), partial.clone())).contains(&(SHAPE.into(), Some(2))));
+    partial.shape = ShapeFact::from(vec![None, Some(3)]);
+    assert!(check(times.clone(), partial).diagnostics.is_empty());
+    let mut sparse = double(&[4, 3]);
+    sparse.storage = StorageFact::Sparse;
+    assert!(codes(&check(times, sparse)).contains(&(NUMERIC.into(), Some(2))));
+    assert!(check(double(&[usize::MAX, 1]), double(&[3, usize::MAX]))
+        .diagnostics
+        .is_empty());
+    assert_eq!(
+        SignalShape::Vector3.layout(Some(3), Some(3), Some(3)),
+        Some(SampleLayout::Rows)
+    );
+}
+
+#[test]
+fn generator_argument_cells_reject_proven_matrices_and_defer_unknown_elements() {
+    let check = |element: ValueFact, known_name: bool| {
+        let mut args = cell();
+        let ValueKindFact::Cell(contents) = &mut args.kind else {
+            unreachable!()
+        };
+        contents.elements = vec![text(), element];
+        contents.elements_complete = true;
+        let mut literals = vec![LiteralValue::Unknown; 6];
+        if known_name {
+            literals[4] = LiteralValue::String("Arguments".into());
+        }
+        run_with_literals(
+            &force_function::FIXTURE_CATALOG_ENTRY,
+            vec![
+                text(),
+                callable(),
+                object(SIGNAL_DOMAIN),
+                object(SIGNAL_SAMPLING),
+                text(),
+                args,
+            ],
+            literals,
+        )
+    };
+    for shape in [&[2, 2][..], &[1, 1, 3], &[0, 1]] {
+        assert!(codes(&check(double(shape), true)).contains(&(ARGUMENTS.into(), Some(5))));
+    }
+    for fact in [
+        double(&[1, 3]),
+        double(&[4, 1]),
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+    ] {
+        assert!(check(fact, true).diagnostics.is_empty());
+    }
+    assert!(check(double(&[2, 2]), false).diagnostics.is_empty());
 }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::builtins::fea::object_projection::register_value_class;
 use crate::class_registry::declaration::{immutable_properties, static_methods};
+use runmat_builtins::fea_contract::policy_choices::inference::SignalShape as SampleShape;
 
 pub(super) const SIGNAL_KNOT_CLASS: &str =
     runmat_builtins::fea_contract::policy_types::classes::SIGNAL_KNOT.display_name();
@@ -30,20 +31,10 @@ enum RuntimeSignalKnotValue {
 }
 
 fn raw_ordinate(builtin: &'static str, value: &Value, label: &str) -> BuiltinResult<Vec<f64>> {
-    match value {
-        Value::Num(_) | Value::Int(_) => Ok(vec![finite_numeric_scalar(builtin, value, label)?]),
-        _ => {
-            let values = finite_numeric_vector(builtin, value, label)?;
-            if values.len() != 3 {
-                return Err(builtin_error(
-                    builtin,
-                    &ERROR_INPUT,
-                    format!("{label} must be a scalar or three-component row or column vector"),
-                ));
-            }
-            Ok(values)
-        }
+    if matches!(value, Value::Tensor(tensor) if tensor.len() != 1) {
+        return finite_numeric_vector3(builtin, value, label).map(Vec::from);
     }
+    Ok(vec![finite_numeric_scalar(builtin, value, label)?])
 }
 
 fn knot_object(builtin: &'static str, knot: RuntimeSignalKnot) -> BuiltinResult<Value> {
@@ -61,6 +52,7 @@ fn knot_object(builtin: &'static str, knot: RuntimeSignalKnot) -> BuiltinResult<
     builtin_path = "crate::builtins::fea::signals::knots"
 )]
 pub async fn continuous(abscissa: Value, value: Value) -> BuiltinResult<Value> {
+    super::policy_call("fea.SignalKnot.continuous", 2)?;
     let abscissa = finite_numeric_scalar("fea.SignalKnot.continuous", &abscissa, "abscissa")?;
     let value = raw_ordinate("fea.SignalKnot.continuous", &value, "value")?;
     knot_object(
@@ -84,6 +76,7 @@ pub async fn jump(
     continuity: Value,
 ) -> BuiltinResult<Value> {
     let builtin = "fea.SignalKnot.jump";
+    super::policy_call(builtin, 4)?;
     let abscissa = finite_numeric_scalar(builtin, &abscissa, "abscissa")?;
     let left_limit = raw_ordinate(builtin, &left_limit, "leftLimit")?;
     let right_limit = raw_ordinate(builtin, &right_limit, "rightLimit")?;
@@ -126,7 +119,8 @@ fn runtime_knots(builtin: &'static str, value: &Value) -> BuiltinResult<Vec<Runt
             "knots must be a row or column cell array",
         ));
     };
-    if cell.data().len() < 2 || (cell.rows != 1 && cell.cols != 1) {
+    if !matches!(cell.shape(),[rows,cols] if SampleShape::Scalar.layout(Some(*rows),Some(*cols),None).is_some())
+    {
         return Err(builtin_error(
             builtin,
             &ERROR_INPUT,
@@ -302,21 +296,32 @@ fn time_knot_signal<Q>(
     })
 }
 
-macro_rules! time_knots_builtin {
-    ($function:ident, $builtin:literal, $class:expr, $quantity:ty, $variant:path, scalar) => {
-        #[runtime_builtin(name = $builtin, binding_variant = "default", builtin_path = "crate::builtins::fea::signals::knots")]
-        pub async fn $function(id: String, knots: Value, interpolation: Value, extrapolation: Value) -> BuiltinResult<Value> {
-            let knots = typed_knots($builtin, &knots, 1, |value| SignalOrdinate::Real(SignalValue::Scalar(<$quantity>::new(value[0]))))?;
-            let (interpolation, extrapolation) = super::time_samples::policies($builtin, &interpolation, &extrapolation)?;
-            signal_object($builtin, $class, time_knot_signal(id, SignalShape::Scalar, knots, interpolation, extrapolation, $variant))
-        }
+fn knot_form(name: &'static str) -> BuiltinResult<(&'static str, SampleShape)> {
+    use runmat_builtins::fea_contract::policy_types::inference::PolicyArg;
+    let call = super::policy_call(name, 4)?;
+    let [PolicyArg::Text, PolicyArg::SignalKnots(shape), PolicyArg::Typed(_), PolicyArg::Typed(_)] =
+        call.arguments
+    else {
+        return Err(builtin_error(
+            name,
+            &ERROR_INTERNAL,
+            "invalid time knot declaration",
+        ));
     };
-    ($function:ident, $builtin:literal, $class:expr, $quantity:ty, $variant:path, vector) => {
+    Ok((call.result.display_name(), *shape))
+}
+
+macro_rules! time_knots_builtin {
+    ($function:ident, $builtin:literal, $quantity:ty, $variant:path $(,)?) => {
         #[runtime_builtin(name = $builtin, binding_variant = "default", builtin_path = "crate::builtins::fea::signals::knots")]
         pub async fn $function(id: String, knots: Value, interpolation: Value, extrapolation: Value) -> BuiltinResult<Value> {
-            let knots = typed_knots($builtin, &knots, 3, |value| SignalOrdinate::Real(SignalValue::Vector3([<$quantity>::new(value[0]), <$quantity>::new(value[1]), <$quantity>::new(value[2])])))?;
+            let (class, shape) = knot_form($builtin)?;
+            let (shape, knots) = match shape {
+                SampleShape::Scalar => (SignalShape::Scalar,typed_knots($builtin, &knots, 1, |value| SignalOrdinate::Real(SignalValue::Scalar(<$quantity>::new(value[0]))))?),
+                SampleShape::Vector3 => (SignalShape::Vector3,typed_knots($builtin, &knots, 3, |value| SignalOrdinate::Real(SignalValue::Vector3([<$quantity>::new(value[0]), <$quantity>::new(value[1]), <$quantity>::new(value[2])])))?),
+            };
             let (interpolation, extrapolation) = super::time_samples::policies($builtin, &interpolation, &extrapolation)?;
-            signal_object($builtin, $class, time_knot_signal(id, SignalShape::Vector3, knots, interpolation, extrapolation, $variant))
+            signal_object($builtin, class, time_knot_signal(id, shape, knots, interpolation, extrapolation, $variant))
         }
     };
 }
@@ -324,186 +329,140 @@ macro_rules! time_knots_builtin {
 time_knots_builtin!(
     displacement,
     "fea.DisplacementSignal.fromTimeKnots",
-    DISPLACEMENT_SIGNAL_CLASS,
     Displacement,
     PhysicalSignal::Displacement,
-    vector
 );
 time_knots_builtin!(
     rotation,
     "fea.RotationSignal.fromTimeKnots",
-    ROTATION_SIGNAL_CLASS,
     Rotation,
     PhysicalSignal::Rotation,
-    vector
 );
 time_knots_builtin!(
     velocity,
     "fea.VelocitySignal.fromTimeKnots",
-    VELOCITY_SIGNAL_CLASS,
     Velocity,
     PhysicalSignal::Velocity,
-    vector
 );
 time_knots_builtin!(
     acceleration,
     "fea.AccelerationSignal.fromTimeKnots",
-    ACCELERATION_SIGNAL_CLASS,
     Acceleration,
     PhysicalSignal::Acceleration,
-    vector
 );
 time_knots_builtin!(
     angular_velocity,
     "fea.AngularVelocitySignal.fromTimeKnots",
-    ANGULAR_VELOCITY_SIGNAL_CLASS,
     AngularVelocity,
     PhysicalSignal::AngularVelocity,
-    vector
 );
 time_knots_builtin!(
     angular_acceleration,
     "fea.AngularAccelerationSignal.fromTimeKnots",
-    ANGULAR_ACCELERATION_SIGNAL_CLASS,
     AngularAcceleration,
     PhysicalSignal::AngularAcceleration,
-    vector
 );
 time_knots_builtin!(
     force,
     "fea.ForceSignal.fromTimeKnots",
-    FORCE_SIGNAL_CLASS,
     Force,
     PhysicalSignal::Force,
-    vector
 );
 time_knots_builtin!(
     moment,
     "fea.MomentSignal.fromTimeKnots",
-    MOMENT_SIGNAL_CLASS,
     Moment,
     PhysicalSignal::Moment,
-    vector
 );
 time_knots_builtin!(
     traction,
     "fea.TractionSignal.fromTimeKnots",
-    TRACTION_SIGNAL_CLASS,
     Traction,
     PhysicalSignal::Traction,
-    vector
 );
 time_knots_builtin!(
     pressure,
     "fea.PressureSignal.fromTimeKnots",
-    PRESSURE_SIGNAL_CLASS,
     Pressure,
     PhysicalSignal::Pressure,
-    scalar
 );
 time_knots_builtin!(
     body_force,
     "fea.BodyForceSignal.fromTimeKnots",
-    BODY_FORCE_SIGNAL_CLASS,
     BodyForceDensity,
     PhysicalSignal::BodyForceDensity,
-    vector
 );
 time_knots_builtin!(
     temperature,
     "fea.TemperatureSignal.fromTimeKnots",
-    TEMPERATURE_SIGNAL_CLASS,
     Temperature,
     PhysicalSignal::Temperature,
-    scalar
 );
 time_knots_builtin!(
     temperature_difference,
     "fea.TemperatureDifferenceSignal.fromTimeKnots",
-    TEMPERATURE_DIFFERENCE_SIGNAL_CLASS,
     TemperatureDifference,
     PhysicalSignal::TemperatureDifference,
-    scalar
 );
 time_knots_builtin!(
     heat_flux,
     "fea.HeatFluxSignal.fromTimeKnots",
-    HEAT_FLUX_SIGNAL_CLASS,
     HeatFlux,
     PhysicalSignal::HeatFlux,
-    scalar
 );
 time_knots_builtin!(
     heat_generation,
     "fea.HeatGenerationSignal.fromTimeKnots",
-    HEAT_GENERATION_SIGNAL_CLASS,
     HeatGenerationDensity,
     PhysicalSignal::HeatGenerationDensity,
-    scalar
 );
 time_knots_builtin!(
     electric_potential,
     "fea.ElectricPotentialSignal.fromTimeKnots",
-    ELECTRIC_POTENTIAL_SIGNAL_CLASS,
     ElectricPotential,
     PhysicalSignal::ElectricPotential,
-    scalar
 );
 time_knots_builtin!(
     electric_current,
     "fea.ElectricCurrentSignal.fromTimeKnots",
-    ELECTRIC_CURRENT_SIGNAL_CLASS,
     ElectricCurrent,
     PhysicalSignal::ElectricCurrent,
-    scalar
 );
 time_knots_builtin!(
     electric_charge,
     "fea.ElectricChargeSignal.fromTimeKnots",
-    ELECTRIC_CHARGE_SIGNAL_CLASS,
     ElectricCharge,
     PhysicalSignal::ElectricCharge,
-    scalar
 );
 time_knots_builtin!(
     current_density,
     "fea.CurrentDensitySignal.fromTimeKnots",
-    CURRENT_DENSITY_SIGNAL_CLASS,
     ElectricCurrentDensity,
     PhysicalSignal::ElectricCurrentDensity,
-    scalar
 );
 time_knots_builtin!(
     charge_density,
     "fea.ChargeDensitySignal.fromTimeKnots",
-    CHARGE_DENSITY_SIGNAL_CLASS,
     ElectricChargeDensity,
     PhysicalSignal::ElectricChargeDensity,
-    scalar
 );
 time_knots_builtin!(
     magnetic_vector_potential,
     "fea.MagneticVectorPotentialSignal.fromTimeKnots",
-    MAGNETIC_VECTOR_POTENTIAL_SIGNAL_CLASS,
     MagneticVectorPotential,
     PhysicalSignal::MagneticVectorPotential,
-    vector
 );
 time_knots_builtin!(
     mass_flow,
     "fea.MassFlowSignal.fromTimeKnots",
-    MASS_FLOW_SIGNAL_CLASS,
     MassFlowRate,
     PhysicalSignal::MassFlowRate,
-    scalar
 );
 time_knots_builtin!(
     volume_flow,
     "fea.VolumeFlowSignal.fromTimeKnots",
-    VOLUME_FLOW_SIGNAL_CLASS,
     VolumeFlowRate,
     PhysicalSignal::VolumeFlowRate,
-    scalar
 );
 
 pub(super) fn ensure_signal_knot_class_registered() {
@@ -542,6 +501,81 @@ pub(super) fn ensure_signal_knot_class_registered() {
 mod tests {
     use super::*;
     use futures::executor::block_on;
+
+    #[test]
+    fn registered_knot_calls_compare_scalar_storage_vector_rank_and_limit_width() {
+        use crate::value_fact::value_fact;
+        use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
+        use runmat_types::{CallRequest, LiteralContext, OutputSelection, RequestedOutputCount};
+        ensure_value_classes_registered();
+        let check = |name: &'static str, args: &[Value], n, accepted| {
+            let entry = builtin_catalog_entry_by_name(name).unwrap();
+            let request = CallRequest {
+                arguments: args.iter().map(value_fact).collect(),
+                literals: LiteralContext::default(),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+            };
+            let inferred = infer_catalog_call(entry, &request);
+            let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                name, args, n,
+            ));
+            assert_eq!(
+                inferred.diagnostics.is_empty(),
+                accepted,
+                "{name} {:?}",
+                inferred.diagnostics
+            );
+            assert_eq!(
+                actual.is_ok(),
+                accepted,
+                "{name} {:?}",
+                actual.as_ref().err()
+            );
+            if accepted && n == 1 {
+                let result = actual.unwrap();
+                let value = result.value().iter().next().unwrap();
+                let knot: SignalKnotObject =
+                    object_payload("test", value, SIGNAL_KNOT_CLASS).unwrap();
+                assert_eq!(
+                    knot_width(&knot.knot),
+                    if matches!(&args[1],Value::Tensor(t) if t.len()==3) {
+                        3
+                    } else {
+                        1
+                    }
+                );
+            }
+        };
+        let scalar = Value::Tensor(Tensor::new_2d(vec![1.], 1, 1).unwrap());
+        let vector = Value::Tensor(Tensor::new_2d(vec![1., 2., 3.], 1, 3).unwrap());
+        let invalid = Value::Tensor(Tensor::new(vec![1., 2., 3.], vec![1, 1, 3]).unwrap());
+        let continuity =
+            block_on(super::super::super::signal_policies::point_continuity_right()).unwrap();
+        for (ordinate, ok) in [
+            (Value::Num(1.), true),
+            (scalar.clone(), true),
+            (vector.clone(), true),
+            (invalid, false),
+        ] {
+            let two = [Value::Num(0.), ordinate.clone()];
+            let four = [
+                Value::Num(0.),
+                ordinate.clone(),
+                ordinate,
+                continuity.clone(),
+            ];
+            for n in 0..=2 {
+                check("fea.SignalKnot.continuous", &two, n, ok && n <= 1);
+                check("fea.SignalKnot.jump", &four, n, ok && n <= 1);
+            }
+        }
+        check(
+            "fea.SignalKnot.jump",
+            &[Value::Num(0.), scalar, vector, continuity],
+            1,
+            false,
+        );
+    }
 
     #[test]
     fn portable_knots_normalize_authored_zero_and_reject_noncanonical_payloads() {

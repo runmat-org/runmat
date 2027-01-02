@@ -187,7 +187,12 @@ fn dynamic_controls_and_like_do_not_claim_a_real_dense_result() {
             LiteralValue::Number(1.0),
         ],
     );
-    assert!(!zero_then_one.diagnostics.is_empty());
+    // With the offset already supplied, the second scalar sets both dimensions.
+    assert!(zero_then_one.diagnostics.is_empty());
+    assert_eq!(
+        zero_then_one.outputs[0].shape,
+        ShapeFact::from(vec![Some(1), Some(1)])
+    );
     let input = fact(NumericClass::Double, vec![Some(1), Some(2)]);
     for singleton in [
         LiteralValue::Vector(vec![LiteralValue::Number(1.0)]),
@@ -206,4 +211,19 @@ fn dynamic_controls_and_like_do_not_claim_a_real_dense_result() {
             ShapeFact::from(vec![Some(3), Some(3)])
         );
     }
+}
+
+#[test]
+fn incomplete_dimensions_do_not_force_extraction() {
+    for shape in [vec![Some(1), None], vec![None, Some(3)], vec![None, None]] {
+        let result = call(vec![fact(NumericClass::Double, shape)], vec![]);
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
+    }
+    let mut input = fact(NumericClass::Double, vec![]);
+    input.shape = ShapeFact::Ranked { rank: usize::MAX };
+    assert_eq!(
+        call(vec![input], vec![]).outputs[0].shape,
+        ShapeFact::Unknown
+    );
 }

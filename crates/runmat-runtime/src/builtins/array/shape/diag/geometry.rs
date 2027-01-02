@@ -95,34 +95,15 @@ pub(in crate::builtins) async fn diagonal_geometry(
 
 fn plan(shape: &[usize], args: &ParsedDiagArgs) -> BuiltinResult<DiagonalGeometry> {
     let (rows, columns) = matrix_dims(shape)?;
-    let vector = rows == 1 || columns == 1;
-    validate_vector_mode(vector, args)?;
+    let form = args.form(rows, columns)?;
+    let vector = !matches!(form, DiagForm::Extract { .. });
     let shift = args.offset.unsigned_abs();
     let (start_row, start_column) = if args.offset >= 0 {
         (0, shift)
     } else {
         (shift, 0)
     };
-    let (output_rows, output_columns) = if args.vector_mode {
-        (vector_length(rows, columns), 1)
-    } else if vector {
-        vector_output_dims(vector_length(rows, columns), args)?
-    } else {
-        if args.size_override.is_some() {
-            return Err(diag_error(
-                MESSAGE_ID_INVALID_INPUT,
-                "diag: size overrides require vector inputs",
-            ));
-        }
-        (
-            if start_row >= rows || start_column >= columns {
-                0
-            } else {
-                (rows - start_row).min(columns - start_column)
-            },
-            1,
-        )
-    };
+    let [output_rows, output_columns] = form.dimensions();
     Ok(DiagonalGeometry {
         input_rows: rows,
         input_columns: columns,

@@ -24,7 +24,7 @@ const PSEUDO_VELOCITY_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
         source: "assert(isa(selector, 'fea.ResponseSpectrumField'));",
     },
 }];
-pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEntryDefinition {
+pub(super) const ENTRY: BuiltinCatalogEntry = selector_entry::nodal_entry(ConstructorEntryDefinition {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     name: "fea.ResponseSpectrumField.pseudoVelocity",
     documentation: catalog_entry::documentation(ConstructorDocumentationDefinition {

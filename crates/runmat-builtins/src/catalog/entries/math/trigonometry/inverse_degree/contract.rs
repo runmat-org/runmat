@@ -5,6 +5,7 @@ macro_rules! define_degree_inverse_contract {
         use runmat_types::{EffectKind, ExecutionStackRequirement};
 
         mod documentation;
+        pub const FUNCTION: super::inference::Function = $function;
 
         const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
             name: "X",
@@ -152,7 +153,7 @@ macro_rules! define_degree_inverse_contract {
         };
 
         fn infer(request: &runmat_types::CallRequest, entry: &BuiltinCatalogEntry) -> runmat_types::CallInference {
-            super::inference::infer(request, entry, $function)
+            super::inference::infer(request, entry, FUNCTION)
         }
     };
 }

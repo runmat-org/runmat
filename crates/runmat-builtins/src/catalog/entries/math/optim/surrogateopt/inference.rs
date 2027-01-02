@@ -76,7 +76,12 @@ pub(super) fn solver(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Call
             _ => None,
         }
     };
-    facts::options(controls, arity.saturating_sub(1), true, &mut diagnostics);
+    facts::options(
+        controls,
+        arity.saturating_sub(1),
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     if let Some(ValueFact {
         kind: ValueKindFact::Struct(options),
         ..

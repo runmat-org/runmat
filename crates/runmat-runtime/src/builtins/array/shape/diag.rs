@@ -73,13 +73,6 @@ enum OutputTemplate {
     Like(Value),
 }
 
-#[derive(Clone, Copy)]
-enum ClassOverride {
-    Logical,
-    Double,
-    Integer(IntegerClass),
-}
-
 struct ParsedDiagArgs {
     offset: isize,
     size_override: Option<(usize, usize)>,
@@ -88,11 +81,21 @@ struct ParsedDiagArgs {
 }
 
 impl ParsedDiagArgs {
+    fn form(&self, rows: usize, columns: usize) -> BuiltinResult<DiagForm> {
+        DiagForm::select(
+            rows,
+            columns,
+            self.offset,
+            self.size_override,
+            self.vector_mode,
+        )
+        .map_err(|error| diag_error(MESSAGE_ID_INVALID_INPUT, error.message()))
+    }
+
     async fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<Self> {
         let mut offset: Option<isize> = None;
         let mut size_override: Option<(usize, usize)> = None;
-        let mut vector_mode = false;
-        let mut class_override: Option<ClassOverride> = None;
+        let mut options = DiagOptions::default();
         let mut like_proto: Option<Value> = None;
 
         let mut idx = 0;
@@ -101,93 +104,20 @@ impl ParsedDiagArgs {
             if let Some(keyword) =
                 crate::builtins::common::arg_tokens::scalar_keyword_of(arg, "diag")?
             {
-                if class_override.is_some()
-                    && (matches!(keyword.as_str(), "logical" | "double")
-                        || integer_target_from_keyword(&keyword).is_some())
-                {
-                    return Err(diag_error(
-                        MESSAGE_ID_INVALID_INPUT,
-                        "diag: duplicate output class",
-                    ));
-                }
-                match keyword.as_str() {
-                    "vector" => {
-                        if vector_mode {
-                            return Err(diag_error(
-                                MESSAGE_ID_INVALID_INPUT,
-                                "diag: duplicate 'vector' option",
-                            ));
-                        }
-                        vector_mode = true;
-                        idx += 1;
-                        continue;
-                    }
-                    "logical" => {
-                        if like_proto.is_some() {
-                            return Err(diag_error(
-                                MESSAGE_ID_INVALID_INPUT,
-                                "diag: cannot combine 'like' with 'logical'",
-                            ));
-                        }
-                        class_override = Some(ClassOverride::Logical);
-                        idx += 1;
-                        continue;
-                    }
-                    "double" => {
-                        if like_proto.is_some() {
-                            return Err(diag_error(
-                                MESSAGE_ID_INVALID_INPUT,
-                                "diag: cannot combine 'like' with 'double'",
-                            ));
-                        }
-                        class_override = Some(ClassOverride::Double);
-                        idx += 1;
-                        continue;
-                    }
-                    "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32"
-                    | "uint64" => {
-                        if like_proto.is_some() {
-                            return Err(diag_error(
-                                MESSAGE_ID_INVALID_INPUT,
-                                format!("diag: cannot combine 'like' with '{keyword}'"),
-                            ));
-                        }
-                        let target = integer_target_from_keyword(&keyword)
-                            .expect("integer class keyword must map to target");
-                        class_override = Some(ClassOverride::Integer(target));
-                        idx += 1;
-                        continue;
-                    }
-                    "like" => {
-                        if class_override.is_some() {
-                            return Err(diag_error(
-                                MESSAGE_ID_INVALID_INPUT,
-                                "diag: cannot combine 'like' with class overrides",
-                            ));
-                        }
-                        if like_proto.is_some() {
-                            return Err(diag_error(
-                                MESSAGE_ID_INVALID_INPUT,
-                                "diag: duplicate 'like' option",
-                            ));
-                        }
-                        let Some(proto) = args.get(idx + 1).cloned() else {
-                            return Err(diag_error(
-                                MESSAGE_ID_INVALID_INPUT,
-                                "diag: expected prototype after 'like'",
-                            ));
-                        };
-                        like_proto = Some(proto);
-                        idx += 2;
-                        continue;
-                    }
-                    other => {
-                        return Err(diag_error(
+                let needs_prototype = options.take_keyword(&keyword).map_err(|message| {
+                    diag_error(MESSAGE_ID_INVALID_INPUT, format!("{message}: '{keyword}'"))
+                })?;
+                idx += 1;
+                if needs_prototype {
+                    like_proto = Some(args.get(idx).cloned().ok_or_else(|| {
+                        diag_error(
                             MESSAGE_ID_INVALID_INPUT,
-                            format!("diag: unrecognised option '{other}'"),
-                        ));
-                    }
+                            "diag: expected prototype after 'like'",
+                        )
+                    })?);
+                    idx += 1;
                 }
+                continue;
             }
 
             if offset.is_none() {
@@ -215,28 +145,25 @@ impl ParsedDiagArgs {
             ));
         }
 
-        let template = if let Some(proto) = like_proto {
-            OutputTemplate::Like(proto)
-        } else {
-            match class_override {
-                Some(ClassOverride::Logical) => OutputTemplate::Logical,
-                Some(ClassOverride::Double) => OutputTemplate::Double,
-                Some(ClassOverride::Integer(target)) => OutputTemplate::Integer(target),
-                None => OutputTemplate::Native,
-            }
+        let template = match options.template {
+            Some(DiagTemplate::Like) => OutputTemplate::Like(like_proto.ok_or_else(|| {
+                diag_error(
+                    MESSAGE_ID_INVALID_INPUT,
+                    "diag: expected prototype after 'like'",
+                )
+            })?),
+            Some(DiagTemplate::Logical) => OutputTemplate::Logical,
+            Some(DiagTemplate::Double) => OutputTemplate::Double,
+            Some(DiagTemplate::Integer(target)) => OutputTemplate::Integer(target),
+            None => OutputTemplate::Native,
         };
-
         Ok(Self {
             offset: offset.unwrap_or(0),
             size_override,
-            vector_mode,
+            vector_mode: options.vector,
             template,
         })
     }
-}
-
-fn integer_target_from_keyword(keyword: &str) -> Option<IntegerClass> {
-    IntegerClass::from_class_name(keyword)
 }
 
 async fn try_parse_offset(value: &Value) -> BuiltinResult<Option<isize>> {
@@ -365,21 +292,10 @@ fn ensure_diag_geometry_compatibility(
             "diag: resident diagonal controls are not supported",
         ));
     }
-    if keywords.iter().any(|keyword| {
-        matches!(
-            keyword.as_str(),
-            "logical"
-                | "double"
-                | "int8"
-                | "int16"
-                | "int32"
-                | "int64"
-                | "uint8"
-                | "uint16"
-                | "uint32"
-                | "uint64"
-        )
-    }) {
+    if keywords
+        .iter()
+        .any(|keyword| DiagTemplate::class(keyword).is_some())
+    {
         crate::compatibility::ensure_builtin_extension_enabled(
             &DIAG_CLASS_EXTENSION,
             BUILTIN_NAME,
@@ -552,34 +468,15 @@ fn try_diag_gpu(handle: GpuTensorHandle, parsed: &ParsedDiagArgs) -> BuiltinResu
         return Ok(None);
     }
     let (rows, cols) = matrix_dims(handle.shape())?;
-    let is_vector = rows == 1 || cols == 1;
-    validate_vector_mode(is_vector, parsed)?;
-
-    let expected_shape = if parsed.vector_mode {
-        vec![rows.max(cols), 1]
-    } else if is_vector {
-        let (out_rows, out_cols) = vector_output_dims(rows.max(cols), parsed)?;
-        vec![out_rows, out_cols]
-    } else {
-        vec![diagonal_length(rows, cols, parsed.offset), 1]
-    };
-
-    let result = if parsed.vector_mode {
-        let len = vector_length(rows, cols);
-        provider.reshape(&handle, &[len, 1])
-    } else if is_vector {
-        let len = vector_length(rows, cols);
-        let (out_rows, out_cols) = vector_output_dims(len, parsed)?;
-        if parsed.size_override.is_some() {
-            provider.diag_from_vector_sized(&handle, parsed.offset, out_rows, out_cols)
-        } else {
-            provider.diag_from_vector(&handle, parsed.offset)
+    let form = parsed.form(rows, cols)?;
+    let expected_shape = form.dimensions();
+    let result = match form {
+        DiagForm::Column { length } => provider.reshape(&handle, &[length, 1]),
+        DiagForm::Construct { rows, columns, .. } if parsed.size_override.is_some() => {
+            provider.diag_from_vector_sized(&handle, parsed.offset, rows, columns)
         }
-    } else {
-        if parsed.size_override.is_some() {
-            return Ok(None);
-        }
-        provider.diag_extract(&handle, parsed.offset)
+        DiagForm::Construct { .. } => provider.diag_from_vector(&handle, parsed.offset),
+        DiagForm::Extract { .. } => provider.diag_extract(&handle, parsed.offset),
     };
 
     match result {
@@ -613,16 +510,6 @@ fn try_diag_gpu(handle: GpuTensorHandle, parsed: &ParsedDiagArgs) -> BuiltinResu
         .with_builtin("diag")
         .with_source(runmat_accelerate_api::ProviderExecutionError::from(cause))
         .build()),
-    }
-}
-
-fn diagonal_length(rows: usize, cols: usize, offset: isize) -> usize {
-    if offset >= 0 {
-        cols.checked_sub(offset as usize)
-            .map_or(0, |remaining| rows.min(remaining))
-    } else {
-        rows.checked_sub(offset.unsigned_abs())
-            .map_or(0, |remaining| remaining.min(cols))
     }
 }
 
@@ -808,21 +695,20 @@ fn evaluate_complex(tensor: ComplexTensor, args: &ParsedDiagArgs) -> BuiltinResu
 fn evaluate_char(array: CharArray, args: &ParsedDiagArgs) -> BuiltinResult<Value> {
     let rows = array.rows;
     let cols = array.cols;
-    let is_vector = rows == 1 || cols == 1;
-
-    validate_vector_mode(is_vector, args)?;
-
-    if args.vector_mode {
-        let len = vector_length(rows, cols);
+    let form = args.form(rows, cols)?;
+    if let DiagForm::Column { length: len } = form {
         let data = vector_copy(array.data(), len);
         let out = CharArray::from_code_units(data, len, 1)
             .map_err(|err| diag_error(MESSAGE_ID_INVALID_INPUT, format!("diag: {err}")))?;
         return Ok(Value::CharArray(out));
     }
 
-    if is_vector {
-        let len = vector_length(rows, cols);
-        let (out_rows, out_cols) = vector_output_dims(len, args)?;
+    if let DiagForm::Construct {
+        length: len,
+        rows: out_rows,
+        columns: out_cols,
+    } = form
+    {
         let data = diag_matrix_from_vector_row_major(
             array.data(),
             len,
@@ -834,13 +720,6 @@ fn evaluate_char(array: CharArray, args: &ParsedDiagArgs) -> BuiltinResult<Value
         let out = CharArray::from_code_units(data, out_rows, out_cols)
             .map_err(|err| diag_error(MESSAGE_ID_INVALID_INPUT, format!("diag: {err}")))?;
         return Ok(Value::CharArray(out));
-    }
-
-    if args.size_override.is_some() {
-        return Err(diag_error(
-            MESSAGE_ID_INVALID_INPUT,
-            "diag: size overrides require vector inputs",
-        ));
     }
 
     let diag = diag_vector_from_matrix_row_major(array.data(), rows, cols, args.offset);
@@ -857,66 +736,25 @@ fn evaluate_column_major_diag<T: Clone>(
     zero: T,
 ) -> BuiltinResult<(Vec<T>, Vec<usize>)> {
     let (rows, cols) = matrix_dims(shape)?;
-    let is_vector = rows == 1 || cols == 1;
-
-    validate_vector_mode(is_vector, args)?;
-
-    if args.vector_mode {
-        let len = vector_length(rows, cols);
+    let form = args.form(rows, cols)?;
+    if let DiagForm::Column { length: len } = form {
         return Ok((vector_copy(data, len), vec![len, 1]));
     }
 
-    if is_vector {
-        let len = vector_length(rows, cols);
-        let (out_rows, out_cols) = vector_output_dims(len, args)?;
+    if let DiagForm::Construct {
+        length: len,
+        rows: out_rows,
+        columns: out_cols,
+    } = form
+    {
         let out =
             diag_matrix_from_vector_col_major(data, len, args.offset, out_rows, out_cols, zero)?;
         return Ok((out, vec![out_rows, out_cols]));
     }
 
-    if args.size_override.is_some() {
-        return Err(diag_error(
-            MESSAGE_ID_INVALID_INPUT,
-            "diag: size overrides require vector inputs",
-        ));
-    }
-
     let diag = diag_vector_from_matrix_col_major(data, rows, cols, args.offset);
     let len = diag.len();
     Ok((diag, vec![len, 1]))
-}
-
-fn validate_vector_mode(is_vector: bool, args: &ParsedDiagArgs) -> BuiltinResult<()> {
-    if !args.vector_mode {
-        return Ok(());
-    }
-    if !is_vector {
-        return Err(diag_error(
-            MESSAGE_ID_INVALID_INPUT,
-            "diag: 'vector' requires a vector input",
-        ));
-    }
-    if args.offset != 0 || args.size_override.is_some() {
-        return Err(diag_error(
-            MESSAGE_ID_INVALID_INPUT,
-            "diag: 'vector' cannot be combined with offsets or size overrides",
-        ));
-    }
-    Ok(())
-}
-
-fn vector_output_dims(len: usize, args: &ParsedDiagArgs) -> BuiltinResult<(usize, usize)> {
-    if let Some((rows, cols)) = args.size_override {
-        return Ok((rows, cols));
-    }
-    let shift = args.offset.unsigned_abs();
-    let size = len.checked_add(shift).ok_or_else(|| {
-        diag_error(
-            MESSAGE_ID_INVALID_INPUT,
-            "diag: result dimensions exceed supported limits",
-        )
-    })?;
-    Ok((size, size))
 }
 
 fn vector_copy<T: Clone>(data: &[T], len: usize) -> Vec<T> {
@@ -1066,29 +904,7 @@ fn scalar_to_isize(value: &Value) -> BuiltinResult<isize> {
             )
         }),
         Value::Num(n) => {
-            if !n.is_finite() {
-                return Err(diag_error(
-                    MESSAGE_ID_INVALID_OFFSET,
-                    "diag: diagonal offset must be finite",
-                ));
-            }
-            let rounded = n.round();
-            if (rounded - n).abs() > f64::EPSILON {
-                return Err(diag_error(
-                    MESSAGE_ID_INVALID_OFFSET,
-                    "diag: diagonal offset must be an integer",
-                ));
-            }
-            if rounded < isize::MIN as f64
-                || rounded > isize::MAX as f64
-                || (isize::BITS == 64 && rounded == isize::MAX as f64)
-            {
-                return Err(diag_error(
-                    MESSAGE_ID_INVALID_OFFSET,
-                    "diag: diagonal offset is outside the supported range",
-                ));
-            }
-            Ok(rounded as isize)
+            diag_float_offset(*n).map_err(|message| diag_error(MESSAGE_ID_INVALID_OFFSET, message))
         }
         Value::Tensor(t) if tensor::is_scalar_tensor(t) => {
             if let Some(storage) = t.integer_storage() {
@@ -1536,14 +1352,6 @@ fn char_array_to_tensor(chars: &CharArray) -> BuiltinResult<Tensor> {
 mod geometry;
 pub(in crate::builtins) use geometry::{diagonal_geometry, DiagonalGeometry};
 
-fn vector_length(rows: usize, columns: usize) -> usize {
-    if rows == 0 || columns == 0 {
-        0
-    } else {
-        rows.max(columns)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1558,6 +1366,139 @@ mod tests {
             value,
             crate::builtins::common::test_support::builtin_arguments(rest),
         ))
+    }
+
+    #[test]
+    fn registered_diag_forms_match_shape_class_and_output_count() {
+        use crate::value_fact::value_fact;
+        use runmat_types::{
+            CallRequest, LiteralContext, LiteralValue as L, NumericClass, OutputSelection,
+            RequestedOutputCount, ShapeFact,
+        };
+        let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+        let cases: &[(&str, &[&str], [usize; 2])] = &[
+            ("D = diag(v)", &[], [3, 3]),
+            ("D = diag(v, k)", &["k"], [4, 4]),
+            ("x = diag(A)", &[], [2, 1]),
+            ("x = diag(A, k)", &["k"], [2, 1]),
+            ("D = diag(v, sz)", &["sz"], [3, 5]),
+            ("D = diag(v, k, sz)", &["k", "sz"], [3, 5]),
+            ("x = diag(v, 'vector')", &["vector"], [3, 1]),
+            ("D = diag(v, class)", &["uint8"], [3, 3]),
+            (
+                "D = diag(v, 'like', prototype)",
+                &["like", "prototype"],
+                [3, 3],
+            ),
+            ("D = diag(v, k, class)", &["k", "uint8"], [4, 4]),
+            (
+                "D = diag(v, k, 'like', prototype)",
+                &["k", "like", "prototype"],
+                [4, 4],
+            ),
+            ("D = diag(v, sz, class)", &["sz", "uint8"], [3, 5]),
+            (
+                "D = diag(v, sz, 'like', prototype)",
+                &["sz", "like", "prototype"],
+                [3, 5],
+            ),
+            ("D = diag(v, k, sz, class)", &["k", "sz", "uint8"], [3, 5]),
+            (
+                "D = diag(v, k, sz, 'like', prototype)",
+                &["k", "sz", "like", "prototype"],
+                [3, 5],
+            ),
+            ("D = diag(v, 'vector', class)", &["vector", "uint8"], [3, 1]),
+            (
+                "D = diag(v, 'vector', 'like', prototype)",
+                &["vector", "like", "prototype"],
+                [3, 1],
+            ),
+        ];
+        assert_eq!(cases.len(), DIAG_DESCRIPTOR.signatures.len());
+        for (signature, &(label, controls, shape)) in DIAG_DESCRIPTOR.signatures.iter().zip(cases) {
+            assert_eq!(signature.label, label);
+            let matrix = label.contains("diag(A");
+            let input = if matrix {
+                Tensor::new(vec![1., 2., 3., 4., 5., 6.], vec![2, 3])
+            } else {
+                Tensor::new(vec![1., 2., 3.], vec![1, 3])
+            }
+            .unwrap();
+            let mut args = vec![Value::Tensor(input)];
+            let mut literals = vec![L::Unknown];
+            for &control in controls {
+                let (value, literal) = match control {
+                    "k" => (Value::Num(1.), L::Number(1.)),
+                    "sz" => (
+                        size_vector(3, 5),
+                        L::Vector(vec![L::Number(3.), L::Number(5.)]),
+                    ),
+                    "prototype" => (Value::Int(IntValue::U8(0)), L::Unknown),
+                    text => (Value::from(text), L::Character(text.into())),
+                };
+                args.push(value);
+                literals.push(literal);
+            }
+            for n in [0, 1, 2] {
+                let request = CallRequest {
+                    arguments: args.iter().map(value_fact).collect(),
+                    literals: LiteralContext::new(literals.clone()),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+                };
+                let inferred = infer_catalog_call(&DIAG_CATALOG_ENTRY, &request);
+                let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    "diag", &args, n,
+                ));
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    n < 2,
+                    "{label} {n} {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    actual.is_ok(),
+                    n < 2,
+                    "{label} {n} {:?}",
+                    actual.as_ref().err()
+                );
+                if n != 1 {
+                    continue;
+                }
+                let result = actual.unwrap();
+                assert_eq!(result.value().len(), 1);
+                let observed = value_fact(result.value().iter().next().unwrap());
+                let expected = ShapeFact::from(shape.map(Some).to_vec());
+                assert!(observed.shape.is_proven_equivalent(&expected), "{label}");
+                assert_eq!(inferred.outputs[0].shape, expected, "{label}");
+                let class = if controls.contains(&"uint8") || controls.contains(&"like") {
+                    NumericClass::UInt8
+                } else {
+                    NumericClass::Double
+                };
+                assert_eq!(observed.numeric().unwrap().class, class, "{label}");
+                if !controls.contains(&"like") {
+                    assert_eq!(
+                        inferred.outputs[0].numeric().unwrap().class,
+                        class,
+                        "{label}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scalar_size_after_offset_and_fractional_offset_boundary() {
+        let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+        let input = Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap());
+        assert!(run_diag(input.clone(), vec![Value::Num(f64::EPSILON)]).is_err());
+        let Value::Tensor(out) = run_diag(input, vec![Value::Num(0.), Value::Num(1.)]).unwrap()
+        else {
+            panic!("expected matrix")
+        };
+        assert_eq!(out.shape(), &[1, 1]);
+        assert_eq!(out.materialize_f64(), vec![1.]);
     }
 
     fn size_vector(rows: usize, cols: usize) -> Value {

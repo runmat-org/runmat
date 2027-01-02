@@ -1,24 +1,12 @@
+use crate::fea_contract::quantity_entry::{QuantityForm, QuantityInput, UnitConversion};
 use crate::fea_contract::{
     catalog_entry::{self, ConstructorDocumentationDefinition, ConstructorEntryDefinition},
     identities,
     quantity_entry::{
-        infer_scalar, quantity_descriptor, QuantityRange, ScalarQuantity, QUANTITY_INPUTS,
-        QUANTITY_INTEGER_CAPABILITIES, QUANTITY_OUTPUTS,
+        quantity_descriptor, QUANTITY_INPUTS, QUANTITY_INTEGER_CAPABILITIES, QUANTITY_OUTPUTS,
     },
 };
 use crate::*;
-use runmat_types::{CallInference, CallRequest};
-
-const QUANTITY: ScalarQuantity = ScalarQuantity {
-    class: identities::FEA_RAYLEIGH_MASS_COEFFICIENT_CLASS,
-    scale: 1.0,
-    offset: 0.0,
-    range: QuantityRange::NonNegative,
-};
-
-fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_scalar(request, entry, QUANTITY)
-}
 
 const RAYLEIGH_MASS_COEFFICIENT_PER_SECOND_SIGNATURES: [BuiltinSignatureDescriptor; 1] =
     [BuiltinSignatureDescriptor {
@@ -41,7 +29,12 @@ const RAYLEIGH_MASS_COEFFICIENT_PER_SECOND_EXAMPLES: &[BuiltinExample] = &[Built
         source: "assert(isa(value, 'fea.RayleighMassCoefficient'));\nassert(abs(value.per_second - 0.5) <= 1e-12);",
     },
 }];
-pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEntryDefinition {
+pub(super) const ENTRY: BuiltinCatalogEntry = QuantityForm {
+    class: identities::FEA_RAYLEIGH_MASS_COEFFICIENT_CLASS,
+    input: QuantityInput::Scalar("per_second"),
+    unit: UnitConversion::Canonical,
+}
+.attach(catalog_entry::entry(ConstructorEntryDefinition {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     name: "fea.RayleighMassCoefficient.perSecond",
     documentation: catalog_entry::documentation(ConstructorDocumentationDefinition {
@@ -76,9 +69,9 @@ pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEn
         notes: &[],
     }),
     descriptor: &RAYLEIGH_MASS_COEFFICIENT_PER_SECOND_DESCRIPTOR,
-    inference: infer,
+    inference: crate::fea_contract::quantity_entry::infer,
     integer_capabilities: &QUANTITY_INTEGER_CAPABILITIES,
     integer_audit: None,
     filesystem_read: false,
     distributed: BuiltinDistributedPolicy::Unsupported,
-});
+}));

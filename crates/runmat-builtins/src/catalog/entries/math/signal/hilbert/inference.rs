@@ -1,4 +1,5 @@
 use crate::catalog::inference::argument_error;
+use crate::catalog::placeholder::Placeholder;
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 
@@ -29,10 +30,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     let length = request.arguments.get(1);
     if let Some(length) = length {
-        let empty_control = matches!(
-            request.literals.literal_args.get(1),
-            Some(LiteralValue::Empty)
-        ) || length.shape.element_count() == Some(0);
+        let empty_control = Placeholder::Numeric.possible(request, 1, length);
         if !empty_control
             && (length.shape.is_definitely_nonscalar()
                 || !matches!(

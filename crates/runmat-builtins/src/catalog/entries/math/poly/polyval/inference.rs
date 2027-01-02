@@ -1,5 +1,6 @@
 use super::super::PolyfitStatField;
 use crate::catalog::inference::argument_error;
+use crate::catalog::placeholder::Placeholder;
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, CallContract, CallInference, CallRequest, DynamicReason, InferenceDiagnostic,
@@ -28,6 +29,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     validate_coefficients(request.arguments.first(), &mut diagnostics);
     validate_points(request.arguments.get(1), &mut diagnostics);
     validate_stats(
+        request,
         request.arguments.get(2),
         request.arguments.first(),
         selected.map_or(count == Some(2), |form| form.outputs.len() == 2),
@@ -82,6 +84,7 @@ fn validate_points(value: Option<&ValueFact>, diagnostics: &mut Vec<InferenceDia
 }
 
 fn validate_stats(
+    request: &CallRequest,
     value: Option<&ValueFact>,
     coefficients: Option<&ValueFact>,
     want_delta: bool,
@@ -97,7 +100,7 @@ fn validate_stats(
         ));
     }
     let Some(value) = value else { return };
-    if value.shape.element_count() == Some(0) {
+    if !want_delta && Placeholder::Statistics.possible(request, 2, value) {
         return;
     }
     let ValueKindFact::Struct(structure) = &value.kind else {

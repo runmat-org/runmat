@@ -106,7 +106,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    super::super::nonlinear_facts::options(normalized.arguments.get(2), 2, true, &mut diagnostics);
+    super::super::nonlinear_facts::options(
+        normalized.arguments.get(2),
+        2,
+        super::super::nonlinear_facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     if let Some(ValueFact {
         kind: ValueKindFact::Struct(options),
         ..

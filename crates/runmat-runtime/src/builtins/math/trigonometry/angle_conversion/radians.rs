@@ -1,10 +1,11 @@
-use super::super::inverse_helpers::{map_complex_tensor, map_real_tensor, reject_excess_outputs};
+use super::super::inverse_helpers::{map_complex_tensor, map_real_tensor};
 use crate::builtins::common::validation::{
     value_has_logical_class, value_has_native_integer_class,
 };
 use crate::builtins::common::{random_args::complex_tensor_into_value, tensor::tensor_into_value};
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult};
 use num_complex::Complex64;
+use runmat_builtins::AngleForm;
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
@@ -127,46 +128,62 @@ impl Angle {
             (z.re, z.im)
         }
     }
-    async fn apply(self, name: &'static str, value: Value) -> BuiltinResult<Value> {
-        reject_excess_outputs(name)?;
+    async fn apply(self, form: AngleForm, value: Value) -> BuiltinResult<Value> {
+        let name = form.entry.identity.name;
+        let outputs = crate::output_count::current_output_count().unwrap_or(1);
+        let error = |descriptor: &runmat_builtins::BuiltinErrorDescriptor, message: String| {
+            let mut builder = build_runtime_error(message).with_builtin(name);
+            if let Some(identifier) = descriptor.identifier {
+                builder = builder.with_identifier(identifier);
+            }
+            builder.build()
+        };
+        if !form.entry.descriptor.accepts_counts(1, outputs) {
+            let descriptor = &form.entry.descriptor.errors[1];
+            return Err(error(descriptor, descriptor.message.into()));
+        }
 
         let real = |x| self.real(x, std::f64::consts::PI);
-        let complex = !matches!(self, Self::Signed | Self::Positive);
         let invalid = || {
-            build_runtime_error(format!(
-                "{name}: expected dense {}floating-point angles",
-                if complex { "" } else { "real " }
-            ))
-            .with_identifier(format!("RunMat:{name}:InvalidInput"))
-            .with_builtin(name)
-            .build()
+            error(
+                &form.entry.descriptor.errors[0],
+                format!(
+                    "{name}: expected dense {}floating-point angles",
+                    if form.accepts_complex { "" } else { "real " }
+                ),
+            )
         };
         if value_has_native_integer_class(&value) || value_has_logical_class(&value) {
             return Err(invalid());
         }
         let input = gather_if_needed_async(&value).await?;
+        // Only inspect numeric payloads. Invalid containers can hold deep
+        // object graphs that need no traversal to reject an angle argument.
+        if !matches!(
+            input,
+            Value::Num(_) | Value::Tensor(_) | Value::Complex(..) | Value::ComplexTensor(_)
+        ) || !form.accepts_input(&crate::value_fact::value_fact(&input))
+        {
+            return Err(invalid());
+        }
         Ok(match input {
             Value::Num(x) => Value::Num(real(x)),
-            Value::Tensor(t) if t.integer_storage().is_none() => {
-                tensor_into_value(map_real_tensor(t, name, real, |x| {
-                    self.real(x as f64, std::f32::consts::PI as f64) as f32
-                })?)
-            }
-            Value::Complex(x, y) if complex => {
+            Value::Tensor(t) => tensor_into_value(map_real_tensor(t, name, real, |x| {
+                self.real(x as f64, std::f32::consts::PI as f64) as f32
+            })?),
+            Value::Complex(x, y) => {
                 let (r, i) = self.complex((x, y));
                 Value::Complex(r, i)
             }
-            Value::ComplexTensor(t) if complex && t.integer_storage().is_none() => {
-                complex_tensor_into_value(map_complex_tensor(
-                    t,
-                    name,
-                    |z| self.complex(z),
-                    |(x, y)| {
-                        let (r, i) = self.complex((x as f64, y as f64));
-                        (r as f32, i as f32)
-                    },
-                )?)
-            }
+            Value::ComplexTensor(t) => complex_tensor_into_value(map_complex_tensor(
+                t,
+                name,
+                |z| self.complex(z),
+                |(x, y)| {
+                    let (r, i) = self.complex((x as f64, y as f64));
+                    (r as f32, i as f32)
+                },
+            )?),
             _ => return Err(invalid()),
         })
     }
@@ -178,7 +195,7 @@ impl Angle {
     builtin_path = "crate::builtins::math::trigonometry::angle_conversion::radians"
 )]
 pub(crate) async fn cot_builtin(x: Value) -> BuiltinResult<Value> {
-    Angle::Cot.apply("cot", x).await
+    Angle::Cot.apply(AngleForm::COT, x).await
 }
 
 #[runtime_builtin(
@@ -187,7 +204,7 @@ pub(crate) async fn cot_builtin(x: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::math::trigonometry::angle_conversion::radians"
 )]
 pub(crate) async fn csc_builtin(x: Value) -> BuiltinResult<Value> {
-    Angle::Csc.apply("csc", x).await
+    Angle::Csc.apply(AngleForm::CSC, x).await
 }
 
 #[runtime_builtin(
@@ -196,7 +213,7 @@ pub(crate) async fn csc_builtin(x: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::math::trigonometry::angle_conversion::radians"
 )]
 pub(crate) async fn sec_builtin(x: Value) -> BuiltinResult<Value> {
-    Angle::Sec.apply("sec", x).await
+    Angle::Sec.apply(AngleForm::SEC, x).await
 }
 
 #[runtime_builtin(
@@ -205,7 +222,7 @@ pub(crate) async fn sec_builtin(x: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::math::trigonometry::angle_conversion::radians"
 )]
 pub(crate) async fn sech_builtin(x: Value) -> BuiltinResult<Value> {
-    Angle::Sech.apply("sech", x).await
+    Angle::Sech.apply(AngleForm::SECH, x).await
 }
 
 #[runtime_builtin(
@@ -214,7 +231,7 @@ pub(crate) async fn sech_builtin(x: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::math::trigonometry::angle_conversion::radians"
 )]
 pub(crate) async fn coth_builtin(x: Value) -> BuiltinResult<Value> {
-    Angle::Coth.apply("coth", x).await
+    Angle::Coth.apply(AngleForm::COTH, x).await
 }
 
 #[runtime_builtin(
@@ -223,7 +240,7 @@ pub(crate) async fn coth_builtin(x: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::math::trigonometry::angle_conversion::radians"
 )]
 pub(crate) async fn cotd_builtin(x: Value) -> BuiltinResult<Value> {
-    Angle::Cotd.apply("cotd", x).await
+    Angle::Cotd.apply(AngleForm::COTD, x).await
 }
 
 #[runtime_builtin(
@@ -232,7 +249,7 @@ pub(crate) async fn cotd_builtin(x: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::math::trigonometry::angle_conversion::radians"
 )]
 pub(crate) async fn wraptopi_builtin(x: Value) -> BuiltinResult<Value> {
-    Angle::Signed.apply("wrapToPi", x).await
+    Angle::Signed.apply(AngleForm::WRAP_PI, x).await
 }
 
 #[runtime_builtin(
@@ -241,5 +258,5 @@ pub(crate) async fn wraptopi_builtin(x: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::math::trigonometry::angle_conversion::radians"
 )]
 pub(crate) async fn wrapto2pi_builtin(x: Value) -> BuiltinResult<Value> {
-    Angle::Positive.apply("wrapTo2Pi", x).await
+    Angle::Positive.apply(AngleForm::WRAP_TAU, x).await
 }

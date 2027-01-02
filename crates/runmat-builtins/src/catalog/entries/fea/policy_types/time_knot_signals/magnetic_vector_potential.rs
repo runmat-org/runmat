@@ -107,7 +107,7 @@ policy_entry!(
                 "Row or column cell array of at least two fea.SignalKnot values with three-component ",
                 "ordinates in webers per meter (Wb/m).",
             ),
-            PolicyArg::TypedCell { classes: &[classes::SIGNAL_KNOT], minimum: 2 },
+            PolicyArg::SignalKnots(crate::fea_contract::policy_choices::inference::SignalShape::Vector3),
         ),
         (
             "interpolation",

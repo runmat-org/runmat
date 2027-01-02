@@ -215,7 +215,7 @@ pub(super) mod from_function {
     function_signal_entry!(
         CATALOG_ENTRY,
         name: "fea.VolumeFlowSignal.fromFunction",
-        class: crate::fea_contract::policy_types::classes::VOLUME_FLOW_SIGNAL,
+        form: super::from_time_samples::FORM,
         signature: "signal = fea.VolumeFlowSignal.fromFunction(id, callable, domain, sampling, Name, Value)",
         documentation: DOCUMENTATION,
     );

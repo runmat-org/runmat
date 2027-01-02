@@ -67,20 +67,20 @@ macro_rules! policy_entry {
         ) -> runmat_types::CallInference {
             $crate::fea_contract::policy_types::inference::infer_policy(request, entry, &POLICY_CALL)
         }
-        pub(crate) const $entry: $crate::BuiltinCatalogEntry =
-            $crate::fea_contract::catalog_entry::entry(
-                $crate::fea_contract::catalog_entry::ConstructorEntryDefinition {
-                    provenance: $crate::BuiltinCatalogProvenance::new(file!(), module_path!()),
-                    name: $name,
-                    documentation: $documentation,
-                    descriptor: &DESCRIPTOR,
-                    inference: infer,
-                    integer_capabilities: $capabilities,
-                    integer_audit: $audit,
-                    filesystem_read: false,
-                    distributed: $crate::BuiltinDistributedPolicy::Unsupported,
-                },
-            );
+        pub(crate) const $entry: $crate::BuiltinCatalogEntry = {
+            let definition = $crate::fea_contract::catalog_entry::ConstructorEntryDefinition {
+                provenance: $crate::BuiltinCatalogProvenance::new(file!(), module_path!()),
+                name: $name,
+                documentation: $documentation,
+                descriptor: &DESCRIPTOR,
+                inference: infer,
+                integer_capabilities: $capabilities,
+                integer_audit: $audit,
+                filesystem_read: false,
+                distributed: $crate::BuiltinDistributedPolicy::Unsupported,
+            };
+            $crate::fea_contract::catalog_entry::policy_entry(definition, &POLICY_CALL)
+        };
     };
 }
 

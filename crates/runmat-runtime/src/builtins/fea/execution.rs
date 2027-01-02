@@ -25,26 +25,16 @@ const EXECUTION_STEP_FIELDS: &[&str] = &[
 const EXECUTION_PLAN_FIELDS: &[&str] = &["steps"];
 
 macro_rules! choice {
-    ($function:ident, $name:literal, $class:expr, $value:expr) => {
+    ($function:ident, $name:literal, $value:expr) => {
         #[runtime_builtin(name = $name, binding_variant = "default", builtin_path = "crate::builtins::fea::execution")]
         pub async fn $function() -> BuiltinResult<Value> {
-            to_typed_value($name, $class, $value)
+            to_typed_value($name, policy_choice_class($name)?, $value)
         }
     };
 }
 
-choice!(
-    backend_cpu,
-    "fea.ComputeBackend.cpu",
-    BACKEND_CLASS,
-    ComputeBackend::Cpu
-);
-choice!(
-    backend_gpu,
-    "fea.ComputeBackend.gpu",
-    BACKEND_CLASS,
-    ComputeBackend::Gpu
-);
+choice!(backend_cpu, "fea.ComputeBackend.cpu", ComputeBackend::Cpu);
+choice!(backend_gpu, "fea.ComputeBackend.gpu", ComputeBackend::Gpu);
 
 fn procedure_step(name: &'static str, value: &Value) -> BuiltinResult<ProcedureStep> {
     let mut steps = super::modeling::step_vec_from_value(name, value)?;

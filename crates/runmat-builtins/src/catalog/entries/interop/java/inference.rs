@@ -176,7 +176,8 @@ pub(super) fn infer(
             for index in 1..request.arguments.len() {
                 if request.arguments.get(index).is_some_and(|fact| {
                     !matches!(fact.kind, ValueKindFact::Unknown)
-                        && (!matches!(fact.kind, ValueKindFact::Numeric(_)) || !fact.is_scalar())
+                        && (!matches!(fact.kind, ValueKindFact::Numeric(_))
+                            || fact.shape.is_definitely_nonscalar())
                 }) {
                     diagnostics.push(argument_error(
                         "RM-JAVA-DIMENSION",

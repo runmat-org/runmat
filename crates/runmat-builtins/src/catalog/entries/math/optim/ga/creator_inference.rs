@@ -72,7 +72,12 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: Kind) -> Call
             }
         }
     }
-    facts::options(request.arguments.get(2), 2, true, &mut diagnostics);
+    facts::options(
+        request.arguments.get(2),
+        2,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     facts::finish(
         request,
         entry,

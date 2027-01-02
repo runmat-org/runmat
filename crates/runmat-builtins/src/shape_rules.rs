@@ -1,5 +1,25 @@
 use crate::Type;
 
+/// Only one known extent greater than one can specify a vector of edges.
+/// Empty, scalar, partially known and matrix shapes imply no fixed bin count.
+pub(crate) fn histogram_edge_bins(shape: &runmat_types::ShapeFact) -> Option<usize> {
+    use runmat_types::{DimensionFact, ShapeFact};
+    let ShapeFact::Shaped { dims } = shape else {
+        return None;
+    };
+    let mut bins = None;
+    for dim in dims {
+        match dim {
+            DimensionFact::Known(1) => {}
+            DimensionFact::Known(length) if *length > 1 && bins.is_none() => {
+                bins = Some(*length - 1);
+            }
+            _ => return None,
+        }
+    }
+    bins
+}
+
 pub fn tensor_shape(ty: &Type) -> Option<&[Option<usize>]> {
     match ty {
         Type::Tensor { shape: Some(shape) } => Some(shape.as_slice()),

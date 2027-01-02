@@ -30,14 +30,14 @@ pub(super) const REFERENCE_STATE_CLASS: &str =
     classes::FEA_REFERENCE_STATE_POLICY_CLASS.display_name();
 
 macro_rules! choice {
-    ($function:ident, $builtin:literal, $class:expr, $value:expr $(,)?) => {
+    ($function:ident, $builtin:literal, $value:expr $(,)?) => {
         #[runtime_builtin(
                                     name = $builtin,
                                     binding_variant = "default",
                                     builtin_path = "crate::builtins::fea::study_policies::sequence"
                                 )]
         pub async fn $function() -> BuiltinResult<Value> {
-            to_typed_value($builtin, $class, $value)
+            to_typed_value($builtin, policy_choice_class($builtin)?, $value)
         }
     };
 }
@@ -45,291 +45,228 @@ macro_rules! choice {
 choice!(
     state_structural_primary,
     "fea.StateKind.structuralPrimary",
-    STATE_KIND_CLASS,
     StateKind::StructuralPrimary,
 );
 choice!(
     state_structural_kinematics,
     "fea.StateKind.structuralKinematics",
-    STATE_KIND_CLASS,
     StateKind::StructuralKinematics,
 );
 choice!(
     state_structural_stress_strain,
     "fea.StateKind.structuralStressStrain",
-    STATE_KIND_CLASS,
     StateKind::StructuralStressStrain,
 );
 choice!(
     state_geometric_stiffness,
     "fea.StateKind.geometricStiffness",
-    STATE_KIND_CLASS,
     StateKind::GeometricStiffness,
 );
 choice!(
     state_material_history,
     "fea.StateKind.materialHistory",
-    STATE_KIND_CLASS,
     StateKind::MaterialHistory,
 );
 choice!(
     state_contact_history,
     "fea.StateKind.contactHistory",
-    STATE_KIND_CLASS,
     StateKind::ContactHistory,
 );
-choice!(
-    state_thermal,
-    "fea.StateKind.thermal",
-    STATE_KIND_CLASS,
-    StateKind::Thermal,
-);
+choice!(state_thermal, "fea.StateKind.thermal", StateKind::Thermal,);
 choice!(
     state_electromagnetic_static,
     "fea.StateKind.electromagneticStatic",
-    STATE_KIND_CLASS,
     StateKind::ElectromagneticStatic,
 );
 choice!(
     state_electromagnetic_complex,
     "fea.StateKind.electromagneticComplex",
-    STATE_KIND_CLASS,
     StateKind::ElectromagneticComplex,
 );
 choice!(
     state_acoustic_complex,
     "fea.StateKind.acousticComplex",
-    STATE_KIND_CLASS,
     StateKind::AcousticComplex,
 );
-choice!(
-    state_fluid,
-    "fea.StateKind.fluid",
-    STATE_KIND_CLASS,
-    StateKind::Fluid,
-);
+choice!(state_fluid, "fea.StateKind.fluid", StateKind::Fluid,);
 choice!(
     state_moving_mesh,
     "fea.StateKind.movingMesh",
-    STATE_KIND_CLASS,
     StateKind::MovingMesh,
 );
 choice!(
     state_modal_basis,
     "fea.StateKind.modalBasis",
-    STATE_KIND_CLASS,
     StateKind::ModalBasis,
 );
 choice!(
     state_coupled_interface,
     "fea.StateKind.coupledInterface",
-    STATE_KIND_CLASS,
     StateKind::CoupledInterface,
 );
 choice!(
     state_integrator,
     "fea.StateKind.integrator",
-    STATE_KIND_CLASS,
     StateKind::Integrator,
 );
 
 choice!(
     completeness_complete,
     "fea.StateCompleteness.complete",
-    STATE_COMPLETENESS_CLASS,
     StateCompleteness::Complete,
 );
 choice!(
     completeness_checkpoint,
     "fea.StateCompleteness.checkpoint",
-    STATE_COMPLETENESS_CLASS,
     StateCompleteness::Checkpoint,
 );
 choice!(
     completeness_partial,
     "fea.StateCompleteness.partial",
-    STATE_COMPLETENESS_CLASS,
     StateCompleteness::Partial,
 );
 
 choice!(
     persistence_canonical,
     "fea.StatePersistence.canonical",
-    STATE_PERSISTENCE_CLASS,
     StatePersistence::Canonical,
 );
 choice!(
     persistence_until_dependents,
     "fea.StatePersistence.untilDependentsComplete",
-    STATE_PERSISTENCE_CLASS,
     StatePersistence::UntilDependentsComplete,
 );
 choice!(
     persistence_checkpoint_only,
     "fea.StatePersistence.checkpointOnly",
-    STATE_PERSISTENCE_CLASS,
     StatePersistence::CheckpointOnly,
 );
 
 choice!(
     use_physical_initial,
     "fea.StateUse.physicalInitialState",
-    STATE_USE_CLASS,
     StateUse::PhysicalInitialState,
 );
 choice!(
     use_linearization,
     "fea.StateUse.linearizationPoint",
-    STATE_USE_CLASS,
     StateUse::LinearizationPoint,
 );
-choice!(
-    use_prestress,
-    "fea.StateUse.prestress",
-    STATE_USE_CLASS,
-    StateUse::Prestress,
-);
+choice!(use_prestress, "fea.StateUse.prestress", StateUse::Prestress,);
 choice!(
     use_initial_guess,
     "fea.StateUse.initialGuess",
-    STATE_USE_CLASS,
     StateUse::InitialGuess,
 );
 choice!(
     use_modal_basis,
     "fea.StateUse.modalBasis",
-    STATE_USE_CLASS,
     StateUse::ModalBasis,
 );
 choice!(
     use_coupled_interface,
     "fea.StateUse.coupledInterface",
-    STATE_USE_CLASS,
     StateUse::CoupledInterface,
 );
-choice!(
-    use_restart,
-    "fea.StateUse.restart",
-    STATE_USE_CLASS,
-    StateUse::Restart,
-);
+choice!(use_restart, "fea.StateUse.restart", StateUse::Restart,);
 
 choice!(
     conflict_reject,
     "fea.InitialStateConflictPolicy.reject",
-    INITIAL_CONFLICT_CLASS,
     InitialStateConflictPolicy::Reject,
 );
 choice!(
     conflict_replace,
     "fea.InitialStateConflictPolicy.replaceInitialCondition",
-    INITIAL_CONFLICT_CLASS,
     InitialStateConflictPolicy::ReplaceInitialCondition,
 );
 choice!(
     conflict_augment,
     "fea.InitialStateConflictPolicy.augmentDisjointQuantities",
-    INITIAL_CONFLICT_CLASS,
     InitialStateConflictPolicy::AugmentDisjointQuantities,
 );
 
 choice!(
     dependency_state_transfer,
     "fea.SequenceDependencyReason.stateTransfer",
-    DEPENDENCY_REASON_CLASS,
     SequenceDependencyReason::StateTransfer,
 );
 choice!(
     dependency_authored,
     "fea.SequenceDependencyReason.authoredOrdering",
-    DEPENDENCY_REASON_CLASS,
     SequenceDependencyReason::AuthoredOrdering,
 );
 choice!(
     dependency_interface,
     "fea.SequenceDependencyReason.sharedInterface",
-    DEPENDENCY_REASON_CLASS,
     SequenceDependencyReason::SharedInterface,
 );
 choice!(
     dependency_adaptation,
     "fea.SequenceDependencyReason.adaptation",
-    DEPENDENCY_REASON_CLASS,
     SequenceDependencyReason::Adaptation,
 );
 
 choice!(
     transition_reuse,
     "fea.StateTransitionMethod.reuse",
-    TRANSITION_METHOD_CLASS,
     StateTransitionMethod::Reuse,
 );
 choice!(
     transition_conservative,
     "fea.StateTransitionMethod.conservativeProjection",
-    TRANSITION_METHOD_CLASS,
     StateTransitionMethod::ConservativeProjection,
 );
 choice!(
     transition_interpolation,
     "fea.StateTransitionMethod.interpolation",
-    TRANSITION_METHOD_CLASS,
     StateTransitionMethod::Interpolation,
 );
 choice!(
     transition_linearize,
     "fea.StateTransitionMethod.linearize",
-    TRANSITION_METHOD_CLASS,
     StateTransitionMethod::Linearize,
 );
 choice!(
     transition_operator,
     "fea.StateTransitionMethod.deriveOperatorContribution",
-    TRANSITION_METHOD_CLASS,
     StateTransitionMethod::DeriveOperatorContribution,
 );
 choice!(
     transition_guess,
     "fea.StateTransitionMethod.initialGuessOnly",
-    TRANSITION_METHOD_CLASS,
     StateTransitionMethod::InitialGuessOnly,
 );
 
 choice!(
     topology_identical,
     "fea.TopologyTransitionPolicy.requireIdentical",
-    TOPOLOGY_TRANSITION_CLASS,
     TopologyTransitionPolicy::RequireIdentical,
 );
 choice!(
     topology_project,
     "fea.TopologyTransitionPolicy.projectWithEvidence",
-    TOPOLOGY_TRANSITION_CLASS,
     TopologyTransitionPolicy::ProjectWithEvidence,
 );
 choice!(
     topology_adapted,
     "fea.TopologyTransitionPolicy.adaptedMeshLineage",
-    TOPOLOGY_TRANSITION_CLASS,
     TopologyTransitionPolicy::AdaptedMeshLineage,
 );
 
 choice!(
     reference_preserve,
     "fea.ReferenceStatePolicy.preserve",
-    REFERENCE_STATE_CLASS,
     ReferenceStatePolicy::Preserve,
 );
 choice!(
     reference_receiving,
     "fea.ReferenceStatePolicy.receivingStepOrigin",
-    REFERENCE_STATE_CLASS,
     ReferenceStatePolicy::ReceivingStepOrigin,
 );
 choice!(
     reference_linearization,
     "fea.ReferenceStatePolicy.explicitLinearizationPoint",
-    REFERENCE_STATE_CLASS,
     ReferenceStatePolicy::ExplicitLinearizationPoint,
 );
 

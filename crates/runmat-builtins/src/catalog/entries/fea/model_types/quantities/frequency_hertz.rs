@@ -1,6 +1,8 @@
 //! Canonical documentation for fea.Frequency.hertz; original sidecar prose is preserved.
 use super::contract;
 use crate::fea_contract::catalog_entry::{self, ConstructorDocumentationDefinition};
+use crate::fea_contract::identities;
+use crate::fea_contract::quantity_entry::{QuantityForm, QuantityInput, UnitConversion};
 use crate::*;
 
 const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(ConstructorDocumentationDefinition {
@@ -30,11 +32,16 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
     verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Typed quantity constructor tests", location: "builtins::fea::tests::fea_numeric_constructors_cross_all_integer_classes_once_into_binary64" }],
     notes: &[],
 });
-pub const FREQUENCY_CATALOG_ENTRY: BuiltinCatalogEntry = super::super::entry::entry(
+pub const FREQUENCY_CATALOG_ENTRY: BuiltinCatalogEntry = QuantityForm {
+    class: identities::FEA_FREQUENCY_CLASS,
+    input: QuantityInput::Scalar("hertz"),
+    unit: UnitConversion::Canonical,
+}
+.attach(super::super::entry::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()),
     "fea.Frequency.hertz",
     DOCUMENTATION,
     &contract::FREQUENCY_DESCRIPTOR,
     &contract::QUANTITY_INTEGER_CAPABILITIES,
     None,
-);
+));

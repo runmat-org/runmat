@@ -258,3 +258,70 @@ fn set_orientations_and_setdiff_left_class_are_typed_per_declaration() {
         NumericClass::Double
     );
 }
+
+#[test]
+fn dimension_placeholders_follow_the_selected_sort_operation() {
+    let data = numeric(NumericClass::Double, &[2, 3]);
+    for (entry, placeholder) in [
+        (&SORT_CATALOG_ENTRY, true),
+        (&ARGSORT_CATALOG_ENTRY, true),
+        (&ISSORTED_CATALOG_ENTRY, false),
+    ] {
+        for kind in [data.kind.clone(), ValueKindFact::Logical] {
+            for shape in [
+                ShapeFact::from(vec![Some(0), Some(1)]),
+                ShapeFact::from(vec![Some(0), None]),
+                ShapeFact::from(vec![None, Some(2)]),
+                ShapeFact::Ranked { rank: 2 },
+                ShapeFact::Unknown,
+            ] {
+                let arg = ValueFact::proven(kind.clone(), shape.clone(), StorageFact::Dense);
+                let could_be_dim =
+                    !shape.is_definitely_nonscalar() && matches!(kind, ValueKindFact::Numeric(_));
+                let result = call(entry, vec![data.clone(), arg.clone()], vec![], 1);
+                assert_eq!(
+                    result.diagnostics.is_empty(),
+                    placeholder || could_be_dim,
+                    "{} {arg:?}",
+                    entry.identity.name
+                );
+                if placeholder {
+                    let dim = ValueFact::scalar(data.kind.clone());
+                    let result = call(
+                        entry,
+                        vec![data.clone(), arg, dim],
+                        vec![
+                            LiteralValue::Unknown,
+                            LiteralValue::Unknown,
+                            LiteralValue::Number(2.),
+                        ],
+                        1,
+                    );
+                    assert!(
+                        result.diagnostics.is_empty(),
+                        "{} {:?}",
+                        entry.identity.name,
+                        result.diagnostics
+                    );
+                }
+            }
+            let arg = ValueFact::proven(
+                kind,
+                ShapeFact::from(vec![Some(2), Some(1)]),
+                StorageFact::Dense,
+            );
+            assert!(!call(entry, vec![data.clone(), arg], vec![], 1)
+                .diagnostics
+                .is_empty());
+        }
+        let bad_dim = ValueFact::proven(data.kind.clone(), ShapeFact::Unknown, StorageFact::Dense);
+        assert!(!call(
+            entry,
+            vec![data.clone(), bad_dim],
+            vec![LiteralValue::Unknown, LiteralValue::Number(0.)],
+            1
+        )
+        .diagnostics
+        .is_empty());
+    }
+}

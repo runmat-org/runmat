@@ -147,7 +147,11 @@ fn observation_count(
         }
         return count;
     }
-    if rows.is_some_and(|rows| rows < 2) {
+    // A row with unknown width can still hold condensed distances.
+    if rows == Some(1) {
+        return None;
+    }
+    if rows == Some(0) {
         diagnostics.push(argument_error(
             "RM-CATALOG-LINKAGE-OBSERVATIONS",
             "linkage requires at least two observation rows",

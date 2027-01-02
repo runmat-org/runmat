@@ -31,7 +31,9 @@ pub(crate) fn is_temporal(value: &runmat_types::ValueFact) -> bool {
 pub use distributed::infer_partition_local_call;
 pub use routing::infer as infer_catalog_call;
 pub use routing::{finite_fusion_fact_route, infer_fusion_numeric_fact};
-pub(crate) use support::facts::{intrinsic_half_fact, is_intrinsic_half, materialize};
+pub(crate) use support::facts::{
+    intrinsic_half_fact, is_intrinsic_half, materialize, materialize_floating_class,
+};
 pub use support::materialization::gathered_value_fact;
 pub(crate) use support::object_handle::{
     app_parent_diagnostic, known_axes_target, known_invalid_scalar_object_handle,

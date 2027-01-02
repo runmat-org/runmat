@@ -1,5 +1,6 @@
 use super::super::{OptimParameterLookup, OptimParameterName};
 use crate::catalog::inference::{argument_error, finish_fixed, gathered_value_fact, literal_text};
+use crate::catalog::placeholder::Placeholder;
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     CallInference, CallRequest, DynamicReason, FactJoin, ShapeFact, StructFact, ValueFact,
@@ -37,7 +38,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     // and emptiness facts, describe the successful structure conservatively.
     if args.len() == 2
         && (matches!(args[0].kind, ValueKindFact::Struct(_))
-            || args[0].shape.element_count() == Some(0)
+            || Placeholder::Real.possible(request, 0, &args[0])
                 && matches!(
                     args[0].kind,
                     ValueKindFact::Numeric(runmat_types::NumericFact {
@@ -108,7 +109,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 .collect();
             complete = *fields_complete;
             1
-        } else if first.shape.element_count() == Some(0)
+        } else if Placeholder::Real.possible(request, 0, first)
             && matches!(
                 first.kind,
                 ValueKindFact::Numeric(runmat_types::NumericFact {

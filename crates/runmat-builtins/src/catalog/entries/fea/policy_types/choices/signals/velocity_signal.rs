@@ -230,7 +230,7 @@ pub(super) mod from_function {
     function_signal_entry!(
         CATALOG_ENTRY,
         name: "fea.VelocitySignal.fromFunction",
-        class: crate::fea_contract::policy_types::classes::VELOCITY_SIGNAL,
+        form: super::from_time_samples::FORM,
         signature: "signal = fea.VelocitySignal.fromFunction(id, callable, domain, sampling, Name, Value)",
         documentation: DOCUMENTATION,
     );

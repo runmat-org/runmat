@@ -1,4 +1,5 @@
 use super::super::program_facts as facts;
+use crate::catalog::placeholder::Placeholder;
 use crate::{catalog::inference::argument_error, BuiltinCatalogEntry};
 use runmat_types::*;
 
@@ -152,7 +153,8 @@ fn inspect_positional(request: &CallRequest, diagnostics: &mut Vec<InferenceDiag
             ValueKindFact::Struct(_) => true,
             ValueKindFact::Cell(_) | ValueKindFact::OutputList(_) | ValueKindFact::Unknown => true,
             ValueKindFact::Numeric(numeric) => {
-                numeric.domain == NumericDomain::Real && cones.shape.element_count() == Some(0)
+                numeric.domain == NumericDomain::Real
+                    && Placeholder::Real.possible(request, 1, cones)
             }
             _ => false,
         };

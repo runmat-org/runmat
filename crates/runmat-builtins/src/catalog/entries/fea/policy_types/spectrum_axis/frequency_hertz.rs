@@ -97,7 +97,7 @@ policy_entry!(
             "values",
             NumericArray,
             "Positive, strictly increasing natural frequencies in hertz.",
-            PolicyArg::RealVector,
+            PolicyArg::RealVector { minimum: 1 },
         ),
     ],
     output: ("axis", "Typed fea.SpectrumAxis value."),

@@ -40,7 +40,12 @@ fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
             }
         }
     }
-    facts::options(r.arguments.get(3), 3, true, &mut diagnostics);
+    facts::options(
+        r.arguments.get(3),
+        3,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     let mut fields = std::collections::BTreeMap::new();
     fields.insert(
         "x".into(),

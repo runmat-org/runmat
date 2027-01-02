@@ -14,7 +14,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     scalar_facts::callback(request, &mut diagnostics);
     let initial = request.arguments.get(1);
     facts::numeric(initial, 1, false, &mut diagnostics);
-    facts::options(request.arguments.get(2), 2, false, &mut diagnostics);
+    facts::options(
+        request.arguments.get(2),
+        2,
+        facts::EmptyOptions::Forbidden,
+        &mut diagnostics,
+    );
     let x = facts::like(initial);
     let n = initial.and_then(|v| v.shape.element_count());
     let callback = scalar_facts::callback_invocation_with_arguments(request, vec![x.clone()]);

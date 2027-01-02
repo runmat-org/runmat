@@ -6,7 +6,7 @@ use super::*;
     builtin_path = "crate::builtins::fea::response_spectrum_policies::parameters"
 )]
 pub async fn frequency_axis(values: Value) -> BuiltinResult<Value> {
-    let values = finite_numeric_vector("fea.SpectrumAxis.frequencyHertz", &values, "values")?;
+    let values = policy_vector("fea.SpectrumAxis.frequencyHertz", 1, 0, &values)?;
     validate_positive_axis("fea.SpectrumAxis.frequencyHertz", &values)?;
     typed_value(
         "fea.SpectrumAxis.frequencyHertz",
@@ -24,7 +24,7 @@ pub async fn frequency_axis(values: Value) -> BuiltinResult<Value> {
     builtin_path = "crate::builtins::fea::response_spectrum_policies::parameters"
 )]
 pub async fn period_axis(values: Value) -> BuiltinResult<Value> {
-    let values = finite_numeric_vector("fea.SpectrumAxis.periodSeconds", &values, "values")?;
+    let values = policy_vector("fea.SpectrumAxis.periodSeconds", 1, 0, &values)?;
     validate_positive_axis("fea.SpectrumAxis.periodSeconds", &values)?;
     typed_value(
         "fea.SpectrumAxis.periodSeconds",
@@ -241,7 +241,7 @@ pub async fn rigid_response_gupta(periodic: Value, rigid: Value) -> BuiltinResul
 pub async fn authored_design() -> BuiltinResult<Value> {
     typed_value(
         "fea.SpectrumConstruction.authoredDesign",
-        CONSTRUCTION_CLASS,
+        policy_choice_class("fea.SpectrumConstruction.authoredDesign")?,
         SpectrumConstruction::AuthoredDesign,
     )
 }

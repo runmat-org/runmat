@@ -54,3 +54,31 @@ impl FunctionSignalOption {
         }
     }
 }
+
+/// Both call paths scan the same tail and reject duplicate normalized names.
+/// A checker can skip unknown names and still check later literal options.
+#[derive(Default)]
+pub struct FunctionSignalOptions {
+    seen: Vec<FunctionSignalOption>,
+}
+
+impl FunctionSignalOptions {
+    pub fn names(
+        descriptor: &crate::BuiltinDescriptor,
+        count: usize,
+    ) -> Option<std::iter::StepBy<std::ops::Range<usize>>> {
+        descriptor.option_names(FUNCTION_INPUTS.len() - 1, count)
+    }
+
+    pub fn select(&mut self, name: &str) -> Result<FunctionSignalOption, String> {
+        let key = crate::fea_contract::parameters::normalize_token(name);
+        let option = FunctionSignalOption::from_key(&key).ok_or_else(|| format!(
+            "unsupported fromFunction option `{name}`; expected Arguments, Interpolation, or Extrapolation"
+        ))?;
+        if self.seen.contains(&option) {
+            return Err(format!("duplicate fromFunction option `{name}`"));
+        }
+        self.seen.push(option);
+        Ok(option)
+    }
+}

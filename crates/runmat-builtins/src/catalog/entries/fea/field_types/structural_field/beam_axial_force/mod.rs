@@ -24,7 +24,7 @@ const BEAM_AXIAL_FORCE_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
         source: "assert(isa(selector, 'fea.StructuralField'));\nassert(strcmp(selector.value, \"beam_axial_force\"));",
     },
 }];
-pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEntryDefinition {
+pub(super) const ENTRY: BuiltinCatalogEntry = selector_entry::structural_entry(ConstructorEntryDefinition {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     name: "fea.StructuralField.beamAxialForce",
     documentation: catalog_entry::documentation(ConstructorDocumentationDefinition {

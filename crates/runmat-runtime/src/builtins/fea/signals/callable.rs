@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::*;
 use runmat_analysis_core::{
     GeneratorArgument, GeneratorCallable, GeneratorDomain, GeneratorEffectPolicy, SignalGenerator,
@@ -9,7 +7,7 @@ use runmat_execution::value::{CallableOwner, CallableValue, InlineValue, ValuePa
 
 macro_rules! callable_signal_builtin {
     (
-        $function:ident, $builtin:literal, $class:expr, $shape:expr, $variant:path $(,)?
+        $function:ident, $builtin:literal, $variant:path $(,)?
     ) => {
         #[runtime_builtin(
                                             name = $builtin,
@@ -18,7 +16,7 @@ macro_rules! callable_signal_builtin {
                                         )]
         pub async fn $function(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
             let args: Vec<Value> = args.into_iter().collect();
-            callable_signal($builtin, $class, $shape, $variant, args)
+            callable_signal($builtin, $variant, args)
         }
     };
 }
@@ -26,178 +24,156 @@ macro_rules! callable_signal_builtin {
 callable_signal_builtin!(
     displacement,
     "fea.DisplacementSignal.fromFunction",
-    DISPLACEMENT_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::Displacement,
 );
 callable_signal_builtin!(
     rotation,
     "fea.RotationSignal.fromFunction",
-    ROTATION_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::Rotation,
 );
 callable_signal_builtin!(
     velocity,
     "fea.VelocitySignal.fromFunction",
-    VELOCITY_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::Velocity,
 );
 callable_signal_builtin!(
     acceleration,
     "fea.AccelerationSignal.fromFunction",
-    ACCELERATION_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::Acceleration,
 );
 callable_signal_builtin!(
     angular_velocity,
     "fea.AngularVelocitySignal.fromFunction",
-    ANGULAR_VELOCITY_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::AngularVelocity,
 );
 callable_signal_builtin!(
     angular_acceleration,
     "fea.AngularAccelerationSignal.fromFunction",
-    ANGULAR_ACCELERATION_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::AngularAcceleration,
 );
-callable_signal_builtin!(
-    force,
-    "fea.ForceSignal.fromFunction",
-    FORCE_SIGNAL_CLASS,
-    SignalShape::Vector3,
-    PhysicalSignal::Force,
-);
+callable_signal_builtin!(force, "fea.ForceSignal.fromFunction", PhysicalSignal::Force,);
 callable_signal_builtin!(
     moment,
     "fea.MomentSignal.fromFunction",
-    MOMENT_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::Moment,
 );
 callable_signal_builtin!(
     traction,
     "fea.TractionSignal.fromFunction",
-    TRACTION_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::Traction,
 );
 callable_signal_builtin!(
     pressure,
     "fea.PressureSignal.fromFunction",
-    PRESSURE_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::Pressure,
 );
 callable_signal_builtin!(
     body_force,
     "fea.BodyForceSignal.fromFunction",
-    BODY_FORCE_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::BodyForceDensity,
 );
 callable_signal_builtin!(
     temperature,
     "fea.TemperatureSignal.fromFunction",
-    TEMPERATURE_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::Temperature,
 );
 callable_signal_builtin!(
     temperature_difference,
     "fea.TemperatureDifferenceSignal.fromFunction",
-    TEMPERATURE_DIFFERENCE_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::TemperatureDifference,
 );
 callable_signal_builtin!(
     heat_flux,
     "fea.HeatFluxSignal.fromFunction",
-    HEAT_FLUX_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::HeatFlux,
 );
 callable_signal_builtin!(
     heat_generation,
     "fea.HeatGenerationSignal.fromFunction",
-    HEAT_GENERATION_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::HeatGenerationDensity,
 );
 callable_signal_builtin!(
     electric_potential,
     "fea.ElectricPotentialSignal.fromFunction",
-    ELECTRIC_POTENTIAL_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::ElectricPotential,
 );
 callable_signal_builtin!(
     electric_current,
     "fea.ElectricCurrentSignal.fromFunction",
-    ELECTRIC_CURRENT_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::ElectricCurrent,
 );
 callable_signal_builtin!(
     electric_charge,
     "fea.ElectricChargeSignal.fromFunction",
-    ELECTRIC_CHARGE_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::ElectricCharge,
 );
 callable_signal_builtin!(
     current_density,
     "fea.CurrentDensitySignal.fromFunction",
-    CURRENT_DENSITY_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::ElectricCurrentDensity,
 );
 callable_signal_builtin!(
     charge_density,
     "fea.ChargeDensitySignal.fromFunction",
-    CHARGE_DENSITY_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::ElectricChargeDensity,
 );
 callable_signal_builtin!(
     magnetic_vector_potential,
     "fea.MagneticVectorPotentialSignal.fromFunction",
-    MAGNETIC_VECTOR_POTENTIAL_SIGNAL_CLASS,
-    SignalShape::Vector3,
     PhysicalSignal::MagneticVectorPotential,
 );
 callable_signal_builtin!(
     mass_flow,
     "fea.MassFlowSignal.fromFunction",
-    MASS_FLOW_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::MassFlowRate,
 );
 callable_signal_builtin!(
     volume_flow,
     "fea.VolumeFlowSignal.fromFunction",
-    VOLUME_FLOW_SIGNAL_CLASS,
-    SignalShape::Scalar,
     PhysicalSignal::VolumeFlowRate,
 );
 
 fn callable_signal<Q>(
     builtin: &'static str,
-    class_name: &'static str,
-    shape: SignalShape,
     wrap: impl FnOnce(Signal<Q>) -> PhysicalSignal,
     args: Vec<Value>,
 ) -> BuiltinResult<Value> {
-    use runmat_builtins::fea_contract::policy_choices::descriptor::FunctionSignalOption;
-    if args.len() < 4 {
+    use runmat_builtins::fea_contract::policy_choices::{
+        descriptor::{FunctionSignalOption, FunctionSignalOptions},
+        inference::SignalShape as SampleShape,
+    };
+    use runmat_builtins::{builtin_catalog_entry_by_name, BuiltinInferenceRule};
+    let missing = || {
+        builtin_error(
+            builtin,
+            &ERROR_INTERNAL,
+            "missing callable signal declaration",
+        )
+    };
+    let entry = builtin_catalog_entry_by_name(builtin).ok_or_else(missing)?;
+    let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        return Err(missing());
+    };
+    let form = rule.function_signal().ok_or_else(missing)?;
+    let shape = match form.shape {
+        SampleShape::Scalar => SignalShape::Scalar,
+        SampleShape::Vector3 => SignalShape::Vector3,
+    };
+    let names = FunctionSignalOptions::names(entry.descriptor, args.len()).ok_or_else(|| {
+        builtin_error(
+            builtin,
+            &ERROR_INPUT,
+            "fromFunction requires id, callable, domain, sampling and complete Name/Value pairs",
+        )
+    })?;
+    if !entry.descriptor.accepts_counts(
+        args.len(),
+        crate::output_count::current_output_count().unwrap_or(1),
+    ) {
         return Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            "fromFunction requires id, callable, domain, and sampling",
+            "too many output arguments",
         ));
     }
     let id = scalar_string(&args[0], builtin, &ERROR_INPUT)?;
@@ -209,36 +185,22 @@ fn callable_signal<Q>(
     let mut arguments = Vec::new();
     let mut interpolation = SignalInterpolation::Linear;
     let mut extrapolation = SignalExtrapolation::Reject;
-    let mut seen = HashSet::new();
-    for pair in expect_name_value_tail(
-        builtin,
-        crate::call::FunctionArgumentView::from_slice(&args[4..]),
-    )? {
-        if !seen.insert(pair.key.clone()) {
-            return Err(builtin_error(
-                builtin,
-                &ERROR_INPUT,
-                format!("duplicate fromFunction option `{}`", pair.key),
-            ));
-        }
-        match FunctionSignalOption::from_key(&pair.key) {
-            Some(FunctionSignalOption::Arguments) => {
-                arguments = generator_arguments(builtin, pair.value)?
-            }
-            Some(FunctionSignalOption::Interpolation) => {
+    let mut options = FunctionSignalOptions::default();
+    for index in names {
+        let name = scalar_string(&args[index], builtin, &ERROR_INPUT)?;
+        let option = options
+            .select(&name)
+            .map_err(|message| builtin_error(builtin, &ERROR_INPUT, message))?;
+        let value = &args[index + 1];
+        match option {
+            FunctionSignalOption::Arguments => arguments = generator_arguments(builtin, value)?,
+            FunctionSignalOption::Interpolation => {
                 interpolation =
-                    super::super::signal_policies::interpolation_from_value(builtin, pair.value)?
+                    super::super::signal_policies::interpolation_from_value(builtin, value)?
             }
-            Some(FunctionSignalOption::Extrapolation) => {
+            FunctionSignalOption::Extrapolation => {
                 extrapolation =
-                    super::super::signal_policies::extrapolation_from_value(builtin, pair.value)?
-            }
-            None => {
-                return Err(builtin_error(
-                    builtin,
-                    &ERROR_INPUT,
-                    format!("unsupported fromFunction option `{}`", pair.key),
-                ))
+                    super::super::signal_policies::extrapolation_from_value(builtin, value)?
             }
         }
     }
@@ -271,7 +233,7 @@ fn callable_signal<Q>(
         },
         provenance: SignalProvenance::Authored,
     });
-    callable_signal_object(builtin, class_name, signal, callable)
+    callable_signal_object(builtin, form.class.display_name(), signal, callable)
 }
 
 fn bound_function_id(
@@ -349,8 +311,7 @@ fn generator_arguments(
             "Arguments must be a cell array so each callable argument has an explicit boundary",
         ));
     };
-    cell.data()
-        .iter()
+    cell.iter_column_major()
         .enumerate()
         .map(|(index, value)| generator_argument(builtin, index, value))
         .collect()
@@ -382,7 +343,7 @@ fn generator_argument(
     value: &Value,
 ) -> BuiltinResult<GeneratorArgument> {
     let argument = match value {
-        Value::Bool(value) => GeneratorArgument::Boolean(*value),
+        Value::Bool(_) | Value::LogicalArray(_) => GeneratorArgument::Boolean(logical_from_value(builtin,value)?),
         Value::Int(value) => match value {
             IntValue::I8(value) => GeneratorArgument::SignedInteger(i64::from(*value)),
             IntValue::I16(value) => GeneratorArgument::SignedInteger(i64::from(*value)),
@@ -398,13 +359,8 @@ fn generator_argument(
             }
         },
         Value::Num(value) if value.is_finite() => GeneratorArgument::Real(*value),
-        Value::String(runmat_value::StringElement::Text(value)) => GeneratorArgument::Text(value.to_string()),
-        Value::CharArray(value) if value.rows == 1 => {
-            GeneratorArgument::Text(runmat_value::decode_utf16_code_units(value.data()).map_err(|source| {
-                let mut error = builtin_error(builtin, &ERROR_INPUT, source.to_string());
-                error.source = Some(Box::new(source)); error
-            })?)
-        }
+        Value::String(_) | Value::StringArray(_) | Value::CharArray(_) =>
+            GeneratorArgument::Text(scalar_string(value,builtin,&ERROR_INPUT)?),
         Value::Tensor(_) => GeneratorArgument::RealVector(finite_numeric_vector(
             builtin,
             value,
@@ -459,6 +415,179 @@ mod tests {
     use crate::builtins::fea::generator_policies::{time_domain, uniform_sampling};
     use futures::executor::block_on;
     use runmat_value::{CellArray, Closure};
+
+    #[test]
+    fn registered_callable_signals_match_forms_and_forward_arguments_in_column_order() {
+        use crate::builtins::fea::signal_policies::{
+            extrapolation_hold_endpoint, interpolation_left_endpoint,
+        };
+        use crate::value_fact::value_fact;
+        use runmat_builtins::{
+            builtin_catalog_entry_by_name, infer_catalog_call, BuiltinInferenceRule,
+        };
+        use runmat_types::{
+            CallRequest, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
+            ValueKindFact,
+        };
+        use runmat_value::{LogicalArray, StringArray};
+        ensure_value_classes_registered();
+        let (callable, _catalog) =
+            crate::builtins::fea::test_support::portable_closure_fixture("anonymous#7", 7, vec![]);
+        let text = |s: &str| Value::String(s.into());
+        let base = vec![
+            text("pulse"),
+            callable,
+            block_on(time_domain()).unwrap(),
+            block_on(uniform_sampling(
+                Value::Num(0.),
+                Value::Num(1.),
+                Value::Num(3.),
+            ))
+            .unwrap(),
+        ];
+        let arguments = Value::Cell(
+            CellArray::from_column_major(
+                vec![
+                    Value::Num(4.),
+                    Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
+                    Value::StringArray(StringArray::new_2d(vec!["test".into()], 1, 1).unwrap()),
+                    Value::Int(IntValue::I32(-2)),
+                ],
+                vec![2, 2],
+            )
+            .unwrap(),
+        );
+        let options = [
+            text("Extrapolation"),
+            block_on(extrapolation_hold_endpoint()).unwrap(),
+            text("argu-ments"),
+            arguments,
+            text("Interpolation"),
+            block_on(interpolation_left_endpoint()).unwrap(),
+        ];
+        for (class, _, _, _) in signal_schemas() {
+            let name = callable_builtin(class);
+            let entry = builtin_catalog_entry_by_name(name).unwrap();
+            let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+                panic!("{name}")
+            };
+            let form = rule.function_signal().unwrap();
+            assert_eq!(form.class.display_name(), class);
+            let check = |args: &[Value], n, accepted| {
+                let literals = args
+                    .iter()
+                    .map(|value| match value {
+                        Value::String(text) => {
+                            LiteralValue::String(text.as_str().unwrap().to_owned())
+                        }
+                        _ => LiteralValue::Unknown,
+                    })
+                    .collect();
+                let inferred = infer_catalog_call(
+                    entry,
+                    &CallRequest {
+                        arguments: args.iter().map(value_fact).collect(),
+                        literals: LiteralContext::new(literals),
+                        outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+                    },
+                );
+                let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    name, args, n,
+                ));
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    accepted,
+                    "{name} {n} {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    actual.is_ok(),
+                    accepted,
+                    "{name} {n} {:?}",
+                    actual.as_ref().err()
+                );
+                if accepted && n == 1 {
+                    let result = actual.unwrap();
+                    assert_eq!(result.value().len(), 1);
+                    let value = result.value().iter().next().unwrap();
+                    let observed = value_fact(value);
+                    let (ValueKindFact::Object(expected), ValueKindFact::Object(got)) =
+                        (&inferred.outputs[0].kind, &observed.kind)
+                    else {
+                        panic!("{name}")
+                    };
+                    assert_eq!(
+                        expected.runtime_class.as_ref().unwrap().display_name(),
+                        class
+                    );
+                    assert_eq!(expected.runtime_class, got.runtime_class);
+                    assert!(observed
+                        .shape
+                        .is_proven_equivalent(&inferred.outputs[0].shape));
+                    let runtime = runtime_signal_from_value("test", value).unwrap();
+                    use runmat_builtins::fea_contract::policy_choices::inference::SignalShape as Shape;
+                    assert!(matches!(
+                        (form.shape, runtime.signal.shape()),
+                        (Shape::Scalar, SignalShape::Scalar)
+                            | (Shape::Vector3, SignalShape::Vector3)
+                    ));
+                    let generator = runtime.signal.generator().unwrap();
+                    assert_eq!(
+                        generator.interpolation,
+                        if args.len() == 10 {
+                            SignalInterpolation::LeftEndpoint
+                        } else {
+                            SignalInterpolation::Linear
+                        }
+                    );
+                    assert_eq!(
+                        generator.extrapolation,
+                        if args.len() >= 6 {
+                            SignalExtrapolation::HoldEndpoint
+                        } else {
+                            SignalExtrapolation::Reject
+                        }
+                    );
+                    if args.len() >= 8 {
+                        assert_eq!(
+                            generator.invocation.arguments,
+                            vec![
+                                GeneratorArgument::Real(4.),
+                                GeneratorArgument::Boolean(true),
+                                GeneratorArgument::Text("test".into()),
+                                GeneratorArgument::SignedInteger(-2)
+                            ]
+                        );
+                    } else {
+                        assert!(generator.invocation.arguments.is_empty());
+                    }
+                }
+            };
+            let mut args = base.clone();
+            args.extend_from_slice(&options);
+            for count in 3..=10 {
+                check(&args[..count], 1, count % 2 == 0);
+            }
+            check(&args, 0, true);
+            check(&args, 2, false);
+            args[8] = text("ARGUMENTS");
+            args[9] = args[7].clone();
+            check(&args, 1, false);
+            args[8] = text("Tolerance");
+            check(&args, 1, false);
+            args[7] = Value::Cell(
+                CellArray::new(
+                    vec![Value::Tensor(Tensor::new_2d(vec![1.; 4], 2, 2).unwrap())],
+                    1,
+                    1,
+                )
+                .unwrap(),
+            );
+            check(&args[..8], 1, false);
+            args.swap(2, 3);
+            check(&args[..4], 1, false);
+        }
+    }
 
     #[test]
     fn generator_arguments_are_held_to_the_wire_bound_at_authoring() {

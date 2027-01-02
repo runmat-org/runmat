@@ -10,7 +10,12 @@ pub(super) fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
             0,
         ));
     }
-    facts::options(r.arguments.first(), 0, true, &mut diagnostics);
+    facts::options(
+        r.arguments.first(),
+        0,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     if let Some(state) = r.arguments.get(1) {
         if !matches!(
             state.kind,

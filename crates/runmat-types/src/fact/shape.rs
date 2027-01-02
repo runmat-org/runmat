@@ -37,6 +37,19 @@ impl ShapeFact {
         matches!(self, Self::Shaped { dims } if dims.iter().any(|dim| matches!(dim, DimensionFact::Known(extent) if *extent != 1)))
     }
 
+    /// Whether at least one extent could be zero. An overflowing product
+    /// of known positive extents still describes a nonempty shape.
+    pub fn may_be_empty(&self) -> bool {
+        match self {
+            Self::Unknown => true,
+            Self::Scalar => false,
+            Self::Ranked { rank } => *rank != 0,
+            Self::Shaped { dims } => dims
+                .iter()
+                .any(|dim| !matches!(dim, DimensionFact::Known(n) if *n > 0)),
+        }
+    }
+
     pub fn known_dims(&self) -> Option<Vec<Option<usize>>> {
         match self {
             Self::Unknown => None,
@@ -106,6 +119,28 @@ pub struct DimensionSymbol(pub String);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn possible_empty_shape_distinguishes_missing_extents_from_overflow() {
+        for shape in [
+            ShapeFact::Unknown,
+            ShapeFact::Ranked { rank: usize::MAX },
+            ShapeFact::from(vec![Some(0), Some(2)]),
+            ShapeFact::from(vec![Some(2), None]),
+            ShapeFact::Shaped {
+                dims: vec![DimensionFact::Symbolic(DimensionSymbol("n".into()))],
+            },
+        ] {
+            assert!(shape.may_be_empty());
+        }
+        for shape in [
+            ShapeFact::Scalar,
+            ShapeFact::Ranked { rank: 0 },
+            ShapeFact::from(vec![Some(usize::MAX), Some(2)]),
+        ] {
+            assert!(!shape.may_be_empty());
+        }
+    }
 
     #[test]
     fn partial_shapes_can_be_definitely_nonscalar_without_known_element_count() {

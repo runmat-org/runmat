@@ -60,3 +60,29 @@ fn missing_partition_is_diagnosed() {
         .diagnostics
         .is_empty());
 }
+
+#[test]
+fn unknown_partition_dimensions_allow_a_possible_vector() {
+    for (shape, valid) in [
+        (ShapeFact::Ranked { rank: 2 }, true),
+        (ShapeFact::Ranked { rank: 3 }, true),
+        (ShapeFact::from(vec![None, Some(3)]), true),
+        (ShapeFact::from(vec![Some(2), None, Some(3)]), false),
+        (ShapeFact::from(vec![None, None]), true),
+    ] {
+        let mut partitions = numeric(vec![Some(1), Some(3)]);
+        partitions.shape = shape.clone();
+        let request = CallRequest {
+            arguments: vec![numeric(vec![Some(6), Some(2)]), partitions],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+        };
+        let result = infer_catalog_call(&MAT2CELL_CATALOG_ENTRY, &request);
+        assert_eq!(
+            result.diagnostics.is_empty(),
+            valid,
+            "{shape:?} {:?}",
+            result.diagnostics
+        );
+    }
+}

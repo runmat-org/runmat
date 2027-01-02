@@ -12,6 +12,16 @@ pub(in crate::catalog::inference) fn materialize_floating_result(
     let Some(numeric) = output.numeric() else {
         return;
     };
+    let class = numeric.class;
+    materialize_floating_class(output, class, preserve_sparse);
+}
+
+/// The class can be known even if a domain crossing depends on the input values.
+pub(crate) fn materialize_floating_class(
+    output: &mut ValueFact,
+    class: NumericClass,
+    preserve_sparse: bool,
+) {
     if preserve_sparse && output.storage == StorageFact::Sparse {
         output.view = ViewFact::Materialized;
         output.alias = AliasFact::Unique;
@@ -22,7 +32,7 @@ pub(in crate::catalog::inference) fn materialize_floating_result(
         || (preserve_sparse && output.storage == StorageFact::Unknown)
     {
         StorageFact::Unknown
-    } else if numeric.class == NumericClass::Single {
+    } else if class == NumericClass::Single {
         StorageFact::Dense
     } else {
         match output.shape.element_count() {

@@ -1,17 +1,13 @@
+use crate::fea_contract::quantity_entry::{QuantityForm, QuantityInput, UnitConversion};
 use crate::fea_contract::{
     catalog_entry::{self, ConstructorDocumentationDefinition, ConstructorEntryDefinition},
     identities,
     quantity_entry::{
-        infer_vector, quantity_descriptor, VECTOR_QUANTITY_INPUTS,
-        VECTOR_QUANTITY_INTEGER_CAPABILITIES, VECTOR_QUANTITY_OUTPUTS,
+        quantity_descriptor, VECTOR_QUANTITY_INPUTS, VECTOR_QUANTITY_INTEGER_CAPABILITIES,
+        VECTOR_QUANTITY_OUTPUTS,
     },
 };
 use crate::*;
-use runmat_types::{CallInference, CallRequest};
-
-fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_vector(request, entry, identities::FEA_POSITION_CLASS)
-}
 
 const POSITION_METERS_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "position = fea.Position.meters(coordinates)",
@@ -33,7 +29,12 @@ const POSITION_METERS_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
         source: "assert(isa(value, 'fea.Position'));\nassert(max(abs(value.meters - [0.1 0.2 0.3])) <= 1e-12);",
     },
 }];
-pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEntryDefinition {
+pub(super) const ENTRY: BuiltinCatalogEntry = QuantityForm {
+    class: identities::FEA_POSITION_CLASS,
+    input: QuantityInput::Vector,
+    unit: UnitConversion::Canonical,
+}
+.attach(catalog_entry::entry(ConstructorEntryDefinition {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     name: "fea.Position.meters",
     documentation: catalog_entry::documentation(ConstructorDocumentationDefinition {
@@ -73,9 +74,9 @@ pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEn
         notes: &[],
     }),
     descriptor: &POSITION_METERS_DESCRIPTOR,
-    inference: infer,
+    inference: crate::fea_contract::quantity_entry::infer,
     integer_capabilities: &VECTOR_QUANTITY_INTEGER_CAPABILITIES,
     integer_audit: None,
     filesystem_read: false,
     distributed: BuiltinDistributedPolicy::Unsupported,
-});
+}));

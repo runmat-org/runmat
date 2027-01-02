@@ -90,7 +90,7 @@ pub(super) fn solver(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Call
     facts::options(
         controls,
         if request.arguments.len() == 11 { 10 } else { 9 },
-        true,
+        facts::EmptyOptions::Numeric,
         &mut diagnostics,
     );
     let custom_possible = match controls {

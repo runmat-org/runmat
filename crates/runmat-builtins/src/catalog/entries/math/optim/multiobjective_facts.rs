@@ -1,6 +1,7 @@
 //! Shared public-form facts for minimax and goal attainment. Opaque callback
 //! values/shapes and unavailable stopped outputs are not invented statically.
 use super::{nonlinear_facts as facts, program_facts};
+use crate::catalog::placeholder::Placeholder;
 use crate::{
     catalog::inference::argument_error, BuiltinCatalogEntry, OptimOptionField, OptimSolver,
 };
@@ -106,7 +107,7 @@ pub(super) fn infer(
     }
     for index in [0, 8 + offset] {
         if let Some(value) = args.get(index) {
-            let empty = index != 0 && value.shape.element_count() == Some(0);
+            let empty = index != 0 && Placeholder::Real.possible(request, index, value);
             if !empty
                 && !matches!(
                     value.kind,

@@ -85,7 +85,7 @@ policy_entry!(
             "points",
             NumericArray,
             "Strictly increasing finite sample coordinates in the domain's unit; at least two.",
-            PolicyArg::RealVector,
+            PolicyArg::RealVector { minimum: 2 },
         ),
     ],
     output: ("sampling", "Typed fea.SignalSampling."),

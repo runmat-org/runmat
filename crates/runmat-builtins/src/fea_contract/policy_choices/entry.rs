@@ -23,19 +23,21 @@ macro_rules! time_samples_entry {
             }];
         pub(crate) const DESCRIPTOR: $crate::BuiltinDescriptor =
             $crate::fea_contract::policy_types::descriptor::fixed_descriptor(SIGNATURES);
+        pub(super) const FORM: $crate::fea_contract::policy_choices::inference::SignalForm =
+            $crate::fea_contract::policy_choices::inference::SignalForm {
+                class: $class,
+                shape: $crate::fea_contract::policy_choices::inference::SignalShape::$shape,
+            };
         fn infer(
             request: &runmat_types::CallRequest,
             entry: &$crate::BuiltinCatalogEntry,
         ) -> runmat_types::CallInference {
             $crate::fea_contract::policy_choices::inference::infer_time_samples(
-                request,
-                entry,
-                $class,
-                $crate::fea_contract::policy_choices::inference::SignalShape::$shape,
+                request, entry, FORM.class, FORM.shape,
             )
         }
-        pub(crate) const $entry: $crate::BuiltinCatalogEntry =
-            $crate::fea_contract::catalog_entry::entry(
+        pub(crate) const $entry: $crate::BuiltinCatalogEntry = {
+            let mut entry = $crate::fea_contract::catalog_entry::entry(
                 $crate::fea_contract::catalog_entry::ConstructorEntryDefinition {
                     provenance: $crate::BuiltinCatalogProvenance::new(file!(), module_path!()),
                     name: $name,
@@ -49,6 +51,11 @@ macro_rules! time_samples_entry {
                     distributed: $crate::BuiltinDistributedPolicy::Unsupported,
                 },
             );
+            entry.contract.inference_rule = $crate::BuiltinInferenceRule::Identity(
+                $crate::IdentityInferenceRule::with_time_samples(infer, &FORM),
+            );
+            entry
+        };
     };
 }
 
@@ -57,7 +64,7 @@ macro_rules! function_signal_entry {
     (
         $entry:ident,
         name: $name:literal,
-        class: $class:expr,
+        form: $form:expr,
         signature: $label:literal,
         documentation: $documentation:expr $(,)?
     ) => {
@@ -74,11 +81,13 @@ macro_rules! function_signal_entry {
             entry: &$crate::BuiltinCatalogEntry,
         ) -> runmat_types::CallInference {
             $crate::fea_contract::policy_choices::inference::infer_function_signal(
-                request, entry, $class,
+                request,
+                entry,
+                $form.class,
             )
         }
-        pub(crate) const $entry: $crate::BuiltinCatalogEntry =
-            $crate::fea_contract::catalog_entry::entry(
+        pub(crate) const $entry: $crate::BuiltinCatalogEntry = {
+            let mut entry = $crate::fea_contract::catalog_entry::entry(
                 $crate::fea_contract::catalog_entry::ConstructorEntryDefinition {
                     provenance: $crate::BuiltinCatalogProvenance::new(file!(), module_path!()),
                     name: $name,
@@ -93,6 +102,11 @@ macro_rules! function_signal_entry {
                     distributed: $crate::BuiltinDistributedPolicy::Unsupported,
                 },
             );
+            entry.contract.inference_rule = $crate::BuiltinInferenceRule::Identity(
+                $crate::IdentityInferenceRule::with_function_signal(infer, &$form),
+            );
+            entry
+        };
     };
 }
 

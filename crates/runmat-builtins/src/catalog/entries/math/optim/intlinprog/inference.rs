@@ -1,4 +1,5 @@
 use super::super::program_facts as facts;
+use crate::catalog::placeholder::Placeholder;
 use crate::{
     catalog::inference::argument_error, BuiltinCatalogEntry, OptimOptionField, OptimSolver,
 };
@@ -123,7 +124,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
         }
     } else if arguments.get(9).is_some_and(|v| {
-        !matches!(v.kind, ValueKindFact::Unknown) && v.shape.element_count() != Some(0)
+        !matches!(v.kind, ValueKindFact::Unknown) && !Placeholder::Real.possible(request, 9, v)
     }) {
         diagnostics.push(argument_error(
             "RM-CATALOG-MIP-OPTION",

@@ -6,7 +6,7 @@ use runmat_types::{
 };
 
 #[derive(Clone, Copy)]
-pub(super) enum Function {
+pub enum Function {
     Asin,
     Acos,
     Atan,
@@ -16,6 +16,48 @@ pub(super) enum Function {
 }
 
 impl Function {
+    /// Unknown arguments defer to execution. Real values can promote to
+    /// complex results, so this returns the input domain before evaluation.
+    pub fn input(
+        self,
+        input: &ValueFact,
+    ) -> Result<Option<(NumericClass, NumericDomain)>, (&'static str, &'static str)> {
+        if input.storage == StorageFact::Sparse {
+            return Err((
+                "RM-CATALOG-INVERSE-DEGREE-SPARSE",
+                "does not accept sparse input",
+            ));
+        }
+        match &input.kind {
+            ValueKindFact::Numeric(NumericFact { class, domain }) => {
+                if *domain == NumericDomain::Complex
+                    && !matches!(class, NumericClass::Single | NumericClass::Double)
+                {
+                    return Err((
+                        "RM-CATALOG-INVERSE-DEGREE-COMPLEX-INTEGER",
+                        "does not accept complex integer input",
+                    ));
+                }
+                Ok(Some((
+                    if *class == NumericClass::Single {
+                        NumericClass::Single
+                    } else {
+                        NumericClass::Double
+                    },
+                    *domain,
+                )))
+            }
+            ValueKindFact::Logical | ValueKindFact::Character => {
+                Ok(Some((NumericClass::Double, NumericDomain::Real)))
+            }
+            ValueKindFact::Unknown => Ok(None),
+            _ => Err((
+                "RM-CATALOG-INVERSE-DEGREE-INPUT",
+                "requires numeric, logical or character input",
+            )),
+        }
+    }
+
     fn real_domain_is_closed(self) -> bool {
         matches!(self, Self::Atan | Self::Acot)
     }
@@ -28,7 +70,7 @@ pub(super) fn infer(
 ) -> CallInference {
     let name = entry.identity.name;
     let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1 {
+    if !entry.descriptor.accepts_counts(request.arguments.len(), 1) {
         diagnostics.push(argument_error(
             "RM-CATALOG-INVERSE-DEGREE-ARITY",
             format!("{name} requires exactly one input"),
@@ -38,53 +80,21 @@ pub(super) fn infer(
     let input = request.arguments.first();
     let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);
     output.shape = input.map_or(ShapeFact::Unknown, |input| input.shape.clone());
-    output.storage = StorageFact::Dense;
+
     output.residency = input.map_or(ResidencyFact::Unknown, |input| match &input.residency {
         ResidencyFact::Host => ResidencyFact::Host,
         _ => ResidencyFact::Unknown,
     });
     if let Some(input) = input {
-        if matches!(input.storage, StorageFact::Sparse) {
-            diagnostics.push(argument_error(
-                "RM-CATALOG-INVERSE-DEGREE-SPARSE",
-                format!("{name} does not accept sparse input"),
-                0,
-            ));
-        }
-        let class_and_domain = match &input.kind {
-            ValueKindFact::Numeric(NumericFact { class, domain })
-                if *domain == NumericDomain::Complex
-                    && !matches!(class, NumericClass::Single | NumericClass::Double) =>
-            {
-                diagnostics.push(argument_error(
-                    "RM-CATALOG-INVERSE-DEGREE-COMPLEX-INTEGER",
-                    format!("{name} does not accept complex integer input"),
-                    0,
-                ));
-                None
-            }
-            ValueKindFact::Numeric(NumericFact { class, domain }) => Some((
-                if *class == NumericClass::Single {
-                    NumericClass::Single
-                } else {
-                    NumericClass::Double
-                },
-                *domain,
-            )),
-            ValueKindFact::Logical | ValueKindFact::Character => {
-                Some((NumericClass::Double, NumericDomain::Real))
-            }
-            ValueKindFact::Unknown => None,
-            _ => {
-                diagnostics.push(argument_error(
-                    "RM-CATALOG-INVERSE-DEGREE-INPUT",
-                    format!("{name} requires numeric, logical or character input"),
-                    0,
-                ));
+        let class_and_domain = match function.input(input) {
+            Ok(fact) => fact,
+            Err((code, reason)) => {
+                diagnostics.push(argument_error(code, format!("{name} {reason}"), 0));
                 None
             }
         };
         if let Some((class, domain)) = class_and_domain {
+            crate::catalog::inference::materialize_floating_class(&mut output, class, false);
             let literal_domain = request
                 .literals
                 .literal_args

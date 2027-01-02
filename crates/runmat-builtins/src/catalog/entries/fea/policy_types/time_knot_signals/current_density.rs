@@ -7,10 +7,10 @@ use crate::BuiltinDocumentation;
 
 const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(ConstructorDocumentationDefinition {
     title: "fea.CurrentDensitySignal.fromTimeKnots",
-    summary: "Create a electric current density time history from continuous and jump knots.",
+    summary: "Create an electric current density time history from continuous and jump knots.",
     description: concat!(
         "`fea.CurrentDensitySignal.fromTimeKnots(id, knots, interpolation, extrapolation)` ",
-        "returns an `fea.CurrentDensitySignal` whose value is a scalar in amperes per square ",
+        "returns a `fea.CurrentDensitySignal` with three global components in amperes per square ",
         "meter (A/m^2), tabulated over time in seconds at the given knots.",
     ),
     keywords: &["fea", "signal", "time history", "current density", "knots", "SI units"],
@@ -20,7 +20,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
             "Behavior",
             &[
                 concat!(
-                    "The electric current density ordinate of every knot is a scalar in amperes per ",
+                    "Give each knot three global current density components in amperes per ",
                     "square meter (A/m^2).",
                 ),
                 super::HISTORY_BEHAVIOR,
@@ -41,14 +41,14 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
             "winding-density",
             "Ramp a 5 A/mm^2 current density",
             concat!(
-                "knots = {fea.SignalKnot.continuous(0, 0), fea.SignalKnot.continuous(0.1, 5e6)};\n",
+                "knots = {fea.SignalKnot.continuous(0, [0 0 0]), fea.SignalKnot.continuous(0.1, [0 0 5e6])};\n",
                 "signal = fea.CurrentDensitySignal.fromTimeKnots('winding_density', knots, ...\n",
                 "    fea.SignalInterpolation.linear(), fea.SignalExtrapolation.holdEndpoint());",
             ),
             concat!(
                 "assert(strcmp(class(signal), 'fea.CurrentDensitySignal'));\n",
                 "assert(signal.signal.electric_current_density.signal_id == \"winding_density\");\n",
-                "assert(signal.signal.electric_current_density.shape == \"scalar\");\n",
+                "assert(signal.signal.electric_current_density.shape == \"vector3\");\n",
                 "assert(signal.signal.electric_current_density.representation.tabulated.domain == \"time_seconds\");",
             ),
         ),
@@ -64,6 +64,10 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
         "https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/fea/signals/knots.rs",
     )],
     verification: &[
+        unit_test(
+            "Current density knots retain their three global components",
+            "crates/runmat-runtime/src/builtins/fea/signals/tests/current_density.rs::current_density_knots_preserve_global_components",
+        ),
         unit_test(
             "Catalog contract conformance",
             "crates/runmat-builtins/src/catalog/entries/fea/policy_types/time_knot_signals/tests.rs::time_knot_signal_identities_conform",
@@ -99,10 +103,10 @@ policy_entry!(
             "knots",
             Any,
             concat!(
-                "Row or column cell array of at least two fea.SignalKnot values with scalar ordinates",
+                "Row or column cell array of at least two fea.SignalKnot values with three-component ordinates",
                 " in amperes per square meter (A/m^2).",
             ),
-            PolicyArg::TypedCell { classes: &[classes::SIGNAL_KNOT], minimum: 2 },
+            PolicyArg::SignalKnots(crate::fea_contract::policy_choices::inference::SignalShape::Vector3),
         ),
         (
             "interpolation",

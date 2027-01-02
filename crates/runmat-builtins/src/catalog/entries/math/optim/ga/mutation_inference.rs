@@ -10,7 +10,12 @@ pub(super) fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
             0,
         ));
     }
-    facts::options(r.arguments.get(1), 1, true, &mut diagnostics);
+    facts::options(
+        r.arguments.get(1),
+        1,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     for index in [0, 2, 6, 7, 8] {
         if let Some(value) = r.arguments.get(index) {
             if !matches!(

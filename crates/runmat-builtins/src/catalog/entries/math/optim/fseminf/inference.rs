@@ -153,7 +153,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    facts::options(args.get(10), 10, true, &mut diagnostics);
+    facts::options(
+        args.get(10),
+        10,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     if let Some(ValueKindFact::Struct(options)) = args.get(10).map(|value| &value.kind) {
         for name in options.fields.keys() {
             if !name.eq_ignore_ascii_case("Solver")

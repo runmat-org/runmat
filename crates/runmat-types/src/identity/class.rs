@@ -17,7 +17,8 @@ mod layers;
 pub struct ClassIdentity(String);
 
 /// A canonical class identity known at compile time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
 pub struct StaticClassIdentity(&'static str);
 
 /// A canonical namespace used to classify related runtime classes.

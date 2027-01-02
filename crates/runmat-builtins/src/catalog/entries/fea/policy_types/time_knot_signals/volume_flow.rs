@@ -99,7 +99,7 @@ policy_entry!(
                 "Row or column cell array of at least two fea.SignalKnot values with scalar ordinates",
                 " in cubic meters per second (m^3/s).",
             ),
-            PolicyArg::TypedCell { classes: &[classes::SIGNAL_KNOT], minimum: 2 },
+            PolicyArg::SignalKnots(crate::fea_contract::policy_choices::inference::SignalShape::Scalar),
         ),
         (
             "interpolation",

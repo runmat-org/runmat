@@ -2557,6 +2557,56 @@ fn operation_error(
         .build()
 }
 
+fn policy_call(
+    name: &'static str,
+    inputs: usize,
+) -> BuiltinResult<&'static runmat_builtins::fea_contract::policy_types::inference::PolicyCall> {
+    use runmat_builtins::{builtin_catalog_entry_by_name, BuiltinInferenceRule};
+    let missing = || builtin_error(name, &ERROR_INTERNAL, "missing policy declaration");
+    let entry = builtin_catalog_entry_by_name(name).ok_or_else(missing)?;
+    let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        return Err(missing());
+    };
+    let call = rule.policy_call().ok_or_else(missing)?;
+    if !entry.descriptor.accepts_counts(
+        inputs,
+        crate::output_count::current_output_count().unwrap_or(1),
+    ) {
+        return Err(builtin_error(
+            name,
+            &ERROR_INPUT,
+            "too many output arguments",
+        ));
+    }
+    Ok(call)
+}
+
+/// Resolve the class and requested outputs from the constructor declaration.
+/// The generated Rust binding has already checked that no inputs were passed.
+fn policy_choice_class(name: &'static str) -> BuiltinResult<&'static str> {
+    use runmat_builtins::{builtin_catalog_entry_by_name, BuiltinInferenceRule};
+    let missing = || {
+        builtin_error(
+            name,
+            &ERROR_INTERNAL,
+            "missing policy constructor declaration",
+        )
+    };
+    let entry = builtin_catalog_entry_by_name(name).ok_or_else(missing)?;
+    let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        return Err(missing());
+    };
+    let requested = crate::output_count::current_output_count().unwrap_or(1);
+    if !entry.descriptor.accepts_counts(0, requested) {
+        return Err(builtin_error(
+            name,
+            &ERROR_INPUT,
+            "too many output arguments",
+        ));
+    }
+    rule.nullary_object_class().ok_or_else(missing)
+}
+
 fn builtin_error(
     builtin: &'static str,
     error: &'static BuiltinErrorDescriptor,

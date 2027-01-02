@@ -194,80 +194,45 @@ const DIMS_DENSITY_RC_TYPENAME_INPUTS: [BuiltinParamDescriptor; 5] = [
 mod diagonals;
 use diagonals::*;
 
-const SPEYE_INPUT_A_TYPENAME: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "size",
-        ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Integer-valued square size or two-element size vector; negative dimensions become zero.",
-    },
-    SPARSE_TYPENAME,
-];
+const SPEYE_ORDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "n",
+    ty: BuiltinParamType::SizeArg,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Square size. Negative dimensions become zero.",
+};
 
-const SPEYE_INPUT_SIZE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "size",
+const SPEYE_VECTOR: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "sz",
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description:
-        "Integer-valued square size or two-element size vector; negative dimensions become zero.",
-}];
+    description: "Two-element size vector. Negative dimensions become zero.",
+};
 
-const SPEYE_INPUT_DIMS_TYPENAME: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "m",
-        ty: BuiltinParamType::SizeArg,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Number of rows.",
-    },
-    BuiltinParamDescriptor {
-        name: "n",
-        ty: BuiltinParamType::SizeArg,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Number of columns.",
-    },
-    SPARSE_TYPENAME,
-];
+const fn identity_form(
+    label: &'static str,
+    inputs: &'static [BuiltinParamDescriptor],
+) -> BuiltinSignatureDescriptor {
+    BuiltinSignatureDescriptor {
+        label,
+        inputs,
+        outputs: &SPARSE_MATRIX_OUTPUT,
+    }
+}
 
-const SPEYE_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
-    BuiltinSignatureDescriptor {
-        label: "S = speye()",
-        inputs: &[],
-        outputs: &SPARSE_MATRIX_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "S = speye(n)",
-        inputs: &SPEYE_INPUT_SIZE,
-        outputs: &SPARSE_MATRIX_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "S = speye(n, typename)",
-        inputs: &SPEYE_INPUT_A_TYPENAME,
-        outputs: &SPARSE_MATRIX_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "S = speye(m, n)",
-        inputs: &SPARSE_INPUT_DIMS,
-        outputs: &SPARSE_MATRIX_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "S = speye(m, n, typename)",
-        inputs: &SPEYE_INPUT_DIMS_TYPENAME,
-        outputs: &SPARSE_MATRIX_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "S = speye(sz)",
-        inputs: &SPEYE_INPUT_SIZE,
-        outputs: &SPARSE_MATRIX_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "S = speye(sz, typename)",
-        inputs: &SPEYE_INPUT_A_TYPENAME,
-        outputs: &SPARSE_MATRIX_OUTPUT,
-    },
+const SPEYE_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
+    identity_form("S = speye()", &[]),
+    identity_form("S = speye(n)", &[SPEYE_ORDER]),
+    identity_form("S = speye(n, typename)", &[SPEYE_ORDER, SPARSE_TYPENAME]),
+    identity_form("S = speye(m, n)", &SPARSE_INPUT_DIMS),
+    identity_form(
+        "S = speye(m, n, typename)",
+        &[SPARSE_INPUT_DIMS[0], SPARSE_INPUT_DIMS[1], SPARSE_TYPENAME],
+    ),
+    identity_form("S = speye(sz)", &[SPEYE_VECTOR]),
+    identity_form("S = speye(sz, typename)", &[SPEYE_VECTOR, SPARSE_TYPENAME]),
+    identity_form("S = speye(typename)", &[SPARSE_TYPENAME]),
 ];
 
 const NONZEROS_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {

@@ -75,7 +75,7 @@ pub async fn target_quantity(quantity: Value) -> BuiltinResult<Value> {
 macro_rules! no_arg_target {
     ($function:ident, $name:literal, $value:expr) => {
         #[runtime_builtin(name = $name, binding_variant = "default", builtin_path = "crate::builtins::fea::accuracy")]
-        pub async fn $function() -> BuiltinResult<Value> { to_typed_value($name, TARGET_CLASS, $value) }
+        pub async fn $function() -> BuiltinResult<Value> { to_typed_value($name, policy_choice_class($name)?, $value) }
     };
 }
 no_arg_target!(
@@ -137,7 +137,7 @@ pub async fn tolerance_absolute(quantity: Value, value: Value) -> BuiltinResult<
 pub async fn equivalence_deterministic() -> BuiltinResult<Value> {
     to_typed_value(
         "fea.NumericalEquivalencePolicy.deterministic",
-        EQUIVALENCE_CLASS,
+        policy_choice_class("fea.NumericalEquivalencePolicy.deterministic")?,
         NumericalEquivalencePolicy::Deterministic,
     )
 }

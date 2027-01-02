@@ -70,7 +70,10 @@ fn infer_nullary(
     class: StaticClassIdentity,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !request.arguments.is_empty() {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-FEA-ARITY",
             "field selector constructors take no arguments",
@@ -107,18 +110,36 @@ fn infer_statistical(
     finish_fixed(entry, request, object_fact(class), diagnostics)
 }
 
-/// `fea.StructuralField.*()`
-pub fn infer_structural(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_nullary(request, entry, FEA_STRUCTURAL_FIELD_CLASS)
+// Keep the public inference handlers and their registered result classes paired.
+macro_rules! field_constructor {
+    ($entry:ident, $infer:ident, $class:expr) => {
+        pub(crate) const fn $entry(
+            definition: super::catalog_entry::ConstructorEntryDefinition,
+        ) -> BuiltinCatalogEntry {
+            const CALL: super::policy_types::inference::PolicyCall =
+                super::policy_types::inference::PolicyCall {
+                    result: $class,
+                    arguments: &[],
+                };
+            super::catalog_entry::policy_entry(definition, &CALL)
+        }
+
+        pub fn $infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+            infer_nullary(request, entry, $class)
+        }
+    };
 }
 
-/// `fea.ResponseSpectrumField.<nodal quantity>()`
-pub fn infer_response_spectrum_nodal(
-    request: &CallRequest,
-    entry: &BuiltinCatalogEntry,
-) -> CallInference {
-    infer_nullary(request, entry, FEA_RESPONSE_SPECTRUM_FIELD_CLASS)
-}
+field_constructor!(
+    structural_entry,
+    infer_structural,
+    FEA_STRUCTURAL_FIELD_CLASS
+);
+field_constructor!(
+    nodal_entry,
+    infer_response_spectrum_nodal,
+    FEA_RESPONSE_SPECTRUM_FIELD_CLASS
+);
 
 /// `fea.ResponseSpectrumField.envelope(quantity)`
 pub fn infer_response_spectrum_envelope(

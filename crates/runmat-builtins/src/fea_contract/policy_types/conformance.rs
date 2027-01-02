@@ -72,10 +72,11 @@ pub(crate) fn valid(rule: PolicyArg) -> ValueFact {
         PolicyArg::RealScalar | PolicyArg::Count | PolicyArg::ScalarOrVector3 => {
             double(ShapeFact::Scalar)
         }
-        PolicyArg::RealVector => double(ShapeFact::from(vec![Some(1), Some(4)])),
+        PolicyArg::RealVector { .. } => double(ShapeFact::from(vec![Some(1), Some(4)])),
         PolicyArg::RealVector3 => double(ShapeFact::from(vec![Some(1), Some(3)])),
         PolicyArg::Logical => ValueFact::scalar(ValueKindFact::Logical),
         PolicyArg::Typed(classes) | PolicyArg::TypedOrCell(classes) => object(classes[0]),
+        PolicyArg::SignalKnots(_) => cell_of(object(super::classes::SIGNAL_KNOT), 2),
         PolicyArg::TypedCell { classes, minimum } => cell_of(object(classes[0]), minimum.max(1)),
     }
 }
@@ -87,13 +88,14 @@ pub(crate) fn wrong(rule: PolicyArg) -> (ValueFact, &'static str) {
         PolicyArg::Text => (ValueFact::scalar(ValueKindFact::Logical), TEXT),
         PolicyArg::RealScalar
         | PolicyArg::Count
-        | PolicyArg::RealVector
+        | PolicyArg::RealVector { .. }
         | PolicyArg::RealVector3
         | PolicyArg::ScalarOrVector3 => (ValueFact::scalar(ValueKindFact::String), NUMERIC),
         PolicyArg::Logical => (double(ShapeFact::Scalar), LOGICAL),
-        PolicyArg::Typed(_) | PolicyArg::TypedOrCell(_) | PolicyArg::TypedCell { .. } => {
-            (double(ShapeFact::Scalar), TYPED)
-        }
+        PolicyArg::Typed(_)
+        | PolicyArg::TypedOrCell(_)
+        | PolicyArg::TypedCell { .. }
+        | PolicyArg::SignalKnots(_) => (double(ShapeFact::Scalar), TYPED),
     }
 }
 
@@ -108,6 +110,14 @@ fn codes(inference: &CallInference) -> Vec<&str> {
 pub(crate) fn assert_conforms(entry: &BuiltinCatalogEntry, call: &PolicyCall) {
     let name = entry.identity.name;
     let class = call.result.display_name();
+    let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        panic!("{name} must own an identity rule");
+    };
+    assert_eq!(
+        rule.nullary_object_class(),
+        call.arguments.is_empty().then_some(class),
+        "{name} must share its no-argument result class with execution"
+    );
     assert!(
         name.strip_prefix(class)
             .is_some_and(|method| method.starts_with('.')),

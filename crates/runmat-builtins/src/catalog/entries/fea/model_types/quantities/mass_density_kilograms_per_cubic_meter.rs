@@ -1,6 +1,8 @@
 //! Canonical documentation for fea.MassDensity.kilogramsPerCubicMeter; original sidecar prose is preserved.
 use super::contract;
 use crate::fea_contract::catalog_entry::{self, ConstructorDocumentationDefinition};
+use crate::fea_contract::identities;
+use crate::fea_contract::quantity_entry::{QuantityForm, QuantityInput, UnitConversion};
 use crate::*;
 
 const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(ConstructorDocumentationDefinition {
@@ -27,11 +29,16 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
     verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Typed quantity constructor tests", location: "builtins::fea::tests::fea_domain_constructors_preserve_typed_physics_boundaries" }],
     notes: &[],
 });
-pub const MASS_DENSITY_CATALOG_ENTRY: BuiltinCatalogEntry = super::super::entry::entry(
+pub const MASS_DENSITY_CATALOG_ENTRY: BuiltinCatalogEntry = QuantityForm {
+    class: identities::FEA_MASS_DENSITY_CLASS,
+    input: QuantityInput::Scalar("kilograms_per_cubic_meter"),
+    unit: UnitConversion::Canonical,
+}
+.attach(super::super::entry::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()),
     "fea.MassDensity.kilogramsPerCubicMeter",
     DOCUMENTATION,
     &contract::MASS_DENSITY_DESCRIPTOR,
     &contract::QUANTITY_INTEGER_CAPABILITIES,
     None,
-);
+));

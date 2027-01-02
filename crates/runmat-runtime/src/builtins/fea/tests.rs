@@ -2456,3 +2456,368 @@ fn assert_object_class(value: &Value, expected: &str) {
             || name == crate::builtins::common::json::typed_object_projection::PROPERTY));
     object_projection::validate(object).expect("only validated shape provenance is permitted");
 }
+
+#[test]
+fn nullary_constructors_match_registered_calls_and_reject_extra_inputs_and_outputs() {
+    use crate::value_fact::value_fact;
+    use runmat_builtins::{builtin_catalog_entries, infer_catalog_call, BuiltinInferenceRule};
+    use runmat_types::{
+        CallRequest, LiteralContext, OutputSelection, RequestedOutputCount, ValueKindFact,
+    };
+
+    ensure_value_classes_registered();
+    let mut count = 0;
+    for &entry in builtin_catalog_entries() {
+        let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+            continue;
+        };
+        let Some(class) = rule.nullary_object_class() else {
+            continue;
+        };
+        let name = entry.identity.name;
+        assert_eq!(entry.descriptor.signatures.len(), 1, "{name}");
+        let signature = &entry.descriptor.signatures[0];
+        assert!(signature.inputs.is_empty(), "{name}");
+        assert_eq!(signature.outputs.len(), 1, "{name}");
+        assert_eq!(
+            name.rsplit_once('.').map(|pair| pair.0),
+            Some(class),
+            "{name}"
+        );
+        count += 1;
+        for (args, n, accepted) in [
+            (vec![], 0, true),
+            (vec![], 1, true),
+            (vec![], 2, false),
+            (vec![Value::Num(1.)], 1, false),
+        ] {
+            let request = CallRequest {
+                arguments: args.iter().map(value_fact).collect(),
+                literals: LiteralContext::default(),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+            };
+            let inferred = infer_catalog_call(entry, &request);
+            let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                name, &args, n,
+            ));
+            assert_eq!(
+                inferred.diagnostics.is_empty(),
+                accepted,
+                "{name} {n} {:?}",
+                inferred.diagnostics
+            );
+            assert_eq!(
+                actual.is_ok(),
+                accepted,
+                "{name} {n} {:?}",
+                actual.as_ref().err()
+            );
+            if accepted && n == 1 {
+                let result = actual.unwrap();
+                assert_eq!(result.value().len(), 1, "{name}");
+                let observed = value_fact(result.value().iter().next().unwrap());
+                let [output] = inferred.outputs.as_slice() else {
+                    panic!("{name} must infer one output")
+                };
+                let (ValueKindFact::Object(expected), ValueKindFact::Object(got)) =
+                    (&output.kind, &observed.kind)
+                else {
+                    panic!("{name} must construct an object")
+                };
+                assert_eq!(
+                    expected.runtime_class.as_ref().unwrap().display_name(),
+                    class,
+                    "{name}"
+                );
+                assert_eq!(expected.runtime_class, got.runtime_class, "{name}");
+                assert_eq!(expected.handle_semantics, got.handle_semantics, "{name}");
+                assert!(observed.shape.is_proven_equivalent(&output.shape), "{name}");
+                assert_eq!(observed.storage, output.storage, "{name}");
+            }
+        }
+    }
+    assert_eq!(count, 280, "review the policy constructor inventory");
+}
+
+#[test]
+fn registered_policy_vectors_agree_on_scalar_storage_orientation_and_minimum() {
+    use crate::value_fact::value_fact;
+    use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
+    use runmat_types::{CallRequest, LiteralContext, OutputSelection, RequestedOutputCount};
+    ensure_value_classes_registered();
+    let tensor = |shape: &[usize]| {
+        let count: usize = shape.iter().product();
+        Value::Tensor(Tensor::new((1..=count).map(|n| n as f64).collect(), shape.to_vec()).unwrap())
+    };
+    for (name, singleton) in [
+        ("fea.SpectrumAxis.frequencyHertz", true),
+        ("fea.SpectrumAxis.periodSeconds", true),
+        ("fea.SignalSampling.canonicalPoints", false),
+    ] {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        for (args, outputs, accepted) in [
+            (vec![], 1, false),
+            (vec![Value::Num(1.0)], 1, singleton),
+            (
+                vec![Value::Int(runmat_value::IntValue::U8(1))],
+                1,
+                singleton,
+            ),
+            (vec![tensor(&[1, 1])], 1, singleton),
+            (vec![tensor(&[1, 2])], 0, true),
+            (vec![tensor(&[1, 2])], 1, true),
+            (vec![tensor(&[2, 1])], 1, true),
+            (vec![tensor(&[1, 2])], 2, false),
+            (vec![tensor(&[1, 2]), Value::Num(1.0)], 1, false),
+            (vec![tensor(&[1, 0])], 1, false),
+            (vec![tensor(&[2, 2])], 1, false),
+            (vec![tensor(&[1, 1, 2])], 1, false),
+            (vec![Value::Bool(true)], 1, false),
+        ] {
+            let request = CallRequest {
+                arguments: args.iter().map(value_fact).collect(),
+                literals: LiteralContext::default(),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+            };
+            let inferred = infer_catalog_call(entry, &request);
+            let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                name, &args, outputs,
+            ));
+            assert_eq!(
+                inferred.diagnostics.is_empty(),
+                accepted,
+                "{name} {args:?} {outputs} {:?}",
+                inferred.diagnostics
+            );
+            assert_eq!(
+                actual.is_ok(),
+                accepted,
+                "{name} {args:?} {outputs} {:?}",
+                actual.as_ref().err()
+            );
+            if accepted && outputs == 1 {
+                let result = actual.unwrap();
+                let observed = value_fact(result.value().iter().next().unwrap());
+                assert_eq!(observed.storage, inferred.outputs[0].storage, "{name}");
+                assert!(
+                    observed
+                        .shape
+                        .is_proven_equivalent(&inferred.outputs[0].shape),
+                    "{name}"
+                );
+            }
+        }
+        for invalid in [vec![1., 1.], vec![2., 1.], vec![1., f64::INFINITY]] {
+            let args = [Value::Tensor(Tensor::new(invalid, vec![2, 1]).unwrap())];
+            assert!(
+                block_on(crate::call_builtin_sequence_async_with_outputs(
+                    name, &args, 1
+                ))
+                .is_err(),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn registered_vector_quantities_require_a_row_or_column_and_convert_to_meters() {
+    use crate::value_fact::value_fact;
+    use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
+    use runmat_types::{
+        CallRequest, LiteralContext, OutputSelection, RequestedOutputCount, ValueKindFact,
+    };
+    ensure_value_classes_registered();
+    let components = |dims: &[usize]| {
+        Value::Tensor(Tensor::new(vec![1000., -2000., 3000.], dims.to_vec()).unwrap())
+    };
+    for (name, expected) in [
+        ("fea.Position.meters", [1000., -2000., 3000.]),
+        ("fea.Position.millimeters", [1., -2., 3.]),
+        ("fea.Translation.meters", [1000., -2000., 3000.]),
+        ("fea.Translation.millimeters", [1., -2., 3.]),
+    ] {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        for (args, valid) in [
+            (vec![components(&[1, 3])], true),
+            (vec![components(&[3, 1])], true),
+            (vec![components(&[1, 1, 3])], false),
+            (vec![components(&[1, 3]), components(&[1, 3])], false),
+            (vec![Value::Num(1.)], false),
+            (vec![Value::Bool(true)], false),
+            (vec![], false),
+        ] {
+            for outputs in 0..=2 {
+                let request = CallRequest {
+                    arguments: args.iter().map(value_fact).collect(),
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                };
+                let inferred = infer_catalog_call(entry, &request);
+                let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    name, &args, outputs,
+                ));
+                let accepted = valid && outputs <= 1;
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    accepted,
+                    "{name} {args:?} {outputs} {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    actual.is_ok(),
+                    accepted,
+                    "{name} {args:?} {outputs} {:?}",
+                    actual.as_ref().err()
+                );
+                if accepted && outputs == 1 {
+                    let result = actual.unwrap();
+                    let value = result.value().iter().next().unwrap();
+                    let ValueKindFact::Object(class) = &inferred.outputs[0].kind else {
+                        panic!("{name} must infer an object")
+                    };
+                    let Value::Object(object) = value else {
+                        panic!("{name} must return an object")
+                    };
+                    assert_eq!(
+                        class.runtime_class.as_ref().unwrap().display_name(),
+                        object.class_name().display_name()
+                    );
+                    let Some(Value::Tensor(coords)) = object.properties().get("meters") else {
+                        panic!("{name} must store meters")
+                    };
+                    assert_eq!(coords.shape(), vec![1, 3]);
+                    assert_eq!(coords.materialize_f64(), expected.to_vec());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn registered_scalar_quantities_check_unit_conversions_and_ranges() {
+    use crate::value_fact::value_fact;
+    use runmat_builtins::fea_contract::quantity_entry::QuantityInput;
+    use runmat_builtins::{builtin_catalog_entries, infer_catalog_call, BuiltinInferenceRule};
+    use runmat_types::{
+        CallRequest, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
+        ValueKindFact,
+    };
+    ensure_value_classes_registered();
+    let mut count = 0;
+    for &entry in builtin_catalog_entries() {
+        let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+            continue;
+        };
+        let Some(form) = rule.quantity() else {
+            continue;
+        };
+        let QuantityInput::Scalar(field) = form.input else {
+            continue;
+        };
+        count += 1;
+        let name = entry.identity.name;
+        let (class, unit) = name.rsplit_once('.').unwrap();
+        assert_eq!(form.class.display_name(), class);
+        let check = |args: &[Value], outputs, expected: Option<f64>| {
+            let literals = args
+                .iter()
+                .map(|arg| match arg {
+                    Value::Num(n) => LiteralValue::Number(*n),
+                    _ => LiteralValue::Unknown,
+                })
+                .collect();
+            let request = CallRequest {
+                arguments: args.iter().map(value_fact).collect(),
+                literals: LiteralContext::new(literals),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+            };
+            let inferred = infer_catalog_call(entry, &request);
+            let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                name, args, outputs,
+            ));
+            assert_eq!(
+                inferred.diagnostics.is_empty(),
+                expected.is_some(),
+                "{name} {args:?} {outputs} {:?}",
+                inferred.diagnostics
+            );
+            assert_eq!(
+                actual.is_ok(),
+                expected.is_some(),
+                "{name} {args:?} {outputs} {:?}",
+                actual.as_ref().err()
+            );
+            if let (Some(number), 1) = (expected, outputs) {
+                let ValueKindFact::Object(object_fact) = &inferred.outputs[0].kind else {
+                    panic!("{name} must infer the quantity class")
+                };
+                assert_eq!(
+                    object_fact.runtime_class.as_ref().unwrap().display_name(),
+                    class
+                );
+                let result = actual.unwrap();
+                let value = result.value().iter().next().unwrap();
+                assert_object_class(value, class);
+                let Value::Object(object) = value else {
+                    unreachable!()
+                };
+                let Some(Value::Num(stored)) = object.properties().get(field) else {
+                    panic!("{name} missing {field}")
+                };
+                assert_eq!(*stored, number, "{name}");
+            }
+        };
+        for n in [
+            -274.0,
+            -273.15,
+            -1.0,
+            0.0,
+            0.5,
+            1.0,
+            2.0,
+            f64::INFINITY,
+            f64::NAN,
+        ] {
+            let canonical = match unit {
+                "micrometers" => n * 1e-6,
+                "millimeters" => n * 1e-3,
+                "degrees" => n * (std::f64::consts::PI / 180.0),
+                "celsius" if class == "fea.Temperature" => n + 273.15,
+                _ => n,
+            };
+            let valid = canonical.is_finite()
+                && match class {
+                    "fea.Temperature"
+                    | "fea.Length"
+                    | "fea.HeatTransferCoefficient"
+                    | "fea.ThermalContactResistance"
+                    | "fea.FrictionCoefficient"
+                    | "fea.RayleighMassCoefficient"
+                    | "fea.RayleighStiffnessCoefficient" => canonical >= 0.,
+                    "fea.SpecificAcousticImpedance"
+                    | "fea.Frequency"
+                    | "fea.MassDensity"
+                    | "fea.DynamicViscosity" => canonical > 0.,
+                    "fea.TurbulenceIntensity" => (0.0..=1.0).contains(&canonical),
+                    _ => true,
+                };
+            for outputs in 0..=2 {
+                check(
+                    &[Value::Num(n)],
+                    outputs,
+                    (valid && outputs <= 1).then_some(canonical),
+                );
+            }
+        }
+        check(&[], 1, None);
+        check(&[Value::Bool(true)], 1, None);
+        check(&[Value::Num(1.), Value::Num(2.)], 1, None);
+        check(
+            &[Value::Tensor(Tensor::new_2d(vec![1., 2.], 1, 2).unwrap())],
+            1,
+            None,
+        );
+    }
+    assert_eq!(count, 31, "review the scalar quantity inventory");
+}

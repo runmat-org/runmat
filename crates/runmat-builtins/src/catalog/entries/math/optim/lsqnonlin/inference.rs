@@ -90,7 +90,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let n = initial.and_then(|v| v.shape.element_count());
     facts::bound(lower, 2, n, true, &mut diagnostics);
     facts::bound(upper, 3, n, true, &mut diagnostics);
-    facts::options(options, 4, true, &mut diagnostics);
+    facts::options(
+        options,
+        4,
+        facts::EmptyOptions::NumericOrLogical,
+        &mut diagnostics,
+    );
     let x = facts::like(initial);
     let callback =
         scalar_facts::callback_invocation_with_arguments(&callback_request, vec![x.clone()]);

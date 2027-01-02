@@ -4,6 +4,7 @@ use runmat_types::{
 };
 
 mod floating;
+pub(crate) use floating::materialize_floating_class;
 #[cfg(test)]
 mod tests;
 

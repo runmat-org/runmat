@@ -45,10 +45,7 @@ impl FieldSelector {
 pub async fn output_named(name: Value) -> BuiltinResult<Value> {
     const BUILTIN: &str = "fea.OutputField.named";
     let name = scalar_string(&name, BUILTIN, &ERROR_INPUT)?;
-    let mut characters = name.chars();
-    let valid = matches!(characters.next(), Some(first) if first == '_' || first.is_ascii_alphabetic())
-        && characters.all(|character| character == '_' || character.is_ascii_alphanumeric());
-    if !valid || name.len() > 512 {
+    if !runmat_builtins::fea_contract::selector_entry::valid_output_name(&name) {
         return Err(builtin_error(
             BUILTIN,
             &ERROR_INPUT,
@@ -68,7 +65,7 @@ macro_rules! selector {
         pub async fn $function() -> BuiltinResult<Value> {
             to_typed_value(
                 $builtin,
-                STRUCTURAL_FIELD_CLASS,
+                policy_choice_class($builtin)?,
                 StructuralFieldSelector::$variant,
             )
         }
@@ -245,6 +242,18 @@ mod tests {
                 .expect("portable authored output selector should decode"),
             selector
         );
-        assert!(block_on(output_named(Value::String("not valid".into()))).is_err());
+        for (name, valid) in [
+            ("not valid".to_owned(), false),
+            ("1x".to_owned(), false),
+            ("_x1".to_owned(), true),
+            ("x".repeat(512), true),
+            ("x".repeat(513), false),
+        ] {
+            assert_eq!(
+                block_on(output_named(Value::String(name.clone().into()))).is_ok(),
+                valid,
+                "{name}"
+            );
+        }
     }
 }

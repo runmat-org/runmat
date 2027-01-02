@@ -215,7 +215,7 @@ pub(super) mod from_function {
     function_signal_entry!(
         CATALOG_ENTRY,
         name: "fea.HeatFluxSignal.fromFunction",
-        class: crate::fea_contract::policy_types::classes::HEAT_FLUX_SIGNAL,
+        form: super::from_time_samples::FORM,
         signature: "signal = fea.HeatFluxSignal.fromFunction(id, callable, domain, sampling, Name, Value)",
         documentation: DOCUMENTATION,
     );

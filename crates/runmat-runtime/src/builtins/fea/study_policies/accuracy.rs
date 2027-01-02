@@ -17,26 +17,25 @@ pub(super) const UNAVAILABLE_CLASS: &str = classes::UNAVAILABLE_EVIDENCE_POLICY.
 pub(super) const LIMIT_ACTION_CLASS: &str = classes::ACCURACY_LIMIT_ACTION.display_name();
 
 macro_rules! choice {
-    ($function:ident, $builtin:literal, $class:expr, $value:expr $(,)?) => {
+    ($function:ident, $builtin:literal, $value:expr $(,)?) => {
         #[runtime_builtin(
                                     name = $builtin,
                                     binding_variant = "default",
                                     builtin_path = "crate::builtins::fea::study_policies::accuracy"
                                 )]
         pub async fn $function() -> BuiltinResult<Value> {
-            to_typed_value($builtin, $class, $value)
+            to_typed_value($builtin, policy_choice_class($builtin)?, $value)
         }
     };
 }
 
 macro_rules! choices {
-    ($class:expr, $(($function:ident, $builtin:literal, $value:expr)),+ $(,)?) => {
-        $(choice!($function, $builtin, $class, $value);)+
+    ($(($function:ident, $builtin:literal, $value:expr)),+ $(,)?) => {
+        $(choice!($function, $builtin, $value);)+
     };
 }
 
 choices!(
-    CONTRIBUTION_CLASS,
     (
         contribution_geometry,
         "fea.ErrorContribution.geometryAdmission",
@@ -124,7 +123,6 @@ choices!(
     ),
 );
 choices!(
-    EVIDENCE_CLASS,
     (
         evidence_estimator,
         "fea.RequiredAccuracyEvidence.aPosterioriEstimator",
@@ -162,7 +160,6 @@ choices!(
     ),
 );
 choices!(
-    UNAVAILABLE_CLASS,
     (
         unavailable_fail,
         "fea.UnavailableEvidencePolicy.fail",
@@ -175,7 +172,6 @@ choices!(
     ),
 );
 choices!(
-    LIMIT_ACTION_CLASS,
     (
         limit_refine,
         "fea.AccuracyLimitAction.refine",

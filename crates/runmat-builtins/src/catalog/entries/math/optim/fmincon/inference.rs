@@ -1,4 +1,5 @@
 use super::super::{nonlinear_facts as facts, program_facts};
+use crate::catalog::placeholder::Placeholder;
 use crate::{
     catalog::inference::argument_error, BuiltinCatalogEntry, OptimOptionField, OptimSolver,
 };
@@ -71,7 +72,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     for index in [0, 8] {
         if let Some(value) = args.get(index) {
             let empty = index == 8
-                && value.shape.element_count() == Some(0)
+                && Placeholder::Real.possible(request, index, value)
                 && matches!(value.kind, ValueKindFact::Numeric(_));
             if !empty
                 && !matches!(
@@ -131,7 +132,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    facts::options(args.get(9), 9, true, &mut diagnostics);
+    facts::options(
+        args.get(9),
+        9,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     if let Some(ValueKindFact::Struct(options)) = args.get(9).map(|value| &value.kind) {
         for name in options.fields.keys() {
             if !name.eq_ignore_ascii_case("Solver")

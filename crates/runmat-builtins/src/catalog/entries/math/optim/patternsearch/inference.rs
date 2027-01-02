@@ -132,7 +132,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         request.arguments.get(9)
     };
-    facts::options(options, 9, true, &mut diagnostics);
+    facts::options(options, 9, facts::EmptyOptions::Numeric, &mut diagnostics);
     if let Some(ValueFact {
         kind: ValueKindFact::Struct(options),
         ..

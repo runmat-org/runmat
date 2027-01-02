@@ -51,7 +51,7 @@ pub async fn response_spectrum(args: crate::call::BuiltinArguments) -> BuiltinRe
         ));
     }
     let abscissa = super::response_spectrum_policies::axis(BUILTIN, &axis)?;
-    let ordinates = super::values::finite_numeric_vector(BUILTIN, &ordinates, "ordinates")?;
+    let ordinates = super::values::policy_vector(BUILTIN, 16, 2, &ordinates)?;
     let interpolation = super::response_spectrum_policies::interpolation(BUILTIN, &interpolation)?;
     let spectrum = ResponseSpectrum {
         spectrum_id: ResponseSpectrumId(id),
@@ -153,11 +153,10 @@ mod tests {
     use crate::builtins::fea::constraints::support::frame::coordinate_frame_global_builtin;
     use crate::execution::value_codec::{decode_inline_value, encode_inline_value};
 
-    async fn valid_spectrum() -> BuiltinResult<Value> {
-        let axis = super::super::response_spectrum_policies::parameters::frequency_axis(
-            Tensor::new(vec![5.0, 10.0, 20.0], vec![1, 3])?.into(),
-        )
-        .await?;
+    async fn make_spectrum(frequencies: Value, ordinates: Value) -> BuiltinResult<Value> {
+        let axis =
+            super::super::response_spectrum_policies::parameters::frequency_axis(frequencies)
+                .await?;
         let damping =
             super::super::response_spectrum_policies::parameters::damping_ratio(0.05.into())
                 .await?;
@@ -204,7 +203,7 @@ mod tests {
             vec![
                 Value::String("launch".into()),
                 axis,
-                Tensor::new(vec![12.0, 18.0, 9.0], vec![1, 3])?.into(),
+                ordinates,
                 damping,
                 response,
                 envelope,
@@ -225,7 +224,16 @@ mod tests {
 
     #[tokio::test]
     async fn typed_spectrum_round_trips_portably() {
-        let value = valid_spectrum().await.expect("typed spectrum");
+        let value = make_spectrum(
+            Tensor::new(vec![5.0, 10.0, 20.0], vec![1, 3])
+                .unwrap()
+                .into(),
+            Tensor::new(vec![12.0, 18.0, 9.0], vec![1, 3])
+                .unwrap()
+                .into(),
+        )
+        .await
+        .expect("typed spectrum");
         let decoded =
             decode_inline_value(&encode_inline_value(&value).expect("encode")).expect("decode");
         let spectra = response_spectrum_vec_from_value(BUILTIN, &decoded).expect("decode class");
@@ -235,5 +243,16 @@ mod tests {
             spectra[0].resolved_ordinates().expect("authored ordinates"),
             [12.0, 18.0, 9.0]
         );
+    }
+
+    #[tokio::test]
+    async fn singleton_spectrum_retains_its_ordinate_and_rejects_unaligned_values() {
+        let value = make_spectrum(Value::Num(5.), Value::Num(12.))
+            .await
+            .unwrap();
+        let spectra = response_spectrum_vec_from_value(BUILTIN, &value).unwrap();
+        assert_eq!(spectra[0].resolved_ordinates().unwrap(), [12.]);
+        let pair = Value::Tensor(Tensor::new(vec![12., 18.], vec![1, 2]).unwrap());
+        assert!(make_spectrum(Value::Num(5.), pair).await.is_err());
     }
 }

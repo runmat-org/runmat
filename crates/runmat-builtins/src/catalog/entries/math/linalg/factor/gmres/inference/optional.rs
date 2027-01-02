@@ -1,9 +1,6 @@
 use super::*;
+use crate::catalog::placeholder::Placeholder;
 use runmat_types::{InferenceDiagnostic, LiteralValue, NumericDomain};
-
-fn empty(fact: &ValueFact) -> bool {
-    dimensions(fact).is_some_and(|(rows, cols)| rows == Some(0) || cols == Some(0))
-}
 
 pub(super) fn validate(
     request: &CallRequest,
@@ -15,7 +12,7 @@ pub(super) fn validate(
         let Some(control) = request.arguments.get(index) else {
             continue;
         };
-        if empty(control) {
+        if Placeholder::Iterative.possible(request, index, control) {
             continue;
         }
         if control.shape.is_definitely_nonscalar()
@@ -70,7 +67,7 @@ pub(super) fn validate(
         let Some(value) = request.arguments.get(index) else {
             continue;
         };
-        if empty(value) {
+        if Placeholder::Iterative.possible(request, index, value) {
             continue;
         }
         if index != 7 && matches!(value.kind, ValueKindFact::Callable(_)) {

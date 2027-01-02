@@ -31,6 +31,7 @@ mod fingerprint;
 mod inference;
 mod integer;
 mod link;
+mod placeholder;
 mod placement;
 mod provenance;
 mod registry;

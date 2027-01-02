@@ -41,10 +41,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut offset = Some(0isize);
     let mut offset_seen = false;
     let mut size = None;
-    let mut vector_option = false;
-    let mut output_kind = input.kind.clone();
-    let mut like = false;
-    let mut template = false;
+    use super::{DiagOptions, DiagTemplate};
+    let mut options = DiagOptions::default();
     let mut like_prototype = None;
     let mut unknown_control = false;
     for (index, control) in request.arguments.iter().enumerate().skip(1) {
@@ -63,53 +61,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 index,
             ));
         }
+        if !unknown_control && matches!(control.kind, ValueKindFact::Logical) {
+            diagnostics.push(argument_error(
+                "RM-DIAG-OFFSET",
+                "diag: diagonal controls must be real numeric values or text",
+                index,
+            ));
+            continue;
+        }
         match request.literals.literal_args.get(index) {
             Some(literal) if keyword(literal).is_some() => {
                 let option = keyword(literal).expect("keyword checked");
-                if (option == "vector" && vector_option) || (option != "vector" && template) {
-                    diagnostics.push(argument_error(
-                        "RM-DIAG-OPTION",
-                        "duplicate vector option or conflicting output templates",
-                        index,
-                    ));
-                }
-                template |= option != "vector";
-                match option.as_str() {
-                    "vector" => vector_option = true,
-                    "like" => {
-                        like = true;
-                        like_prototype = Some(index + 1);
-                    }
-                    "logical" => output_kind = ValueKindFact::Logical,
-                    "double" => {
-                        output_kind = ValueKindFact::Numeric(NumericFact {
-                            class: NumericClass::Double,
-                            domain: input.numeric().map_or(NumericDomain::Real, |n| n.domain),
-                        })
-                    }
-                    name => {
-                        if let Some(class) = NumericClass::from_class_name(name) {
-                            if class.integer_class().is_some() {
-                                output_kind = ValueKindFact::Numeric(NumericFact {
-                                    class,
-                                    domain: input
-                                        .numeric()
-                                        .map_or(NumericDomain::Real, |n| n.domain),
-                                });
-                            } else {
-                                diagnostics.push(argument_error(
-                                    "RM-DIAG-OPTION",
-                                    "unknown diag class option",
-                                    index,
-                                ));
-                            }
-                        } else {
-                            diagnostics.push(argument_error(
-                                "RM-DIAG-OPTION",
-                                "unknown diag option",
-                                index,
-                            ));
-                        }
+                match options.take_keyword(&option) {
+                    Ok(true) => like_prototype = Some(index + 1),
+                    Ok(false) => {}
+                    Err(message) => {
+                        diagnostics.push(argument_error("RM-DIAG-OPTION", message, index))
                     }
                 }
             }
@@ -130,24 +97,38 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     }
                 }
             }
-            Some(LiteralValue::Vector(values)) if size.is_none() => {
-                size = literal_size(values);
-                if size.is_none() {
-                    diagnostics.push(argument_error(
-                        "RM-DIAG-SIZE",
-                        "invalid diag size vector",
-                        index,
-                    ));
-                }
-            }
-            Some(LiteralValue::Matrix(rows)) if size.is_none() && rows.len() == 1 => {
-                size = literal_size(&rows[0]);
-                if size.is_none() {
-                    diagnostics.push(argument_error(
-                        "RM-DIAG-SIZE",
-                        "invalid diag size vector",
-                        index,
-                    ));
+            Some(literal)
+                if size.is_none()
+                    && (offset_seen
+                        || matches!(
+                            literal,
+                            LiteralValue::Vector(_) | LiteralValue::Matrix(_)
+                        ))
+                    && !matches!(literal, LiteralValue::Unknown) =>
+            {
+                let values: Vec<_> = match literal {
+                    LiteralValue::Vector(values) => values.iter().collect(),
+                    LiteralValue::Matrix(rows)
+                        if rows.len() == 1 || rows.iter().all(|row| row.len() == 1) =>
+                    {
+                        rows.iter().flatten().collect()
+                    }
+                    LiteralValue::Matrix(_) => Vec::new(),
+                    single => vec![single],
+                };
+                if (1..=2).contains(&values.len())
+                    && values.iter().any(|v| matches!(v, LiteralValue::Unknown))
+                {
+                    unknown_control = true;
+                } else {
+                    size = literal_size(&values);
+                    if size.is_none() {
+                        diagnostics.push(argument_error(
+                            "RM-DIAG-SIZE",
+                            "invalid diag size vector",
+                            index,
+                        ));
+                    }
                 }
             }
             Some(LiteralValue::Unknown) | None => {
@@ -171,7 +152,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             )),
         }
     }
-    if input.storage == StorageFact::Sparse && template {
+    let vector_option = options.vector;
+    let like = options.template == Some(DiagTemplate::Like);
+    let numeric_kind = |class| {
+        ValueKindFact::Numeric(NumericFact {
+            class,
+            domain: input.numeric().map_or(NumericDomain::Real, |n| n.domain),
+        })
+    };
+    let output_kind = match options.template {
+        Some(DiagTemplate::Double) => numeric_kind(NumericClass::Double),
+        Some(DiagTemplate::Integer(class)) => numeric_kind(class.into()),
+        Some(DiagTemplate::Logical) => ValueKindFact::Logical,
+        _ => input.kind.clone(),
+    };
+    if input.storage == StorageFact::Sparse && options.template.is_some() {
         diagnostics.push(argument_error(
             "RM-DIAG-SPARSE",
             "sparse diag requires native output storage",
@@ -191,83 +186,51 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         output_kind
     };
-    let dims = input.shape.known_dims();
-    if let Some(dims) = &dims {
-        if dims.len() > 2
-            && dims[2..]
+    use super::{DiagForm, DiagFormError};
+    // An unknown dimension can turn extraction into construction. No column
+    // extent is guaranteed until we know which form applies.
+    let dimensions = match &input.shape {
+        ShapeFact::Scalar => Some((1, 1)),
+        ShapeFact::Shaped { dims } => {
+            if dims
                 .iter()
-                .any(|dimension| dimension.is_some_and(|dimension| dimension != 1))
-        {
-            diagnostics.push(argument_error(
-                "RM-DIAG-RANK",
-                "diag accepts at most two non-singleton dimensions",
-                0,
-            ));
+                .skip(2)
+                .any(|d| matches!(d, DimensionFact::Known(n) if *n != 1))
+            {
+                diagnostics.push(argument_error(
+                    "RM-DIAG-RANK",
+                    "diag accepts only singleton dimensions beyond the second",
+                    0,
+                ));
+            }
+            match (dims.first(), dims.get(1)) {
+                (None, None) => Some((1, 1)),
+                (Some(DimensionFact::Known(n)), None) => Some((*n, 1)),
+                (Some(DimensionFact::Known(m)), Some(DimensionFact::Known(n))) => Some((*m, *n)),
+                _ => None,
+            }
         }
-    }
-    let vector_length = dims.as_ref().and_then(|dims| {
-        if dims.len() == 1 {
-            return dims[0];
-        }
-        let rows = dims.first().copied().flatten();
-        let cols = dims.get(1).copied().flatten();
-        match (rows, cols) {
-            (Some(1), Some(cols)) => Some(cols),
-            (Some(rows), Some(1)) => Some(rows),
-            _ => None,
-        }
-    });
-    if vector_option {
-        if size.is_some() || offset.is_some_and(|k| k != 0) {
+        _ => None,
+    };
+    if !unknown_control {
+        if let (Some((rows, columns)), Some(k)) = (dimensions, offset) {
+            match DiagForm::select(rows, columns, k, size, vector_option) {
+                Ok(form) => output.shape = ShapeFact::from(form.dimensions().map(Some).to_vec()),
+                Err(error) => {
+                    let (code, index) = match error {
+                        DiagFormError::VectorInput => ("RM-DIAG-VECTOR", 0),
+                        DiagFormError::VectorControls => ("RM-DIAG-VECTOR", 1),
+                        DiagFormError::MatrixSize | DiagFormError::Overflow => ("RM-DIAG-SIZE", 0),
+                    };
+                    diagnostics.push(argument_error(code, error.message(), index));
+                }
+            }
+        } else if vector_option && (size.is_some() || offset.is_some_and(|k| k != 0)) {
             diagnostics.push(argument_error(
                 "RM-DIAG-VECTOR",
-                "vector mode cannot take a size or nonzero offset",
+                DiagFormError::VectorControls.message(),
                 1,
             ));
-        }
-        if let Some(length) = vector_length {
-            output.shape = ShapeFact::from(vec![Some(length), Some(1)]);
-        } else if input.shape.element_count().is_some() {
-            diagnostics.push(argument_error(
-                "RM-DIAG-VECTOR",
-                "diag vector mode requires vector input",
-                0,
-            ));
-        }
-    } else if let Some((rows, cols)) = size {
-        if vector_length.is_some() {
-            output.shape = ShapeFact::from(vec![Some(rows), Some(cols)]);
-        } else if input.shape.element_count().is_some() {
-            diagnostics.push(argument_error(
-                "RM-DIAG-SIZE",
-                "diag size override requires vector input",
-                0,
-            ));
-        }
-    } else if let (Some(length), Some(offset)) = (vector_length, offset) {
-        if let Some(side) = length.checked_add(offset.unsigned_abs()) {
-            output.shape = ShapeFact::from(vec![Some(side), Some(side)]);
-        } else {
-            diagnostics.push(argument_error(
-                "RM-DIAG-SIZE",
-                "diag output size overflows",
-                0,
-            ));
-        }
-    } else if let Some(dims) = dims {
-        if dims.len() >= 2 {
-            let rows = dims[0];
-            let cols = dims[1];
-            let length = match (rows, cols, offset) {
-                (Some(rows), Some(cols), Some(offset)) if offset >= 0 => {
-                    Some(rows.min(cols.saturating_sub(offset as usize)))
-                }
-                (Some(rows), Some(cols), Some(offset)) => {
-                    Some(rows.saturating_sub(offset.unsigned_abs()).min(cols))
-                }
-                _ => None,
-            };
-            output.shape = ShapeFact::from(vec![length, Some(1)]);
         }
     }
     output.storage = if like || unknown_control || input.residency != ResidencyFact::Host {
@@ -318,18 +281,10 @@ fn literal_offset(value: &LiteralValue) -> Option<isize> {
     if let Some(integer) = value.integer_value_i128() {
         return isize::try_from(integer).ok();
     }
-    let value = LiteralContext::numeric_from_literal(value)?;
-    if !value.is_finite()
-        || value.fract() != 0.0
-        || value < isize::MIN as f64
-        || value >= isize::MAX as f64
-    {
-        return None;
-    }
-    Some(value as isize)
+    super::diag_float_offset(LiteralContext::numeric_from_literal(value)?).ok()
 }
 
-fn literal_size(values: &[LiteralValue]) -> Option<(usize, usize)> {
+fn literal_size(values: &[&LiteralValue]) -> Option<(usize, usize)> {
     let mut dimensions = values.iter().map(|value| {
         if let Some(integer) = value.integer_value_i128() {
             return usize::try_from(integer).ok();

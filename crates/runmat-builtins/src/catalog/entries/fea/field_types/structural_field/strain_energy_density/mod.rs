@@ -25,7 +25,7 @@ const STRAIN_ENERGY_DENSITY_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
         source: "assert(isa(selector, 'fea.StructuralField'));\nassert(strcmp(selector.value, \"strain_energy_density\"));",
     },
 }];
-pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEntryDefinition {
+pub(super) const ENTRY: BuiltinCatalogEntry = selector_entry::structural_entry(ConstructorEntryDefinition {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     name: "fea.StructuralField.strainEnergyDensity",
     documentation: catalog_entry::documentation(ConstructorDocumentationDefinition {

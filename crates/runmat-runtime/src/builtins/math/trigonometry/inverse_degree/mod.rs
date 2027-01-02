@@ -34,14 +34,11 @@ pub(crate) use atand::__runmat_wasm_register_builtin_atand_builtin;
 
 const RAD_TO_DEG: f64 = 180.0 / std::f64::consts::PI;
 
-#[derive(Clone, Copy)]
-pub(super) enum Function {
-    Asin,
-    Acos,
-    Atan,
-    Asec,
-    Acsc,
-    Acot,
+use runmat_builtins::InverseDegree as Function;
+
+trait Evaluate {
+    fn evaluate_real(self, input: f64) -> Complex64;
+    fn evaluate(self, input: Complex64) -> Complex64;
 }
 
 pub(super) struct Spec {
@@ -55,7 +52,7 @@ pub(super) struct Spec {
     gpu_complex: &'static BuiltinExtensionDescriptor,
 }
 
-impl Function {
+impl Evaluate for Function {
     fn evaluate_real(self, input: f64) -> Complex64 {
         if input.is_nan() {
             return Complex64::new(f64::NAN, 0.0);
@@ -134,6 +131,28 @@ pub(super) async fn execute(spec: &'static Spec, value: Value) -> BuiltinResult<
             "complex integer input is unsupported",
         ));
     }
+    // Avoid walking nested fields on invalid container arguments.
+    if !matches!(
+        value,
+        Value::Num(_)
+            | Value::Int(_)
+            | Value::Complex(..)
+            | Value::Tensor(_)
+            | Value::ComplexTensor(_)
+            | Value::GpuTensor(_)
+            | Value::CharArray(_)
+            | Value::Bool(_)
+            | Value::LogicalArray(_)
+    ) {
+        return Err(error(
+            spec,
+            spec.invalid_input,
+            "expected dense numeric input",
+        ));
+    }
+    spec.function
+        .input(&crate::value_fact::value_fact(&value))
+        .map_err(|(_, reason)| error(spec, spec.invalid_input, reason))?;
     match value {
         Value::GpuTensor(handle) => gpu(spec, handle).await,
         other => host(spec, other),
@@ -245,6 +264,113 @@ fn error(
 mod tests {
     use super::*;
     use runmat_value::NumericDType;
+
+    #[test]
+    fn degree_contracts_match_execution_across_promotion_boundaries() {
+        use crate::value_fact::value_fact;
+        use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
+        use runmat_types::{
+            CallRequest, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
+            ValueKindFact,
+        };
+        use runmat_value::{IntValue, SparseTensor};
+        let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+        let sparse = SparseTensor::new(2, 1, vec![0, 1], vec![0], vec![1.]).unwrap();
+        for name in ["acosd", "asind", "atand", "acotd", "asecd", "acscd"] {
+            let entry = builtin_catalog_entry_by_name(name).unwrap();
+            assert_eq!(entry.descriptor.signatures.len(), 1);
+            {
+                let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
+                for value in [Value::Int(IntValue::I32(1)), Value::Bool(true)] {
+                    let error = futures::executor::block_on(
+                        crate::call_builtin_sequence_async_with_outputs(name, &[value], 1),
+                    )
+                    .err()
+                    .expect("strict mode must reject extension input");
+                    assert!(
+                        error
+                            .identifier()
+                            .is_some_and(|id| id.starts_with("RunMat:compatibility:")),
+                        "{name} {error:?}"
+                    );
+                }
+            }
+            for (args, valid) in [
+                (vec![], false),
+                (vec![Value::Num(1.), Value::Num(2.)], false),
+                (vec![Value::Num(0.5)], true),
+                (
+                    vec![Value::Tensor(Tensor::new(vec![0.5], vec![1, 1]).unwrap())],
+                    true,
+                ),
+                (
+                    vec![Value::Tensor(
+                        Tensor::from_f32(vec![0.5], vec![1, 1]).unwrap(),
+                    )],
+                    true,
+                ),
+                (vec![Value::Num(-1.)], true),
+                (vec![Value::Num(2.)], true),
+                (vec![Value::Complex(1., 0.5)], true),
+                (vec![Value::Int(IntValue::I32(1))], true),
+                (vec![Value::Bool(true)], true),
+                (
+                    vec![Value::Tensor(
+                        Tensor::from_f32(vec![0.5, 2.], vec![1, 2]).unwrap(),
+                    )],
+                    true,
+                ),
+                (vec![Value::String("text".into())], false),
+                (vec![Value::SparseTensor(sparse.clone())], false),
+            ] {
+                for n in 0..=2 {
+                    let literals = match args.as_slice() {
+                        [Value::Num(x)] => LiteralContext::new(vec![LiteralValue::Number(*x)]),
+                        _ => LiteralContext::default(),
+                    };
+                    let request = CallRequest {
+                        arguments: args.iter().map(value_fact).collect(),
+                        literals,
+                        outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+                    };
+                    let inferred = infer_catalog_call(entry, &request);
+                    let actual = futures::executor::block_on(
+                        crate::call_builtin_sequence_async_with_outputs(name, &args, n),
+                    );
+                    let expected = valid && n <= 1;
+                    assert_eq!(
+                        inferred.diagnostics.is_empty(),
+                        expected,
+                        "{name} {args:?} {n} {:?}",
+                        inferred.diagnostics
+                    );
+                    assert_eq!(
+                        actual.is_ok(),
+                        expected,
+                        "{name} {args:?} {n} {:?}",
+                        actual.as_ref().err()
+                    );
+                    if expected && n == 1 {
+                        let result = actual.unwrap();
+                        assert_eq!(result.value().len(), 1);
+                        let observed = value_fact(result.value().iter().next().unwrap());
+                        let [output] = inferred.outputs.as_slice() else {
+                            panic!("unexpected {name} outputs")
+                        };
+                        if matches!(args[0], Value::Num(_) | Value::Complex(..))
+                            || matches!(name, "atand" | "acotd")
+                        {
+                            assert_eq!(observed.kind, output.kind, "{name} {args:?}");
+                        } else {
+                            assert_eq!(output.kind, ValueKindFact::Unknown);
+                        }
+                        assert!(observed.shape.is_proven_equivalent(&output.shape), "{name}");
+                        assert_eq!(observed.storage, output.storage, "{name}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn canonical_scalars_and_complex_promotion() {

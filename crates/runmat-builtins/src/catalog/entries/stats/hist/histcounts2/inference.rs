@@ -1,5 +1,6 @@
 use super::Histcounts2Option;
 use crate::catalog::inference::argument_error;
+use crate::shape_rules::histogram_edge_bins as edge_bins;
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, CallContract, CallInference, CallRequest, DimensionFact, LiteralValue,
@@ -68,9 +69,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         {
             let x_shape = &request.arguments[index].shape;
             let y_shape = &request.arguments[index + 1].shape;
-            if edge_bins(x_shape).is_some() && edge_bins(y_shape).is_some() {
-                x_bins = edge_bins(x_shape);
-                y_bins = edge_bins(y_shape);
+            if let (Some(x), Some(y)) = (edge_bins(x_shape), edge_bins(y_shape)) {
+                x_bins = Some(x);
+                y_bins = Some(y);
             } else if x_shape.element_count() == Some(1) && y_shape.element_count() == Some(1) {
                 x_bins = positive_count(request.literals.literal_args.get(index));
                 y_bins = positive_count(request.literals.literal_args.get(index + 1));
@@ -196,18 +197,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     result.dynamic_outputs = request.outputs.requested.known_count().is_none();
     result.diagnostics.extend(diagnostics);
     result
-}
-
-fn edge_bins(shape: &ShapeFact) -> Option<usize> {
-    let dims = shape.known_dims()?;
-    let mut length = 1usize;
-    let mut non_singletons = 0;
-    for dim in dims {
-        let dim = dim?;
-        non_singletons += usize::from(dim > 1);
-        length = length.checked_mul(dim)?;
-    }
-    (non_singletons == 1 && length > 1).then_some(length - 1)
 }
 
 fn positive_count(value: Option<&LiteralValue>) -> Option<usize> {

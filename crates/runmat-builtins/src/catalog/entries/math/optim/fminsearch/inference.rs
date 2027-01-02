@@ -1,4 +1,5 @@
 use super::super::{nonlinear_facts as facts, scalar_facts};
+use crate::catalog::placeholder::Placeholder;
 use crate::{catalog::inference::argument_error, BuiltinCatalogEntry};
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -39,7 +40,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         request.arguments.get(2)
     };
     if let Some(value) = options {
-        let default = value.shape.element_count() == Some(0)
+        let default = Placeholder::Real.possible(request, 2, value)
             && matches!(
                 value.kind,
                 ValueKindFact::Numeric(NumericFact {

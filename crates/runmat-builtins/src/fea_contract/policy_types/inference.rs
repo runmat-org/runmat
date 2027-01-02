@@ -5,6 +5,7 @@
 //! arguments whose kind, shape, or residency is proven incompatible with the
 //! runtime admission rules; unknown facts never produce a diagnostic.
 
+use crate::fea_contract::policy_choices::inference::SignalShape;
 use crate::{
     catalog::{argument_error, finish_fixed},
     BuiltinCatalogEntry,
@@ -24,7 +25,7 @@ pub const TYPED: &str = "RM-CATALOG-FEA-POLICY-TYPED";
 pub const RESIDENT: &str = "RM-CATALOG-FEA-POLICY-RESIDENT";
 
 /// Statically checkable admission rule for one positional argument.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum PolicyArg {
     /// Character row vector or string scalar.
     Text,
@@ -33,10 +34,11 @@ pub enum PolicyArg {
     /// Nonnegative integer-valued numeric scalar (sample counts, ceilings).
     Count,
     /// Nonempty real numeric row or column vector.
-    RealVector,
+    RealVector { minimum: usize },
     /// Real numeric vector with exactly three components.
     RealVector3,
-    /// Real numeric scalar or three-component vector (signal ordinates).
+    /// Real scalar or three-component vector. Ordinates in one call must
+    /// have the same component count, including both limits of a jump.
     ScalarOrVector3,
     /// Logical scalar; numeric zero and one are rejected by the runtime.
     Logical,
@@ -49,9 +51,52 @@ pub enum PolicyArg {
         classes: &'static [StaticClassIdentity],
         minimum: usize,
     },
+    /// At least two ordered knots with ordinates of the declared shape.
+    SignalKnots(SignalShape),
     /// A trailing argument the caller may omit; when present it follows the inner rule.
     /// Only trailing positions may be optional.
     Optional(&'static PolicyArg),
+}
+
+/// A row or column can satisfy the length constraint if its unknown extents
+/// can be completed in either orientation.
+pub fn vector_dimensions(rows: Option<usize>, columns: Option<usize>, minimum: usize) -> bool {
+    let fits = |side: Option<usize>, length: Option<usize>| {
+        side.is_none_or(|n| n == 1) && length.is_none_or(|n| n >= minimum)
+    };
+    fits(rows, columns) || fits(columns, rows)
+}
+
+pub(crate) fn possible_vector(shape: &ShapeFact, minimum: usize) -> bool {
+    match shape {
+        ShapeFact::Unknown => true,
+        ShapeFact::Scalar => minimum <= 1,
+        ShapeFact::Ranked { rank } => *rank == 2,
+        ShapeFact::Shaped { dims } => {
+            let extent = |d: &DimensionFact| match d {
+                DimensionFact::Known(n) => Some(*n),
+                _ => None,
+            };
+            matches!(dims.as_slice(), [r, c] if vector_dimensions(extent(r), extent(c), minimum))
+        }
+    }
+}
+
+/// A partially known vector must still fit one permitted orientation.
+pub fn vector3_dimensions(rows: Option<usize>, columns: Option<usize>) -> bool {
+    let fits = |r, c| rows.is_none_or(|n| n == r) && columns.is_none_or(|n| n == c);
+    fits(1, 3) || fits(3, 1)
+}
+
+pub(crate) fn possible_vector3(fact: &ValueFact) -> bool {
+    if fact.shape.rank().is_some_and(|rank| rank != 2) {
+        return false;
+    }
+    match fact.shape.known_dims().as_deref() {
+        Some(&[rows, columns]) => vector3_dimensions(rows, columns),
+        None => true,
+        _ => false,
+    }
 }
 
 impl PolicyArg {
@@ -69,7 +114,7 @@ impl PolicyArg {
 }
 
 /// The complete static call shape of one typed policy constructor.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct PolicyCall {
     pub result: StaticClassIdentity,
     pub arguments: &'static [PolicyArg],
@@ -92,7 +137,10 @@ pub fn infer_policy(
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     let (required, maximum) = (call.required(), call.arguments.len());
-    if !(required..=maximum).contains(&request.arguments.len()) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         let expected = if required == maximum {
             format!("exactly {maximum}")
         } else {
@@ -104,9 +152,20 @@ pub fn infer_policy(
             request.arguments.len().min(maximum),
         ));
     }
+    let mut ordinate_width = None;
     for (index, (fact, rule)) in request.arguments.iter().zip(call.arguments).enumerate() {
         if let Some(diagnostic) = check_argument(fact, *rule, index) {
             diagnostics.push(diagnostic);
+        } else if matches!(rule.supplied(), PolicyArg::ScalarOrVector3) {
+            if let Some(width) = count(fact) {
+                if *ordinate_width.get_or_insert(width) != width {
+                    diagnostics.push(argument_error(
+                        SHAPE,
+                        "knot ordinates must have the same number of components",
+                        index,
+                    ));
+                }
+            }
         }
     }
     finish_fixed(entry, request, policy_object(call.result), diagnostics)
@@ -140,10 +199,17 @@ fn check_argument(fact: &ValueFact, rule: PolicyArg, index: usize) -> Option<Inf
         PolicyArg::Optional(_) => unreachable!("optional rules wrap a supplied rule"),
         PolicyArg::Text => (!text_scalar(fact)).then_some((TEXT, "expected a text scalar")),
         PolicyArg::RealScalar | PolicyArg::Count => numeric(fact, Some(1..=1)),
-        PolicyArg::RealVector => numeric(fact, None),
-        PolicyArg::RealVector3 => numeric(fact, Some(3..=3)),
+        PolicyArg::RealVector { minimum } => numeric(fact, None).or_else(|| {
+            (!possible_vector(&fact.shape, minimum)).then_some((
+                SHAPE,
+                "expected a row or column vector of sufficient length",
+            ))
+        }),
+        PolicyArg::RealVector3 => numeric(fact, Some(3..=3)).or_else(|| {
+            (!possible_vector3(fact)).then_some((SHAPE, "expected a 1-by-3 or 3-by-1 vector"))
+        }),
         PolicyArg::ScalarOrVector3 => numeric(fact, Some(1..=3)).or_else(|| {
-            (count(fact) == Some(2))
+            (fact.shape.is_definitely_nonscalar() && !possible_vector3(fact))
                 .then_some((SHAPE, "expected a scalar or three-component vector"))
         }),
         PolicyArg::Logical => {
@@ -160,6 +226,18 @@ fn check_argument(fact: &ValueFact, rule: PolicyArg, index: usize) -> Option<Inf
                 TYPED,
                 "expected a typed FEA object of the documented class or a cell array of them",
             ))
+        }
+        PolicyArg::SignalKnots(_) => {
+            if !possible_cell(fact, &[super::classes::SIGNAL_KNOT]) {
+                Some((TYPED, "expected a cell array of fea.SignalKnot values"))
+            } else if !SignalShape::Scalar.possible(fact, None) {
+                Some((
+                    SHAPE,
+                    "expected a row or column cell array of at least two knots",
+                ))
+            } else {
+                None
+            }
         }
         PolicyArg::TypedCell { classes, minimum } => {
             if !possible_cell(fact, classes) {
@@ -194,7 +272,7 @@ fn numeric(
         ValueKindFact::Numeric(numeric) => numeric.domain == NumericDomain::Real,
         _ => false,
     };
-    if !real {
+    if !real || fact.storage == runmat_types::StorageFact::Sparse {
         return Some((NUMERIC, "expected a real numeric value"));
     }
     let known = count(fact);

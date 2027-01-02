@@ -108,3 +108,49 @@ fn rules_are_plain_static_data() {
     assert_eq!(fixture::POLICY_CALL.arguments.len(), 2);
     assert_eq!(fixture::DESCRIPTOR.signatures[0].inputs.len(), 2);
 }
+
+#[test]
+fn vector3_requires_two_dimensions_and_defers_only_possible_orientations() {
+    for (dims, valid) in [
+        (vec![Some(1), Some(3)], true),
+        (vec![Some(3), Some(1)], true),
+        (vec![None, Some(3)], true),
+        (vec![Some(1), None], true),
+        (vec![None, Some(2)], false),
+        (vec![Some(1), Some(1), Some(3)], false),
+        (vec![Some(0), None], false),
+    ] {
+        let result = run(
+            &fixture::FIXTURE_CATALOG_ENTRY,
+            vec![
+                double(ShapeFact::from(dims.clone())),
+                knots(2, object(SIGNAL_KNOT)),
+            ],
+        );
+        assert_eq!(
+            result.diagnostics.is_empty(),
+            valid,
+            "{dims:?} {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn vector_minimum_only_rejects_impossible_orientations() {
+    use super::inference::possible_vector;
+    for (dims, one, two) in [
+        (vec![Some(1), Some(1)], true, false),
+        (vec![Some(1), None], true, true),
+        (vec![None, Some(1)], true, true),
+        (vec![None, Some(2)], true, true),
+        (vec![Some(0), None], false, false),
+        (vec![Some(3), Some(2)], false, false),
+        (vec![Some(1), Some(1), None], false, false),
+    ] {
+        let shape = ShapeFact::from(dims);
+        assert_eq!(possible_vector(&shape, 1), one, "{shape:?}");
+        assert_eq!(possible_vector(&shape, 2), two, "{shape:?}");
+    }
+    assert!(!possible_vector(&ShapeFact::Ranked { rank: usize::MAX }, 1));
+}

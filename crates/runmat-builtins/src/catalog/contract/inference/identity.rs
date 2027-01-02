@@ -1,10 +1,21 @@
+use crate::fea_contract::quantity_entry::QuantityForm;
 use runmat_types::{CallInference, CallRequest, ValueFact};
 use serde::Serialize;
 
+use crate::fea_contract::policy_choices::inference::SignalForm;
+use crate::fea_contract::policy_types::inference::PolicyCall;
 use crate::BuiltinCatalogEntry;
 
 pub(crate) type BuiltinInferenceHandler = fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference;
 pub(crate) type BuiltinFusionFactHandler = fn(&CallRequest) -> Option<ValueFact>;
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+enum ConstructorForm {
+    Quantity(QuantityForm),
+    Policy(&'static PolicyCall),
+    TimeSamples(&'static SignalForm),
+    FunctionSignal(&'static SignalForm),
+}
 
 /// Connects one catalog entry directly to inference owned by that identity.
 ///
@@ -19,12 +30,15 @@ pub struct IdentityInferenceRule {
     #[serde(skip)]
     fusion_fact: Option<BuiltinFusionFactHandler>,
     structural_dimension_constructor: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    constructor: Option<ConstructorForm>,
 }
 
 impl IdentityInferenceRule {
     pub(crate) const fn new(handler: BuiltinInferenceHandler) -> Self {
         Self {
             handler,
+            constructor: None,
             fusion_fact: None,
             structural_dimension_constructor: false,
         }
@@ -36,6 +50,7 @@ impl IdentityInferenceRule {
     ) -> Self {
         Self {
             handler,
+            constructor: None,
             fusion_fact: Some(fusion_fact),
             structural_dimension_constructor: false,
         }
@@ -47,8 +62,83 @@ impl IdentityInferenceRule {
     pub(crate) const fn with_structural_dimensions(handler: BuiltinInferenceHandler) -> Self {
         Self {
             handler,
+            constructor: None,
             fusion_fact: None,
             structural_dimension_constructor: true,
+        }
+    }
+
+    pub(crate) const fn with_quantity(
+        handler: BuiltinInferenceHandler,
+        form: QuantityForm,
+    ) -> Self {
+        Self {
+            constructor: Some(ConstructorForm::Quantity(form)),
+            ..Self::new(handler)
+        }
+    }
+
+    pub fn quantity(self) -> Option<QuantityForm> {
+        match self.constructor {
+            Some(ConstructorForm::Quantity(form)) => Some(form),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn with_policy(
+        handler: BuiltinInferenceHandler,
+        call: &'static PolicyCall,
+    ) -> Self {
+        Self {
+            constructor: Some(ConstructorForm::Policy(call)),
+            ..Self::new(handler)
+        }
+    }
+
+    pub fn policy_call(self) -> Option<&'static PolicyCall> {
+        match self.constructor {
+            Some(ConstructorForm::Policy(call)) => Some(call),
+            _ => None,
+        }
+    }
+
+    pub fn nullary_object_class(self) -> Option<&'static str> {
+        self.policy_call()
+            .filter(|call| call.arguments.is_empty())
+            .map(|call| call.result.display_name())
+    }
+
+    pub(crate) const fn with_time_samples(
+        handler: BuiltinInferenceHandler,
+        form: &'static SignalForm,
+    ) -> Self {
+        Self {
+            constructor: Some(ConstructorForm::TimeSamples(form)),
+            ..Self::new(handler)
+        }
+    }
+
+    pub fn time_samples(self) -> Option<&'static SignalForm> {
+        match self.constructor {
+            Some(ConstructorForm::TimeSamples(form)) => Some(form),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn with_function_signal(
+        handler: BuiltinInferenceHandler,
+        form: &'static SignalForm,
+    ) -> Self {
+        Self {
+            constructor: Some(ConstructorForm::FunctionSignal(form)),
+            ..Self::new(handler)
+        }
+    }
+
+    pub fn function_signal(self) -> Option<&'static SignalForm> {
+        match self.constructor {
+            Some(ConstructorForm::FunctionSignal(form)) => Some(form),
+            _ => None,
         }
     }
 
@@ -78,6 +168,7 @@ impl std::fmt::Debug for IdentityInferenceRule {
 impl PartialEq for IdentityInferenceRule {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::fn_addr_eq(self.handler, other.handler)
+            && self.constructor == other.constructor
             && self.structural_dimension_constructor == other.structural_dimension_constructor
             && match (self.fusion_fact, other.fusion_fact) {
                 (Some(left), Some(right)) => std::ptr::fn_addr_eq(left, right),

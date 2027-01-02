@@ -17,7 +17,7 @@ macro_rules! response_spectrum_nodal_selector {
         pub async fn $function() -> BuiltinResult<Value> {
             to_typed_value(
                 $builtin,
-                field_selectors::RESPONSE_SPECTRUM_FIELD_CLASS,
+                policy_choice_class($builtin)?,
                 ResponseSpectrumFieldSelector::Nodal(ResponseSpectrumNodalQuantity::$variant),
             )
         }

@@ -300,3 +300,30 @@ fn feature_startup_effect_is_retained_unless_literal_proves_read_only_probe() {
         );
     }
 }
+
+#[test]
+fn java_array_rejects_only_proven_nonscalar_numeric_dimensions() {
+    for (n, valid) in [
+        (None, true),
+        (Some(1), true),
+        (Some(0), false),
+        (Some(2), false),
+    ] {
+        let dim = ValueFact::proven(
+            ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Double,
+                domain: NumericDomain::Real,
+            }),
+            ShapeFact::from(vec![n, Some(1)]),
+            StorageFact::Dense,
+        );
+        let result = infer(&request(vec![text(), dim], 1), &JAVA_ARRAY_CATALOG_ENTRY);
+        assert_eq!(
+            result
+                .diagnostics
+                .iter()
+                .all(|d| d.code != "RM-JAVA-DIMENSION"),
+            valid
+        );
+    }
+}

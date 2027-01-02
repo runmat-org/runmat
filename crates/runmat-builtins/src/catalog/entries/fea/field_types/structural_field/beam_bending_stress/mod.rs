@@ -25,7 +25,7 @@ const BEAM_BENDING_STRESS_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
         source: "assert(isa(selector, 'fea.StructuralField'));\nassert(strcmp(selector.value, \"beam_bending_stress\"));",
     },
 }];
-pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEntryDefinition {
+pub(super) const ENTRY: BuiltinCatalogEntry = selector_entry::structural_entry(ConstructorEntryDefinition {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     name: "fea.StructuralField.beamBendingStress",
     documentation: catalog_entry::documentation(ConstructorDocumentationDefinition {

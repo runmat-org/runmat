@@ -42,7 +42,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             &mut diagnostics,
         );
     }
-    super::super::nonlinear_facts::options(request.arguments.get(7), 7, true, &mut diagnostics);
+    super::super::nonlinear_facts::options(
+        request.arguments.get(7),
+        7,
+        super::super::nonlinear_facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     facts::constraint_geometry(request, 0, &[(1, 2), (3, 4)], &[5, 6], &mut diagnostics);
     if request.arguments.len() == 4
         && request.arguments[3]

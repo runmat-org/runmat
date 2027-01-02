@@ -29,17 +29,17 @@ pub(super) const PURPOSE_CLASS: &str = classes::OBSERVATION_PURPOSE.display_name
 pub(super) const DIAGNOSTIC_KIND_CLASS: &str = classes::DIAGNOSTIC_KIND.display_name();
 
 macro_rules! choice {
-    ($function:ident, $builtin:literal, $class:expr, $value:expr) => {
+    ($function:ident, $builtin:literal, $value:expr) => {
         #[runtime_builtin(name = $builtin, binding_variant = "default", builtin_path = "crate::builtins::fea::study_policies::observation")]
         pub async fn $function() -> BuiltinResult<Value> {
-            to_typed_value($builtin, $class, $value)
+            to_typed_value($builtin, policy_choice_class($builtin)?, $value)
         }
     };
 }
 
 macro_rules! quantity_choices {
     ($(($function:ident, $builtin:literal, $value:ident)),+ $(,)?) => {
-        $(choice!($function, $builtin, QUANTITY_CLASS, ObservationQuantity::$value);)+
+        $(choice!($function, $builtin, ObservationQuantity::$value);)+
     };
 }
 
@@ -275,13 +275,12 @@ quantity_choices!(
 );
 
 macro_rules! choices {
-    ($class:expr, $(($function:ident, $builtin:literal, $value:expr)),+ $(,)?) => {
-        $(choice!($function, $builtin, $class, $value);)+
+    ($(($function:ident, $builtin:literal, $value:expr)),+ $(,)?) => {
+        $(choice!($function, $builtin, $value);)+
     };
 }
 
 choices!(
-    FIELD_LOCATION_CLASS,
     (location_node, "fea.FieldLocation.node", FieldLocation::Node),
     (
         location_point,
@@ -329,7 +328,6 @@ choices!(
     )
 );
 choices!(
-    RECOVERY_CLASS,
     (
         recovery_native,
         "fea.RecoveryPolicy.native",
@@ -362,7 +360,6 @@ choices!(
     )
 );
 choices!(
-    COMPONENT_CLASS,
     (
         component_all,
         "fea.ObservationComponent.all",
@@ -435,7 +432,6 @@ choices!(
     )
 );
 choices!(
-    SIGN_CLASS,
     (
         sign_native,
         "fea.SignConvention.native",
@@ -463,7 +459,6 @@ choices!(
     )
 );
 choices!(
-    COMPLEX_CLASS,
     (
         complex_real,
         "fea.ComplexRepresentation.real",
@@ -491,7 +486,6 @@ choices!(
     )
 );
 choices!(
-    SPATIAL_REDUCTION_CLASS,
     (
         spatial_none,
         "fea.SpatialReduction.none",
@@ -549,7 +543,6 @@ pub async fn spatial_moment(about: Value) -> BuiltinResult<Value> {
     )
 }
 choices!(
-    SERIES_REDUCTION_CLASS,
     (
         series_none,
         "fea.SeriesReduction.none",
@@ -577,7 +570,6 @@ choices!(
     )
 );
 choices!(
-    SERIES_WEIGHTING_CLASS,
     (
         series_weighting_uniform,
         "fea.SeriesWeighting.uniformSamples",
@@ -613,7 +605,6 @@ series_statistic!(
 series_statistic!(series_mean, "fea.SeriesReduction.mean", Mean);
 series_statistic!(series_variance, "fea.SeriesReduction.variance", Variance);
 choices!(
-    EXTREMA_TIE_CLASS,
     (
         tie_first,
         "fea.ExtremaTiePolicy.firstCanonical",
@@ -626,7 +617,6 @@ choices!(
     )
 );
 choices!(
-    PARTIAL_ACCESS_CLASS,
     (
         partial_chunks,
         "fea.PartialAccessPolicy.manifestAndChunks",
@@ -639,7 +629,6 @@ choices!(
     )
 );
 choices!(
-    PURPOSE_CLASS,
     (
         purpose_publication,
         "fea.ObservationPurpose.publication",
@@ -662,7 +651,6 @@ choices!(
     )
 );
 choices!(
-    DIAGNOSTIC_KIND_CLASS,
     (
         diagnostic_convergence,
         "fea.DiagnosticKind.convergence",

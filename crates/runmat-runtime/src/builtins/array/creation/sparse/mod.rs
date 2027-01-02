@@ -131,6 +131,11 @@ async fn sparse_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
     builtin_path = "crate::builtins::array::creation::sparse"
 )]
 fn speye_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::SPEYE_DESCRIPTOR,
+        &SPARSE_ERROR_INVALID_INPUT,
+        "speye",
+    )?;
     let (rows, cols, dtype) = parse_speye_shape(args.view())?;
     Ok(Value::SparseTensor(sparse_identity(rows, cols, dtype)?))
 }
@@ -402,83 +407,98 @@ fn spalloc_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> 
     array.map(Value::SparseTensor).map_err(invalid)
 }
 
+fn identity_error(message: &str) -> RuntimeError {
+    sparse_error(&SPARSE_ERROR_INVALID_INPUT, format!("speye: {message}"))
+}
+
+fn identity_argument(value: &Value) -> BuiltinResult<runmat_builtins::SparseIdentityArg> {
+    use runmat_builtins::{SparseIdentityArg as Arg, SparseStorageType};
+    if let Some(keyword) = keyword_of(value)? {
+        return SparseStorageType::parse(&keyword)
+            .map(|s| Arg::Storage(Some(s)))
+            .ok_or_else(|| identity_error("expected double, single or logical"));
+    }
+    match value {
+        Value::Tensor(t)
+            if is_vector_shape(t.shape()) && tensor_utils::tensor_element_len(t) == 2 =>
+        {
+            let extent = |index| {
+                if let Some(storage) = t.integer_storage() {
+                    let x = storage
+                        .value_at(index)
+                        .ok_or_else(|| identity_error("invalid integer size vector"))?;
+                    Arg::integer(x.to_i128()).map_err(identity_error)
+                } else {
+                    Arg::number(tensor_utils::tensor_value_f64(t, index)).map_err(identity_error)
+                }
+            };
+            return Ok(Arg::Pair([Some(extent(0)?), Some(extent(1)?)]));
+        }
+        Value::SparseTensor(s)
+            if !s.is_complex() && matches!((s.rows, s.cols), (1, 2) | (2, 1)) =>
+        {
+            let extent = |row, col| {
+                if let Some(n) = s.integer_at(row, col) {
+                    Arg::integer(n.to_i128()).map_err(identity_error)
+                } else if s.is_logical() {
+                    Ok(usize::from(s.logical_at(row, col).unwrap_or(false)))
+                } else {
+                    Arg::number(s.get(row, col).unwrap_or(0.)).map_err(identity_error)
+                }
+            };
+            return Ok(Arg::Pair([
+                Some(extent(0, 0)?),
+                Some(extent(s.rows - 1, s.cols - 1)?),
+            ]));
+        }
+        _ => {}
+    }
+    let scalar = sparse_size_scalar(value);
+    let value = scalar.as_ref().unwrap_or(value);
+    let size = if let Some(integer) = scalar_integer_value(value) {
+        Arg::integer(integer.to_i128())
+    } else {
+        let n = tensor_utils::scalar_f64_from_host_value(value)
+            .ok()
+            .flatten()
+            .ok_or_else(|| identity_error("expected a scalar dimension or a size pair"))?;
+        Arg::number(n)
+    };
+    Ok(Arg::Scalar(Some(size.map_err(identity_error)?)))
+}
+
 fn parse_speye_shape(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<(usize, usize, MatrixClass)> {
-    let mut args = args;
-    let mut class = MatrixClass::Floating(NumericDType::F64);
-    if let Some(last) = args.last() {
-        if keyword_of(last)?.is_some() {
-            class = sparse_storage_class(last, "speye")?;
-            args = args.range(..args.len() - 1)?;
-        }
+    use runmat_builtins::SparseIdentityPlan;
+    if !runmat_builtins::SPEYE_DESCRIPTOR.accepts_input_count(args.len()) {
+        return Err(identity_error("invalid number of arguments"));
     }
-
-    let shape = match args.len() {
-        0 => Ok((1, 1)),
-        1 => match &args[0] {
-            Value::Tensor(tensor)
-                if is_vector_shape(tensor.shape())
-                    && tensor_utils::tensor_element_len(tensor) == 2 =>
-            {
-                let dims = parse_speye_shape_tensor(tensor)?;
-                let rows = dims[0];
-                let cols = dims[1];
-                Ok((rows, cols))
-            }
-            Value::SparseTensor(sparse)
-                if matches!((sparse.rows, sparse.cols), (1, 2) | (2, 1)) =>
-            {
-                let dense = if sparse.is_logical() {
-                    let logical = sparse.to_dense_logical().map_err(|err| {
-                        sparse_error(&SPARSE_ERROR_INTERNAL, format!("speye: {err}"))
-                    })?;
-                    Tensor::new(
-                        logical.data.into_iter().map(f64::from).collect(),
-                        logical.shape,
-                    )
-                    .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("speye: {err}")))?
-                } else {
-                    sparse.to_dense().map_err(|err| {
-                        sparse_error(&SPARSE_ERROR_INTERNAL, format!("speye: {err}"))
-                    })?
-                };
-                let dims = parse_speye_shape_tensor(&dense)?;
-                let rows = dims[0];
-                let cols = dims[1];
-                Ok((rows, cols))
-            }
-            _ => {
-                let size = parse_speye_size_value(&args[0], "n")?;
-                Ok((size, size))
-            }
-        },
-        2 => Ok((
-            parse_speye_size_value(&args[0], "m")?,
-            parse_speye_size_value(&args[1], "n")?,
-        )),
-        _ => Err(sparse_error(
-            &SPARSE_ERROR_INVALID_INPUT,
-            "speye: expected speye(), speye(n), speye([m n]), or speye(m,n)",
-        )),
-    }?;
-    Ok((shape.0, shape.1, class))
+    let values = args
+        .iter()
+        .map(identity_argument)
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let plan = SparseIdentityPlan::select(&values).map_err(identity_error)?;
+    let (Some(_), [Some(rows), Some(cols)], Some(storage)) =
+        (plan.signature, plan.dimensions, plan.storage)
+    else {
+        return Err(sparse_error(
+            &SPARSE_ERROR_INTERNAL,
+            "speye: unresolved identity form",
+        ));
+    };
+    Ok((rows, cols, storage.into()))
 }
 
-fn parse_speye_shape_tensor(tensor: &Tensor) -> BuiltinResult<Vec<usize>> {
-    if let Some(values) = tensor_integer_values(tensor) {
-        return values
-            .iter()
-            .zip(["m", "n"])
-            .map(|(value, name)| parse_speye_integer_size(value, name))
-            .collect();
+impl From<runmat_builtins::SparseStorageType> for MatrixClass {
+    fn from(storage: runmat_builtins::SparseStorageType) -> Self {
+        use runmat_builtins::SparseStorageType;
+        match storage {
+            SparseStorageType::Double => Self::Floating(NumericDType::F64),
+            SparseStorageType::Single => Self::Floating(NumericDType::F32),
+            SparseStorageType::Logical => Self::Logical,
+        }
     }
-    tensor_utils::tensor_values_f64_cow(tensor)
-        .iter()
-        .copied()
-        .zip(["m", "n"])
-        .map(|(value, name)| parse_speye_size_raw(value, name))
-        .collect()
 }
 
 fn sparse_float_dtype(value: &Value, label: &str) -> BuiltinResult<NumericDType> {
@@ -506,13 +526,7 @@ fn sparse_storage_class(value: &Value, label: &str) -> BuiltinResult<MatrixClass
         )
     })?;
     match runmat_builtins::SparseStorageType::parse(&type_name) {
-        Some(runmat_builtins::SparseStorageType::Double) => {
-            Ok(MatrixClass::Floating(NumericDType::F64))
-        }
-        Some(runmat_builtins::SparseStorageType::Single) => {
-            Ok(MatrixClass::Floating(NumericDType::F32))
-        }
-        Some(runmat_builtins::SparseStorageType::Logical) => Ok(MatrixClass::Logical),
+        Some(storage) => Ok(storage.into()),
         _ => Err(sparse_error(
             &SPARSE_ERROR_INVALID_INPUT,
             format!(
@@ -522,63 +536,29 @@ fn sparse_storage_class(value: &Value, label: &str) -> BuiltinResult<MatrixClass
     }
 }
 
-fn parse_speye_size_value(value: &Value, name: &str) -> BuiltinResult<usize> {
-    let scalar = sparse_size_scalar(value);
-    let value = scalar.as_ref().unwrap_or(value);
-    if let Some(integer) = scalar_integer_value(value) {
-        return parse_speye_integer_size(&integer, name);
-    }
-    let raw = tensor_utils::scalar_f64_from_host_value(value)
-        .ok()
-        .flatten()
-        .ok_or_else(|| {
-            sparse_error(
-                &SPARSE_ERROR_INVALID_INPUT,
-                format!("speye: {name} must be a scalar size"),
-            )
-        })?;
-    parse_speye_size_raw(raw, name)
-}
-
-fn parse_speye_integer_size(value: &IntValue, name: &str) -> BuiltinResult<usize> {
-    if value.try_to_i64().is_some_and(|raw| raw <= 0) {
-        return Ok(0);
-    }
-    value.try_to_usize().ok_or_else(|| {
-        sparse_error(
-            &SPARSE_ERROR_INVALID_INPUT,
-            format!("speye: {name} exceeds the maximum supported size"),
-        )
-    })
-}
-
-fn parse_speye_size_raw(raw: f64, name: &str) -> BuiltinResult<usize> {
-    if !raw.is_finite() || raw.fract() != 0.0 {
-        return Err(sparse_error(
-            &SPARSE_ERROR_INVALID_INPUT,
-            format!("speye: {name} must be an integer size"),
-        ));
-    }
-    if raw <= 0.0 {
-        return Ok(0);
-    }
-    if raw > max_usize_cast_value() {
-        return Err(sparse_error(
-            &SPARSE_ERROR_INVALID_INPUT,
-            format!("speye: {name} exceeds the maximum supported size"),
-        ));
-    }
-    Ok(raw as usize)
-}
-
 pub(crate) fn floating_identity(order: usize, dtype: NumericDType) -> BuiltinResult<SparseTensor> {
     sparse_identity(order, order, MatrixClass::Floating(dtype))
 }
 
 fn sparse_identity(rows: usize, cols: usize, class: MatrixClass) -> BuiltinResult<SparseTensor> {
+    fn ones<T: Clone>(count: usize, one: T) -> BuiltinResult<Vec<T>> {
+        let mut data = Vec::new();
+        data.try_reserve_exact(count)
+            .map_err(|_| identity_error("cannot allocate sparse diagonal entries"))?;
+        data.resize(count, one);
+        Ok(data)
+    }
     let diagonal = rows.min(cols);
-    let mut col_ptrs = Vec::with_capacity(cols.saturating_add(1));
-    let mut row_indices = Vec::with_capacity(diagonal);
+    let capacity =
+        runmat_builtins::SparseIdentityPlan::column_capacity(cols).map_err(identity_error)?;
+    let mut col_ptrs = Vec::new();
+    let mut row_indices = Vec::new();
+    col_ptrs
+        .try_reserve_exact(capacity)
+        .map_err(|_| identity_error("cannot allocate sparse column pointers"))?;
+    row_indices
+        .try_reserve_exact(diagonal)
+        .map_err(|_| identity_error("cannot allocate sparse row indices"))?;
     col_ptrs.push(0);
     for col in 0..cols {
         if col < diagonal {
@@ -588,10 +568,10 @@ fn sparse_identity(rows: usize, cols: usize, class: MatrixClass) -> BuiltinResul
     }
     match class {
         MatrixClass::Floating(NumericDType::F64) => {
-            SparseTensor::new(rows, cols, col_ptrs, row_indices, vec![1.0; diagonal])
+            SparseTensor::new(rows, cols, col_ptrs, row_indices, ones(diagonal, 1.0)?)
         }
         MatrixClass::Floating(NumericDType::F32) => {
-            SparseTensor::new_f32(rows, cols, col_ptrs, row_indices, vec![1.0; diagonal])
+            SparseTensor::new_f32(rows, cols, col_ptrs, row_indices, ones(diagonal, 1.0)?)
         }
         MatrixClass::Logical => SparseTensor::new_logical(rows, cols, col_ptrs, row_indices),
         MatrixClass::Floating(_) => unreachable!("sparse identity requested with integer dtype"),
@@ -4329,6 +4309,135 @@ pub(crate) mod tests {
         assert_eq!(updated.get(2, 3), Some(7.));
         assert!(updated.entry_capacity() >= 5);
         assert_eq!(s.nnz(), 0);
+    }
+
+    #[test]
+    fn registered_sparse_identity_forms_agree_on_class_shape_and_output_count() {
+        use crate::value_fact::value_fact;
+        use runmat_builtins::{
+            infer_catalog_call, SparseIdentityPlan, SPEYE_CATALOG_ENTRY, SPEYE_DESCRIPTOR,
+        };
+        use runmat_types::{
+            CallRequest, LiteralContext, LiteralValue as L, NumericClass, OutputSelection,
+            RequestedOutputCount, StorageFact,
+        };
+        let number = |x: f64| (Value::Num(x), L::Number(x));
+        let text = |s: &'static str| (Value::from(s), L::Character(s.into()));
+        let pair = |a: f64, b: f64, column: bool| {
+            let t = Tensor::new(vec![a, b], if column { vec![2, 1] } else { vec![1, 2] }).unwrap();
+            let literal = if column {
+                L::Matrix(vec![vec![L::Number(a)], vec![L::Number(b)]])
+            } else {
+                L::Vector(vec![L::Number(a), L::Number(b)])
+            };
+            (Value::Tensor(t), literal)
+        };
+        let mut covered = std::collections::BTreeSet::new();
+        let double = Some(NumericDType::F64);
+        let single = Some(NumericDType::F32);
+        let huge = (
+            Value::Int(IntValue::U64(u64::MAX)),
+            L::Integer {
+                text: u64::MAX.to_string(),
+                class: NumericClass::UInt64,
+            },
+        );
+        for (inputs, expected) in [
+            (vec![], Some((0, [1, 1], double))),
+            (vec![number(3.)], Some((1, [3, 3], double))),
+            (vec![number(-2.), text("single")], Some((2, [0, 0], single))),
+            (vec![number(2.), number(4.)], Some((3, [2, 4], double))),
+            (
+                vec![number(4.), number(2.), text("LOGICAL")],
+                Some((4, [4, 2], None)),
+            ),
+            (vec![pair(3., -1., false)], Some((5, [3, 0], double))),
+            (
+                vec![pair(2., 3., true), text("single")],
+                Some((6, [2, 3], single)),
+            ),
+            (vec![text("logical")], Some((7, [1, 1], None))),
+            (
+                vec![(
+                    Value::Tensor(Tensor::new(vec![2.], vec![1, 1]).unwrap()),
+                    L::Vector(vec![L::Number(2.)]),
+                )],
+                Some((1, [2, 2], double)),
+            ),
+            (vec![text("invalid")], None),
+            (vec![number(2.5)], None),
+            (vec![number(f64::INFINITY)], None),
+            (vec![pair(1., 2., false), number(3.)], None),
+            (vec![number(1.), number(2.), number(3.)], None),
+            (vec![text("single"), text("double")], None),
+            (vec![number(1.), huge], None),
+            (
+                vec![(
+                    Value::Tensor(Tensor::new(vec![1., 2., 3.], vec![1, 3]).unwrap()),
+                    L::Vector(vec![L::Number(1.); 3]),
+                )],
+                None,
+            ),
+        ] {
+            let (values, literals): (Vec<_>, Vec<_>) = inputs.into_iter().unzip();
+            if let Some((index, _, _)) = expected {
+                let parsed = values
+                    .iter()
+                    .map(identity_argument)
+                    .collect::<BuiltinResult<Vec<_>>>()
+                    .unwrap();
+                let plan = SparseIdentityPlan::select(&parsed).unwrap();
+                assert_eq!(plan.signature, Some(index));
+                covered.insert(index);
+            }
+            for n in [0, 1, 2] {
+                let request = CallRequest {
+                    arguments: values.iter().map(value_fact).collect(),
+                    literals: LiteralContext::new(literals.clone()),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+                };
+                let inferred = infer_catalog_call(&SPEYE_CATALOG_ENTRY, &request);
+                let result = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    "speye", &values, n,
+                ));
+                let valid = expected.is_some() && n < 2;
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    valid,
+                    "{literals:?} {n} {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    result.is_ok(),
+                    valid,
+                    "{literals:?} {n} {:?}",
+                    result.as_ref().err()
+                );
+                if let (Some((_, [m, k], dtype)), 1) = (expected, n) {
+                    let result = result.unwrap();
+                    assert_eq!(result.value().len(), 1);
+                    let value = result.value().iter().next().unwrap();
+                    let Value::SparseTensor(matrix) = value else {
+                        panic!("expected sparse output")
+                    };
+                    assert_eq!(matrix.numeric_dtype(), dtype);
+                    assert_eq!(matrix.shape(), vec![m, k]);
+                    assert_eq!(matrix.nnz(), m.min(k));
+                    for i in 0..m.min(k) {
+                        if dtype.is_some() {
+                            assert_eq!(matrix.get(i, i), Some(1.));
+                        } else {
+                            assert_eq!(matrix.logical_at(i, i), Some(true));
+                        }
+                    }
+                    let observed = value_fact(value);
+                    assert_eq!(inferred.outputs[0].kind, observed.kind);
+                    assert_eq!(inferred.outputs[0].shape, observed.shape);
+                    assert_eq!(inferred.outputs[0].storage, StorageFact::Sparse);
+                }
+            }
+        }
+        assert_eq!(covered.len(), SPEYE_DESCRIPTOR.signatures.len());
     }
 
     #[test]

@@ -14,7 +14,12 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: Kind) -> Call
             0,
         ));
     }
-    facts::options(request.arguments.get(1), 1, true, &mut diagnostics);
+    facts::options(
+        request.arguments.get(1),
+        1,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     for index in [0, 2, 4, 5, 6] {
         if index == 4 && kind != Kind::Heuristic {
             continue;

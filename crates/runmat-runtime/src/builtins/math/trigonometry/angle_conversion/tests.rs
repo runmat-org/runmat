@@ -135,3 +135,110 @@ fn reciprocal_angles_keep_float_storage_and_complex_phase() {
         .is_err());
     }
 }
+
+#[test]
+fn angle_forms_match_registered_calls_for_storage_domain_and_output_count() {
+    use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
+    use runmat_types::{
+        CallRequest, DynamicReason, LiteralContext, OutputSelection, RequestedOutputCount,
+        ValueFact,
+    };
+    use runmat_value::{IntValue, SparseTensor, Tensor};
+
+    let sparse = SparseTensor::new(2, 1, vec![0, 1], vec![0], vec![1.]).unwrap();
+    for name in [
+        "cot",
+        "cotd",
+        "csc",
+        "sec",
+        "sech",
+        "coth",
+        "wrapToPi",
+        "wrapTo2Pi",
+    ] {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        let [signature] = entry.descriptor.signatures else {
+            panic!("Add cases for every {name} signature");
+        };
+        assert!(signature.label.contains(name));
+        let unknown = CallRequest {
+            arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        assert!(
+            infer_catalog_call(entry, &unknown).diagnostics.is_empty(),
+            "{name}"
+        );
+        for (args, valid) in [
+            (vec![], false),
+            (vec![Value::Num(1.), Value::Num(2.)], false),
+            (vec![Value::Num(1.)], true),
+            (
+                vec![Value::Tensor(Tensor::new(vec![1.], vec![1, 1]).unwrap())],
+                true,
+            ),
+            (
+                vec![Value::Tensor(
+                    Tensor::from_f32(vec![1.], vec![1, 1]).unwrap(),
+                )],
+                true,
+            ),
+            (
+                vec![Value::Tensor(
+                    Tensor::from_f32(vec![1., 2.], vec![1, 2]).unwrap(),
+                )],
+                true,
+            ),
+            (
+                vec![Value::Tensor(Tensor::new(vec![], vec![2, 0, 3]).unwrap())],
+                true,
+            ),
+            (
+                vec![Value::Complex(1., 0.5)],
+                !matches!(name, "wrapToPi" | "wrapTo2Pi"),
+            ),
+            (vec![Value::Int(IntValue::I32(1))], false),
+            (vec![Value::Bool(true)], false),
+            (vec![Value::from("angle")], false),
+            (vec![Value::SparseTensor(sparse.clone())], false),
+        ] {
+            for n in 0..=2 {
+                let request = CallRequest {
+                    arguments: args.iter().map(crate::value_fact::value_fact).collect(),
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+                };
+                let inferred = infer_catalog_call(entry, &request);
+                let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    name, &args, n,
+                ));
+                let expected = valid && n <= 1;
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    expected,
+                    "{name} {args:?} {n} {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    actual.is_ok(),
+                    expected,
+                    "{name} {args:?} {n} {:?}",
+                    actual.as_ref().err()
+                );
+                if expected && n == 1 {
+                    let result = actual.unwrap();
+                    assert_eq!(result.value().len(), 1);
+                    let observed =
+                        crate::value_fact::value_fact(result.value().iter().next().unwrap());
+                    let [output] = inferred.outputs.as_slice() else {
+                        panic!("unexpected {name} outputs")
+                    };
+                    assert_eq!(observed.kind, output.kind, "{name}");
+                    assert!(observed.shape.is_proven_equivalent(&output.shape), "{name}");
+                    assert_eq!(observed.storage, output.storage, "{name}");
+                }
+            }
+        }
+    }
+}

@@ -4,6 +4,7 @@
 //! admission rules; unknown kinds, shapes, and option names never error. Codes
 //! shared with fixed-arity policy constructors keep their meaning.
 
+use super::descriptor::{FunctionSignalOption, FunctionSignalOptions};
 use crate::{
     catalog::{argument_error, finish_fixed},
     fea_contract::{
@@ -16,8 +17,8 @@ use crate::{
     BuiltinCatalogEntry,
 };
 use runmat_types::{
-    CallInference, CallRequest, DimensionFact, InferenceDiagnostic, NumericDomain, ResidencyFact,
-    ShapeFact, StaticClassIdentity, ValueFact, ValueKindFact,
+    CallInference, CallRequest, InferenceDiagnostic, NumericDomain, ResidencyFact,
+    StaticClassIdentity, ValueFact, ValueKindFact,
 };
 
 pub const CALLABLE: &str = "RM-CATALOG-FEA-SIGNAL-CALLABLE";
@@ -25,10 +26,62 @@ pub const OPTION: &str = "RM-CATALOG-FEA-SIGNAL-OPTION";
 pub const ARGUMENTS: &str = "RM-CATALOG-FEA-SIGNAL-ARGUMENTS";
 
 /// Ordinate layout of one signal class.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum SignalShape {
     Scalar,
     Vector3,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+pub struct SignalForm {
+    pub class: StaticClassIdentity,
+    pub shape: SignalShape,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SampleLayout {
+    Rows,
+    Columns,
+}
+
+impl SignalShape {
+    /// Match either orientation without multiplying extents. For a square
+    /// matrix the runtime takes samples in rows. The checker only asks if
+    /// at least one orientation is possible when some extents are unknown.
+    pub fn layout(
+        self,
+        rows: Option<usize>,
+        cols: Option<usize>,
+        times: Option<usize>,
+    ) -> Option<SampleLayout> {
+        let width = match self {
+            Self::Scalar => 1,
+            Self::Vector3 => 3,
+        };
+        let samples = |n: Option<usize>| n.is_none_or(|n| n >= 2 && times.is_none_or(|t| n == t));
+        let components = |n: Option<usize>| n.is_none_or(|n| n == width);
+        if times.is_some_and(|t| t < 2) {
+            return None;
+        }
+        if samples(rows) && components(cols) {
+            Some(SampleLayout::Rows)
+        } else if components(rows) && samples(cols) {
+            Some(SampleLayout::Columns)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn possible(self, fact: &ValueFact, times: Option<usize>) -> bool {
+        if fact.shape.rank().is_some_and(|rank| rank != 2) {
+            return false;
+        }
+        match fact.shape.known_dims().as_deref() {
+            Some(&[rows, cols]) => self.layout(rows, cols, times).is_some(),
+            None => true,
+            _ => false,
+        }
+    }
 }
 
 /// `fea.<Quantity>Signal.fromTimeSamples(id, times, values, interpolation, extrapolation)`.
@@ -40,7 +93,7 @@ pub fn infer_time_samples(
 ) -> CallInference {
     let arguments = &request.arguments;
     let mut diagnostics = Vec::new();
-    if arguments.len() != 5 {
+    if !entry.descriptor.accepts_input_count(arguments.len()) {
         diagnostics.push(argument_error(
             ARITY,
             format!(
@@ -50,7 +103,7 @@ pub fn infer_time_samples(
             arguments.len().min(5),
         ));
     }
-    let times = arguments.get(1).map(|fact| fact.shape.element_count());
+    let times = arguments.get(1).and_then(count);
     for (index, fact) in arguments.iter().enumerate().take(5) {
         let failure = if resident(fact) {
             Some((
@@ -61,10 +114,15 @@ pub fn infer_time_samples(
             match index {
                 0 => (!host_text(fact)).then_some((TEXT, "signal id must be a text scalar")),
                 1 => real_numeric(fact).or_else(|| {
-                    (!vector_shape(fact) || matches!(count(fact), Some(count) if count < 2))
+                    (!SignalShape::Scalar.possible(fact, None))
                         .then_some((SHAPE, "times must be a vector of at least two samples"))
                 }),
-                2 => real_numeric(fact).or_else(|| sample_shape(fact, times.flatten(), shape)),
+                2 => real_numeric(fact).or_else(|| {
+                    (!shape.possible(fact, times)).then_some((
+                        SHAPE,
+                        "values must hold one sample per time in the signal's shape",
+                    ))
+                }),
                 3 => (!possible_object(fact, SIGNAL_INTERPOLATION)).then_some((
                     TYPED,
                     "interpolation must be a fea.SignalInterpolation policy",
@@ -90,7 +148,7 @@ pub fn infer_function_signal(
 ) -> CallInference {
     let arguments = &request.arguments;
     let mut diagnostics = Vec::new();
-    let names = entry.descriptor.option_names(4, arguments.len());
+    let names = FunctionSignalOptions::names(entry.descriptor, arguments.len());
     if names.is_none() {
         diagnostics.push(argument_error(
             ARITY,
@@ -128,7 +186,7 @@ pub fn infer_function_signal(
             diagnostics.push(argument_error(code, message, index));
         }
     }
-    let mut seen = Vec::new();
+    let mut seen = FunctionSignalOptions::default();
     for index in names.into_iter().flatten() {
         diagnostics.extend(function_option(request, index, &mut seen));
     }
@@ -138,7 +196,7 @@ pub fn infer_function_signal(
 fn function_option(
     request: &CallRequest,
     index: usize,
-    seen: &mut Vec<String>,
+    seen: &mut FunctionSignalOptions,
 ) -> Vec<InferenceDiagnostic> {
     let mut diagnostics = Vec::new();
     let name = &request.arguments[index];
@@ -160,49 +218,59 @@ fn function_option(
     let Some(literal) = request.literals.literal_string_at(index) else {
         return diagnostics;
     };
-    use super::descriptor::FunctionSignalOption;
-    let key = crate::fea_contract::parameters::normalize_token(&literal);
-    if seen.contains(&key) {
-        diagnostics.push(argument_error(
-            OPTION,
-            format!("duplicate fromFunction option `{literal}`"),
-            index,
-        ));
-    }
-    let failure = match (FunctionSignalOption::from_key(&key), value) {
-        (_, None) => None,
-        (Some(FunctionSignalOption::Arguments), Some(value)) => {
-            (!matches!(value.kind, ValueKindFact::Unknown | ValueKindFact::Cell(_))).then_some((
-                ARGUMENTS,
-                "Arguments must be a cell array of callable arguments",
-            ))
+    let option = match seen.select(&literal) {
+        Ok(option) => option,
+        Err(message) => {
+            diagnostics.push(argument_error(OPTION, message, index));
+            return diagnostics;
         }
-        (Some(FunctionSignalOption::Interpolation), Some(value)) => {
-            (!possible_object(value, SIGNAL_INTERPOLATION)).then_some((
-                TYPED,
-                "Interpolation must be a fea.SignalInterpolation policy",
-            ))
+    };
+    let Some(value) = value else {
+        return diagnostics;
+    };
+    let failure = match option {
+        FunctionSignalOption::Arguments => {
+            (!possible_arguments(value)).then_some((ARGUMENTS,
+                "Arguments must be a cell array of real scalars or vectors, logical scalars, or text scalars"))
         }
-        (Some(FunctionSignalOption::Extrapolation), Some(value)) => {
-            (!possible_object(value, SIGNAL_EXTRAPOLATION)).then_some((
-                TYPED,
-                "Extrapolation must be a fea.SignalExtrapolation policy",
-            ))
-        }
-        _ => {
-            diagnostics.push(argument_error(
-                OPTION,
-                format!("unsupported fromFunction option `{literal}`; expected Arguments, Interpolation, or Extrapolation"),
-                index,
-            ));
-            None
-        }
+        FunctionSignalOption::Interpolation => (!possible_object(value,SIGNAL_INTERPOLATION))
+            .then_some((TYPED,"Interpolation must be a fea.SignalInterpolation policy")),
+        FunctionSignalOption::Extrapolation => (!possible_object(value,SIGNAL_EXTRAPOLATION))
+            .then_some((TYPED,"Extrapolation must be a fea.SignalExtrapolation policy")),
     };
     if let Some((code, message)) = failure {
         diagnostics.push(argument_error(code, message, index + 1));
     }
-    seen.push(key);
     diagnostics
+}
+
+fn possible_arguments(fact: &ValueFact) -> bool {
+    match &fact.kind {
+        ValueKindFact::Unknown => true,
+        ValueKindFact::Cell(cell) => {
+            cell.elements.iter().all(possible_argument)
+                && (cell.elements_complete
+                    || count(fact).is_none_or(|n| n == 0)
+                    || possible_argument(&cell.element))
+        }
+        _ => false,
+    }
+}
+
+fn possible_argument(fact: &ValueFact) -> bool {
+    if resident(fact) || fact.storage == runmat_types::StorageFact::Sparse {
+        return false;
+    }
+    match fact.kind {
+        ValueKindFact::Unknown | ValueKindFact::Never => true,
+        ValueKindFact::String | ValueKindFact::Character => host_text(fact),
+        ValueKindFact::Logical => !fact.shape.is_definitely_nonscalar(),
+        ValueKindFact::Numeric(_) => {
+            real_numeric(fact).is_none()
+                && crate::fea_contract::policy_types::inference::possible_vector(&fact.shape, 1)
+        }
+        _ => false,
+    }
 }
 
 fn resident(fact: &ValueFact) -> bool {
@@ -219,48 +287,8 @@ fn real_numeric(fact: &ValueFact) -> Option<(&'static str, &'static str)> {
         ValueKindFact::Numeric(numeric) => numeric.domain == NumericDomain::Real,
         _ => false,
     };
-    (!real).then_some((NUMERIC, "expected a real numeric array"))
-}
-
-/// False only when the shape is proven to have two non-singleton extents.
-fn vector_shape(fact: &ValueFact) -> bool {
-    known_extents(fact).filter(|extent| *extent != 1).count() <= 1
-}
-
-fn known_extents(fact: &ValueFact) -> impl Iterator<Item = usize> + '_ {
-    let dims = match &fact.shape {
-        ShapeFact::Shaped { dims } => dims.as_slice(),
-        _ => &[],
-    };
-    dims.iter().filter_map(|dim| match dim {
-        DimensionFact::Known(extent) => Some(*extent),
-        _ => None,
-    })
-}
-
-fn sample_shape(
-    fact: &ValueFact,
-    times: Option<usize>,
-    shape: SignalShape,
-) -> Option<(&'static str, &'static str)> {
-    let samples = count(fact);
-    let mismatch = match shape {
-        SignalShape::Scalar => {
-            !vector_shape(fact)
-                || matches!((samples, times), (Some(samples), Some(times)) if samples != times)
-        }
-        SignalShape::Vector3 => {
-            let rank_two = matches!(&fact.shape, ShapeFact::Shaped { dims } if dims.len() == 2);
-            let extents: Vec<_> = known_extents(fact).collect();
-            let no_component_axis = rank_two && extents.len() == 2 && !extents.contains(&3);
-            no_component_axis
-                || matches!((samples, times), (Some(samples), Some(times)) if samples != 3 * times)
-        }
-    };
-    mismatch.then_some((
-        SHAPE,
-        "values must hold one sample per time in the signal's shape",
-    ))
+    (!real || fact.storage == runmat_types::StorageFact::Sparse)
+        .then_some((NUMERIC, "expected a real numeric array"))
 }
 
 fn possible_object(fact: &ValueFact, class: StaticClassIdentity) -> bool {

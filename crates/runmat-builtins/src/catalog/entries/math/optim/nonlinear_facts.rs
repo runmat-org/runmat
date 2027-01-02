@@ -28,26 +28,38 @@ pub(super) fn numeric(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EmptyOptions {
+    Forbidden,
+    Numeric,
+    NumericOrLogical,
+}
+
 pub(super) fn options(
     value: Option<&ValueFact>,
     index: usize,
-    empty: bool,
+    empty: EmptyOptions,
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) {
     let Some(value) = value else { return };
-    if empty
-        && value.shape.element_count() == Some(0)
-        && matches!(
-            value.kind,
-            ValueKindFact::Unknown | ValueKindFact::Numeric(_) | ValueKindFact::Logical
-        )
+    let placeholder = match value.kind {
+        ValueKindFact::Unknown => empty != EmptyOptions::Forbidden,
+        ValueKindFact::Numeric(n) => {
+            empty != EmptyOptions::Forbidden && n.domain == NumericDomain::Real
+        }
+        ValueKindFact::Logical => empty == EmptyOptions::NumericOrLogical,
+        _ => false,
+    };
+    if placeholder
+        && value.shape.may_be_empty()
+        && !matches!(value.storage, StorageFact::Scalar | StorageFact::Sparse)
     {
         return;
     }
     if !matches!(
         value.kind,
         ValueKindFact::Unknown | ValueKindFact::Struct(_)
-    ) || value.shape.element_count().is_some_and(|n| n != 1)
+    ) || value.shape.is_definitely_nonscalar()
     {
         diagnostics.push(argument_error(
             "RM-CATALOG-NONLINEAR-OPTIONS",
@@ -200,4 +212,108 @@ pub(super) fn field<'a>(fields: &'a StructFact, name: &str) -> Option<&'a ValueF
         .iter()
         .find(|(key, _)| key.eq_ignore_ascii_case(name))
         .map(|(_, value)| value)
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::*;
+
+    #[test]
+    fn optional_solver_controls_defer_only_possible_empty_placeholders() {
+        for kind in [
+            ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Double,
+                domain: NumericDomain::Real,
+            }),
+            ValueKindFact::Logical,
+        ] {
+            for (shape, possible) in [
+                (ShapeFact::Unknown, true),
+                (ShapeFact::Ranked { rank: 2 }, true),
+                (ShapeFact::from(vec![Some(2), None]), true),
+                (ShapeFact::from(vec![Some(0), Some(1)]), true),
+                (ShapeFact::from(vec![Some(1), Some(1)]), false),
+                (ShapeFact::from(vec![Some(usize::MAX), Some(2)]), false),
+            ] {
+                let value = ValueFact::proven(kind.clone(), shape, StorageFact::Dense);
+                for policy in [
+                    EmptyOptions::Forbidden,
+                    EmptyOptions::Numeric,
+                    EmptyOptions::NumericOrLogical,
+                ] {
+                    let allows_empty = policy == EmptyOptions::NumericOrLogical
+                        || (policy == EmptyOptions::Numeric
+                            && matches!(kind, ValueKindFact::Numeric(_)));
+                    let mut errors = vec![];
+                    options(Some(&value), 0, policy, &mut errors);
+                    assert_eq!(errors.is_empty(), allows_empty && possible, "{value:?}");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn registered_solvers_distinguish_struct_only_numeric_and_logical_placeholders() {
+    use crate::{builtin_catalog_entry_by_name, infer_catalog_call};
+    for (name, arity, index, policy) in [
+        ("ga", 11, 10, EmptyOptions::Numeric),
+        ("selectionuniform", 3, 2, EmptyOptions::Numeric),
+        ("gacreationuniform", 3, 2, EmptyOptions::Numeric),
+        ("crossoverscattered", 6, 1, EmptyOptions::Numeric),
+        ("mutationgaussian", 7, 1, EmptyOptions::Numeric),
+        ("gaplotbestf", 3, 0, EmptyOptions::Numeric),
+        ("fmincon", 10, 9, EmptyOptions::Numeric),
+        ("fseminf", 11, 10, EmptyOptions::Numeric),
+        ("particleswarm", 5, 4, EmptyOptions::Numeric),
+        ("patternsearch", 10, 9, EmptyOptions::Numeric),
+        ("simulannealbnd", 5, 4, EmptyOptions::Numeric),
+        ("surrogateopt", 2, 1, EmptyOptions::Numeric),
+        ("lsqnonlin", 5, 4, EmptyOptions::NumericOrLogical),
+        ("lsqnonneg", 3, 2, EmptyOptions::Numeric),
+        ("linprog", 8, 7, EmptyOptions::Numeric),
+        ("quadprog", 10, 9, EmptyOptions::Numeric),
+        ("lsqlin", 10, 9, EmptyOptions::Numeric),
+        ("fminunc", 3, 2, EmptyOptions::Numeric),
+        ("fsolve", 3, 2, EmptyOptions::Forbidden),
+        ("lsqcurvefit", 5, 4, EmptyOptions::Forbidden),
+    ] {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        for kind in [
+            ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Double,
+                domain: NumericDomain::Real,
+            }),
+            ValueKindFact::Logical,
+        ] {
+            let allowed = policy == EmptyOptions::NumericOrLogical
+                || (policy == EmptyOptions::Numeric && matches!(kind, ValueKindFact::Numeric(_)));
+            for (shape, possible) in [
+                (ShapeFact::from(vec![Some(0), Some(0)]), true),
+                (ShapeFact::from(vec![None, Some(2)]), true),
+                (ShapeFact::Unknown, true),
+                (ShapeFact::from(vec![Some(1), Some(2)]), false),
+            ] {
+                let mut request = CallRequest {
+                    arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); arity],
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+                };
+                request.arguments[index] =
+                    ValueFact::proven(kind.clone(), shape, StorageFact::Dense);
+                let result = infer_catalog_call(entry, &request);
+                assert_eq!(
+                    result
+                        .diagnostics
+                        .iter()
+                        .all(|d| d.code != "RM-CATALOG-NONLINEAR-OPTIONS"),
+                    allowed && possible,
+                    "{name} {:?} {:?}",
+                    request.arguments[index],
+                    result.diagnostics
+                );
+            }
+        }
+    }
 }

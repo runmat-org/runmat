@@ -147,14 +147,25 @@ fn matching_component_shape(
     values: &[ValueFact],
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) -> ShapeFact {
-    let mut shape = ShapeFact::Scalar;
+    // Scalar components expand. Only a component that cannot be scalar
+    // constrains the shape of every successful nonscalar result.
+    let mut target: Option<Vec<DimensionFact>> = None;
+    let mut all_scalar = true;
     for (index, value) in values.iter().enumerate() {
-        if value.shape.element_count() == Some(1) {
+        all_scalar &= value.is_scalar();
+        if !value.shape.is_definitely_nonscalar() {
             continue;
         }
-        if shape == ShapeFact::Scalar {
-            shape = value.shape.clone();
-        } else if shape != value.shape {
+        let ShapeFact::Shaped { dims } = &value.shape else {
+            continue;
+        };
+        let Some(output) = &mut target else {
+            target = Some(dims.clone());
+            continue;
+        };
+        if output.len() != dims.len() || output.iter().zip(dims).any(|(a,b)| {
+            matches!((a,b), (DimensionFact::Known(x),DimensionFact::Known(y)) if x != y)
+        }) {
             diagnostics.push(argument_error(
                 "RM-DATETIME-LEGACY-SHAPE",
                 "non-scalar date components must have matching shapes",
@@ -162,8 +173,18 @@ fn matching_component_shape(
             ));
             return ShapeFact::Unknown;
         }
+        for (extent, other) in output.iter_mut().zip(dims) {
+            if matches!(extent, DimensionFact::Unknown) || matches!(other, DimensionFact::Known(_))
+            {
+                *extent = other.clone();
+            }
+        }
     }
-    shape
+    match target {
+        Some(dims) => ShapeFact::Shaped { dims },
+        None if all_scalar => ShapeFact::Scalar,
+        None => ShapeFact::Unknown,
+    }
 }
 
 fn finish(
@@ -238,7 +259,11 @@ pub(super) fn datenum(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
         }
         _ => ShapeFact::Unknown,
     };
-    finish(entry, request, vec![real_double(shape)], diagnostics)
+    let mut result = real_double(shape);
+    if !result.is_scalar() && !result.shape.is_definitely_nonscalar() {
+        result.storage = StorageFact::Unknown;
+    }
+    finish(entry, request, vec![result], diagnostics)
 }
 
 pub(super) fn datevec(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {

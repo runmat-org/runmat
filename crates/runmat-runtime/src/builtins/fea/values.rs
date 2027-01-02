@@ -66,312 +66,138 @@ const PASCAL_SECONDS: &[&str] = &["pascal_seconds"];
 const PER_SECOND: &[&str] = &["per_second"];
 const SECONDS: &[&str] = &["seconds"];
 
-macro_rules! scalar_quantity_builtin {
-    (
-        $function:ident, $builtin_name:literal,
-        $class:expr, $field:literal, $scale:expr, $offset:expr
-    ) => {
-        #[runtime_builtin(
-                                                    name = $builtin_name,
-                                                    binding_variant = "default",
-                                                    builtin_path = "crate::builtins::fea::values"
-                                                )]
+fn construct_quantity(name: &'static str, value: Value) -> BuiltinResult<Value> {
+    use runmat_builtins::fea_contract::quantity_entry::QuantityInput;
+    use runmat_builtins::{builtin_catalog_entry_by_name, BuiltinInferenceRule};
+    let missing = || builtin_error(name, &ERROR_INTERNAL, "missing quantity declaration");
+    let entry = builtin_catalog_entry_by_name(name).ok_or_else(missing)?;
+    let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        return Err(missing());
+    };
+    let form = rule.quantity().ok_or_else(missing)?;
+    if !entry
+        .descriptor
+        .accepts_counts(1, crate::output_count::current_output_count().unwrap_or(1))
+    {
+        return Err(builtin_error(
+            name,
+            &ERROR_INPUT,
+            "too many output arguments",
+        ));
+    }
+    let class = form.class.display_name();
+    match form.input {
+        QuantityInput::Scalar(field) => {
+            let number = finite_numeric_scalar(name, &value, "value")?;
+            quantity_to_value(name, class, field, form.unit.convert(number))
+        }
+        QuantityInput::Vector => {
+            let components = finite_numeric_vector3(name, &value, "components")?;
+            vector_quantity_to_value(name, class, components.map(|x| form.unit.convert(x)))
+        }
+    }
+}
+
+macro_rules! quantity_builtin {
+    ($function:ident, $builtin_name:literal) => {
+        #[runtime_builtin(name = $builtin_name, binding_variant = "default", builtin_path = "crate::builtins::fea::values")]
         pub async fn $function(value: Value) -> BuiltinResult<Value> {
-            let value = finite_numeric_scalar($builtin_name, &value, "value")?;
-            quantity_to_value($builtin_name, $class, $field, value * $scale + $offset)
+            construct_quantity($builtin_name, value)
         }
     };
 }
 
-scalar_quantity_builtin!(
-    displacement_meters_builtin,
-    "fea.Displacement.meters",
-    DISPLACEMENT_CLASS,
-    "meters",
-    1.0,
-    0.0
-);
-scalar_quantity_builtin!(
+quantity_builtin!(displacement_meters_builtin, "fea.Displacement.meters");
+quantity_builtin!(
     thermal_contact_resistance_builtin,
-    "fea.ThermalContactResistance.squareMeterKelvinPerWatt",
-    THERMAL_CONTACT_RESISTANCE_CLASS,
-    "square_meter_kelvin_per_watt",
-    1.0,
-    0.0
+    "fea.ThermalContactResistance.squareMeterKelvinPerWatt"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     friction_coefficient_builtin,
-    "fea.FrictionCoefficient.ratio",
-    FRICTION_COEFFICIENT_CLASS,
-    "ratio",
-    1.0,
-    0.0
+    "fea.FrictionCoefficient.ratio"
 );
-scalar_quantity_builtin!(
-    time_seconds_builtin,
-    "fea.Time.seconds",
-    TIME_CLASS,
-    "seconds",
-    1.0,
-    0.0
-);
-scalar_quantity_builtin!(
-    frequency_builtin,
-    "fea.Frequency.hertz",
-    FREQUENCY_CLASS,
-    "hertz",
-    1.0,
-    0.0
-);
-scalar_quantity_builtin!(
+quantity_builtin!(time_seconds_builtin, "fea.Time.seconds");
+quantity_builtin!(frequency_builtin, "fea.Frequency.hertz");
+quantity_builtin!(
     mass_density_builtin,
-    "fea.MassDensity.kilogramsPerCubicMeter",
-    MASS_DENSITY_CLASS,
-    "kilograms_per_cubic_meter",
-    1.0,
-    0.0
+    "fea.MassDensity.kilogramsPerCubicMeter"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     dynamic_viscosity_builtin,
-    "fea.DynamicViscosity.pascalSeconds",
-    DYNAMIC_VISCOSITY_CLASS,
-    "pascal_seconds",
-    1.0,
-    0.0
+    "fea.DynamicViscosity.pascalSeconds"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     turbulence_intensity_builtin,
-    "fea.TurbulenceIntensity.ratio",
-    TURBULENCE_INTENSITY_CLASS,
-    "ratio",
-    1.0,
-    0.0
+    "fea.TurbulenceIntensity.ratio"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     rayleigh_mass_coefficient_builtin,
-    "fea.RayleighMassCoefficient.perSecond",
-    RAYLEIGH_MASS_COEFFICIENT_CLASS,
-    "per_second",
-    1.0,
-    0.0
+    "fea.RayleighMassCoefficient.perSecond"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     rayleigh_stiffness_coefficient_builtin,
-    "fea.RayleighStiffnessCoefficient.seconds",
-    RAYLEIGH_STIFFNESS_COEFFICIENT_CLASS,
-    "seconds",
-    1.0,
-    0.0
+    "fea.RayleighStiffnessCoefficient.seconds"
 );
-scalar_quantity_builtin!(
-    complex_phase_radians_builtin,
-    "fea.ComplexPhase.radians",
-    COMPLEX_PHASE_CLASS,
-    "radians",
-    1.0,
-    0.0
-);
-scalar_quantity_builtin!(
-    complex_phase_degrees_builtin,
-    "fea.ComplexPhase.degrees",
-    COMPLEX_PHASE_CLASS,
-    "radians",
-    std::f64::consts::PI / 180.0,
-    0.0
-);
-scalar_quantity_builtin!(
+quantity_builtin!(complex_phase_radians_builtin, "fea.ComplexPhase.radians");
+quantity_builtin!(complex_phase_degrees_builtin, "fea.ComplexPhase.degrees");
+quantity_builtin!(
     displacement_millimeters_builtin,
-    "fea.Displacement.millimeters",
-    DISPLACEMENT_CLASS,
-    "meters",
-    1.0e-3,
-    0.0
+    "fea.Displacement.millimeters"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     displacement_micrometers_builtin,
-    "fea.Displacement.micrometers",
-    DISPLACEMENT_CLASS,
-    "meters",
-    1.0e-6,
-    0.0
+    "fea.Displacement.micrometers"
 );
-scalar_quantity_builtin!(
-    rotation_radians_builtin,
-    "fea.Rotation.radians",
-    ROTATION_CLASS,
-    "radians",
-    1.0,
-    0.0
-);
-scalar_quantity_builtin!(
-    rotation_degrees_builtin,
-    "fea.Rotation.degrees",
-    ROTATION_CLASS,
-    "radians",
-    std::f64::consts::PI / 180.0,
-    0.0
-);
-scalar_quantity_builtin!(
-    temperature_kelvin_builtin,
-    "fea.Temperature.kelvin",
-    TEMPERATURE_CLASS,
-    "kelvin",
-    1.0,
-    0.0
-);
-scalar_quantity_builtin!(
-    temperature_celsius_builtin,
-    "fea.Temperature.celsius",
-    TEMPERATURE_CLASS,
-    "kelvin",
-    1.0,
-    273.15
-);
-scalar_quantity_builtin!(
+quantity_builtin!(rotation_radians_builtin, "fea.Rotation.radians");
+quantity_builtin!(rotation_degrees_builtin, "fea.Rotation.degrees");
+quantity_builtin!(temperature_kelvin_builtin, "fea.Temperature.kelvin");
+quantity_builtin!(temperature_celsius_builtin, "fea.Temperature.celsius");
+quantity_builtin!(
     temperature_difference_kelvin_builtin,
-    "fea.TemperatureDifference.kelvin",
-    TEMPERATURE_DIFFERENCE_CLASS,
-    "kelvin",
-    1.0,
-    0.0
+    "fea.TemperatureDifference.kelvin"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     temperature_difference_celsius_builtin,
-    "fea.TemperatureDifference.celsius",
-    TEMPERATURE_DIFFERENCE_CLASS,
-    "kelvin",
-    1.0,
-    0.0
+    "fea.TemperatureDifference.celsius"
 );
-scalar_quantity_builtin!(
-    pressure_pascals_builtin,
-    "fea.Pressure.pascals",
-    PRESSURE_CLASS,
-    "pascals",
-    1.0,
-    0.0
-);
-scalar_quantity_builtin!(
+quantity_builtin!(pressure_pascals_builtin, "fea.Pressure.pascals");
+quantity_builtin!(
     velocity_meters_per_second_builtin,
-    "fea.Velocity.metersPerSecond",
-    VELOCITY_CLASS,
-    "meters_per_second",
-    1.0,
-    0.0
+    "fea.Velocity.metersPerSecond"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     heat_flux_watts_per_square_meter_builtin,
-    "fea.HeatFlux.wattsPerSquareMeter",
-    HEAT_FLUX_CLASS,
-    "watts_per_square_meter",
-    1.0,
-    0.0
+    "fea.HeatFlux.wattsPerSquareMeter"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     heat_transfer_coefficient_builtin,
-    "fea.HeatTransferCoefficient.wattsPerSquareMeterKelvin",
-    HEAT_TRANSFER_COEFFICIENT_CLASS,
-    "watts_per_square_meter_kelvin",
-    1.0,
-    0.0
+    "fea.HeatTransferCoefficient.wattsPerSquareMeterKelvin"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     specific_acoustic_impedance_builtin,
-    "fea.SpecificAcousticImpedance.pascalSecondsPerMeter",
-    ACOUSTIC_IMPEDANCE_CLASS,
-    "pascal_seconds_per_meter",
-    1.0,
-    0.0
+    "fea.SpecificAcousticImpedance.pascalSecondsPerMeter"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     electric_potential_volts_builtin,
-    "fea.ElectricPotential.volts",
-    ELECTRIC_POTENTIAL_CLASS,
-    "volts",
-    1.0,
-    0.0
+    "fea.ElectricPotential.volts"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     electric_current_amperes_builtin,
-    "fea.ElectricCurrent.amperes",
-    ELECTRIC_CURRENT_CLASS,
-    "amperes",
-    1.0,
-    0.0
+    "fea.ElectricCurrent.amperes"
 );
-scalar_quantity_builtin!(
+quantity_builtin!(
     magnetic_vector_potential_builtin,
-    "fea.MagneticVectorPotential.webersPerMeter",
-    MAGNETIC_VECTOR_POTENTIAL_CLASS,
-    "webers_per_meter",
-    1.0,
-    0.0
+    "fea.MagneticVectorPotential.webersPerMeter"
 );
-scalar_quantity_builtin!(
-    length_meters_builtin,
-    "fea.Length.meters",
-    LENGTH_CLASS,
-    "meters",
-    1.0,
-    0.0
-);
-scalar_quantity_builtin!(
-    length_millimeters_builtin,
-    "fea.Length.millimeters",
-    LENGTH_CLASS,
-    "meters",
-    1.0e-3,
-    0.0
-);
-scalar_quantity_builtin!(
-    length_micrometers_builtin,
-    "fea.Length.micrometers",
-    LENGTH_CLASS,
-    "meters",
-    1.0e-6,
-    0.0
-);
-
-macro_rules! vector_quantity_builtin {
-    (
-        $function:ident, $builtin_name:literal, $class:expr, $scale:expr
-    ) => {
-        #[runtime_builtin(
-                                                    name = $builtin_name,
-                                                    binding_variant = "default",
-                                                    builtin_path = "crate::builtins::fea::values"
-                                                )]
-        pub async fn $function(value: Value) -> BuiltinResult<Value> {
-            let components = finite_numeric_vector3($builtin_name, &value, "components")?;
-            let components = components.map(|value| value * $scale);
-            vector_quantity_to_value($builtin_name, $class, components)
-        }
-    };
-}
-
-vector_quantity_builtin!(
-    position_meters_builtin,
-    "fea.Position.meters",
-    POSITION_CLASS,
-    1.0
-);
-vector_quantity_builtin!(
-    position_millimeters_builtin,
-    "fea.Position.millimeters",
-    POSITION_CLASS,
-    1.0e-3
-);
-vector_quantity_builtin!(
-    translation_meters_builtin,
-    "fea.Translation.meters",
-    TRANSLATION_CLASS,
-    1.0
-);
-vector_quantity_builtin!(
+quantity_builtin!(length_meters_builtin, "fea.Length.meters");
+quantity_builtin!(length_millimeters_builtin, "fea.Length.millimeters");
+quantity_builtin!(length_micrometers_builtin, "fea.Length.micrometers");
+quantity_builtin!(position_meters_builtin, "fea.Position.meters");
+quantity_builtin!(position_millimeters_builtin, "fea.Position.millimeters");
+quantity_builtin!(translation_meters_builtin, "fea.Translation.meters");
+quantity_builtin!(
     translation_millimeters_builtin,
-    "fea.Translation.millimeters",
-    TRANSLATION_CLASS,
-    1.0e-3
+    "fea.Translation.millimeters"
 );
 
 pub(super) fn ensure_quantity_classes_registered() {
@@ -599,31 +425,20 @@ fn validate_quantity_object(object: &ObjectInstance) -> Result<(), String> {
 }
 
 fn validate_quantity_range(class_name: &str, value: f64) -> Result<(), String> {
-    match class_name {
-        TEMPERATURE_CLASS if value < 0.0 => {
-            Err("fea.Temperature cannot be below zero kelvin".into())
-        }
-        LENGTH_CLASS
-        | HEAT_TRANSFER_COEFFICIENT_CLASS
-        | THERMAL_CONTACT_RESISTANCE_CLASS
-        | FRICTION_COEFFICIENT_CLASS
-        | RAYLEIGH_MASS_COEFFICIENT_CLASS
-        | RAYLEIGH_STIFFNESS_COEFFICIENT_CLASS
-            if value < 0.0 =>
-        {
-            Err(format!("{class_name} cannot be negative"))
-        }
-        ACOUSTIC_IMPEDANCE_CLASS if value <= 0.0 => {
-            Err("fea.SpecificAcousticImpedance must be positive".into())
-        }
-        FREQUENCY_CLASS | MASS_DENSITY_CLASS | DYNAMIC_VISCOSITY_CLASS if value <= 0.0 => {
-            Err(format!("{class_name} must be positive"))
-        }
-        TURBULENCE_INTENSITY_CLASS if !(0.0..=1.0).contains(&value) => {
-            Err("fea.TurbulenceIntensity must be in [0, 1]".into())
-        }
-        _ => Ok(()),
+    use runmat_builtins::fea_contract::quantity_entry::QuantityRange;
+    let range = QuantityRange::for_class(class_name);
+    if range.admits(value) {
+        return Ok(());
     }
+    Err(match range {
+        QuantityRange::NonNegative if class_name == TEMPERATURE_CLASS => {
+            "fea.Temperature cannot be below zero kelvin".into()
+        }
+        QuantityRange::NonNegative => format!("{class_name} cannot be negative"),
+        QuantityRange::Positive => format!("{class_name} must be positive"),
+        QuantityRange::UnitInterval => format!("{class_name} must be in [0, 1]"),
+        QuantityRange::Finite => format!("{class_name} must be finite"),
+    })
 }
 
 pub(super) fn quantity_to_value(
@@ -775,7 +590,8 @@ pub(super) fn finite_numeric_vector3(
             format!("{label} must be a 1-by-3 or 3-by-1 real numeric vector"),
         ));
     };
-    if tensor.shape() != [1, 3] && tensor.shape() != [3, 1] {
+    use runmat_builtins::fea_contract::policy_types::inference::vector3_dimensions;
+    if !matches!(tensor.shape(), [rows,columns] if vector3_dimensions(Some(*rows),Some(*columns))) {
         return Err(builtin_error(
             builtin,
             &ERROR_INPUT,
@@ -801,26 +617,51 @@ pub(super) fn finite_numeric_vector3(
     Ok(result)
 }
 
+pub(super) fn policy_vector(
+    builtin: &'static str,
+    inputs: usize,
+    index: usize,
+    value: &Value,
+) -> BuiltinResult<Vec<f64>> {
+    use runmat_builtins::fea_contract::policy_types::inference::PolicyArg;
+    let call = policy_call(builtin, inputs)?;
+    let Some(PolicyArg::RealVector { minimum }) = call.arguments.get(index) else {
+        return Err(builtin_error(
+            builtin,
+            &ERROR_INTERNAL,
+            "missing vector declaration",
+        ));
+    };
+    numeric_vector(builtin, value, "vector argument", *minimum)
+}
+
 pub(super) fn finite_numeric_vector(
     builtin: &'static str,
     value: &Value,
     label: &str,
 ) -> BuiltinResult<Vec<f64>> {
-    let Value::Tensor(tensor) = value else {
-        return Err(builtin_error(
-            builtin,
-            &ERROR_INPUT,
-            format!("{label} must be a real numeric row or column vector"),
-        ));
+    numeric_vector(builtin, value, label, 1)
+}
+
+fn numeric_vector(
+    builtin: &'static str,
+    value: &Value,
+    label: &str,
+    minimum: usize,
+) -> BuiltinResult<Vec<f64>> {
+    use runmat_builtins::fea_contract::policy_types::inference::vector_dimensions;
+    let shape = match value {
+        Value::Num(_) | Value::Int(_) => &[1usize, 1][..],
+        Value::Tensor(tensor) => tensor.shape(),
+        _ => &[],
     };
-    if tensor.shape().len() != 2
-        || (tensor.shape()[0] != 1 && tensor.shape()[1] != 1)
-        || tensor.shape()[0].saturating_mul(tensor.shape()[1]) == 0
-    {
+    if !matches!(shape, [rows, cols] if vector_dimensions(Some(*rows), Some(*cols), minimum)) {
         return Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("{label} must be a nonempty real numeric row or column vector"),
+            format!(
+                "{label} must be a real row or column vector with at least {minimum} element(s)"
+            ),
         ));
     }
     let admitted = admit_numeric_real64(
@@ -859,15 +700,16 @@ pub(super) fn finite_numeric_vector3_samples(
             format!("{label} must be an N-by-3 or 3-by-N real numeric matrix"),
         ));
     };
-    let sample_rows = *rows == sample_count && *columns == 3;
-    let sample_columns = *rows == 3 && *columns == sample_count;
-    if sample_count == 0 || (!sample_rows && !sample_columns) {
-        return Err(builtin_error(
-            builtin,
-            &ERROR_INPUT,
-            format!("{label} must contain exactly {sample_count} three-component samples"),
-        ));
-    }
+    use runmat_builtins::fea_contract::policy_choices::inference::{SampleLayout, SignalShape};
+    let layout = SignalShape::Vector3
+        .layout(Some(*rows), Some(*columns), Some(sample_count))
+        .ok_or_else(|| {
+            builtin_error(
+                builtin,
+                &ERROR_INPUT,
+                format!("{label} must contain exactly {sample_count} three-component samples"),
+            )
+        })?;
     let admitted = admit_numeric_real64(
         builtin,
         value,
@@ -877,7 +719,7 @@ pub(super) fn finite_numeric_vector3_samples(
         .map(|sample| {
             let mut components = [0.0; 3];
             for (component, target) in components.iter_mut().enumerate() {
-                let index = if sample_rows {
+                let index = if layout == SampleLayout::Rows {
                     sample + component * sample_count
                 } else {
                     component + sample * 3

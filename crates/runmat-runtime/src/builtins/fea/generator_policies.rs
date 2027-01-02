@@ -2,7 +2,7 @@ use std::sync::Once;
 
 use super::*;
 use crate::builtins::fea::object_projection::register_value_class;
-use crate::builtins::fea::values::{finite_numeric_scalar, finite_numeric_vector};
+use crate::builtins::fea::values::{finite_numeric_scalar, policy_vector};
 use crate::class_registry::declaration::{immutable_properties, static_methods};
 use runmat_analysis_core::{GeneratorDomain, SignalSamplingPolicy};
 
@@ -30,7 +30,7 @@ macro_rules! no_input_domain_builtin {
     ($function:ident, $name:literal, $domain:expr) => {
         #[runtime_builtin(name = $name, binding_variant = "default", builtin_path = "crate::builtins::fea::generator_policies")]
         pub async fn $function() -> BuiltinResult<Value> {
-            domain_object($name, $domain)
+            serializable_to_object($name, &ERROR_INTERNAL, policy_choice_class($name)?, &DomainObject { domain: $domain })
         }
     };
 }
@@ -157,7 +157,7 @@ pub async fn canonical_point_sampling(points: Value) -> BuiltinResult<Value> {
     let builtin = "fea.SignalSampling.canonicalPoints";
     sampling_object(
         builtin,
-        SignalSamplingPolicy::CanonicalPoints(finite_numeric_vector(builtin, &points, "points")?),
+        SignalSamplingPolicy::CanonicalPoints(policy_vector(builtin, 1, 0, &points)?),
     )
 }
 

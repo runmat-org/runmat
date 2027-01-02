@@ -115,3 +115,16 @@ fn typed_method_aliases_and_save_memory_controls_are_checked() {
     );
     assert!(!invalid.diagnostics.is_empty());
 }
+
+#[test]
+fn linkage_keeps_an_unknown_condensed_length_open() {
+    let mut row = data(1, 6);
+    row.shape = ShapeFact::from(vec![Some(1), None]);
+    let result = infer(vec![row], vec![]);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    assert_eq!(
+        result.outputs[0].shape,
+        ShapeFact::from(vec![None, Some(3)])
+    );
+    assert!(!infer(vec![data(1, 5)], vec![]).diagnostics.is_empty());
+}

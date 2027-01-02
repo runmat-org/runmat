@@ -78,7 +78,12 @@ fn selection(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: Selection
     }
     vector(request, &mut diagnostics);
     let parents = count(request, &mut diagnostics);
-    facts::options(request.arguments.get(2), 2, true, &mut diagnostics);
+    facts::options(
+        request.arguments.get(2),
+        2,
+        facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     if kind == Selection::Tournament
         && request.literals.numeric_at(3).is_some_and(|n| {
             !n.is_finite() || n < 2. || n.fract() != 0. || (n as u128) > usize::MAX as u128

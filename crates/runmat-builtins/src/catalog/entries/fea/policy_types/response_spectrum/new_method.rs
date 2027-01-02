@@ -150,7 +150,7 @@ policy_entry!(
             "ordinates",
             NumericArray,
             "Finite, nonnegative ordinates, one per abscissa, in the unit of the response type.",
-            PolicyArg::RealVector,
+            PolicyArg::RealVector { minimum: 1 },
         ),
         (
             "damping",

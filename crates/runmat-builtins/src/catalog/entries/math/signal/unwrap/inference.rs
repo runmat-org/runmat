@@ -1,4 +1,5 @@
 use crate::catalog::inference::argument_error;
+use crate::catalog::placeholder::Placeholder;
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 
@@ -35,7 +36,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     if let Some(tolerance) = request.arguments.get(1) {
-        if !is_empty(request, 1)
+        if !Placeholder::NumericOrLogical.possible(request, 1, tolerance)
             && (tolerance.shape.is_definitely_nonscalar()
                 || !real_scalar_kind(&tolerance.kind)
                 || matches!(tolerance.storage, StorageFact::Sparse | StorageFact::Opaque)
@@ -53,7 +54,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     if let Some(dimension) = request.arguments.get(2) {
-        if !is_empty(request, 2)
+        if !Placeholder::NumericOrLogical.possible(request, 2, dimension)
             && (dimension.shape.is_definitely_nonscalar()
                 || !real_scalar_kind(&dimension.kind)
                 || matches!(dimension.storage, StorageFact::Sparse | StorageFact::Opaque)
@@ -129,16 +130,6 @@ fn real_scalar_kind(kind: &ValueKindFact) -> bool {
         }) | ValueKindFact::Logical
             | ValueKindFact::Unknown
     )
-}
-
-fn is_empty(request: &CallRequest, index: usize) -> bool {
-    matches!(
-        request.literals.literal_args.get(index),
-        Some(LiteralValue::Empty)
-    ) || request
-        .arguments
-        .get(index)
-        .is_some_and(|arg| arg.shape.element_count() == Some(0))
 }
 
 fn numeric_literal(literal: &LiteralValue) -> Option<f64> {

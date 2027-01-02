@@ -55,7 +55,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     index,
                 )),
             },
-            ValueKindFact::Numeric(_) if value.shape.element_count() == Some(1) => {}
+            ValueKindFact::Numeric(_) if !value.shape.is_definitely_nonscalar() => {}
             _ => diagnostics.push(argument_error(
                 "RM-CATALOG-SERIES-MODEL",
                 "series requires tf or ss model objects or scalar gains",

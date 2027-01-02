@@ -345,3 +345,50 @@ fn date_arrays_expand_scalars_but_not_distinct_non_scalar_shapes() {
     assert!(scalar_bound.diagnostics.is_empty());
     assert_eq!(scalar_bound.outputs[0].shape, column.shape);
 }
+
+#[test]
+fn datenum_merges_required_extents_and_defers_possible_scalars() {
+    let shape = |r, c| ShapeFact::from(vec![r, c]);
+    let infer = |a, b, c| {
+        inference::datenum(
+            &call(vec![number(a), number(b), number(c)], 1),
+            &DATENUM_CATALOG_ENTRY,
+        )
+    };
+    for (a, b, c) in [
+        (
+            shape(Some(2), None),
+            shape(None, Some(3)),
+            ShapeFact::Unknown,
+        ),
+        (
+            ShapeFact::Unknown,
+            shape(Some(2), Some(3)),
+            shape(Some(1), None),
+        ),
+        (
+            shape(Some(2), Some(3)),
+            ShapeFact::Scalar,
+            ShapeFact::Unknown,
+        ),
+    ] {
+        let result = infer(a, b, c);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert_eq!(result.outputs[0].shape, shape(Some(2), Some(3)));
+    }
+    let uncertain = infer(shape(Some(1), None), ShapeFact::Scalar, ShapeFact::Scalar);
+    assert!(uncertain.diagnostics.is_empty());
+    assert_eq!(uncertain.outputs[0].shape, ShapeFact::Unknown);
+    assert_eq!(uncertain.outputs[0].storage, StorageFact::Unknown);
+    for conflict in [
+        shape(Some(4), None),
+        shape(Some(2), Some(4)),
+        ShapeFact::from(vec![Some(2), Some(3), Some(1)]),
+    ] {
+        let result = infer(shape(Some(2), Some(3)), ShapeFact::Unknown, conflict);
+        assert!(result
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "RM-DATETIME-LEGACY-SHAPE"));
+    }
+}

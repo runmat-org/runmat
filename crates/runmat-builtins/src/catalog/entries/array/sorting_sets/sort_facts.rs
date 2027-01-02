@@ -63,7 +63,21 @@ pub(super) fn options(
             }
         } else {
             let value = &request.arguments[index];
-            if value.shape.element_count() == Some(0) && !dimension_seen {
+            // Sort and argsort skip an empty numeric or logical placeholder
+            // before the dimension. Issorted parses a dimension directly.
+            let placeholder_kind = matches!(value.kind, ValueKindFact::Logical)
+                || matches!(value.kind, ValueKindFact::Numeric(n) if n.domain == NumericDomain::Real);
+            if !predicate
+                && !dimension_seen
+                && placeholder_kind
+                && value.shape.may_be_empty()
+                && value.storage != StorageFact::Scalar
+                && request.literals.numeric_at(index).is_none()
+                && !matches!(
+                    request.literals.literal_args.get(index),
+                    Some(LiteralValue::Bool(_))
+                )
+            {
                 index += 1;
                 continue;
             }

@@ -150,7 +150,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             facts::constraint_geometry(&geometry, 1, &[(2, 3), (4, 5)], &[], &mut diagnostics);
         }
     }
-    super::super::nonlinear_facts::options(args.get(9), 9, true, &mut diagnostics);
+    super::super::nonlinear_facts::options(
+        args.get(9),
+        9,
+        super::super::nonlinear_facts::EmptyOptions::Numeric,
+        &mut diagnostics,
+    );
     if problem {
         for diagnostic in &mut diagnostics {
             diagnostic.argument = Some(0);

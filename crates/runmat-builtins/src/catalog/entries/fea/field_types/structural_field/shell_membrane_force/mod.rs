@@ -25,7 +25,7 @@ const SHELL_MEMBRANE_FORCE_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
         source: "assert(isa(selector, 'fea.StructuralField'));\nassert(strcmp(selector.value, \"shell_membrane_force\"));",
     },
 }];
-pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEntryDefinition {
+pub(super) const ENTRY: BuiltinCatalogEntry = selector_entry::structural_entry(ConstructorEntryDefinition {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     name: "fea.StructuralField.shellMembraneForce",
     documentation: catalog_entry::documentation(ConstructorDocumentationDefinition {
