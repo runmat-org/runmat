@@ -661,10 +661,12 @@ fn uncaught_errors_keep_caller_identifiers_and_loops_stop_at_errors_raised_in_ca
     );
     // An error raised inside a catch block leaves the loop: n counts the
     // catch entries before it, and the statement after the loop never runs.
+    // Missing values end a partial format pass. Use an invalid conversion
+    // to exercise error propagation from the builtin inside the catch block.
     let forms = [
         "n = 0; after = 0; for k = 1:400, try, error('a:b', 'x %d', k); catch e, n = n + 1; if k == 300, error('c:d', 'stop'); end, end, end, after = 1;",
         "n = 0; after = 0; k = 0; while k < 400, k = k + 1; try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, rethrow(e); end, end, end, after = 1;",
-        "n = 0; after = 0; for k = 1:400, try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, fprintf('%s %d\\n'); end, end, end, after = 1;",
+        "n = 0; after = 0; for k = 1:400, try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, fprintf('%q', k); end, end, end, after = 1;",
     ];
     for (form, expected) in forms
         .iter()
