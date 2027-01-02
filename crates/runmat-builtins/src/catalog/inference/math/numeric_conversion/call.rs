@@ -85,6 +85,15 @@ pub(in crate::catalog::inference) fn infer_numeric_conversion_with_like_call(
             apply_default_conversion_residency(&mut inference.fact);
         }
         [_, keyword, prototype] => {
+            if matches!(&input.kind, ValueKindFact::Object(object)
+                if object.runtime_class.as_ref().is_some_and(|class| class.is(runmat_types::standard::HALF)))
+            {
+                diagnostics.push(argument_error(
+                    "RM-TYPE-NUMERIC-CONVERSION",
+                    "half conversion requires the ordinary host output form",
+                    0,
+                ));
+            }
             let keyword_literal = request.literals.literal_args.get(1).and_then(literal_text);
             match keyword_literal.as_deref() {
                 Some(value) if value.eq_ignore_ascii_case("like") => {

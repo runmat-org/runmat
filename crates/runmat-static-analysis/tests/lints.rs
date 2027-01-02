@@ -141,3 +141,28 @@ fn min_max_pairwise_controls_are_not_reduction_dimensions() {
         );
     }
 }
+
+#[test]
+fn ordinary_half_conversions_and_unindexed_getfield_are_valid() {
+    for source in [
+        "h = half([1, 2]); a = double(h); b = single(h);",
+        "s = struct('label', {'first', 'second'}, 'id', {101, 102}); a = getfield(s, 'label');",
+    ] {
+        let result = diagnostics(source);
+        assert!(
+            !result
+                .iter()
+                .any(|d| d.severity == HirDiagnosticSeverity::Error),
+            "{source}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn field_default_does_not_change_dot_comma_list_rules() {
+    let result = diagnostics("s = struct('label', {'first', 'second'}); a = s.label;");
+    assert!(
+        result.iter().any(|d| d.code == "RM-TYPE-COMMA-LIST-ARITY"),
+        "{result:?}"
+    );
+}

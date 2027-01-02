@@ -126,3 +126,33 @@ fn typed_scalar_selector_preserves_the_selected_field_class() {
         inferred.diagnostics
     );
 }
+
+#[test]
+fn unindexed_field_reads_only_the_first_record() {
+    let first = BTreeMap::from([("value".to_string(), number())]);
+    let second = BTreeMap::from([(
+        "value".to_string(),
+        ValueFact::scalar(ValueKindFact::String),
+    )]);
+    for elements in [vec![first.clone(), second], vec![]] {
+        let empty = elements.is_empty();
+        let target = ValueFact::proven(
+            ValueKindFact::Struct(StructFact::array(first.clone(), true, elements, true)),
+            ShapeFact::from(vec![Some(1), Some(if empty { 0 } else { 2 })]),
+            StorageFact::Dense,
+        );
+        let inferred = infer_catalog_call(
+            &GETFIELD_CATALOG_ENTRY,
+            &request(
+                vec![target, ValueFact::scalar(ValueKindFact::String)],
+                vec![LiteralValue::Unknown, LiteralValue::String("value".into())],
+            ),
+        );
+        if empty {
+            assert!(!inferred.diagnostics.is_empty());
+        } else {
+            assert!(inferred.diagnostics.is_empty());
+            assert_eq!(inferred.outputs, vec![number()]);
+        }
+    }
+}

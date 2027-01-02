@@ -33,8 +33,7 @@ pub fn infer_numeric_conversion(source: &ValueFact, target: NumericClass) -> Fac
             return infer_numeric_conversion(&codes, target);
         }
     }
-    let half = target.integer_class().is_some()
-        && matches!(&source.kind, ValueKindFact::Object(object)
+    let half = matches!(&source.kind, ValueKindFact::Object(object)
             if object.runtime_class.as_ref().is_some_and(|class| class.is(crate::standard::HALF)));
     let domain = match source.kind {
         ValueKindFact::Numeric(numeric) => Some(numeric.domain),

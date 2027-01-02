@@ -1,7 +1,7 @@
 use crate::catalog::inference::field_path::{is_selector, selector_facts};
 use runmat_types::{
     infer_index, infer_member_read, CallRequest, DynamicReason, IndexKind, IndexResultContext,
-    MemberName, SequenceUse, ValueFact,
+    MemberName, SequenceUse, StructFact, ValueFact, ValueKindFact,
 };
 
 pub(super) fn infer(request: &CallRequest) -> (ValueFact, Vec<runmat_types::InferenceDiagnostic>) {
@@ -30,6 +30,9 @@ pub(super) fn infer(request: &CallRequest) -> (ValueFact, Vec<runmat_types::Infe
             }
             continue;
         };
+        if !is_selector(&request.arguments[position - 1]) {
+            current = default_record(current);
+        }
         let inferred = infer_member_read(
             &current,
             &MemberName::from(name),
@@ -51,4 +54,22 @@ pub(super) fn infer(request: &CallRequest) -> (ValueFact, Vec<runmat_types::Infe
         }
     }
     (current, diagnostics)
+}
+
+// Without a selector, getfield reads the first record. Leave empty arrays
+// intact so the member rule can report that no value is available.
+fn default_record(value: ValueFact) -> ValueFact {
+    let ValueKindFact::Struct(records) = &value.kind else {
+        return value;
+    };
+    if value.is_scalar() || !records.elements_complete {
+        return value;
+    }
+    let Some(first) = records.elements.first() else {
+        return value;
+    };
+    ValueFact::scalar(ValueKindFact::Struct(StructFact::scalar(
+        first.clone(),
+        records.fields_complete,
+    )))
 }

@@ -172,3 +172,44 @@ fn contracts_type_class_shape_and_like_residency_separately() {
         .iter()
         .any(|diagnostic| diagnostic.code == "RM-CATALOG-NUMERIC-CONVERSION-PROTOTYPE"));
 }
+
+#[test]
+fn half_widens_to_host_floats_without_assuming_real_values() {
+    let shape = ShapeFact::from(vec![Some(1), Some(2)]);
+    for name in ["single", "double"] {
+        let inferred = infer_catalog_call(
+            builtin_catalog_entry_by_name(name).unwrap(),
+            &CallRequest {
+                arguments: vec![crate::catalog::inference::intrinsic_half_fact(
+                    shape.clone(),
+                )],
+                literals: LiteralContext::default(),
+                outputs: OutputSelection::new(RequestedOutputCount::One),
+            },
+        );
+        assert!(inferred.diagnostics.is_empty(), "{name}");
+        assert_eq!(inferred.outputs[0].shape, shape);
+        assert_eq!(inferred.outputs[0].kind, ValueKindFact::Unknown);
+        assert_eq!(inferred.outputs[0].residency, ResidencyFact::Host);
+        let like = infer_catalog_call(
+            builtin_catalog_entry_by_name(name).unwrap(),
+            &CallRequest {
+                arguments: vec![
+                    crate::catalog::inference::intrinsic_half_fact(shape.clone()),
+                    ValueFact::scalar(ValueKindFact::String),
+                    ValueFact::scalar(ValueKindFact::Logical),
+                ],
+                literals: LiteralContext::new(vec![
+                    LiteralValue::Unknown,
+                    LiteralValue::String("like".into()),
+                    LiteralValue::Unknown,
+                ]),
+                outputs: OutputSelection::new(RequestedOutputCount::One),
+            },
+        );
+        assert!(like
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "RM-TYPE-NUMERIC-CONVERSION"));
+    }
+}
