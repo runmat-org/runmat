@@ -165,8 +165,7 @@ pub async fn cadence_wall(interval: Value) -> BuiltinResult<Value> {
 )]
 pub async fn stop_none() -> BuiltinResult<Value> {
     const NAME: &str = "fea.MonitorStopCondition.none";
-    study_outputs(&FEA_MONITOR_STOP_CONDITION_NONE_DESCRIPTOR, NAME)?;
-    absent_typed_value(NAME, STOP_CLASS)
+    absent_typed_value(NAME, study_choice_class(NAME)?)
 }
 fn threshold(
     name: &'static str,

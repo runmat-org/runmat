@@ -6,7 +6,7 @@ use runmat_types::{
 };
 
 #[test]
-fn seven_degree_inverse_identities_have_catalog_examples_and_typed_shapes() {
+fn inverse_and_reciprocal_functions_have_catalog_examples_and_typed_shapes() {
     let input = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Single,

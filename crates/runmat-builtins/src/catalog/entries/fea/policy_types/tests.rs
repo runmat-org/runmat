@@ -64,7 +64,26 @@ fn frame_reference_and_dof_bindings_have_unique_complete_canonical_owners() {
             BuiltinAsyncBehavior::MaySuspend
         );
         assert_eq!(entry.contract.purity, BuiltinPurity::Impure);
-        assert_eq!(entry.contract.maturity, BuiltinContractMaturity::Incomplete);
+        let typed = n == 0;
+        let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+            panic!("missing constructor rule for {}", entry.identity.name);
+        };
+        assert_eq!(
+            rule.nullary_object_class().is_some(),
+            typed,
+            "{}",
+            entry.identity.name
+        );
+        assert_eq!(
+            entry.contract.maturity,
+            if typed {
+                BuiltinContractMaturity::Complete
+            } else {
+                BuiltinContractMaturity::Incomplete
+            },
+            "{}",
+            entry.identity.name
+        );
         assert!(entry
             .contract
             .effects

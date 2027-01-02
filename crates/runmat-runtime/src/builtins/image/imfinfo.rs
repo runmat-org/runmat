@@ -25,6 +25,12 @@ fn info_error(
         .build()
 }
 
+fn info_read_error(filename: &str, source: std::io::Error) -> RuntimeError {
+    let mut error = info_error(&IMFINFO_ERROR_IO, format!("{filename:?}: {source}"));
+    error.source = Some(Box::new(source));
+    error
+}
+
 fn info_error_with_source<E>(
     error: &'static runmat_builtins::BuiltinErrorDescriptor,
     source: E,
@@ -106,10 +112,10 @@ async fn imfinfo_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<V
             let candidate = PathBuf::from(candidate);
             let bytes = vfs::read_async(&candidate)
                 .await
-                .map_err(|err| info_error_with_source(&IMFINFO_ERROR_IO, err))?;
+                .map_err(|err| info_read_error(&format!("{}.{suffix}", filename.trim()), err))?;
             (candidate, bytes)
         }
-        Err(error) => return Err(info_error_with_source(&IMFINFO_ERROR_IO, error)),
+        Err(error) => return Err(info_read_error(filename.trim(), error)),
     };
     let mut reader = ImageReader::new(Cursor::new(bytes.as_slice()))
         .with_guessed_format()
@@ -175,6 +181,26 @@ mod tests {
 
     fn run(value: impl std::future::Future<Output = BuiltinResult<Value>>) -> BuiltinResult<Value> {
         futures::executor::block_on(value)
+    }
+
+    #[test]
+    fn imfinfo_names_the_file_it_tried_with_or_without_a_format_hint() {
+        let _guard = runmat_filesystem::provider_override_lock();
+        let root = tempfile::tempdir().unwrap();
+        for (file, hint) in [("missing image.png", false), ("missing image", true)] {
+            let mut args = vec![Value::String(
+                path_to_string(&root.path().join(file)).into(),
+            )];
+            if hint {
+                args.push(Value::String("png".into()));
+            }
+            let error = run(imfinfo_builtin(
+                crate::builtins::common::test_support::builtin_arguments(args),
+            ))
+            .unwrap_err();
+            assert!(error.to_string().contains("missing image.png"), "{error}");
+            assert!(error.source.is_some());
+        }
     }
 
     #[test]

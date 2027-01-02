@@ -158,6 +158,17 @@ pub fn value_fact(value: &Value) -> ValueFact {
                     .collect::<Vec<_>>(),
             ),
         ),
+        Value::Object(value) if value.optimization_model_shape().is_some() => object(
+            value.class_name().clone(),
+            BTreeMap::new(),
+            false,
+            false,
+            shape(
+                value
+                    .optimization_model_shape()
+                    .expect("native model shape"),
+            ),
+        ),
         Value::Object(value) if value.half_array().is_some() => object(
             value.class_name().clone(),
             BTreeMap::new(),

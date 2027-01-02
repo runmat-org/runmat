@@ -19,6 +19,18 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 _ => Some(false),
             })
     };
+    if selected == Some(true)
+        && request
+            .arguments
+            .first()
+            .is_some_and(crate::catalog::inference::known_invalid_text_scalar)
+    {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-GAUSPULS-MODE",
+            "gauspuls mode must be a scalar string or a character row",
+            0,
+        ));
+    }
     if let Some(mode) = mode {
         if !cutoff {
             diagnostics.push(argument_error(
@@ -32,7 +44,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     if limit.is_none() {
         diagnostics.push(argument_error("RM-CATALOG-GAUSPULS-ARITY","gauspuls expects sample times and up to three controls, or cutoff mode and up to four controls",request.arguments.len().saturating_sub(1)));
     }
-    let primary = if cutoff {
+    let primary = if selected == Some(true) {
         double_scalar()
     } else {
         sample_output(request, &mut diagnostics)
@@ -57,14 +69,27 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 index,
             ));
         }
-        if let Some(number) = request.literals.numeric_at(index) {
-            if !number.is_finite()
-                || if index <= 2 {
-                    number <= 0.0
-                } else {
-                    number >= 0.0
-                }
-            {
+        if let (Some(control), Some(literal)) = (
+            super::GAUSPULS_CONTROLS.get(index - 1),
+            request.literals.literal_args.get(index),
+        ) {
+            let scalar = match literal {
+                LiteralValue::Vector(values) if values.len() == 1 => &values[0],
+                LiteralValue::Matrix(rows) if rows.len() == 1 && rows[0].len() == 1 => &rows[0][0],
+                other => other,
+            };
+            let number = match scalar {
+                LiteralValue::Bool(b) => Some(f64::from(u8::from(*b))),
+                LiteralValue::Integer { .. } => scalar.integer_value_i128().map(|n| n as f64),
+                _ => LiteralContext::numeric_from_literal(scalar),
+            };
+            if scalar.integer_is_exact_binary64() == Some(false) {
+                diagnostics.push(argument_error(
+                    "RM-CATALOG-GAUSPULS-PARAMETER",
+                    format!("{} must be exactly representable as double", control.name),
+                    index,
+                ));
+            } else if number.is_some_and(|n| !control.accepts(n)) {
                 diagnostics.push(argument_error("RM-CATALOG-GAUSPULS-PARAMETER","frequency/bandwidth must be positive; reference/cutoff levels must be negative",index));
             }
         }

@@ -3092,3 +3092,85 @@ fn isnat_marks_nat_elements_with_the_input_shape() {
         assert_eq!(error.identifier(), Some("RunMat:isnat:InvalidInput"));
     }
 }
+
+#[test]
+fn registered_datenum_expands_scalar_components_in_every_position() {
+    use crate::value_fact::value_fact;
+    use runmat_builtins::{infer_catalog_call, DATENUM_CATALOG_ENTRY};
+    use runmat_types::{CallRequest, LiteralContext, OutputSelection, RequestedOutputCount};
+    let mut checked = 0;
+    for extensions in [false, true] {
+        let _mode = crate::compatibility::push_runmat_extensions_enabled(extensions);
+        for n in 3..=6 {
+            if !extensions && matches!(n, 4 | 5) {
+                continue;
+            }
+            for index in 0..n {
+                for logical in [false, true] {
+                    if logical && !extensions {
+                        continue;
+                    }
+                    let mut base = vec![Value::Num(1.); n];
+                    if index != 0 {
+                        base[0] = Value::Num(2024.);
+                    }
+                    let scalar =
+                        futures::executor::block_on(datenum_builtin_source(base.clone())).unwrap();
+                    let Value::Num(expected) = scalar else {
+                        panic!("expected one date")
+                    };
+                    for dims in [[1, 3], [3, 1], [2, 3], [3, 3], [0, 1], [1, 0], [0, 0]] {
+                        let len = dims[0] * dims[1];
+                        let mut args = base.clone();
+                        args[index] = if logical {
+                            Value::LogicalArray(
+                                runmat_value::LogicalArray::new(vec![1; len], dims.to_vec())
+                                    .unwrap(),
+                            )
+                        } else {
+                            Value::Tensor(Tensor::new(vec![1.; len], dims.to_vec()).unwrap())
+                        };
+                        for outputs in [0, 1] {
+                            let request = CallRequest {
+                                arguments: args.iter().map(value_fact).collect(),
+                                literals: LiteralContext::default(),
+                                outputs: OutputSelection::new(RequestedOutputCount::Exactly(
+                                    outputs,
+                                )),
+                            };
+                            let inferred = infer_catalog_call(&DATENUM_CATALOG_ENTRY, &request);
+                            assert!(
+                                inferred.diagnostics.is_empty(),
+                                "{n} {index} {dims:?}: {:?}",
+                                inferred.diagnostics
+                            );
+                            let actual = futures::executor::block_on(
+                                crate::call_builtin_sequence_async_with_outputs(
+                                    "datenum", &args, outputs,
+                                ),
+                            )
+                            .unwrap_or_else(|e| {
+                                panic!("{n} {index} {dims:?} logical={logical}: {e:?}")
+                            });
+                            if outputs == 1 {
+                                let value = actual.value().iter().next().unwrap();
+                                let Value::Tensor(array) = value else {
+                                    panic!("expected a date array")
+                                };
+                                assert_eq!(array.shape(), &dims);
+                                assert_eq!(array.materialize_f64(), vec![expected; len]);
+                                let observed = value_fact(value);
+                                let output = &inferred.outputs[0];
+                                assert_eq!(observed.kind, output.kind);
+                                assert_eq!(observed.storage, output.storage);
+                                assert!(observed.shape.is_proven_equivalent(&output.shape));
+                            }
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 630);
+}

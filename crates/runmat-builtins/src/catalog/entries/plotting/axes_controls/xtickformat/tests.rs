@@ -5,7 +5,7 @@ fn owned_contract_has_output_limit() {
     assert_eq!(XTICKFORMAT_CATALOG_ENTRY.identity.name, "xtickformat");
     assert!(matches!(
         XTICKFORMAT_CATALOG_ENTRY.contract.maturity,
-        BuiltinContractMaturity::Incomplete
+        BuiltinContractMaturity::Complete
     ));
     assert!(XTICKFORMAT_DESCRIPTOR
         .errors

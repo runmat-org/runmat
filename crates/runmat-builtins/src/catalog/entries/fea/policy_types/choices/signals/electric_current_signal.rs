@@ -68,7 +68,7 @@ pub(super) mod constant_amperes {
         result: crate::fea_contract::policy_types::classes::ELECTRIC_CURRENT_SIGNAL,
         signature: "signal = fea.ElectricCurrentSignal.constantAmperes(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in amperes.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.ElectricCurrentSignal object."),

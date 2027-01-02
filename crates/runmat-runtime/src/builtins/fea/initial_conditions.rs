@@ -75,14 +75,14 @@ impl GeometryBoundInitialCondition {
     builtin_path = "crate::builtins::fea::initial_conditions"
 )]
 pub async fn whole_model_target() -> BuiltinResult<Value> {
-    crate::builtins::fea::constraints::fixed_outputs(
-        &runmat_builtins::FEA_INITIAL_CONDITION_TARGET_WHOLE_MODEL_DESCRIPTOR,
+    let class = crate::builtins::fea::choice_class(
         "fea.InitialConditionTarget.wholeModel",
+        crate::builtins::fea::constraints::fixed_outputs,
     )?;
     serializable_to_object(
         "fea.InitialConditionTarget.wholeModel",
         &ERROR_INTERNAL,
-        TARGET_CLASS,
+        class,
         &WholeModelTarget { whole_model: true },
     )
 }

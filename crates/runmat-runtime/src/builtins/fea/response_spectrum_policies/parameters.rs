@@ -7,7 +7,6 @@ use super::*;
 )]
 pub async fn frequency_axis(values: Value) -> BuiltinResult<Value> {
     let values = policy_vector("fea.SpectrumAxis.frequencyHertz", 1, 0, &values)?;
-    validate_positive_axis("fea.SpectrumAxis.frequencyHertz", &values)?;
     typed_value(
         "fea.SpectrumAxis.frequencyHertz",
         AXIS_CLASS,
@@ -25,7 +24,6 @@ pub async fn frequency_axis(values: Value) -> BuiltinResult<Value> {
 )]
 pub async fn period_axis(values: Value) -> BuiltinResult<Value> {
     let values = policy_vector("fea.SpectrumAxis.periodSeconds", 1, 0, &values)?;
-    validate_positive_axis("fea.SpectrumAxis.periodSeconds", &values)?;
     typed_value(
         "fea.SpectrumAxis.periodSeconds",
         AXIS_CLASS,
@@ -34,21 +32,6 @@ pub async fn period_axis(values: Value) -> BuiltinResult<Value> {
             _,
         >::new(values)),
     )
-}
-
-fn validate_positive_axis(builtin: &'static str, values: &[f64]) -> BuiltinResult<()> {
-    if values.is_empty()
-        || values.iter().any(|value| *value <= 0.0)
-        || values.windows(2).any(|pair| pair[0] >= pair[1])
-    {
-        Err(builtin_error(
-            builtin,
-            &ERROR_INPUT,
-            "spectrum axis must be positive and strictly increasing",
-        ))
-    } else {
-        Ok(())
-    }
 }
 
 unary_policy!(

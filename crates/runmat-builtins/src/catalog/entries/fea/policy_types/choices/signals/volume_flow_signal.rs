@@ -68,7 +68,7 @@ pub(super) mod constant_cubic_meters_per_second {
         result: crate::fea_contract::policy_types::classes::VOLUME_FLOW_SIGNAL,
         signature: "signal = fea.VolumeFlowSignal.constantCubicMetersPerSecond(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in cubic meters per second.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.VolumeFlowSignal object."),

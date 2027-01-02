@@ -27,14 +27,14 @@ const GEOMETRIC_FIELDS: &[&str] = &["tolerance"];
 pub async fn periodic_pairing_matching_builtin(
     runtime: Option<crate::context::RuntimeContext>,
 ) -> BuiltinResult<Value> {
-    crate::builtins::fea::constraints::fixed_outputs(
-        &runmat_builtins::FEA_PERIODIC_PAIRING_MATCHING_DESCRIPTOR,
+    let class = crate::builtins::fea::choice_class(
         "fea.PeriodicPairing.matching",
+        crate::builtins::fea::constraints::fixed_outputs,
     )?;
     ensure_pairing_classes_registered();
     let object = crate::execution::object::construct_object_from_borrowed_fields(
         runtime.as_ref(),
-        MATCHING_PAIRING_CLASS,
+        class,
         std::iter::empty::<(&str, &Value)>(),
     )?;
     Ok(object.into_value_and_lease().0)

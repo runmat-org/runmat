@@ -35,12 +35,12 @@ const ROTATION_FIELDS: &[&str] = &["origin", "axis", "angle"];
 pub async fn periodic_transform_identity_builtin(
     runtime: Option<crate::context::RuntimeContext>,
 ) -> BuiltinResult<Value> {
-    crate::builtins::fea::constraints::fixed_outputs(
-        &runmat_builtins::FEA_PERIODIC_TRANSFORM_IDENTITY_DESCRIPTOR,
+    let class = crate::builtins::fea::choice_class(
         "fea.PeriodicTransform.identity",
+        crate::builtins::fea::constraints::fixed_outputs,
     )?;
     ensure_periodic_transform_classes_registered();
-    transform_object(runtime.as_ref(), IDENTITY_TRANSFORM_CLASS, [])
+    transform_object(runtime.as_ref(), class, [])
 }
 
 #[runtime_builtin(

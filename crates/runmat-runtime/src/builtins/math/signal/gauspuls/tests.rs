@@ -416,3 +416,152 @@ fn gauspuls_is_registered() {
         entry.binding_identity(&entry.bindings[0])
     );
 }
+
+#[test]
+fn registered_pulse_controls_match_inference_for_arrays_and_exact_integers() {
+    use crate::value_fact::value_fact;
+    use runmat_types::{
+        CallRequest, LiteralContext, LiteralValue as L, NumericClass, OutputSelection,
+        RequestedOutputCount,
+    };
+    use runmat_value::{ComplexTensor, LogicalArray};
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+    for cutoff in [false, true] {
+        let mut defaults = vec![if cutoff {
+            Value::String("cutoff".into())
+        } else {
+            Value::Num(0.0001)
+        }];
+        for control in GAUSPULS_CONTROLS.iter().take(if cutoff { 4 } else { 3 }) {
+            defaults.push(Value::Num(control.default_value));
+            let index = defaults.len() - 1;
+            for outputs in 0..=3 {
+                let invoke = |args: &[Value]| {
+                    block_on(crate::call_builtin_sequence_async_with_outputs(
+                        "gauspuls", args, outputs,
+                    ))
+                };
+                let baseline = invoke(&defaults);
+                assert_eq!(baseline.is_ok(), !cutoff || outputs <= 1);
+                let check_at = |index: usize, value: Value, literal: L, valid: bool, same: bool| {
+                    let mut args = defaults.clone();
+                    args[index] = value;
+                    let mut literals = vec![L::Unknown; args.len()];
+                    literals[index] = literal;
+                    let request = CallRequest {
+                        arguments: args.iter().map(value_fact).collect(),
+                        literals: LiteralContext::new(literals),
+                        outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                    };
+                    let inferred = runmat_builtins::infer_catalog_call(
+                        &runmat_builtins::GAUSPULS_CATALOG_ENTRY,
+                        &request,
+                    );
+                    let expected = valid && baseline.is_ok();
+                    assert_eq!(
+                        inferred.diagnostics.is_empty(),
+                        expected,
+                        "{args:?} {outputs} {:?}",
+                        inferred.diagnostics
+                    );
+                    let actual = invoke(&args);
+                    assert_eq!(
+                        actual.is_ok(),
+                        expected,
+                        "{args:?} {outputs} {:?}",
+                        actual.as_ref().err()
+                    );
+                    if same && expected {
+                        assert!(actual.unwrap().value().iter().eq(baseline
+                            .as_ref()
+                            .unwrap()
+                            .value()
+                            .iter()));
+                    }
+                };
+                for shape in [vec![0, 1], vec![1, 0], vec![0, 0]] {
+                    for slot in 1..defaults.len() {
+                        check_at(
+                            slot,
+                            Value::LogicalArray(LogicalArray::new(vec![], shape.clone()).unwrap()),
+                            L::Unknown,
+                            false,
+                            false,
+                        );
+                        check_at(
+                            slot,
+                            Value::ComplexTensor(
+                                ComplexTensor::new(vec![], shape.clone()).unwrap(),
+                            ),
+                            L::Unknown,
+                            false,
+                            false,
+                        );
+                        check_at(
+                            slot,
+                            Value::StringArray(
+                                runmat_value::StringArray::new(vec![], shape.clone()).unwrap(),
+                            ),
+                            L::Unknown,
+                            false,
+                            false,
+                        );
+                        check_at(
+                            slot,
+                            Value::CharArray(
+                                CharArray::from_unicode_scalars(vec![], shape[0], shape[1])
+                                    .unwrap(),
+                            ),
+                            L::Unknown,
+                            false,
+                            false,
+                        );
+                    }
+                    check_at(
+                        index,
+                        Value::Tensor(Tensor::new(vec![], shape).unwrap()),
+                        L::Empty,
+                        true,
+                        true,
+                    );
+                }
+                let check = |v, l, valid, same| check_at(index, v, l, valid, same);
+                for b in [true, false] {
+                    check(Value::Bool(b), L::Bool(b), b && index <= 2, false);
+                }
+                for n in [-1., 0., 1., f64::INFINITY, f64::NAN] {
+                    let valid = n.is_finite() && if index <= 2 { n > 0. } else { n < 0. };
+                    for literal in [
+                        L::Vector(vec![L::Number(n)]),
+                        L::Matrix(vec![vec![L::Number(n)]]),
+                    ] {
+                        check(
+                            Value::Tensor(Tensor::new(vec![n], vec![1, 1]).unwrap()),
+                            literal,
+                            valid,
+                            false,
+                        );
+                    }
+                }
+                for n in [1u64 << 53, (1u64 << 53) + 1] {
+                    check(
+                        Value::Int(IntValue::U64(n)),
+                        L::Integer {
+                            text: n.to_string(),
+                            class: NumericClass::UInt64,
+                        },
+                        index <= 2 && n == 1u64 << 53,
+                        false,
+                    );
+                }
+                check(Value::String("bad".into()), L::Unknown, false, false);
+                check(
+                    Value::CharArray(CharArray::new_row("bad")),
+                    L::Unknown,
+                    false,
+                    false,
+                );
+            }
+        }
+    }
+}

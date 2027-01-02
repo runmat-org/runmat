@@ -1,3 +1,4 @@
+use runmat_builtins::semantics::ticks::{ordered, possible_tick_shape, TickAction};
 use runmat_value::NumericScalar;
 use runmat_value::{Tensor, Value};
 
@@ -29,40 +30,48 @@ pub fn axis_ticks_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     let (target, args) = prepare_axes_call(runtime, builtin, args.view())?;
-    match (args.len(), args.first()) {
-        (0, _) => query_ticks(builtin, axis, &target.resolve(builtin)?),
-        (1, Some(value)) => {
-            if let Some(text) = value_as_string(value).map_err(|source| {
-                crate::builtins::plotting::plotting_error_with_source(
-                    builtin,
-                    source.to_string(),
-                    source,
-                )
-            })? {
-                match text.trim().to_ascii_lowercase().as_str() {
-                    "auto" => {
-                        super::op_common::axes_output::validate_setter_output(builtin)?;
-                        apply_mode(builtin, axis, &target.resolve(builtin)?, TickMode::Auto)?;
-                        return Ok(Value::String("auto".into()));
-                    }
-                    "manual" => {
-                        super::op_common::axes_output::validate_setter_output(builtin)?;
-                        apply_mode(builtin, axis, &target.resolve(builtin)?, TickMode::Manual)?;
-                        return Ok(Value::String("manual".into()));
-                    }
-                    "mode" => return query_mode(builtin, axis, &target.resolve(builtin)?),
-                    _ => {}
-                }
-            }
-            let ticks = ticks_from_value(value, builtin)?;
+    let invalid = || {
+        plotting_error(
+            builtin,
+            format!("{builtin}: expected an increasing tick vector, auto, manual or mode"),
+        )
+    };
+    let control = args.first();
+    let action = match control {
+        None => TickAction::Read,
+        Some(value @ (Value::String(_) | Value::StringArray(_) | Value::CharArray(_))) => {
+            let text = crate::builtins::common::validation::value_text_scalar_string(value)
+                .ok_or_else(invalid)?;
+            TickAction::parse(&text).ok_or_else(invalid)?
+        }
+        Some(_) => TickAction::Set,
+    };
+    let entry = runmat_builtins::builtin_catalog_entry_by_name(builtin).expect("registered ticks");
+    let form = action
+        .signature(entry, target.is_explicit())
+        .ok_or_else(invalid)?;
+    if form.inputs.len() != args.len() + usize::from(target.is_explicit()) {
+        return Err(invalid());
+    }
+    match action {
+        TickAction::Read => query_ticks(builtin, axis, &target.resolve(builtin)?),
+        TickAction::ReadMode => query_mode(builtin, axis, &target.resolve(builtin)?),
+        TickAction::Auto | TickAction::Manual => {
+            super::op_common::axes_output::validate_setter_output(builtin)?;
+            let (mode, text) = if action == TickAction::Auto {
+                (TickMode::Auto, "auto")
+            } else {
+                (TickMode::Manual, "manual")
+            };
+            apply_mode(builtin, axis, &target.resolve(builtin)?, mode)?;
+            Ok(Value::String(text.into()))
+        }
+        TickAction::Set => {
+            let ticks = ticks_from_value(control.ok_or_else(invalid)?, builtin)?;
             super::op_common::axes_output::validate_setter_output(builtin)?;
             set_ticks(builtin, axis, &target.resolve(builtin)?, ticks.clone())?;
             Ok(tick_value(ticks))
         }
-        _ => Err(plotting_error(
-            builtin,
-            format!("{builtin}: expected zero or one tick argument"),
-        )),
     }
 }
 
@@ -205,7 +214,15 @@ pub(super) fn tick_tensor_from_value(
     .map_err(|e| plotting_error(builtin, format!("{builtin}: {e}")))
 }
 
-fn ticks_from_value(value: &Value, builtin: &'static str) -> BuiltinResult<Vec<f64>> {
+pub(super) fn ticks_from_value(value: &Value, builtin: &'static str) -> BuiltinResult<Vec<f64>> {
+    if !matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_))
+        || !possible_tick_shape(&crate::value_fact::value_fact(value).shape)
+    {
+        return Err(plotting_error(
+            builtin,
+            format!("{builtin}: ticks must be a real numeric vector"),
+        ));
+    }
     let tensor = tick_tensor_from_value(value, builtin)?;
     let exact = (0..tensor.len())
         .map(|index| {
@@ -230,7 +247,7 @@ fn ticks_from_value(value: &Value, builtin: &'static str) -> BuiltinResult<Vec<f
             format!("{builtin}: tick values must be finite"),
         ));
     }
-    if ticks.windows(2).any(|pair| pair[1] <= pair[0]) {
+    if !ordered(ticks.iter().copied().map(Some)) {
         return Err(plotting_error(
             builtin,
             format!(
@@ -277,14 +294,6 @@ fn tick_value(data: Vec<f64>) -> Value {
     Value::Tensor(Tensor::new(data, vec![1, len]).expect("tick row vector"))
 }
 
-fn value_as_string(value: &Value) -> Result<Option<String>, runmat_value::Utf16DecodeError> {
-    Ok(match value {
-        Value::String(runmat_value::StringElement::Text(s)) => Some(s.as_str().to_owned()),
-        Value::CharArray(chars) => Some(runmat_value::decode_utf16_code_units(chars.data())?),
-        _ => None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,5 +318,150 @@ mod tests {
         );
         let error = ticks_from_value(&value, "yticks").expect_err("ordering failure");
         assert!(error.message().contains("strictly increasing"));
+    }
+
+    #[test]
+    fn registered_tick_positions_cover_each_signature_and_reject_invalid_updates() {
+        use crate::builtins::plotting::{
+            clear_figure, gca, reset_hold_state_for_run, set,
+            tests::{ensure_plot_test_env, lock_plot_registry},
+        };
+        use crate::value_fact::value_fact;
+        use futures::executor::block_on;
+        use runmat_builtins::{
+            builtin_catalog_entry_by_name, infer_catalog_call, semantics::ticks::candidates,
+        };
+        use runmat_types::{
+            CallRequest, LiteralContext, LiteralValue as L, OutputSelection, RequestedOutputCount,
+        };
+        let _guard = lock_plot_registry();
+        ensure_plot_test_env();
+        reset_hold_state_for_run();
+        let _ = clear_figure(None);
+        let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+        let axes = gca::gca_builtin(vec![]).unwrap();
+        for (name, property) in [("xticks", "XTick"), ("yticks", "YTick")] {
+            let entry = builtin_catalog_entry_by_name(name).unwrap();
+            let mut covered = std::collections::BTreeSet::new();
+            for explicit in [false, true] {
+                let mut compare = |input: Option<(Value, L)>,
+                                   action: Option<TickAction>,
+                                   expected: Option<Value>| {
+                    let mut args = vec![];
+                    let mut literals = vec![];
+                    if explicit {
+                        args.push(axes.clone());
+                        literals.push(L::Unknown);
+                    }
+                    if let Some((value, literal)) = input {
+                        args.push(value);
+                        literals.push(literal);
+                    }
+                    for outputs in 0..=2 {
+                        let call = CallRequest {
+                            arguments: args.iter().map(value_fact).collect(),
+                            literals: LiteralContext::new(literals.clone()),
+                            outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                        };
+                        let forms = candidates(entry, &call.arguments, &call.literals)
+                            .map(|s| s.label)
+                            .collect::<Vec<_>>();
+                        if let Some(action) = action {
+                            let label = action.signature(entry, explicit).unwrap().label;
+                            assert!(forms.contains(&label), "{label} {forms:?}");
+                            covered.insert(label);
+                        } else {
+                            assert!(forms.is_empty(), "{name} {forms:?} {args:?}");
+                        }
+                        let inferred = infer_catalog_call(entry, &call);
+                        let result = block_on(crate::call_builtin_sequence_async_with_outputs(
+                            name, &args, outputs,
+                        ));
+                        let ok = action.is_some() && outputs <= 1;
+                        assert_eq!(
+                            inferred.diagnostics.is_empty(),
+                            ok,
+                            "{name} {args:?} {outputs}"
+                        );
+                        assert_eq!(
+                            result.is_ok(),
+                            ok,
+                            "{name} {args:?} {outputs} {:?}",
+                            result.as_ref().err()
+                        );
+                        if ok && outputs == 1 {
+                            let result = result.unwrap();
+                            let value = result.value().iter().next().unwrap();
+                            assert_eq!(Some(value), expected.as_ref());
+                            let fact = value_fact(value);
+                            assert_eq!(fact.kind, inferred.outputs[0].kind);
+                            if let Some(dims) = inferred.outputs[0].shape.known_dims() {
+                                let actual = fact.shape.known_dims().unwrap();
+                                assert_eq!(dims.len(), actual.len());
+                                for (d, a) in dims.iter().zip(actual.iter()) {
+                                    if d.is_some() {
+                                        assert_eq!(d, a);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                };
+                let text = |s: &str| Some((Value::from(s), L::String(s.into())));
+                compare(
+                    text("auto"),
+                    Some(TickAction::Auto),
+                    Some(Value::from("auto")),
+                );
+                compare(
+                    text("mode"),
+                    Some(TickAction::ReadMode),
+                    Some(Value::from("auto")),
+                );
+                compare(
+                    text("manual"),
+                    Some(TickAction::Manual),
+                    Some(Value::from("manual")),
+                );
+                compare(
+                    text("mode"),
+                    Some(TickAction::ReadMode),
+                    Some(Value::from("manual")),
+                );
+                compare(
+                    Some((
+                        Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap()),
+                        L::Empty,
+                    )),
+                    Some(TickAction::Set),
+                    Some(tick_value(vec![])),
+                );
+                let valid = vec![-1., 0., 2.];
+                compare(
+                    Some((
+                        Value::Tensor(Tensor::new(valid.clone(), vec![3, 1]).unwrap()),
+                        L::Vector(valid.iter().copied().map(L::Number).collect()),
+                    )),
+                    Some(TickAction::Set),
+                    Some(tick_value(valid.clone())),
+                );
+                compare(text("other"), None, None);
+                for (data, shape) in [
+                    (vec![1., 1.], vec![1, 2]),
+                    (vec![2., 1.], vec![2, 1]),
+                    (vec![0., f64::INFINITY], vec![1, 2]),
+                    (vec![1., 2., 3., 4.], vec![2, 2]),
+                ] {
+                    let literal = L::Vector(data.iter().copied().map(L::Number).collect());
+                    let value = Value::Tensor(Tensor::new(data, shape).unwrap());
+                    compare(Some((value.clone(), literal)), None, None);
+                    assert!(
+                        set::set_builtin(vec![axes.clone(), Value::from(property), value]).is_err()
+                    );
+                }
+                compare(None, Some(TickAction::Read), Some(tick_value(valid)));
+            }
+            assert_eq!(covered.len(), entry.descriptor.signatures.len());
+        }
     }
 }

@@ -1,6 +1,6 @@
 use super::Histcounts2Option;
 use crate::catalog::inference::argument_error;
-use crate::shape_rules::histogram_edge_bins as edge_bins;
+use crate::shape_rules::{check_histogram_control, histogram_edge_bins as edge_bins};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, CallContract, CallInference, CallRequest, DimensionFact, LiteralValue,
@@ -60,6 +60,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ValueKindFact::Numeric(_) | ValueKindFact::Logical
         )
     {
+        check_histogram_control(
+            &request.arguments[index].shape,
+            true,
+            index,
+            &mut diagnostics,
+        );
         if index + 1 < request.arguments.len()
             && request.literals.literal_string_at(index + 1).is_none()
             && matches!(
@@ -69,6 +75,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         {
             let x_shape = &request.arguments[index].shape;
             let y_shape = &request.arguments[index + 1].shape;
+            check_histogram_control(y_shape, true, index + 1, &mut diagnostics);
             if let (Some(x), Some(y)) = (edge_bins(x_shape), edge_bins(y_shape)) {
                 x_bins = Some(x);
                 y_bins = Some(y);
@@ -126,9 +133,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .and_then(Histcounts2Option::parse)
         {
             Some(Histcounts2Option::XBinEdges) => {
+                check_histogram_control(
+                    &request.arguments[argument].shape,
+                    false,
+                    argument,
+                    &mut diagnostics,
+                );
                 x_bins = edge_bins(&request.arguments[argument].shape)
             }
             Some(Histcounts2Option::YBinEdges) => {
+                check_histogram_control(
+                    &request.arguments[argument].shape,
+                    false,
+                    argument,
+                    &mut diagnostics,
+                );
                 y_bins = edge_bins(&request.arguments[argument].shape)
             }
             Some(Histcounts2Option::NumBins) => {

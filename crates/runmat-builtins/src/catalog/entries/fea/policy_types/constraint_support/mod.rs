@@ -7,8 +7,8 @@ mod inference;
 pub use contract::*;
 
 macro_rules! entry {
-    ($constant:ident, $name:literal, $documentation:ident, $descriptor:ident, $infer:path, $integers:expr, $audit:expr) => {
-        pub const $constant: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    ($constant:ident, $name:literal, $documentation:ident, $descriptor:ident, $infer:path, $integers:expr, $audit:expr $(, $class:path)?) => {
+        pub const $constant: BuiltinCatalogEntry = { let entry = BuiltinCatalogEntry {
             audience: BuiltinCatalogAudience::Public,
             provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
             identity: BuiltinCatalogIdentity { name: $name },
@@ -49,6 +49,13 @@ macro_rules! entry {
             integer_capabilities: $integers,
             integer_audit: $audit,
             suppress_auto_output: false,
+        };
+        $(
+            let mut entry = entry;
+            entry.contract.inference_rule = BuiltinInferenceRule::Identity(IdentityInferenceRule::with_fixed_choice($infer, $class));
+            entry.contract.maturity = BuiltinContractMaturity::Complete;
+        )?
+        entry
         };
     };
 }
@@ -156,9 +163,10 @@ entry!(
     "fea.PeriodicPairing.matching",
     MATCHING_DOCUMENTATION,
     FEA_PERIODIC_PAIRING_MATCHING_DESCRIPTOR,
-    inference::matching,
+    inference::choice,
     &[],
-    Some(&FEA_TYPED_CONSTRAINT_INTEGER_AUDIT)
+    Some(&FEA_TYPED_CONSTRAINT_INTEGER_AUDIT),
+    crate::fea_contract::model_types::classes::FEA_MATCHING_PERIODIC_PAIRING_CLASS
 );
 entry!(
     FEA_PERIODIC_PAIRING_GEOMETRIC_CATALOG_ENTRY,
@@ -174,9 +182,10 @@ entry!(
     "fea.PeriodicTransform.identity",
     IDENTITY_DOCUMENTATION,
     FEA_PERIODIC_TRANSFORM_IDENTITY_DESCRIPTOR,
-    inference::identity,
+    inference::choice,
     &[],
-    Some(&FEA_TYPED_CONSTRAINT_INTEGER_AUDIT)
+    Some(&FEA_TYPED_CONSTRAINT_INTEGER_AUDIT),
+    crate::fea_contract::model_types::classes::FEA_IDENTITY_PERIODIC_TRANSFORM_CLASS
 );
 entry!(
     FEA_PERIODIC_TRANSFORM_TRANSLATION_CATALOG_ENTRY,

@@ -20,6 +20,7 @@ pub(super) fn infer_zeros(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
     );
     let trailing_class = literals
         .last()
+        .filter(|_| literals.len() == request.arguments.len())
         .and_then(literal_text)
         .filter(|value| !value.eq_ignore_ascii_case("like"))
         .filter(|_| like_index.is_none_or(|index| index + 1 != literals.len() - 1));
@@ -39,7 +40,7 @@ pub(super) fn infer_zeros(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
         trailing_class.clone()
     };
     let dimension_end = like_index.unwrap_or_else(|| {
-        literals.len().saturating_sub(
+        request.arguments.len().saturating_sub(
             usize::from(trailing_class.is_some())
                 + usize::from(gpu_output && element_class.is_some()),
         )
@@ -166,37 +167,10 @@ pub(super) fn infer_zeros(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
 }
 
 fn zeros_shape(request: &CallRequest, dimension_end: usize) -> ShapeFact {
-    if dimension_end == 1 {
-        if let Some(dims) = request.literals.numeric_vector_at(0) {
-            return ShapeFact::from(dims);
-        }
-        if let Some(size) = request.literals.numeric_dims().first().copied().flatten() {
-            return ShapeFact::from(vec![Some(size), Some(size)]);
-        }
-        return match request
-            .arguments
-            .first()
-            .and_then(|argument| argument.shape.rank())
-        {
-            Some(2) if !request.arguments[0].is_scalar() => {
-                let rank = request.arguments[0]
-                    .shape
-                    .element_count()
-                    .unwrap_or(2)
-                    .max(2);
-                ShapeFact::Ranked { rank }
-            }
-            _ => ShapeFact::Ranked { rank: 2 },
-        };
-    }
-    ShapeFact::from(
-        request
-            .literals
-            .numeric_dims()
-            .into_iter()
-            .take(dimension_end)
-            .collect::<Vec<_>>(),
-    )
+    let Some(arguments) = request.arguments.get(..dimension_end) else {
+        return ShapeFact::Unknown;
+    };
+    crate::semantics::creation::dimension_shape(arguments, &request.literals.literal_args)
 }
 
 pub(super) fn infer_full(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {

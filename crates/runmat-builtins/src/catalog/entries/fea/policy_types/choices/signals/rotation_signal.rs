@@ -69,7 +69,7 @@ pub(super) mod constant_radians {
         result: crate::fea_contract::policy_types::classes::ROTATION_SIGNAL,
         signature: "signal = fea.RotationSignal.constantRadians(id, components)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("components", NumericArray, "Finite 1-by-3 or 3-by-1 real vector of global components in radians.", PolicyArg::RealVector3),
         ],
         output: ("signal", "Typed fea.RotationSignal object."),

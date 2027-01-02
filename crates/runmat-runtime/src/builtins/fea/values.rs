@@ -553,8 +553,10 @@ pub(super) fn finite_numeric_scalar(
     value: &Value,
     label: &str,
 ) -> BuiltinResult<f64> {
-    if !matches!(value, Value::Num(_) | Value::Int(_))
-        && !matches!(value, Value::Tensor(tensor) if tensor_utils::is_scalar_tensor(tensor))
+    if !matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_))
+        || !runmat_builtins::fea_contract::quantity_entry::possible_numeric_scalar(
+            &crate::value_fact::value_fact(value),
+        )
     {
         return Err(builtin_error(
             builtin,
@@ -583,15 +585,11 @@ pub(super) fn finite_numeric_vector3(
     value: &Value,
     label: &str,
 ) -> BuiltinResult<[f64; 3]> {
-    let Value::Tensor(tensor) = value else {
-        return Err(builtin_error(
-            builtin,
-            &ERROR_INPUT,
-            format!("{label} must be a 1-by-3 or 3-by-1 real numeric vector"),
-        ));
-    };
-    use runmat_builtins::fea_contract::policy_types::inference::vector3_dimensions;
-    if !matches!(tensor.shape(), [rows,columns] if vector3_dimensions(Some(*rows),Some(*columns))) {
+    if !matches!(value, Value::Tensor(_))
+        || !runmat_builtins::fea_contract::quantity_entry::possible_numeric_vector3(
+            &crate::value_fact::value_fact(value),
+        )
+    {
         return Err(builtin_error(
             builtin,
             &ERROR_INPUT,
@@ -625,14 +623,18 @@ pub(super) fn policy_vector(
 ) -> BuiltinResult<Vec<f64>> {
     use runmat_builtins::fea_contract::policy_types::inference::PolicyArg;
     let call = policy_call(builtin, inputs)?;
-    let Some(PolicyArg::RealVector { minimum }) = call.arguments.get(index) else {
+    let Some(PolicyArg::RealVector { rule }) = call.arguments.get(index) else {
         return Err(builtin_error(
             builtin,
             &ERROR_INTERNAL,
             "missing vector declaration",
         ));
     };
-    numeric_vector(builtin, value, "vector argument", *minimum)
+    let values = numeric_vector(builtin, value, "vector argument", rule.minimum())?;
+    if !rule.accepts(&values) {
+        return Err(builtin_error(builtin, &ERROR_INPUT, rule.requirement()));
+    }
+    Ok(values)
 }
 
 pub(super) fn finite_numeric_vector(

@@ -420,7 +420,7 @@ pub(super) fn apply_normalization(
 }
 
 pub(super) fn validate_edges(edges: &[f64]) -> BuiltinResult<()> {
-    if edges.len() < 2 {
+    if !runmat_builtins::shape_rules::histogram_control_length_valid(edges.len(), false) {
         return Err(builtin_error(
             "histcounts: bin edges must contain at least two elements",
         ));

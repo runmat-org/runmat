@@ -35,8 +35,14 @@ use crate::{BuiltinResult, RuntimeError};
 #[path = "state/invocation_retirement.rs"]
 mod invocation_retirement;
 
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
+#[path = "state/axes_wait_property.rs"]
+mod axes_wait_property;
 #[path = "state/callbacks.rs"]
 pub(crate) mod callbacks;
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
+#[path = "state/child_wait.rs"]
+mod child_wait;
 #[path = "state/mode_properties.rs"]
 pub(crate) mod mode_properties;
 #[path = "state/property_mutation.rs"]
@@ -48,12 +54,6 @@ mod property_mutation;
 ))]
 #[path = "state/receiver_wait.rs"]
 mod receiver_wait;
-#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
-#[path = "state/axes_wait_property.rs"]
-mod axes_wait_property;
-#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
-#[path = "state/child_wait.rs"]
-mod child_wait;
 #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[doc(hidden)]
 pub use child_wait::ChildWaitRequest;
@@ -122,7 +122,7 @@ pub(crate) use property_mutation::{
     axis_tick_angles_snapshot_for_axes_for_property,
     axis_tick_formats_snapshot_for_axes_for_property,
     axis_tick_labels_snapshot_for_axes_for_property, axis_ticks_snapshot_for_axes_for_property,
-    axis_z_limits_snapshot_for_axes_for_property,
+    axis_z_limits_snapshot_for_axes_for_property, tight_axis_bounds_for_property,
 };
 pub(crate) use property_mutation::{
     color_order_for_axes_for_property, color_order_for_figure_for_property,
@@ -199,10 +199,10 @@ pub(crate) use axes_target::{
     resolve_axes_target, resolve_current_axes_for_figure, ResolvedAxesTarget,
 };
 pub(crate) use plot_transaction::PreparedPlotTarget;
-#[path = "state/graphics_receiver.rs"]
-mod graphics_receiver;
 #[path = "state/app_data.rs"]
 pub(crate) mod app_data;
+#[path = "state/graphics_receiver.rs"]
+mod graphics_receiver;
 use app_data::{AppData, AxesReceiverEntry};
 #[path = "state/plot_child_registry.rs"]
 mod plot_child_registry;
@@ -1374,12 +1374,12 @@ pub(crate) use figure_theme_callback::host::{
 pub(crate) use figure_theme_callback::{
     figure_palette, run_theme_changed, set_figure_theme_changed_for_property, ThemeChangedCallback,
 };
-#[path = "state/app_table.rs"]
-pub(crate) mod app_table;
 #[path = "state/app_control.rs"]
 pub mod app_control;
 #[path = "state/app_menu.rs"]
 pub(crate) mod app_menu;
+#[path = "state/app_table.rs"]
+pub(crate) mod app_table;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
 #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]

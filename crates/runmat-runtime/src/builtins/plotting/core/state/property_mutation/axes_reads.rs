@@ -203,3 +203,40 @@ pub(crate) fn axis_z_limits_snapshot_for_axes_for_property(
     validate_axes_index(state, axes_index)?;
     Ok(z_limits_for_state_axes(state, axes_index))
 }
+
+pub(crate) fn tight_axis_bounds_for_property(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    axes_index: usize,
+    axis: AxisLimitAxis,
+) -> Result<(f64, f64), FigureError> {
+    use runmat_plot::plots::figure::{positive_log_bounds, resolve_axis_bounds};
+    let mut reg = property.registry(PropertyLocation::Axes(handle, axes_index))?;
+    let state = reg
+        .figures
+        .get_mut(&handle)
+        .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
+    validate_axes_index(state, axes_index)?;
+    let meta = state.figure.axes_metadata(axes_index);
+    let log = match axis {
+        AxisLimitAxis::X => meta.is_some_and(|m| m.x_log),
+        AxisLimitAxis::Y => meta.is_some_and(|m| m.y_log),
+        AxisLimitAxis::Z if !state.figure.axes_has_3d_content(axes_index) => return Ok((0., 1.)),
+        AxisLimitAxis::Z => false,
+    };
+    let data = state.figure.data_bounds_for_axes(axes_index);
+    let (lo, hi) = match axis {
+        AxisLimitAxis::X => (data.min.x, data.max.x),
+        AxisLimitAxis::Y => (data.min.y, data.max.y),
+        AxisLimitAxis::Z => (data.min.z, data.max.z),
+    };
+    if !lo.is_finite() || !hi.is_finite() || lo > hi {
+        return Ok(super::super::property_snapshot::empty_axes_limits(log));
+    }
+    let (lo, hi) = resolve_axis_bounds(f64::from(lo), f64::from(hi), None, AxisLimitMethod::Tight);
+    Ok(if log {
+        positive_log_bounds(lo, hi)
+    } else {
+        (lo, hi)
+    })
+}

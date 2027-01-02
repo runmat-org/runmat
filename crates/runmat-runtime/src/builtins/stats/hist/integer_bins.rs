@@ -164,7 +164,7 @@ pub(super) fn cover_exact_integer_range(edges: &mut [f64], values: &[IntValue]) 
 }
 
 pub(super) fn validate_exact_edges(edges: &[IntValue]) -> bool {
-    edges.len() >= 2
+    runmat_builtins::shape_rules::histogram_control_length_valid(edges.len(), false)
         && edges
             .windows(2)
             .all(|pair| pair[0].to_i128() < pair[1].to_i128())

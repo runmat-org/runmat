@@ -12,6 +12,7 @@ pub(crate) type BuiltinFusionFactHandler = fn(&CallRequest) -> Option<ValueFact>
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 enum ConstructorForm {
+    FixedChoice(runmat_types::StaticClassIdentity),
     Quantity(QuantityForm),
     Identifier(IdentifierForm),
     Policy(&'static PolicyCall),
@@ -123,10 +124,24 @@ impl IdentityInferenceRule {
         }
     }
 
+    pub(crate) const fn with_fixed_choice(
+        handler: BuiltinInferenceHandler,
+        class: runmat_types::StaticClassIdentity,
+    ) -> Self {
+        Self {
+            constructor: Some(ConstructorForm::FixedChoice(class)),
+            ..Self::new(handler)
+        }
+    }
+
     pub fn nullary_object_class(self) -> Option<&'static str> {
-        self.policy_call()
-            .filter(|call| call.arguments.is_empty())
-            .map(|call| call.result.display_name())
+        match self.constructor {
+            Some(ConstructorForm::FixedChoice(class)) => Some(class.display_name()),
+            Some(ConstructorForm::Policy(call)) if call.arguments.is_empty() => {
+                Some(call.result.display_name())
+            }
+            _ => None,
+        }
     }
 
     pub(crate) const fn with_time_samples(

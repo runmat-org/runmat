@@ -14,19 +14,19 @@ pub(super) async fn parse_params(
         .first()
         .filter(|value| !is_empty_default_placeholder(value))
     {
-        params.fc = scalar_parameter(value, "FC").await?;
+        params.fc = scalar_parameter(value, GAUSPULS_CONTROLS[0].name).await?;
     }
     if let Some(value) = rest
         .get(1)
         .filter(|value| !is_empty_default_placeholder(value))
     {
-        params.bw = scalar_parameter(value, "BW").await?;
+        params.bw = scalar_parameter(value, GAUSPULS_CONTROLS[1].name).await?;
     }
     if let Some(value) = rest
         .get(2)
         .filter(|value| !is_empty_default_placeholder(value))
     {
-        params.bwr = scalar_parameter(value, "BWR").await?;
+        params.bwr = scalar_parameter(value, GAUSPULS_CONTROLS[2].name).await?;
     }
     validate_params(params)
         .map_err(|err| gauspuls_error_with_detail(&GAUSPULS_ERROR_INVALID_PARAMETER, err.as_str()))

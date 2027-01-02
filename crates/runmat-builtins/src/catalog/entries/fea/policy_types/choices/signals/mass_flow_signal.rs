@@ -68,7 +68,7 @@ pub(super) mod constant_kilograms_per_second {
         result: crate::fea_contract::policy_types::classes::MASS_FLOW_SIGNAL,
         signature: "signal = fea.MassFlowSignal.constantKilogramsPerSecond(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in kilograms per second.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.MassFlowSignal object."),

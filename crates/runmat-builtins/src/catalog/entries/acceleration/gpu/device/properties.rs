@@ -155,7 +155,17 @@ impl GpuDeviceProperty {
                 ShapeFact::from(vec![Some(1), Some(3)]),
                 StorageFact::Dense,
             ),
-            Self::LastAccessed => ValueFact::unknown(DynamicReason::RuntimeValue),
+            Self::LastAccessed => ValueFact::proven(
+                ValueKindFact::Object(ObjectFact {
+                    class: None,
+                    runtime_class: Some(runmat_types::standard::DATETIME.owned()),
+                    properties: Default::default(),
+                    properties_complete: false,
+                    handle_semantics: Some(false),
+                }),
+                ShapeFact::Scalar,
+                StorageFact::Opaque,
+            ),
             _ => ValueFact::scalar(double()),
         };
         fact.residency = ResidencyFact::Host;

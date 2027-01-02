@@ -23,5 +23,5 @@ pub const FEA_COORDINATE_FRAME_BOUNDARY_CATALOG_ENTRY: BuiltinCatalogEntry =
         "fea.CoordinateFrame.boundaryNormalTangent",
         DOCUMENTATION,
         &contract::BOUNDARY_FRAME_DESCRIPTOR,
-        super::super::entry::boundary_normal_tangent,
+        super::super::entry::BOUNDARY_NORMAL_TANGENT,
     );

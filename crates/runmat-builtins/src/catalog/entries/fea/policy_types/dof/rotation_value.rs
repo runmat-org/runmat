@@ -23,5 +23,5 @@ pub const FEA_STRUCTURAL_DOF_VALUE_ROTATION_CATALOG_ENTRY: BuiltinCatalogEntry =
         "fea.StructuralDofValue.rotation",
         DOCUMENTATION,
         &contract::DOF_VALUE_DESCRIPTOR,
-        super::super::entry::rotation_value,
+        super::super::entry::ROTATION_VALUE,
     );

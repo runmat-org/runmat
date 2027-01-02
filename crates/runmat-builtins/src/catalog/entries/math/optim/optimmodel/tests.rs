@@ -110,3 +110,31 @@ fn numerical_method_declarations_derive_from_actual_canonical_entries() {
     assert!(!like.is_static);
     assert!(like.attributes.is_hidden);
 }
+
+#[test]
+fn elementwise_expression_methods_defer_unknowns_and_preserve_partial_dimensions() {
+    let mut count = 0;
+    for (_, entry) in OPTIMMODEL_NUMERICAL_METHODS {
+        if entry.descriptor.accepts_input_count(0) || entry.descriptor.accepts_input_count(2) {
+            continue;
+        }
+        count += 1;
+        let mut fact = ValueFact::unknown(DynamicReason::RuntimeValue);
+        fact.shape = ShapeFact::from(vec![Some(2), None]);
+        let mut request = CallRequest {
+            arguments: vec![fact],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = crate::infer_catalog_call(entry, &request);
+        assert!(result.diagnostics.is_empty(), "{}", entry.identity.name);
+        assert_eq!(result.outputs[0].shape, request.arguments[0].shape);
+        request.literals = LiteralContext::new(vec![LiteralValue::Number(f64::INFINITY)]);
+        let result = crate::infer_catalog_call(entry, &request);
+        assert!(result
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "RM-CATALOG-OPTIMEXPR-OPERAND"));
+    }
+    assert_eq!(count, 27);
+}

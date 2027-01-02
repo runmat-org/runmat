@@ -57,7 +57,7 @@ fn cutoff_returns_one_double_scalar() {
         .all(|o| o.is_scalar() && o.numeric().unwrap().class == NumericClass::Double));
 }
 #[test]
-fn unknown_or_dynamic_mode_does_not_invent_sample_shape() {
+fn unknown_input_defers_but_valid_text_can_only_return_cutoff() {
     let out = call(
         ValueFact::unknown(DynamicReason::RuntimeValue),
         LiteralValue::Unknown,
@@ -69,7 +69,24 @@ fn unknown_or_dynamic_mode_does_not_invent_sample_shape() {
         LiteralValue::Unknown,
         1,
     );
-    assert_eq!(out.outputs[0].kind, ValueKindFact::Unknown);
+    assert!(out.outputs[0].is_scalar());
+    assert_eq!(
+        out.outputs[0].numeric().unwrap().class,
+        NumericClass::Double
+    );
+    let column = ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::from(vec![Some(2), Some(1)]),
+        StorageFact::Dense,
+    );
+    assert!(!call(column, LiteralValue::Unknown, 1)
+        .diagnostics
+        .is_empty());
+    for (control, expected) in GAUSPULS_CONTROLS.iter().zip(["1000", "0.5", "-6", "-60"]) {
+        assert_eq!(control.default_value, expected.parse::<f64>().unwrap());
+        assert!(control.accepts(control.default_value));
+        assert_eq!(control.descriptor().default, Some(expected));
+    }
 }
 #[test]
 fn complex_sample_input_is_diagnosed() {

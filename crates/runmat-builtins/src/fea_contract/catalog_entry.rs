@@ -68,9 +68,55 @@ pub(crate) const fn policy_entry(
     let rule = IdentityInferenceRule::with_policy(definition.inference, call);
     let mut entry = entry(definition);
     entry.contract.inference_rule = BuiltinInferenceRule::Identity(rule);
-    if call.arguments.is_empty() {
+    use super::policy_types::inference::PolicyArg;
+    if matches!(
+        call.arguments,
+        [] | [PolicyArg::RealVector { .. }]
+            | [
+                PolicyArg::Identifier,
+                PolicyArg::SignalKnots(_),
+                PolicyArg::Typed(_),
+                PolicyArg::Typed(_)
+            ]
+            | [
+                PolicyArg::Identifier,
+                PolicyArg::RealScalar | PolicyArg::RealVector3
+            ]
+    ) {
         entry.contract.maturity = BuiltinContractMaturity::Complete;
     }
+    entry
+}
+
+/// A zero-input study choice has a fixed class for both inference and execution.
+pub(crate) const fn study_choice_entry(
+    definition: ConstructorEntryDefinition,
+    signature: &super::study_types::inference::StudyConstructorSignature,
+) -> BuiltinCatalogEntry {
+    use super::study_types::inference::StudyResult;
+    assert!(signature.arguments.is_empty());
+    let StudyResult::Class(class) = signature.result else {
+        panic!("study choice needs a fixed result class");
+    };
+    fixed_choice_entry(definition, class)
+}
+
+pub(crate) const fn model_choice_entry(
+    definition: ConstructorEntryDefinition,
+    signature: &super::model_types::inference::ModelObjectCall,
+) -> BuiltinCatalogEntry {
+    assert!(signature.arguments.is_empty());
+    fixed_choice_entry(definition, signature.result)
+}
+
+const fn fixed_choice_entry(
+    definition: ConstructorEntryDefinition,
+    class: runmat_types::StaticClassIdentity,
+) -> BuiltinCatalogEntry {
+    let rule = IdentityInferenceRule::with_fixed_choice(definition.inference, class);
+    let mut entry = entry(definition);
+    entry.contract.inference_rule = BuiltinInferenceRule::Identity(rule);
+    entry.contract.maturity = BuiltinContractMaturity::Complete;
     entry
 }
 
@@ -171,6 +217,11 @@ pub enum IdentifierForm {
     Step(runmat_types::StaticClassIdentity),
     Reference(runmat_types::StaticClassIdentity),
 }
+/// Names used for signal and object references require at least one non-whitespace character.
+pub fn valid_reference_id(id: &str) -> bool {
+    !id.trim().is_empty()
+}
+
 impl IdentifierForm {
     pub fn class(self) -> &'static str {
         match self {
@@ -180,17 +231,14 @@ impl IdentifierForm {
     pub fn accepts(self, id: &str) -> bool {
         match self {
             Self::Step(_) => !id.is_empty(),
-            Self::Reference(_) => !id.trim().is_empty(),
+            Self::Reference(_) => valid_reference_id(id),
         }
     }
-    pub(crate) fn validate(self, request: &CallRequest, result: &mut CallInference) {
+    pub(crate) fn possible(self, request: &CallRequest, index: usize) -> bool {
         use runmat_types::{DimensionFact, LiteralValue, ResidencyFact, ShapeFact, ValueKindFact};
-        let [fact] = request.arguments.as_slice() else {
-            return;
+        let Some(fact) = request.arguments.get(index) else {
+            return true;
         };
-        if !result.diagnostics.is_empty() {
-            return;
-        }
         let invalid_shape = match (&fact.kind, &fact.shape) {
             (ValueKindFact::String, shape) => shape.is_definitely_nonscalar(),
             (ValueKindFact::Character, ShapeFact::Shaped { dims }) => {
@@ -202,11 +250,18 @@ impl IdentifierForm {
             _ => false,
         };
         let invalid_id = matches!(
-            request.literals.literal_args.first(),
+            request.literals.literal_args.get(index),
             Some(LiteralValue::String(id) | LiteralValue::Character(id) | LiteralValue::Keyword(id))
                 if !self.accepts(id)
         );
-        if invalid_shape || matches!(fact.residency, ResidencyFact::Remote { .. }) || invalid_id {
+        !invalid_shape && !matches!(fact.residency, ResidencyFact::Remote { .. }) && !invalid_id
+    }
+
+    pub(crate) fn validate(self, request: &CallRequest, result: &mut CallInference) {
+        if request.arguments.len() == 1
+            && result.diagnostics.is_empty()
+            && !self.possible(request, 0)
+        {
             result.diagnostics.push(crate::catalog::argument_error(
                 "RM-CATALOG-FEA-IDENTIFIER",
                 "expected a valid host text identifier",

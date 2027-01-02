@@ -308,3 +308,60 @@ fn executable_members_have_typed_inference_and_actual_effects() {
         BuiltinCompletionPolicy::MethodOnly
     );
 }
+
+#[test]
+fn device_members_check_handle_shape_and_cache_policy_literals() {
+    let device = inference::infer(&request(vec![]), &GPU_DEVICE_CATALOG_ENTRY)
+        .outputs
+        .remove(0);
+    let mut partial = device.clone();
+    partial.shape = ShapeFact::from(vec![None, Some(2)]);
+    let mut possible = device.clone();
+    possible.shape = ShapeFact::from(vec![None, Some(1)]);
+    for name in GpuDeviceProperty::ALL
+        .into_iter()
+        .map(GpuDeviceProperty::binding)
+        .chain([
+            methods::WAIT.identity.name,
+            methods::RESET.identity.name,
+            methods::SET_CACHE_POLICY.identity.name,
+        ])
+    {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        for (value, valid) in [
+            (device.clone(), true),
+            (partial.clone(), false),
+            (possible.clone(), true),
+            (ValueFact::scalar(ValueKindFact::Logical), false),
+        ] {
+            let mut call = request(vec![value]);
+            if name == methods::SET_CACHE_POLICY.identity.name {
+                call.arguments
+                    .push(ValueFact::scalar(ValueKindFact::String));
+            }
+            let result = infer_catalog_call(entry, &call);
+            assert_eq!(
+                result.diagnostics.is_empty(),
+                valid,
+                "{name}: {:?}",
+                result.diagnostics
+            );
+        }
+    }
+    let mut call = request(vec![device, ValueFact::scalar(ValueKindFact::String)]);
+    for (name, ok) in [
+        ("Minimum", true),
+        ("balanced", true),
+        ("MAXIMUM", true),
+        ("fast", false),
+        ("", false),
+        (" minimum", false),
+    ] {
+        call.literals = LiteralContext::new(vec![
+            LiteralValue::Unknown,
+            LiteralValue::String(name.into()),
+        ]);
+        let result = infer_catalog_call(&methods::SET_CACHE_POLICY, &call);
+        assert_eq!(result.diagnostics.is_empty(), ok, "{name}");
+    }
+}

@@ -34,7 +34,23 @@ fn documented_remaining_constructors_have_valid_unique_canonical_metadata() {
         assert_eq!(entry.descriptor.signatures.len(), 1);
         assert_eq!(entry.documentation.examples.len(), 1);
         assert!(entry.documentation.example_exemption.is_none());
-        assert_eq!(entry.contract.maturity, BuiltinContractMaturity::Incomplete);
+        let typed = quantities::ENTRIES
+            .iter()
+            .any(|item| item.identity == entry.identity);
+        let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+            panic!("missing constructor rule for {}", entry.identity.name);
+        };
+        assert_eq!(rule.quantity().is_some(), typed, "{}", entry.identity.name);
+        assert_eq!(
+            entry.contract.maturity,
+            if typed {
+                BuiltinContractMaturity::Complete
+            } else {
+                BuiltinContractMaturity::Incomplete
+            },
+            "{}",
+            entry.identity.name
+        );
         assert_eq!(
             entry.contract.async_behavior,
             BuiltinAsyncBehavior::MaySuspend

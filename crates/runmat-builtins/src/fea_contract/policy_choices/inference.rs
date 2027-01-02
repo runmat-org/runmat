@@ -8,10 +8,10 @@ use super::descriptor::{FunctionSignalOption, FunctionSignalOptions};
 use crate::{
     catalog::{argument_error, finish_fixed},
     fea_contract::{
-        constructor_inference::host_text,
+        constructor_inference::{host_text, possible_object},
         policy_types::{
             classes::{SIGNAL_DOMAIN, SIGNAL_EXTRAPOLATION, SIGNAL_INTERPOLATION, SIGNAL_SAMPLING},
-            inference::{policy_object, ARITY, NUMERIC, RESIDENT, SHAPE, TEXT, TYPED},
+            inference::{policy_object, VectorRule, ARITY, NUMERIC, RESIDENT, SHAPE, TEXT, TYPED},
         },
     },
     BuiltinCatalogEntry,
@@ -45,6 +45,13 @@ pub enum SampleLayout {
 }
 
 impl SignalShape {
+    pub const fn components(self) -> usize {
+        match self {
+            Self::Scalar => 1,
+            Self::Vector3 => 3,
+        }
+    }
+
     /// Match either orientation without multiplying extents. For a square
     /// matrix the runtime takes samples in rows. The checker only asks if
     /// at least one orientation is possible when some extents are unknown.
@@ -54,10 +61,7 @@ impl SignalShape {
         cols: Option<usize>,
         times: Option<usize>,
     ) -> Option<SampleLayout> {
-        let width = match self {
-            Self::Scalar => 1,
-            Self::Vector3 => 3,
-        };
+        let width = self.components();
         let samples = |n: Option<usize>| n.is_none_or(|n| n >= 2 && times.is_none_or(|t| n == t));
         let components = |n: Option<usize>| n.is_none_or(|n| n == width);
         if times.is_some_and(|t| t < 2) {
@@ -112,7 +116,10 @@ pub fn infer_time_samples(
             ))
         } else {
             match index {
-                0 => (!host_text(fact)).then_some((TEXT, "signal id must be a text scalar")),
+                0 => (!host_text(fact)
+                    || !crate::fea_contract::catalog_entry::IdentifierForm::Reference(class)
+                        .possible(request, 0))
+                .then_some((TEXT, "signal id must be nonblank text")),
                 1 => real_numeric(fact).or_else(|| {
                     (!SignalShape::Scalar.possible(fact, None))
                         .then_some((SHAPE, "times must be a vector of at least two samples"))
@@ -123,11 +130,11 @@ pub fn infer_time_samples(
                         "values must hold one sample per time in the signal's shape",
                     ))
                 }),
-                3 => (!possible_object(fact, SIGNAL_INTERPOLATION)).then_some((
+                3 => (!possible_object(fact, &[SIGNAL_INTERPOLATION])).then_some((
                     TYPED,
                     "interpolation must be a fea.SignalInterpolation policy",
                 )),
-                _ => (!possible_object(fact, SIGNAL_EXTRAPOLATION)).then_some((
+                _ => (!possible_object(fact, &[SIGNAL_EXTRAPOLATION])).then_some((
                     TYPED,
                     "extrapolation must be a fea.SignalExtrapolation policy",
                 )),
@@ -136,6 +143,26 @@ pub fn infer_time_samples(
         if let Some((code, message)) = failure {
             diagnostics.push(argument_error(code, message, index));
         }
+    }
+    if request
+        .literals
+        .literal_args
+        .get(1)
+        .is_some_and(|v| !VectorRule::SamplingPoints.possible_literal(v))
+    {
+        diagnostics.push(argument_error(
+            NUMERIC,
+            VectorRule::SamplingPoints.requirement(),
+            1,
+        ));
+    }
+    if request
+        .literals
+        .literal_args
+        .get(2)
+        .is_some_and(crate::fea_contract::quantity_entry::nonfinite_component)
+    {
+        diagnostics.push(argument_error(NUMERIC, "signal values must be finite", 2));
     }
     finish_fixed(entry, request, policy_object(class), diagnostics)
 }
@@ -167,7 +194,10 @@ pub fn infer_function_signal(
             ))
         } else {
             match index {
-                0 => (!host_text(fact)).then_some((TEXT, "signal id must be a text scalar")),
+                0 => (!host_text(fact)
+                    || !crate::fea_contract::catalog_entry::IdentifierForm::Reference(class)
+                        .possible(request, 0))
+                .then_some((TEXT, "signal id must be nonblank text")),
                 1 => (!matches!(
                     fact.kind,
                     ValueKindFact::Unknown | ValueKindFact::Callable(_)
@@ -176,9 +206,9 @@ pub fn infer_function_signal(
                     CALLABLE,
                     "the generator must be a function handle or closure",
                 )),
-                2 => (!possible_object(fact, SIGNAL_DOMAIN))
+                2 => (!possible_object(fact, &[SIGNAL_DOMAIN]))
                     .then_some((TYPED, "domain must be a fea.SignalDomain value")),
-                _ => (!possible_object(fact, SIGNAL_SAMPLING))
+                _ => (!possible_object(fact, &[SIGNAL_SAMPLING]))
                     .then_some((TYPED, "sampling must be a fea.SignalSampling value")),
             }
         };
@@ -233,9 +263,9 @@ fn function_option(
             (!possible_arguments(value)).then_some((ARGUMENTS,
                 "Arguments must be a cell array of real scalars or vectors, logical scalars, or text scalars"))
         }
-        FunctionSignalOption::Interpolation => (!possible_object(value,SIGNAL_INTERPOLATION))
+        FunctionSignalOption::Interpolation => (!possible_object(value, &[SIGNAL_INTERPOLATION]))
             .then_some((TYPED,"Interpolation must be a fea.SignalInterpolation policy")),
-        FunctionSignalOption::Extrapolation => (!possible_object(value,SIGNAL_EXTRAPOLATION))
+        FunctionSignalOption::Extrapolation => (!possible_object(value, &[SIGNAL_EXTRAPOLATION]))
             .then_some((TYPED,"Extrapolation must be a fea.SignalExtrapolation policy")),
     };
     if let Some((code, message)) = failure {
@@ -289,18 +319,4 @@ fn real_numeric(fact: &ValueFact) -> Option<(&'static str, &'static str)> {
     };
     (!real || fact.storage == runmat_types::StorageFact::Sparse)
         .then_some((NUMERIC, "expected a real numeric array"))
-}
-
-fn possible_object(fact: &ValueFact, class: StaticClassIdentity) -> bool {
-    match &fact.kind {
-        ValueKindFact::Unknown => true,
-        ValueKindFact::Object(object) => {
-            count(fact).is_none_or(|count| count == 1)
-                && object
-                    .runtime_class
-                    .as_ref()
-                    .is_none_or(|actual| actual.is(class))
-        }
-        _ => false,
-    }
 }

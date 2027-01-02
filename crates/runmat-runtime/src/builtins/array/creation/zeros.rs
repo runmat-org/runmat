@@ -815,6 +815,59 @@ pub(crate) mod tests {
         assert_eq!(tensor.shape(), &[2, 3]);
     }
 
+    #[test]
+    fn registered_zeros_matches_inferred_vector_extents() {
+        use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
+        use runmat_types::{
+            CallRequest, LiteralContext, LiteralValue as L, OutputSelection, RequestedOutputCount,
+            ShapeFact,
+        };
+        let _guard = clear_accel_provider_state();
+        let entry = builtin_catalog_entry_by_name("zeros").unwrap();
+        for (parts, expected) in [
+            (vec![vec![]], vec![0, 0]),
+            (vec![vec![3.]], vec![3, 3]),
+            (vec![vec![-2., 4.]], vec![0, 4]),
+            (vec![vec![2., 3., 1., 1.]], vec![2, 3]),
+            (vec![vec![2., 1.], vec![4.]], vec![2, 1, 4]),
+        ] {
+            let args: Vec<_> = parts
+                .iter()
+                .map(|v| Value::Tensor(Tensor::new(v.clone(), vec![1, v.len()]).unwrap()))
+                .collect();
+            let literals = parts
+                .into_iter()
+                .map(|v| L::Vector(v.into_iter().map(L::Number).collect()))
+                .collect();
+            let request = CallRequest {
+                arguments: args.iter().map(crate::value_fact::value_fact).collect(),
+                literals: LiteralContext::new(literals),
+                outputs: OutputSelection::new(RequestedOutputCount::One),
+            };
+            let inferred = infer_catalog_call(entry, &request);
+            assert!(
+                inferred.diagnostics.is_empty(),
+                "{:?}",
+                inferred.diagnostics
+            );
+            let shape = ShapeFact::from(expected.iter().copied().map(Some).collect::<Vec<_>>());
+            assert_eq!(inferred.outputs[0].shape, shape);
+            let result = block_on(crate::call_builtin_sequence_async_with_outputs(
+                "zeros", &args, 1,
+            ))
+            .unwrap();
+            let value = result.value().iter().next().unwrap();
+            let Value::Tensor(tensor) = value else {
+                panic!("expected numeric tensor, got {value:?}")
+            };
+            assert_eq!(tensor.shape(), expected.as_slice());
+            assert_eq!(
+                crate::value_fact::value_fact(value).kind,
+                inferred.outputs[0].kind
+            );
+        }
+    }
+
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn zeros_logical_output() {

@@ -68,7 +68,7 @@ pub(super) mod constant_coulombs {
         result: crate::fea_contract::policy_types::classes::ELECTRIC_CHARGE_SIGNAL,
         signature: "signal = fea.ElectricChargeSignal.constantCoulombs(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in coulombs.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.ElectricChargeSignal object."),

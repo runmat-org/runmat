@@ -22,11 +22,11 @@ const REQUIRED_FIELDS: &[&str] = &[KIND];
     builtin_path = "crate::builtins::fea::damping"
 )]
 pub async fn mechanical_damping_undamped_builtin() -> BuiltinResult<Value> {
-    crate::builtins::fea::constraints::fixed_outputs(
-        &runmat_builtins::FEA_MECHANICAL_DAMPING_UNDAMPED_DESCRIPTOR,
+    let class = crate::builtins::fea::choice_class(
         "fea.MechanicalDamping.undamped",
+        crate::builtins::fea::constraints::fixed_outputs,
     )?;
-    damping_object("undamped", None, None)
+    damping_object(class, "undamped", None, None)
 }
 
 #[runtime_builtin(
@@ -62,6 +62,7 @@ pub async fn mechanical_damping_rayleigh_builtin(
         ));
     }
     damping_object(
+        MECHANICAL_DAMPING_CLASS,
         "rayleigh",
         Some(mass_coefficient),
         Some(stiffness_coefficient),
@@ -130,15 +131,14 @@ pub(super) fn mechanical_damping_from_value(
 }
 
 fn damping_object(
+    class: &'static str,
     kind: &str,
     mass_coefficient: Option<Value>,
     stiffness_coefficient: Option<Value>,
 ) -> BuiltinResult<Value> {
     ensure_damping_class_registered();
-    let mut object = crate::builtins::fea::object_api::ordinary_builder(
-        "fea.MechanicalDamping",
-        MECHANICAL_DAMPING_CLASS,
-    )?;
+    let mut object =
+        crate::builtins::fea::object_api::ordinary_builder("fea.MechanicalDamping", class)?;
     object.insert(KIND.into(), Value::String(kind.into()));
     if let Some(value) = mass_coefficient {
         object.insert(MASS_COEFFICIENT.into(), value);

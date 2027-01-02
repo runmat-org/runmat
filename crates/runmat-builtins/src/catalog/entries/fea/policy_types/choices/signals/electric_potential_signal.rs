@@ -69,7 +69,7 @@ pub(super) mod constant_volts {
         result: crate::fea_contract::policy_types::classes::ELECTRIC_POTENTIAL_SIGNAL,
         signature: "signal = fea.ElectricPotentialSignal.constantVolts(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in volts.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.ElectricPotentialSignal object."),

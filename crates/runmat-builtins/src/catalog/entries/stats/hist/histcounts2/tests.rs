@@ -160,6 +160,10 @@ fn empty_x_or_y_edges_leave_histogram_dimensions_unknown() {
                 vec![LiteralValue::Unknown; 4],
                 3,
             );
+            assert!(result
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "RM-CATALOG-HISTOGRAM-EDGES"));
             assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
         }
         for option in ["XBinEdges", "YBinEdges"] {
@@ -178,6 +182,10 @@ fn empty_x_or_y_edges_leave_histogram_dimensions_unknown() {
                 ],
                 3,
             );
+            assert!(result
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "RM-CATALOG-HISTOGRAM-EDGES"));
             assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
         }
     }

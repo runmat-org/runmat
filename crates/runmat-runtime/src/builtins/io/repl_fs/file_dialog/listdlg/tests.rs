@@ -215,9 +215,9 @@ fn cancellation_retires_pending_dialog() {
 
 fn literal(value: &Value) -> LiteralValue {
     match value {
-        Value::CharArray(_) => {
-            LiteralValue::Character(dialog_text(value, "test", invalid).unwrap())
-        }
+        Value::CharArray(_) => dialog_text(value, "test", invalid)
+            .map(LiteralValue::Character)
+            .unwrap_or(LiteralValue::Unknown),
         Value::Num(n) => LiteralValue::Number(*n),
         Value::Tensor(t) => LiteralValue::Vector(
             t.materialize_f64()
@@ -270,6 +270,18 @@ fn checker_and_runtime_agree_before_presenting_the_dialog() {
         text("single"),
     ]);
     cases.push((single, false));
+    let mut with_mode = basic();
+    with_mode.extend([text("SelectionMode"), text("single")]);
+    for args in [basic(), with_mode] {
+        for key in (0..args.len()).step_by(2) {
+            for (rows, cols) in [(0, 0), (0, 1), (1, 0)] {
+                let mut bad = args.clone();
+                bad[key] =
+                    Value::CharArray(CharArray::from_unicode_scalars(vec![], rows, cols).unwrap());
+                cases.push((bad, false));
+            }
+        }
+    }
     for (args, valid) in cases {
         for n in 0..=3 {
             let expected = valid && n <= 2;

@@ -5,6 +5,7 @@
 //! arguments whose kind, shape, or residency is proven incompatible with the
 //! runtime admission rules; unknown facts never produce a diagnostic.
 
+use crate::fea_contract::constructor_inference::{host_text, possible_object};
 use crate::fea_contract::policy_choices::inference::SignalShape;
 use crate::{
     catalog::{argument_error, finish_fixed},
@@ -24,6 +25,67 @@ pub const LOGICAL: &str = "RM-CATALOG-FEA-POLICY-LOGICAL";
 pub const TYPED: &str = "RM-CATALOG-FEA-POLICY-TYPED";
 pub const RESIDENT: &str = "RM-CATALOG-FEA-POLICY-RESIDENT";
 
+/// Values are compared after conversion to their stored binary64 representation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum VectorRule {
+    Ordinates,
+    SpectrumAxis,
+    SamplingPoints,
+}
+
+impl VectorRule {
+    pub const fn minimum(self) -> usize {
+        match self {
+            Self::SamplingPoints => 2,
+            Self::SpectrumAxis | Self::Ordinates => 1,
+        }
+    }
+
+    fn valid_component(self, previous: Option<f64>, value: f64) -> bool {
+        value.is_finite()
+            && (self != Self::SpectrumAxis || value > 0.0)
+            && (self == Self::Ordinates || previous.is_none_or(|last| last < value))
+    }
+
+    pub fn accepts(self, values: &[f64]) -> bool {
+        values.len() >= self.minimum()
+            && values
+                .iter()
+                .enumerate()
+                .all(|(i, &n)| self.valid_component(i.checked_sub(1).map(|j| values[j]), n))
+    }
+
+    pub fn requirement(self) -> &'static str {
+        match self {
+            Self::SamplingPoints => {
+                "signal sampling requires at least two finite, strictly increasing points"
+            }
+            Self::SpectrumAxis => "spectrum axis must be positive and strictly increasing",
+            Self::Ordinates => "spectrum ordinates must be finite",
+        }
+    }
+
+    pub(crate) fn possible_literal(self, literal: &runmat_types::LiteralValue) -> bool {
+        use runmat_types::{LiteralContext, LiteralValue as L};
+        let mut previous = None;
+        let mut check = |item: &L| {
+            let Some(number) = LiteralContext::numeric_from_literal(item) else {
+                return true;
+            };
+            let valid = self.valid_component(previous, number);
+            previous = Some(number);
+            valid
+        };
+        match literal {
+            L::Vector(values) => values.iter().all(check),
+            L::Matrix(rows) if rows.len() == 1 || rows.iter().all(|r| r.len() == 1) => {
+                rows.iter().flatten().all(check)
+            }
+            scalar => check(scalar),
+        }
+    }
+}
+
 /// Statically checkable admission rule for one positional argument.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum PolicyArg {
@@ -36,7 +98,7 @@ pub enum PolicyArg {
     /// Nonnegative integer-valued numeric scalar (sample counts, ceilings).
     Count,
     /// Nonempty real numeric row or column vector.
-    RealVector { minimum: usize },
+    RealVector { rule: VectorRule },
     /// Real numeric vector with exactly three components.
     RealVector3,
     /// Real scalar or three-component vector. Ordinates in one call must
@@ -158,6 +220,42 @@ pub fn infer_policy(
     for (index, (fact, rule)) in request.arguments.iter().zip(call.arguments).enumerate() {
         if let Some(diagnostic) = check_argument(fact, *rule, index) {
             diagnostics.push(diagnostic);
+        } else if matches!(rule.supplied(), PolicyArg::Identifier)
+            && !crate::fea_contract::catalog_entry::IdentifierForm::Reference(call.result)
+                .possible(request, index)
+        {
+            diagnostics.push(argument_error(
+                TEXT,
+                "expected a nonblank identifier",
+                index,
+            ));
+        } else if matches!(
+            call.arguments,
+            [
+                PolicyArg::Identifier,
+                PolicyArg::RealScalar | PolicyArg::RealVector3
+            ]
+        ) && index == 1
+            && request
+                .literals
+                .literal_args
+                .get(index)
+                .is_some_and(crate::fea_contract::quantity_entry::nonfinite_component)
+        {
+            diagnostics.push(argument_error(
+                NUMERIC,
+                "constant signal values must be finite",
+                index,
+            ));
+        } else if let PolicyArg::RealVector { rule } = rule.supplied() {
+            if request
+                .literals
+                .literal_args
+                .get(index)
+                .is_some_and(|v| !rule.possible_literal(v))
+            {
+                diagnostics.push(argument_error(NUMERIC, rule.requirement(), index));
+            }
         } else if matches!(rule.supplied(), PolicyArg::ScalarOrVector3) {
             if let Some(width) = count(fact) {
                 if *ordinate_width.get_or_insert(width) != width {
@@ -200,11 +298,11 @@ fn check_argument(fact: &ValueFact, rule: PolicyArg, index: usize) -> Option<Inf
     let failure = match rule.supplied() {
         PolicyArg::Optional(_) => unreachable!("optional rules wrap a supplied rule"),
         PolicyArg::Text | PolicyArg::Identifier => {
-            (!text_scalar(fact)).then_some((TEXT, "expected a text scalar"))
+            (!host_text(fact)).then_some((TEXT, "expected a text scalar"))
         }
         PolicyArg::RealScalar | PolicyArg::Count => numeric(fact, Some(1..=1)),
-        PolicyArg::RealVector { minimum } => numeric(fact, None).or_else(|| {
-            (!possible_vector(&fact.shape, minimum)).then_some((
+        PolicyArg::RealVector { rule } => numeric(fact, None).or_else(|| {
+            (!possible_vector(&fact.shape, rule.minimum())).then_some((
                 SHAPE,
                 "expected a row or column vector of sufficient length",
             ))
@@ -282,6 +380,7 @@ fn numeric(
     let known = count(fact);
     let count_ok = match (&elements, known) {
         (_, Some(0)) => false,
+        (Some(range), _) if *range.end() == 1 && fact.shape.is_definitely_nonscalar() => false,
         (Some(range), Some(count)) => range.contains(&count),
         _ => true,
     };
@@ -302,20 +401,6 @@ fn vector_shape(fact: &ValueFact) -> bool {
         <= 1
 }
 
-fn possible_object(fact: &ValueFact, classes: &[StaticClassIdentity]) -> bool {
-    match &fact.kind {
-        ValueKindFact::Unknown => true,
-        ValueKindFact::Object(object) => {
-            count(fact).is_none_or(|count| count == 1)
-                && object
-                    .runtime_class
-                    .as_ref()
-                    .is_none_or(|class| classes.iter().any(|expected| class.is(*expected)))
-        }
-        _ => false,
-    }
-}
-
 fn possible_cell(fact: &ValueFact, classes: &[StaticClassIdentity]) -> bool {
     match &fact.kind {
         ValueKindFact::Unknown => true,
@@ -329,19 +414,16 @@ fn possible_cell(fact: &ValueFact, classes: &[StaticClassIdentity]) -> bool {
     }
 }
 
-/// Character row vector or string scalar; unknown kinds and shapes are admitted.
-fn text_scalar(fact: &ValueFact) -> bool {
-    match &fact.kind {
-        ValueKindFact::Unknown => true,
-        ValueKindFact::String => count(fact).is_none_or(|count| count == 1),
-        ValueKindFact::Character => match &fact.shape {
-            ShapeFact::Shaped { dims } => {
-                dims.len() <= 2
-                    && !matches!(dims.first(), Some(DimensionFact::Known(rows)) if *rows != 1)
-            }
-            ShapeFact::Ranked { rank } => *rank <= 2,
-            ShapeFact::Scalar | ShapeFact::Unknown => true,
-        },
-        _ => false,
+#[test]
+fn scalar_controls_reject_one_known_wide_dimension() {
+    let mut fact = ValueFact::proven(
+        ValueKindFact::Unknown,
+        ShapeFact::from(vec![None, Some(2)]),
+        StorageFact::Dense,
+    );
+    for rule in [PolicyArg::RealScalar, PolicyArg::Count] {
+        assert!(check_argument(&fact, rule, 0).is_some());
     }
+    fact.shape = ShapeFact::from(vec![None, Some(1)]);
+    assert!(check_argument(&fact, PolicyArg::Count, 0).is_none());
 }

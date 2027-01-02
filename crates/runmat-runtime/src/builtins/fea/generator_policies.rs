@@ -201,9 +201,8 @@ fn validate_sampling(builtin: &'static str, sampling: &SignalSamplingPolicy) -> 
                 && *max_samples >= 2
         }
         SignalSamplingPolicy::CanonicalPoints(points) => {
-            points.len() >= 2
-                && points.iter().all(|point| point.is_finite())
-                && points.windows(2).all(|pair| pair[0] < pair[1])
+            runmat_builtins::fea_contract::policy_types::inference::VectorRule::SamplingPoints
+                .accepts(points)
         }
     };
     if valid {

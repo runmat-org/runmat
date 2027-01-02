@@ -78,18 +78,34 @@ pub(super) struct RuntimeSignal {
     pub(super) frozen_generator: Option<FrozenSignalGenerator>,
 }
 
-fn signal_object(
-    builtin: &'static str,
-    class_name: &'static str,
-    signal: PhysicalSignal,
-) -> BuiltinResult<Value> {
-    if signal.signal_id().0.trim().is_empty() {
+fn signal_text(builtin: &'static str, value: &Value) -> BuiltinResult<String> {
+    if matches!(value, Value::CharArray(chars) if !chars.is_text_row()) {
+        return Err(builtin_error(
+            builtin,
+            &ERROR_INPUT,
+            "expected a character row",
+        ));
+    }
+    scalar_string(value, builtin, &ERROR_INPUT)
+}
+
+fn signal_identifier(builtin: &'static str, value: &Value) -> BuiltinResult<String> {
+    let id = signal_text(builtin, value)?;
+    if !runmat_builtins::fea_contract::catalog_entry::valid_reference_id(&id) {
         return Err(builtin_error(
             builtin,
             &ERROR_INPUT,
             "signal id must not be empty",
         ));
     }
+    Ok(id)
+}
+
+fn signal_object(
+    builtin: &'static str,
+    class_name: &'static str,
+    signal: PhysicalSignal,
+) -> BuiltinResult<Value> {
     serializable_to_object(
         builtin,
         &ERROR_INTERNAL,
@@ -169,8 +185,8 @@ fn constant_form(name: &'static str) -> BuiltinResult<(&'static str, SignalShape
     let call = policy_call(name, 2)?;
     let missing = || builtin_error(name, &ERROR_INTERNAL, "invalid constant signal declaration");
     let shape = match call.arguments {
-        [PolicyArg::Text, PolicyArg::RealScalar] => SignalShape::Scalar,
-        [PolicyArg::Text, PolicyArg::RealVector3] => SignalShape::Vector3,
+        [PolicyArg::Identifier, PolicyArg::RealScalar] => SignalShape::Scalar,
+        [PolicyArg::Identifier, PolicyArg::RealVector3] => SignalShape::Vector3,
         _ => return Err(missing()),
     };
     Ok((call.result.display_name(), shape))
@@ -179,8 +195,9 @@ fn constant_form(name: &'static str) -> BuiltinResult<(&'static str, SignalShape
 macro_rules! constant_binding {
     ($function:ident, $builtin:literal, $quantity:ty, $variant:path $(,)?) => {
         #[runtime_builtin(name = $builtin, binding_variant = "default", builtin_path = "crate::builtins::fea::signals")]
-        pub async fn $function(id: String, value: Value) -> BuiltinResult<Value> {
+        pub async fn $function(id: Value, value: Value) -> BuiltinResult<Value> {
             let (class, shape) = constant_form($builtin)?;
+            let id=signal_identifier($builtin,&id)?;
             let ordinate = match shape {
                 SignalShape::Scalar => SignalValue::Scalar(<$quantity>::new(finite_numeric_scalar($builtin, &value, "value")?)),
                 SignalShape::Vector3 => SignalValue::Vector3(finite_numeric_vector3($builtin, &value, "components")?.map(<$quantity>::new)),
@@ -856,7 +873,9 @@ mod tests {
             CallRequest, LiteralContext, OutputSelection, RequestedOutputCount, ValueKindFact,
         };
 
+        use runmat_types::LiteralValue as L;
         ensure_value_classes_registered();
+        assert_eq!(signal_schemas().len(), 23);
         let tensor = |dims: Vec<usize>| {
             let data = (0..dims.iter().product::<usize>())
                 .map(|k| k as f64)
@@ -879,7 +898,39 @@ mod tests {
                 let entry = builtin_catalog_entry_by_name(name).unwrap();
                 let request = CallRequest {
                     arguments: args.iter().map(value_fact).collect(),
-                    literals: LiteralContext::default(),
+                    literals: LiteralContext::new(
+                        args.iter()
+                            .map(|value| match value {
+                                Value::String(text) => L::String(text.as_str().unwrap().to_owned()),
+                                Value::Num(n) => L::Number(*n),
+                                Value::Tensor(t) => {
+                                    let values =
+                                        crate::builtins::common::tensor::tensor_into_values_f64(
+                                            t.clone(),
+                                        );
+                                    let rows = t.shape()[0];
+                                    if rows == 1 {
+                                        L::Vector(values.into_iter().map(L::Number).collect())
+                                    } else {
+                                        L::Matrix(
+                                            (0..rows)
+                                                .map(|i| {
+                                                    values
+                                                        .iter()
+                                                        .skip(i)
+                                                        .step_by(rows)
+                                                        .copied()
+                                                        .map(L::Number)
+                                                        .collect()
+                                                })
+                                                .collect(),
+                                        )
+                                    }
+                                }
+                                _ => L::Unknown,
+                            })
+                            .collect(),
+                    ),
                     outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
                 };
                 let inferred = infer_catalog_call(entry, &request);
@@ -912,12 +963,29 @@ mod tests {
                         class
                     );
                     assert_eq!(expected.runtime_class, got.runtime_class);
+                    assert!(observed
+                        .shape
+                        .is_proven_equivalent(&inferred.outputs[0].shape));
                     let signal = physical_signal_from_value("test", value).unwrap();
                     assert!(matches!(
                         (width, signal.shape()),
                         (1, SignalShape::Scalar) | (3, SignalShape::Vector3)
                     ));
                 }
+            };
+            let check_id = |target: &'static str, valid: &[Value]| {
+                let mut args = valid.to_vec();
+                for id in [
+                    Value::Num(7.),
+                    Value::Bool(false),
+                    Value::String("  ".into()),
+                    Value::String("".into()),
+                ] {
+                    args[0] = id;
+                    check_call(target, &args, 1, false);
+                }
+                args[0] = Value::CharArray(runmat_value::CharArray::new_row("pulse"));
+                check_call(target, &args, 1, true);
             };
             let from_knots = time_knot_builtin(class);
             let knot =
@@ -931,6 +999,7 @@ mod tests {
                 block_on(interpolation_linear()).unwrap(),
                 block_on(extrapolation_reject()).unwrap(),
             ];
+            check_id(from_knots, &history);
             check_call(from_knots, &history, 0, true);
             check_call(from_knots, &history, 1, true);
             check_call(from_knots, &history, 2, false);
@@ -945,6 +1014,11 @@ mod tests {
                 Value::Cell(CellArray::new(vec![Value::Num(0.), Value::Num(1.)], 1, 2).unwrap());
             check_call(from_knots, &history, 1, false);
             let mut fixed = vec![Value::String("pulse".into()), tensor(vec![1, width])];
+            check_id(constant, &fixed);
+            let mut invalid = fixed.clone();
+            invalid[1] =
+                Value::Tensor(Tensor::new(vec![f64::INFINITY; width], vec![1, width]).unwrap());
+            check_call(constant, &invalid, 1, false);
             check_call(constant, &fixed, 0, true);
             check_call(constant, &fixed, 1, true);
             check_call(constant, &fixed, 2, false);
@@ -965,6 +1039,25 @@ mod tests {
                 block_on(interpolation_linear()).unwrap(),
                 block_on(extrapolation_reject()).unwrap(),
             ];
+            check_id(name, &args);
+            for times in [vec![0., 0.], vec![2., 1.], vec![0., f64::NAN]] {
+                let mut invalid = args.clone();
+                invalid[1] = Value::Tensor(Tensor::new(times, vec![2, 1]).unwrap());
+                check(&invalid, 1, false);
+                let dynamic = CallRequest {
+                    arguments: invalid.iter().map(value_fact).collect(),
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+                };
+                assert!(
+                    infer_catalog_call(entry, &dynamic).diagnostics.is_empty(),
+                    "{name}"
+                );
+            }
+            let mut invalid = args.clone();
+            invalid[2] =
+                Value::Tensor(Tensor::new(vec![f64::NAN; 2 * width], vec![2, width]).unwrap());
+            check(&invalid, 1, false);
             check(&args, 0, true);
             check(&args, 1, true);
             check(&args, 2, false);

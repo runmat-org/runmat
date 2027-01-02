@@ -48,11 +48,11 @@ pub(super) async fn gauspuls_mode(
     .await?;
     let tpe = match rest.get(3) {
         Some(value) if !is_empty_default_placeholder(value) => {
-            validate_tpe(scalar_parameter(value, "TPE").await?).map_err(|err| {
-                gauspuls_error_with_detail(&GAUSPULS_ERROR_INVALID_PARAMETER, err.as_str())
-            })?
+            validate_tpe(scalar_parameter(value, GAUSPULS_CONTROLS[3].name).await?).map_err(
+                |err| gauspuls_error_with_detail(&GAUSPULS_ERROR_INVALID_PARAMETER, err.as_str()),
+            )?
         }
-        _ => DEFAULT_TPE,
+        _ => GAUSPULS_CONTROLS[3].default_value,
     };
     let value = Value::Num(gauspuls_cutoff(params, tpe));
     if let Some(out_count) = crate::output_count::current_output_count() {

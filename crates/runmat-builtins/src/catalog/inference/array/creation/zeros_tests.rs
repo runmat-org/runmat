@@ -173,3 +173,15 @@ fn definite_reordered_or_repeated_gpu_controls_are_diagnosed() {
             .any(|diagnostic| diagnostic.code == "RM-CATALOG-ZEROS-CLASS-CONFLICT"));
     }
 }
+
+#[test]
+fn unknown_size_vector_length_and_trailing_singletons_leave_rank_open() {
+    let mut call = request(&[]);
+    call.literals = LiteralContext::new(vec![LiteralValue::Unknown]);
+    for length in [None, Some(3)] {
+        call.arguments[0].shape = ShapeFact::from(vec![Some(1), length]);
+        assert_eq!(zeros_shape(&call, 1), ShapeFact::Unknown);
+    }
+    call.arguments[0].shape = ShapeFact::from(vec![Some(1), Some(2)]);
+    assert_eq!(zeros_shape(&call, 1), ShapeFact::Ranked { rank: 2 });
+}

@@ -12,7 +12,9 @@ fn time_signal<Q>(
     extrapolation: SignalExtrapolation,
     wrap: impl FnOnce(Signal<Q>) -> PhysicalSignal,
 ) -> BuiltinResult<PhysicalSignal> {
-    if times.len() < 2 || times.windows(2).any(|pair| pair[0] >= pair[1]) {
+    if !runmat_builtins::fea_contract::policy_types::inference::VectorRule::SamplingPoints
+        .accepts(&times)
+    {
         return Err(builtin_error(
             "FEA time signal",
             &ERROR_INPUT,
@@ -112,13 +114,14 @@ macro_rules! sampled_signal {
                                     builtin_path = "crate::builtins::fea::signals::time_samples"
                                 )]
         pub async fn $function(
-            id: String,
+            id: Value,
             times: Value,
             values: Value,
             interpolation: Value,
             extrapolation: Value,
         ) -> BuiltinResult<Value> {
             let form = sample_form($builtin)?;
+            let id=signal_identifier($builtin,&id)?;
             let times = scalar_samples($builtin, &times, "times", None)?;
             let (shape, ordinates) = match form.shape {
                 SampleShape::Scalar => (

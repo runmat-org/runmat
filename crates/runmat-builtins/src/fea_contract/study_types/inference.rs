@@ -135,7 +135,7 @@ fn check_argument(
             "identifier lists must be text, a string array, or a cell array of text",
         ),
         StudyArgument::RealScalar | StudyArgument::Count => (
-            real_numeric(fact) && !known_count_other_than(fact, 1),
+            real_numeric(fact) && !fact.shape.is_definitely_nonscalar(),
             NUMERIC_CODE,
             "this argument must be a real numeric scalar",
         ),
@@ -165,25 +165,7 @@ fn check_argument(
 
 /// Host string scalar or character row. Unknown kinds stay admissible.
 pub fn host_text(fact: &ValueFact) -> bool {
-    if matches!(fact.residency, ResidencyFact::Device { .. }) {
-        return false;
-    }
-    match &fact.kind {
-        ValueKindFact::Unknown => true,
-        ValueKindFact::String => !known_count_other_than(fact, 1),
-        ValueKindFact::Character => match &fact.shape {
-            ShapeFact::Shaped { dims } => {
-                !matches!(dims.first(), Some(DimensionFact::Known(rows)) if *rows != 1)
-            }
-            ShapeFact::Scalar | ShapeFact::Ranked { rank: 2.. } | ShapeFact::Unknown => true,
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
-fn known_count_other_than(fact: &ValueFact, count: usize) -> bool {
-    matches!(fact.shape.element_count(), Some(actual) if actual != count)
+    crate::fea_contract::constructor_inference::host_text(fact)
 }
 
 fn real_numeric(fact: &ValueFact) -> bool {
@@ -237,7 +219,7 @@ fn single_object(fact: &ValueFact, classes: &[StaticClassIdentity]) -> bool {
     match &fact.kind {
         ValueKindFact::Unknown => true,
         ValueKindFact::Object(object) => {
-            !known_count_other_than(fact, 1) && object_class_matches(object, classes)
+            !fact.shape.is_definitely_nonscalar() && object_class_matches(object, classes)
         }
         _ => false,
     }

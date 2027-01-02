@@ -71,7 +71,7 @@ pub(super) mod constant_pascals {
         result: crate::fea_contract::policy_types::classes::PRESSURE_SIGNAL,
         signature: "signal = fea.PressureSignal.constantPascals(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in pascals.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.PressureSignal object."),

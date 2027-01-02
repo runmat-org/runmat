@@ -4,8 +4,8 @@ use runmat_plot::plots::figure::AxisLimitAxis;
 use runmat_value::Value;
 
 use super::op_common::limits::{
-    limit_state_error, limit_value, prepare_limit_call, query_limit_method, set_limit_method,
-    LimitCommand,
+    limit_state_error, limit_value, prepare_limit_call, query_limit_method, resolve_spatial_limits,
+    set_limit_method, LimitCommand,
 };
 use super::state::{
     axes_metadata_snapshot_for_property, axis_displayed_limits_snapshot_for_axes_for_property,
@@ -95,6 +95,7 @@ fn zlim_with_runtime(
             Ok(limit_value(Some(limits)))
         }
         LimitCommand::Set(limits) => {
+            let limits = resolve_spatial_limits("zlim", AxisLimitAxis::Z, &target, limits)?;
             set_axis_z_limits_preserving_selection_for_property(property, handle, index, limits)
                 .map_err(|err| limit_state_error("zlim", err))?;
             Ok(limit_value(limits))

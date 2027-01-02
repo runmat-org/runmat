@@ -577,6 +577,112 @@ mod native {
         });
     }
 
+    #[test]
+    fn registered_gpu_members_match_inferred_properties_and_reject_bad_assignments() {
+        use crate::value_fact::value_fact;
+        use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
+        use runmat_types::{
+            CallRequest, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
+            ValueKindFact,
+        };
+
+        fixture(|runtime, supervisor, host| {
+            let root = call(&runtime, &supervisor, &host, vec![]).unwrap();
+            let device = root.value().clone();
+            let compare = |name: &str, args: &[Value], n: usize, valid: bool| {
+                let entry = builtin_catalog_entry_by_name(name).unwrap();
+                let request = CallRequest {
+                    arguments: args.iter().map(value_fact).collect(),
+                    literals: LiteralContext::new(
+                        args.iter()
+                            .map(|arg| match arg {
+                                Value::String(_) | Value::CharArray(_) => {
+                                    LiteralValue::String(String::try_from(arg).unwrap())
+                                }
+                                _ => LiteralValue::Unknown,
+                            })
+                            .collect(),
+                    ),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(n)),
+                };
+                let inferred = infer_catalog_call(entry, &request);
+                let actual = host
+                    .block_on(supervisor.drive_until(runtime.scope(
+                        crate::call_builtin_sequence_async_with_outputs_in_context(
+                            &runtime, name, args, n,
+                        ),
+                    )))
+                    .unwrap();
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    valid,
+                    "{name} -> {n}: {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    actual.is_ok(),
+                    valid,
+                    "{name} -> {n}: {:?}",
+                    actual.as_ref().err()
+                );
+                if !valid {
+                    return;
+                }
+                let result = actual.unwrap();
+                assert_eq!(result.value().len(), n, "{name}");
+                assert_eq!(inferred.outputs.len(), n, "{name}");
+                if let Some(value) = result.value().iter().next() {
+                    let got = value_fact(value);
+                    let expected = &inferred.outputs[0];
+                    match (&got.kind, &expected.kind) {
+                        (ValueKindFact::Object(a), ValueKindFact::Object(b)) => {
+                            assert_eq!(a.runtime_class, b.runtime_class, "{name}");
+                            assert_eq!(a.handle_semantics, b.handle_semantics, "{name}");
+                        }
+                        _ => assert_eq!(got.kind, expected.kind, "{name}"),
+                    }
+                    if matches!(expected.kind, ValueKindFact::Character) {
+                        assert!(
+                            matches!(value, Value::CharArray(chars) if chars.rows == 1 || chars.data().is_empty()),
+                            "{name}"
+                        );
+                    } else {
+                        assert!(
+                            got.shape.is_proven_equivalent(&expected.shape),
+                            "{name}: {:?} vs {:?}",
+                            got.shape,
+                            expected.shape
+                        );
+                    }
+                }
+            };
+            for property in GpuDeviceProperty::ALL {
+                let name = property.binding();
+                for n in 0..=2 {
+                    compare(name, std::slice::from_ref(&device), n, n <= 1);
+                }
+                compare(name, &[Value::Num(1.)], 1, false);
+                compare(name, &[], 1, false);
+                compare(name, &[device.clone(), device.clone()], 1, false);
+            }
+            let set = "__runmat_gpudevice_set_cache_policy";
+            for (text, n, valid) in [
+                ("Minimum", 0, true),
+                ("MAXIMUM", 1, true),
+                ("balanced", 2, false),
+                ("fast", 1, false),
+            ] {
+                compare(set, &[device.clone(), Value::from(text)], n, valid);
+            }
+            compare(set, &[device.clone(), Value::Bool(true)], 1, false);
+            compare(set, &[Value::Num(1.), Value::from("balanced")], 1, false);
+            assert_eq!(
+                *DEVICE.policy.lock().unwrap(),
+                runmat_accelerate_api::GpuCachePolicy::Maximum
+            );
+        });
+    }
+
     /// MATLAB R2026a GPUDevice: `D.CachePolicy` is settable to 'minimum',
     /// 'balanced' or 'maximum'; the provider applies it and reports it back.
     #[test]

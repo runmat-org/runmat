@@ -36,19 +36,16 @@ const AUDIT: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor {
     kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None,
     notes: "The input is an issued GPUDevice handle, never a numeric resource identifier; properties retain their canonical logical, character or double class.",
 };
-fn infer_member(
-    request: &CallRequest,
-    entry: &BuiltinCatalogEntry,
-    output: ValueFact,
-) -> CallInference {
-    let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1 {
-        diagnostics.push(crate::catalog::inference::argument_error(
-            "RM.GPU_DEVICE.MEMBER_ARITY",
-            "GPUDevice member requires one handle",
-            0,
-        ));
-    } else if !match &request.arguments[0].kind {
+fn possible_device(value: &ValueFact) -> bool {
+    if value.shape.is_definitely_nonscalar()
+        || matches!(
+            value.residency,
+            ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+        )
+    {
+        return false;
+    }
+    match &value.kind {
         ValueKindFact::Unknown => true,
         ValueKindFact::Object(object) => {
             object
@@ -56,13 +53,27 @@ fn infer_member(
                 .as_ref()
                 .is_none_or(|class| class.is(super::GPU_DEVICE_CLASS))
                 && object.handle_semantics != Some(false)
-                && request.arguments[0]
-                    .shape
-                    .element_count()
-                    .is_none_or(|count| count == 1)
         }
         _ => false,
-    } {
+    }
+}
+
+fn infer_member(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    output: ValueFact,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(crate::catalog::inference::argument_error(
+            "RM.GPU_DEVICE.MEMBER_ARITY",
+            "wrong number of GPUDevice member arguments",
+            0,
+        ));
+    } else if !possible_device(&request.arguments[0]) {
         diagnostics.push(crate::catalog::inference::argument_error(
             "RM.GPU_DEVICE.INVALID_OBJECT",
             "GPUDevice member requires a GPUDevice handle",
@@ -75,151 +86,81 @@ fn status(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     infer_member(request, entry, GpuDeviceProperty::Index.fact())
 }
 macro_rules! member {
-    ($entry:ident, $infer:ident, $name:literal, $property:ident) => {
+    ($entry:ident, $infer:ident, $property:ident) => {
         fn $infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             infer_member(request, entry, GpuDeviceProperty::$property.fact())
         }
-        pub(super) const $entry: BuiltinCatalogEntry = make_entry($name, $infer, false);
+        pub(super) const $entry: BuiltinCatalogEntry =
+            make_entry(GpuDeviceProperty::$property.binding(), $infer, false);
     };
 }
-member!(PROPERTY_NAME, infer_name, "__runmat_gpudevice_name", Name);
-member!(
-    PROPERTY_INDEX,
-    infer_index,
-    "__runmat_gpudevice_index",
-    Index
-);
-member!(PROPERTY_UUID, infer_uuid, "__runmat_gpudevice_uuid", Uuid);
-member!(
-    PROPERTY_SELECTED,
-    infer_selected,
-    "__runmat_gpudevice_selected",
-    DeviceSelected
-);
-member!(
-    PROPERTY_AVAILABLE,
-    infer_available,
-    "__runmat_gpudevice_available",
-    DeviceAvailable
-);
-member!(
-    PROPERTY_SUPPORTED,
-    infer_supported,
-    "__runmat_gpudevice_supported",
-    DeviceSupported
-);
-member!(
-    PROPERTY_LAST_ACCESSED,
-    infer_last_accessed,
-    "__runmat_gpudevice_last_accessed",
-    LastAccessed
-);
-member!(
-    PROPERTY_TOTAL_MEMORY,
-    infer_total_memory,
-    "__runmat_gpudevice_total_memory",
-    TotalMemory
-);
+member!(PROPERTY_NAME, infer_name, Name);
+member!(PROPERTY_INDEX, infer_index, Index);
+member!(PROPERTY_UUID, infer_uuid, Uuid);
+member!(PROPERTY_SELECTED, infer_selected, DeviceSelected);
+member!(PROPERTY_AVAILABLE, infer_available, DeviceAvailable);
+member!(PROPERTY_SUPPORTED, infer_supported, DeviceSupported);
+member!(PROPERTY_LAST_ACCESSED, infer_last_accessed, LastAccessed);
+member!(PROPERTY_TOTAL_MEMORY, infer_total_memory, TotalMemory);
 member!(
     PROPERTY_AVAILABLE_MEMORY,
     infer_available_memory,
-    "__runmat_gpudevice_available_memory",
     AvailableMemory
 );
-member!(
-    PROPERTY_CACHE_POLICY,
-    infer_cache_policy,
-    "__runmat_gpudevice_cache_policy",
-    CachePolicy
-);
+member!(PROPERTY_CACHE_POLICY, infer_cache_policy, CachePolicy);
 member!(
     PROPERTY_GRAPHICS_DRIVER_VERSION,
     infer_graphics_driver_version,
-    "__runmat_gpudevice_graphics_driver_version",
     GraphicsDriverVersion
 );
-member!(
-    PROPERTY_DRIVER_MODEL,
-    infer_driver_model,
-    "__runmat_gpudevice_driver_model",
-    DriverModel
-);
-member!(
-    PROPERTY_COMPUTE_MODE,
-    infer_compute_mode,
-    "__runmat_gpudevice_compute_mode",
-    ComputeMode
-);
+member!(PROPERTY_DRIVER_MODEL, infer_driver_model, DriverModel);
+member!(PROPERTY_COMPUTE_MODE, infer_compute_mode, ComputeMode);
 member!(
     PROPERTY_KERNEL_EXECUTION_TIMEOUT,
     infer_kernel_execution_timeout,
-    "__runmat_gpudevice_kernel_execution_timeout",
     KernelExecutionTimeout
 );
 member!(
     PROPERTY_COMPUTE_CAPABILITY,
     infer_compute_capability,
-    "__runmat_gpudevice_compute_capability",
     ComputeCapability
 );
 member!(
     PROPERTY_SUPPORTS_DOUBLE,
     infer_supports_double,
-    "__runmat_gpudevice_supports_double",
     SupportsDouble
 );
 member!(
     PROPERTY_MULTIPROCESSOR_COUNT,
     infer_multiprocessor_count,
-    "__runmat_gpudevice_multiprocessor_count",
     MultiprocessorCount
 );
-member!(
-    PROPERTY_CLOCK_RATE_KHZ,
-    infer_clock_rate_khz,
-    "__runmat_gpudevice_clock_rate_khz",
-    ClockRateKHz
-);
+member!(PROPERTY_CLOCK_RATE_KHZ, infer_clock_rate_khz, ClockRateKHz);
 member!(
     PROPERTY_SINGLE_DOUBLE_RATIO,
     infer_single_double_ratio,
-    "__runmat_gpudevice_single_double_ratio",
     SingleDoubleRatio
 );
 member!(
     PROPERTY_MAX_THREADS_PER_BLOCK,
     infer_max_threads_per_block,
-    "__runmat_gpudevice_max_threads_per_block",
     MaxThreadsPerBlock
 );
 member!(
     PROPERTY_MAX_SHMEM_PER_BLOCK,
     infer_max_shmem_per_block,
-    "__runmat_gpudevice_max_shmem_per_block",
     MaxShmemPerBlock
 );
 member!(
     PROPERTY_MAX_THREAD_BLOCK_SIZE,
     infer_max_thread_block_size,
-    "__runmat_gpudevice_max_thread_block_size",
     MaxThreadBlockSize
 );
-member!(
-    PROPERTY_MAX_GRID_SIZE,
-    infer_max_grid_size,
-    "__runmat_gpudevice_max_grid_size",
-    MaxGridSize
-);
-member!(
-    PROPERTY_SIMD_WIDTH,
-    infer_simd_width,
-    "__runmat_gpudevice_simd_width",
-    SIMDWidth
-);
+member!(PROPERTY_MAX_GRID_SIZE, infer_max_grid_size, MaxGridSize);
+member!(PROPERTY_SIMD_WIDTH, infer_simd_width, SIMDWidth);
 member!(
     PROPERTY_TOOLKIT_VERSION,
     infer_toolkit_version,
-    "__runmat_gpudevice_toolkit_version",
     ToolkitVersion
 );
 pub(super) const RESET: BuiltinCatalogEntry = make_entry("__runmat_gpudevice_reset", status, true);
@@ -264,7 +205,34 @@ fn set_cache_policy(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         .first()
         .cloned()
         .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
-    crate::catalog::inference::finish_positional(entry, request, output)
+    let mut result = infer_member(request, entry, output);
+    if let [_, policy] = request.arguments.as_slice() {
+        let possible_text = match &policy.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::String => !policy.shape.is_definitely_nonscalar(),
+            ValueKindFact::Character => policy.shape.known_dims().is_none_or(|dims| {
+                !matches!(dims.first(), Some(Some(rows)) if *rows != 1)
+                    && !matches!(dims.get(1), Some(Some(0)))
+                    && dims.iter().skip(2).all(|d| d.is_none_or(|n| n == 1))
+            }),
+            _ => false,
+        };
+        if !possible_text
+            || request
+                .literals
+                .literal_string_at(1)
+                .is_some_and(|name| GpuCachePolicy::parse(&name).is_none())
+        {
+            result
+                .diagnostics
+                .push(crate::catalog::inference::argument_error(
+                    "RM.GPU_DEVICE.INVALID_CACHE_POLICY",
+                    "CachePolicy must be 'minimum', 'balanced' or 'maximum'",
+                    1,
+                ));
+        }
+    }
+    result
 }
 /// `D.CachePolicy = policy`: the setter of the one settable GPUDevice property.
 pub(super) const SET_CACHE_POLICY: BuiltinCatalogEntry = BuiltinCatalogEntry {

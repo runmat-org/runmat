@@ -70,7 +70,7 @@ pub(super) mod constant_kelvin {
         result: crate::fea_contract::policy_types::classes::TEMPERATURE_SIGNAL,
         signature: "signal = fea.TemperatureSignal.constantKelvin(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in kelvin.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.TemperatureSignal object."),

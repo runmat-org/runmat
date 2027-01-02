@@ -54,6 +54,7 @@ macro_rules! time_samples_entry {
             entry.contract.inference_rule = $crate::BuiltinInferenceRule::Identity(
                 $crate::IdentityInferenceRule::with_time_samples(infer, &FORM),
             );
+            entry.contract.maturity = $crate::BuiltinContractMaturity::Complete;
             entry
         };
     };
@@ -105,6 +106,7 @@ macro_rules! function_signal_entry {
             entry.contract.inference_rule = $crate::BuiltinInferenceRule::Identity(
                 $crate::IdentityInferenceRule::with_function_signal(infer, &$form),
             );
+            entry.contract.maturity = $crate::BuiltinContractMaturity::Complete;
             entry
         };
     };

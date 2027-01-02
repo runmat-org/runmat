@@ -15,10 +15,10 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Forms and behavior", paragraphs: &[
             "Syntax: labels = yticklabels()",
             "Syntax: yticklabels(labels)",
-            "Syntax: mode = yticklabels(mode)",
+            "Syntax: mode = yticklabels('mode')",
             "Syntax: yticklabels(ax, labels)",
             "Syntax: mode = yticklabels(ax, 'mode')",
-            "labels (cell array of character vectors | string array | char array | []): Labels to associate with the current Y-axis ticks. Fewer labels than ticks are padded with empty character vectors; an empty cell or empty numeric array removes labels.",
+            "labels (cell array of character vectors | string array | char array | categorical array | []): Labels to associate with the current Y-axis ticks. Categorical labels follow observation order and display undefined values as <undefined>. Fewer labels than ticks are padded with empty character vectors; an empty cell or empty numeric array removes labels.",
             "mode ('auto' | 'manual' | 'mode'): 'auto' returns tick labels to automatic generation, 'manual' freezes current labels, and 'mode' queries the current label mode.",
             "ax (axes handle): Target axes handle. If omitted, the current axes are used.",
             "Setting explicit labels also freezes the Y tick values at their current positions, matching MATLAB's YTickMode side effect.",

@@ -96,7 +96,9 @@ pub(super) fn parse_options(
         if index + 1 < args.len() && !is_option_key(&args[index + 1]) {
             let x_vec = numeric_vector(&args[index], NAME, "positional X argument")?;
             let y_vec = numeric_vector(&args[index + 1], NAME, "positional Y argument")?;
-            if x_vec.len() >= 2 && y_vec.len() >= 2 {
+            if runmat_builtins::shape_rules::histogram_control_length_valid(x_vec.len(), false)
+                && runmat_builtins::shape_rules::histogram_control_length_valid(y_vec.len(), false)
+            {
                 validate_edge_value(&args[index], &x_vec, "X")?;
                 validate_edge_value(&args[index + 1], &y_vec, "Y")?;
                 options.x.explicit_edges = Some(x_vec);
@@ -342,7 +344,7 @@ pub(super) fn numeric_vector(value: &Value, name: &str, option: &str) -> Builtin
 
 fn validate_edge_value(value: &Value, floating: &[f64], axis: &str) -> BuiltinResult<()> {
     if let Some(exact) = exact_integer_vector(value) {
-        if exact.len() < 2 {
+        if !runmat_builtins::shape_rules::histogram_control_length_valid(exact.len(), false) {
             return Err(builtin_error(format!(
                 "{NAME}: {axis}BinEdges must contain at least two elements"
             )));

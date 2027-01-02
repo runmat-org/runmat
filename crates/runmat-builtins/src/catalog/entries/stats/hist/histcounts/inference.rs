@@ -1,6 +1,6 @@
 use super::HistcountsOption;
 use crate::catalog::inference::{argument_error, is_temporal};
-use crate::shape_rules::histogram_edge_bins as edge_bins;
+use crate::shape_rules::{check_histogram_control, histogram_edge_bins as edge_bins};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, CallContract, CallInference, CallRequest, DimensionFact, LiteralValue,
@@ -55,6 +55,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ))
     {
         let control = &request.arguments[1];
+        check_histogram_control(&control.shape, true, 1, &mut diagnostics);
         bins = edge_bins(&control.shape)
             .or_else(|| known_positive_bin_count(request.literals.literal_args.get(1)));
         options_start = 2;
@@ -93,7 +94,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .and_then(HistcountsOption::parse)
         {
             Some(HistcountsOption::BinEdges) => {
-                bins = edge_bins(&request.arguments[index + 1].shape);
+                let shape = &request.arguments[index + 1].shape;
+                check_histogram_control(shape, false, index + 1, &mut diagnostics);
+                bins = edge_bins(shape);
             }
             Some(HistcountsOption::NumBins) => {
                 bins = known_positive_bin_count(request.literals.literal_args.get(index + 1));

@@ -177,7 +177,6 @@ fn host_controls_do_not_claim_known_device_inputs() {
     for entry in [
         &XLIM_CATALOG_ENTRY,
         &XSCALE_CATALOG_ENTRY,
-        &XTICKFORMAT_CATALOG_ENTRY,
         &GCA_CATALOG_ENTRY,
     ] {
         for (kind, shape, invalid) in [
@@ -318,5 +317,108 @@ fn host_controls_do_not_claim_known_device_inputs() {
             ValueKindFact::Unknown,
             "unknown carrier may be scalar text or StringArray labels"
         );
+    }
+}
+
+#[test]
+fn spatial_limits_accept_only_outward_automatic_endpoints() {
+    use crate::infer_catalog_call;
+    use LiteralValue::{Number as N, Unknown};
+    let inf = f64::INFINITY;
+    for entry in [
+        &XLIM_CATALOG_ENTRY,
+        &YLIM_CATALOG_ENTRY,
+        &ZLIM_CATALOG_ENTRY,
+        &CLIM_CATALOG_ENTRY,
+        &CAXIS_CATALOG_ENTRY,
+    ] {
+        let spatial = matches!(entry.identity.name, "xlim" | "ylim" | "zlim");
+        for explicit in [false, true] {
+            for (lo, hi, valid) in [
+                (N(-1.), N(1.), true),
+                (N(-inf), N(10.), spatial),
+                (N(0.), N(inf), spatial),
+                (N(-inf), N(inf), spatial),
+                (N(inf), Unknown, false),
+                (Unknown, N(-inf), false),
+                (Unknown, N(f64::NAN), false),
+                (N(0.), Unknown, true),
+                (N(1.), N(1.), false),
+                (N(2.), N(1.), false),
+            ] {
+                for (rows, cols, literal) in [
+                    (1, 2, LiteralValue::Vector(vec![lo.clone(), hi.clone()])),
+                    (
+                        1,
+                        2,
+                        LiteralValue::Matrix(vec![vec![lo.clone(), hi.clone()]]),
+                    ),
+                    (
+                        2,
+                        1,
+                        LiteralValue::Matrix(vec![vec![lo.clone()], vec![hi.clone()]]),
+                    ),
+                ] {
+                    let mut args = vec![];
+                    let mut literals = vec![];
+                    if explicit {
+                        args.push(scalar());
+                        literals.push(Unknown);
+                    }
+                    args.push(ValueFact::proven(
+                        scalar().kind,
+                        ShapeFact::from(vec![Some(rows), Some(cols)]),
+                        StorageFact::Dense,
+                    ));
+                    literals.push(literal);
+                    let mut call = request(args, 0);
+                    call.literals = LiteralContext::new(literals);
+                    let result = infer_catalog_call(entry, &call);
+                    assert_eq!(
+                        result.diagnostics.is_empty(),
+                        valid,
+                        "{} {:?} {:?}",
+                        entry.identity.name,
+                        call.literals,
+                        result.diagnostics
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tick_formats_accept_one_string_or_character_row_and_angles_require_finite_scalars() {
+    for (entry, format) in [
+        (&XTICKFORMAT_CATALOG_ENTRY, true),
+        (&YTICKFORMAT_CATALOG_ENTRY, true),
+        (&XTICKANGLE_CATALOG_ENTRY, false),
+        (&YTICKANGLE_CATALOG_ENTRY, false),
+    ] {
+        for (kind, shape, valid) in [
+            (ValueKindFact::Character, vec![Some(4), Some(1)], false),
+            (ValueKindFact::Character, vec![Some(1), Some(4)], format),
+            (ValueKindFact::String, vec![Some(1), Some(1)], format),
+            (ValueKindFact::String, vec![None, Some(2)], false),
+            (scalar().kind, vec![None, Some(2)], false),
+            (scalar().kind, vec![Some(1), None], true),
+        ] {
+            let value = ValueFact::proven(kind, ShapeFact::from(shape), StorageFact::Dense);
+            let result = crate::infer_catalog_call(entry, &request(vec![value], 1));
+            assert_eq!(
+                result.diagnostics.is_empty(),
+                valid,
+                "{}",
+                entry.identity.name
+            );
+        }
+        for n in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            let mut call = request(vec![scalar()], 1);
+            call.literals = LiteralContext::new(vec![LiteralValue::Number(n)]);
+            assert!(!crate::infer_catalog_call(entry, &call)
+                .diagnostics
+                .is_empty());
+        }
     }
 }

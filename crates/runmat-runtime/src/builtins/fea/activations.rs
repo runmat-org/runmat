@@ -52,13 +52,13 @@ object_ref_builtin!(
     builtin_path = "crate::builtins::fea::activations"
 )]
 pub async fn activate() -> BuiltinResult<Value> {
-    crate::builtins::fea::constraints::fixed_outputs(
-        &runmat_builtins::FEA_ACTIVATION_LIFECYCLE_ACTIVATE_DESCRIPTOR,
+    let class = crate::builtins::fea::choice_class(
         "fea.ActivationLifecycle.activate",
+        crate::builtins::fea::constraints::fixed_outputs,
     )?;
     to_typed_value(
         "fea.ActivationLifecycle.activate",
-        LIFECYCLE_CLASS,
+        class,
         ActivationLifecycle::Activate,
     )
 }

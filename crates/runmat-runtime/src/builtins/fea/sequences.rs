@@ -8,7 +8,7 @@ use runmat_analysis_core::{
 
 use super::*;
 use crate::builtins::fea::object_projection::register_value_class;
-use crate::builtins::fea::observations::study_outputs;
+use crate::builtins::fea::observations::{study_choice_class, study_outputs};
 use crate::builtins::fea::study_policies::sequence as policy;
 use crate::builtins::fea::study_values::{
     from_typed_value, nonempty_id, object_or_cell, register_immutable_runtime_classes,
@@ -65,15 +65,8 @@ const SEQUENCE_FIELDS: &[&str] = &[
     builtin_path = "crate::builtins::fea::sequences"
 )]
 pub async fn domain_static() -> BuiltinResult<Value> {
-    study_outputs(
-        &FEA_INDEPENDENT_DOMAIN_STATIC_DOMAIN_DESCRIPTOR,
-        "fea.IndependentDomain.staticDomain",
-    )?;
-    to_typed_value(
-        "fea.IndependentDomain.staticDomain",
-        INDEPENDENT_DOMAIN_CLASS,
-        IndependentDomain::Static,
-    )
+    const NAME: &str = "fea.IndependentDomain.staticDomain";
+    to_typed_value(NAME, study_choice_class(NAME)?, IndependentDomain::Static)
 }
 
 fn numeric_values(builtin: &'static str, value: &Value, field: &str) -> BuiltinResult<Vec<f64>> {
@@ -479,15 +472,8 @@ pub async fn branch(
     builtin_path = "crate::builtins::fea::sequences"
 )]
 pub async fn restart_fresh() -> BuiltinResult<Value> {
-    study_outputs(
-        &FEA_RESTART_POLICY_FRESH_DESCRIPTOR,
-        "fea.RestartPolicy.fresh",
-    )?;
-    to_typed_value(
-        "fea.RestartPolicy.fresh",
-        RESTART_POLICY_CLASS,
-        RestartPolicy::Fresh,
-    )
+    const NAME: &str = "fea.RestartPolicy.fresh";
+    to_typed_value(NAME, study_choice_class(NAME)?, RestartPolicy::Fresh)
 }
 #[runtime_builtin(
     name = "fea.RestartPolicy.continueFromCompletedState",

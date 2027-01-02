@@ -2,7 +2,7 @@ use super::*;
 use runmat_analysis_core::ObservationCostPolicy;
 use runmat_builtins::fea_contract::study_types::descriptors::{
     compression_policy::*, observation_cost::*, observation_storage::*, reduction_policy::*,
-    retention_policy::*, signal_precision::*,
+    retention_policy::*,
 };
 
 #[runtime_builtin(
@@ -12,8 +12,7 @@ use runmat_builtins::fea_contract::study_types::descriptors::{
 )]
 pub async fn reduction_none() -> BuiltinResult<Value> {
     const NAME: &str = "fea.ReductionPolicy.none";
-    study_outputs(&FEA_REDUCTION_POLICY_NONE_DESCRIPTOR, NAME)?;
-    absent_typed_value(NAME, REDUCTION_CLASS)
+    absent_typed_value(NAME, study_choice_class(NAME)?)
 }
 #[runtime_builtin(
     name = "fea.ReductionPolicy.new",
@@ -35,54 +34,41 @@ pub async fn reduction(spatial: Value, series: Value, ties: Value) -> BuiltinRes
 }
 
 macro_rules! typed_no_arg {
-    ($function:ident, $name:literal, $descriptor:ident, $class:expr, $value:expr) => {
+    ($function:ident, $name:literal, $value:expr) => {
         #[runtime_builtin(name = $name, binding_variant = "default", builtin_path = "crate::builtins::fea::observations::storage")]
         pub async fn $function() -> BuiltinResult<Value> {
-            study_outputs(&$descriptor, $name)?;
-            to_typed_value($name, $class, $value)
+            to_typed_value($name, study_choice_class($name)?, $value)
         }
     };
 }
 typed_no_arg!(
     precision_real32,
     "fea.SignalPrecision.real32",
-    FEA_SIGNAL_PRECISION_REAL32_DESCRIPTOR,
-    PRECISION_CLASS,
     SignalPrecision::Real32
 );
 typed_no_arg!(
     precision_real64,
     "fea.SignalPrecision.real64",
-    FEA_SIGNAL_PRECISION_REAL64_DESCRIPTOR,
-    PRECISION_CLASS,
     SignalPrecision::Real64
 );
 typed_no_arg!(
     precision_complex64,
     "fea.SignalPrecision.complex64",
-    FEA_SIGNAL_PRECISION_COMPLEX64_DESCRIPTOR,
-    PRECISION_CLASS,
     SignalPrecision::Complex64
 );
 typed_no_arg!(
     precision_complex128,
     "fea.SignalPrecision.complex128",
-    FEA_SIGNAL_PRECISION_COMPLEX128_DESCRIPTOR,
-    PRECISION_CLASS,
     SignalPrecision::Complex128
 );
 typed_no_arg!(
     compression_lossless,
     "fea.CompressionPolicy.lossless",
-    FEA_COMPRESSION_POLICY_LOSSLESS_DESCRIPTOR,
-    COMPRESSION_CLASS,
     CompressionPolicy::Lossless
 );
 typed_no_arg!(
     compression_none,
     "fea.CompressionPolicy.none",
-    FEA_COMPRESSION_POLICY_NONE_DESCRIPTOR,
-    COMPRESSION_CLASS,
     CompressionPolicy::None
 );
 #[runtime_builtin(
@@ -108,15 +94,11 @@ pub async fn compression_error(value: Value) -> BuiltinResult<Value> {
 typed_no_arg!(
     retention_canonical,
     "fea.RetentionPolicy.canonical",
-    FEA_RETENTION_POLICY_CANONICAL_DESCRIPTOR,
-    RETENTION_CLASS,
     RetentionPolicy::Canonical
 );
 typed_no_arg!(
     retention_until,
     "fea.RetentionPolicy.untilDependentsComplete",
-    FEA_RETENTION_POLICY_UNTIL_DEPENDENTS_COMPLETE_DESCRIPTOR,
-    RETENTION_CLASS,
     RetentionPolicy::UntilDependentsComplete
 );
 #[runtime_builtin(

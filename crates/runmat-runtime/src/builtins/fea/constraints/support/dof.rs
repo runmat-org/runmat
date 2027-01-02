@@ -30,7 +30,7 @@ const AXIS_FIELDS: &[&str] = &["axis"];
 const DOF_VALUE_FIELDS: &[&str] = &["dof", "value"];
 
 macro_rules! dof_builtin {
-    ($function:ident, $descriptor:ident, $name:literal, $class:expr, $axis:expr) => {
+    ($function:ident, $name:literal, $axis:expr) => {
         #[runtime_builtin(
                             name = $name,
                             builtin_path = "crate::builtins::fea::constraints::support::dof",
@@ -40,13 +40,13 @@ macro_rules! dof_builtin {
         pub async fn $function(
             runtime: Option<crate::context::RuntimeContext>,
         ) -> BuiltinResult<Value> {
-            crate::builtins::fea::constraints::fixed_outputs(&runmat_builtins::$descriptor, $name)?;
+            let class = crate::builtins::fea::choice_class($name, crate::builtins::fea::constraints::fixed_outputs)?;
             ensure_dof_classes_registered();
             let axis = Value::Int(IntValue::U8($axis));
             let fields = [("axis", axis)];
             let object = crate::execution::object::construct_object_from_borrowed_fields(
                 runtime.as_ref(),
-                $class,
+                class,
                 fields.iter().map(|(name, value)| (*name, value)),
             )?;
             Ok(object.into_value_and_lease().0)
@@ -54,48 +54,12 @@ macro_rules! dof_builtin {
     };
 }
 
-dof_builtin!(
-    structural_dof_ux_builtin,
-    FEA_STRUCTURAL_DOF_UX_DESCRIPTOR,
-    "fea.StructuralDof.ux",
-    TRANSLATION_DOF_CLASS,
-    0
-);
-dof_builtin!(
-    structural_dof_uy_builtin,
-    FEA_STRUCTURAL_DOF_UY_DESCRIPTOR,
-    "fea.StructuralDof.uy",
-    TRANSLATION_DOF_CLASS,
-    1
-);
-dof_builtin!(
-    structural_dof_uz_builtin,
-    FEA_STRUCTURAL_DOF_UZ_DESCRIPTOR,
-    "fea.StructuralDof.uz",
-    TRANSLATION_DOF_CLASS,
-    2
-);
-dof_builtin!(
-    structural_dof_rx_builtin,
-    FEA_STRUCTURAL_DOF_RX_DESCRIPTOR,
-    "fea.StructuralDof.rx",
-    ROTATION_DOF_CLASS,
-    0
-);
-dof_builtin!(
-    structural_dof_ry_builtin,
-    FEA_STRUCTURAL_DOF_RY_DESCRIPTOR,
-    "fea.StructuralDof.ry",
-    ROTATION_DOF_CLASS,
-    1
-);
-dof_builtin!(
-    structural_dof_rz_builtin,
-    FEA_STRUCTURAL_DOF_RZ_DESCRIPTOR,
-    "fea.StructuralDof.rz",
-    ROTATION_DOF_CLASS,
-    2
-);
+dof_builtin!(structural_dof_ux_builtin, "fea.StructuralDof.ux", 0);
+dof_builtin!(structural_dof_uy_builtin, "fea.StructuralDof.uy", 1);
+dof_builtin!(structural_dof_uz_builtin, "fea.StructuralDof.uz", 2);
+dof_builtin!(structural_dof_rx_builtin, "fea.StructuralDof.rx", 0);
+dof_builtin!(structural_dof_ry_builtin, "fea.StructuralDof.ry", 1);
+dof_builtin!(structural_dof_rz_builtin, "fea.StructuralDof.rz", 2);
 
 #[runtime_builtin(
     name = "fea.StructuralDofValue.translation",

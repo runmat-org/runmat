@@ -40,35 +40,58 @@ const GAUSPULS_INPUTS_T: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     description: "Sample times.",
 }];
 
+#[derive(Clone, Copy, Debug)]
+pub struct GauspulsControl {
+    pub name: &'static str,
+    pub default_value: f64,
+    default_text: &'static str,
+    description: &'static str,
+}
+
+impl GauspulsControl {
+    pub fn accepts(self, value: f64) -> bool {
+        value.is_finite()
+            && if self.default_value > 0.0 {
+                value > 0.0
+            } else {
+                value < 0.0
+            }
+    }
+
+    pub(super) const fn descriptor(self) -> BuiltinParamDescriptor {
+        BuiltinParamDescriptor {
+            name: self.name,
+            ty: BuiltinParamType::NumericScalar,
+            arity: BuiltinParamArity::Optional,
+            default: Some(self.default_text),
+            description: self.description,
+        }
+    }
+}
+
+macro_rules! control {
+    ($name:literal, $default:literal, $description:literal) => {
+        GauspulsControl {
+            name: $name,
+            default_value: $default as f64,
+            default_text: stringify!($default),
+            description: $description,
+        }
+    };
+}
+
+pub const GAUSPULS_CONTROLS: [GauspulsControl; 4] = [
+    control!("FC", 1000, "Carrier frequency in Hz."),
+    control!("BW", 0.5, "Fractional bandwidth."),
+    control!("BWR", -6, "Bandwidth reference level in dB."),
+    control!("TPE", -60, "Trailing pulse envelope level in dB."),
+];
+
 const GAUSPULS_INPUTS_T_FC_BW_BWR: [BuiltinParamDescriptor; 4] = [
-    BuiltinParamDescriptor {
-        name: "T",
-        ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Sample times.",
-    },
-    BuiltinParamDescriptor {
-        name: "FC",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("1000"),
-        description: "Carrier frequency in Hz.",
-    },
-    BuiltinParamDescriptor {
-        name: "BW",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("0.5"),
-        description: "Fractional bandwidth.",
-    },
-    BuiltinParamDescriptor {
-        name: "BWR",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("-6"),
-        description: "Bandwidth reference level in dB.",
-    },
+    GAUSPULS_INPUTS_T[0],
+    GAUSPULS_CONTROLS[0].descriptor(),
+    GAUSPULS_CONTROLS[1].descriptor(),
+    GAUSPULS_CONTROLS[2].descriptor(),
 ];
 
 const GAUSPULS_INPUTS_CUTOFF: [BuiltinParamDescriptor; 5] = [
@@ -79,34 +102,10 @@ const GAUSPULS_INPUTS_CUTOFF: [BuiltinParamDescriptor; 5] = [
         default: None,
         description: "`\"cutoff\"` requests cutoff time.",
     },
-    BuiltinParamDescriptor {
-        name: "FC",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("1000"),
-        description: "Carrier frequency in Hz.",
-    },
-    BuiltinParamDescriptor {
-        name: "BW",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("0.5"),
-        description: "Fractional bandwidth.",
-    },
-    BuiltinParamDescriptor {
-        name: "BWR",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("-6"),
-        description: "Bandwidth reference level in dB.",
-    },
-    BuiltinParamDescriptor {
-        name: "TPE",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("-60"),
-        description: "Trailing pulse envelope level in dB.",
-    },
+    GAUSPULS_CONTROLS[0].descriptor(),
+    GAUSPULS_CONTROLS[1].descriptor(),
+    GAUSPULS_CONTROLS[2].descriptor(),
+    GAUSPULS_CONTROLS[3].descriptor(),
 ];
 
 const GAUSPULS_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [

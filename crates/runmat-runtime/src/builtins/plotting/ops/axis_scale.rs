@@ -13,24 +13,7 @@ use crate::BuiltinResult;
 
 type AxesScaleTarget = Option<(FigureHandle, usize)>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AxisScaleMode {
-    Linear,
-    Log,
-}
-
-impl AxisScaleMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Linear => "linear",
-            Self::Log => "log",
-        }
-    }
-
-    pub fn is_log(self) -> bool {
-        matches!(self, Self::Log)
-    }
-}
+use runmat_builtins::semantics::ticks::{scale_signature, AxisScaleMode};
 
 pub fn axis_scale_builtin(
     runtime: Option<&crate::context::RuntimeContext>,
@@ -39,20 +22,21 @@ pub fn axis_scale_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     let (target, args) = prepare_scale_call(runtime, builtin, args)?;
-    match args.len() {
-        0 => query_scale(builtin, axis, &target.resolve(builtin)?),
-        1 => {
-            let value = args.first().expect("one scale argument");
-            let mode = scale_mode_from_value(value, builtin)?;
-            super::op_common::axes_output::validate_setter_output(builtin)?;
-            set_scale(builtin, axis, &target.resolve(builtin)?, mode)?;
-            Ok(Value::String(mode.as_str().into()))
-        }
-        _ => Err(plotting_error(
+    let entry = runmat_builtins::builtin_catalog_entry_by_name(builtin).expect("registered scale");
+    let form = scale_signature(entry, target.is_explicit(), !args.is_empty());
+    if form.is_none_or(|form| form.inputs.len() != args.len() + usize::from(target.is_explicit())) {
+        return Err(plotting_error(
             builtin,
             format!("{builtin}: expected zero or one scale argument"),
-        )),
+        ));
     }
+    let Some(value) = args.first() else {
+        return query_scale(builtin, axis, &target.resolve(builtin)?);
+    };
+    let mode = scale_mode_from_value(value, builtin)?;
+    super::op_common::axes_output::validate_setter_output(builtin)?;
+    set_scale(builtin, axis, &target.resolve(builtin)?, mode)?;
+    Ok(Value::String(mode.as_str().into()))
 }
 
 pub fn scale_mode_from_value(value: &Value, builtin: &'static str) -> BuiltinResult<AxisScaleMode> {
@@ -65,14 +49,12 @@ pub fn scale_mode_from_value(value: &Value, builtin: &'static str) -> BuiltinRes
             )
         })?
         .ok_or_else(|| plotting_error(builtin, format!("{builtin}: scale must be a string")))?;
-    match scale.trim().to_ascii_lowercase().as_str() {
-        "linear" => Ok(AxisScaleMode::Linear),
-        "log" => Ok(AxisScaleMode::Log),
-        _ => Err(plotting_error(
+    AxisScaleMode::parse(&scale).ok_or_else(|| {
+        plotting_error(
             builtin,
             format!("{builtin}: scale must be 'linear' or 'log'"),
-        )),
-    }
+        )
+    })
 }
 
 fn prepare_scale_call(
@@ -214,6 +196,95 @@ fn set_scale(
 mod tests {
     use super::*;
     use runmat_value::{IntegerStorage, Tensor};
+
+    #[test]
+    fn registered_scales_cover_queries_and_updates_on_both_axes() {
+        use crate::builtins::plotting::{
+            clear_figure, gca, reset_hold_state_for_run,
+            tests::{ensure_plot_test_env, lock_plot_registry},
+        };
+        use crate::value_fact::value_fact;
+        use runmat_builtins::{
+            builtin_catalog_entry_by_name, infer_catalog_call, semantics::ticks::scale_candidates,
+        };
+        use runmat_types::{
+            CallRequest, LiteralContext, LiteralValue as L, OutputSelection, RequestedOutputCount,
+            ValueKindFact,
+        };
+        let _guard = lock_plot_registry();
+        ensure_plot_test_env();
+        reset_hold_state_for_run();
+        let _ = clear_figure(None);
+        let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+        let axes = gca::gca_builtin(vec![]).unwrap();
+        for name in ["xscale", "yscale"] {
+            let entry = builtin_catalog_entry_by_name(name).unwrap();
+            let mut seen = std::collections::BTreeSet::new();
+            for explicit in [false, true] {
+                for (mode, expected) in [
+                    (Some(" LoG "), Some("log")),
+                    (Some("bad"), None),
+                    (None, Some("log")),
+                    (Some("linear"), Some("linear")),
+                    (None, Some("linear")),
+                ] {
+                    let mut args = vec![];
+                    let mut literals = vec![];
+                    if explicit {
+                        args.push(axes.clone());
+                        literals.push(L::Unknown);
+                    }
+                    if let Some(text) = mode {
+                        args.push(Value::from(text));
+                        literals.push(L::String(text.into()));
+                    }
+                    for count in [2, 0, 1] {
+                        let request = CallRequest {
+                            arguments: args.iter().map(value_fact).collect(),
+                            literals: LiteralContext::new(literals.clone()),
+                            outputs: OutputSelection::new(RequestedOutputCount::Exactly(count)),
+                        };
+                        let forms = scale_candidates(entry, &request.arguments, &request.literals)
+                            .map(|s| s.label)
+                            .collect::<Vec<_>>();
+                        if expected.is_some() {
+                            let label = scale_signature(entry, explicit, mode.is_some())
+                                .unwrap()
+                                .label;
+                            assert_eq!(forms, [label]);
+                            seen.insert(label);
+                        } else {
+                            assert!(forms.is_empty());
+                        }
+                        let valid = expected.is_some() && count <= 1;
+                        let inferred = infer_catalog_call(entry, &request);
+                        assert_eq!(
+                            inferred.diagnostics.is_empty(),
+                            valid,
+                            "{name} {args:?} {count}"
+                        );
+                        let actual = futures::executor::block_on(
+                            crate::call_builtin_sequence_async_with_outputs(name, &args, count),
+                        );
+                        assert_eq!(
+                            actual.is_ok(),
+                            valid,
+                            "{name} {args:?} {count} {:?}",
+                            actual.as_ref().err()
+                        );
+                        if valid && count == 1 {
+                            let result = actual.unwrap();
+                            let value = result.value().iter().next().unwrap();
+                            assert_eq!(value, &Value::from(expected.unwrap()));
+                            assert!(matches!(inferred.outputs[0].kind, ValueKindFact::String));
+                            assert_eq!(inferred.outputs[0].shape, value_fact(value).shape);
+                        }
+                    }
+                }
+            }
+            assert_eq!(seen.len(), entry.descriptor.signatures.len());
+        }
+    }
 
     fn poisoned_scalar(storage: IntegerStorage) -> Value {
         let tensor = Tensor::new_integer(storage, vec![1, 1]).unwrap();

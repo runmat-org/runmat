@@ -309,6 +309,18 @@ fn empty_result(runtime: &RuntimeContext) -> BuiltinResult<RootedValue> {
     RootedValue::in_optional_context(Value::Tensor(empty), Some(runtime))
 }
 
+fn check_member_outputs(binding: &str, inputs: usize) -> BuiltinResult<()> {
+    let outputs = crate::output_count::current_output_count().unwrap_or(1);
+    let entry = runmat_builtins::builtin_catalog_entry_by_name(binding)
+        .ok_or_else(|| lifecycle("missing GPUDevice member declaration"))?;
+    if !entry.descriptor.accepts_counts(inputs, outputs) {
+        return Err(lifecycle(
+            "invalid argument or output count for GPUDevice member",
+        ));
+    }
+    Ok(())
+}
+
 macro_rules! property_binding {
     ($function:ident, $binding:literal, $property:ident) => {
         #[runtime_builtin(name = $binding, binding_variant = "default", context = true,
@@ -316,7 +328,9 @@ macro_rules! property_binding {
         async fn $function(runtime: Option<RuntimeContext>, device: Value) -> BuiltinResult<Value> {
             let runtime = runtime
                 .ok_or_else(|| lifecycle("GPUDevice property requires its session context"))?;
-            object::read(&runtime, &device, GpuDeviceProperty::$property)
+            let property = GpuDeviceProperty::$property;
+            check_member_outputs(property.binding(), 1)?;
+            object::read(&runtime, &device, property)
         }
     };
 }
@@ -335,6 +349,7 @@ async fn device_set_cache_policy(
 ) -> BuiltinResult<Value> {
     let runtime =
         runtime.ok_or_else(|| lifecycle("GPUDevice property requires its session context"))?;
+    check_member_outputs("__runmat_gpudevice_set_cache_policy", 2)?;
     object::set_cache_policy(&runtime, device, &value)
 }
 property_binding!(device_index, "__runmat_gpudevice_index", Index);
@@ -457,6 +472,7 @@ property_binding!(
     builtin_path = "crate::builtins::acceleration::gpu::gpudevice"
 )]
 async fn reset_device(runtime: Option<RuntimeContext>, device: Value) -> BuiltinResult<Value> {
+    check_member_outputs("__runmat_gpudevice_reset", 1)?;
     let runtime =
         runtime.ok_or_else(|| lifecycle("GPUDevice reset requires its session context"))?;
     let (provider, _) = object::identity(&runtime, &device)?;
@@ -472,6 +488,7 @@ async fn reset_device(runtime: Option<RuntimeContext>, device: Value) -> Builtin
 )]
 async fn wait_device(runtime: Option<RuntimeContext>, device: Value) -> BuiltinResult<Value> {
     use crate::context::host_allocation::{HostAllocationPlan, HostAllocationReceipt};
+    check_member_outputs("__runmat_gpudevice_wait", 1)?;
     let runtime =
         runtime.ok_or_else(|| lifecycle("GPUDevice wait requires its session context"))?;
     let mut cooperation = runtime.cpu_cooperation();

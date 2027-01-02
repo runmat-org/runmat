@@ -363,7 +363,7 @@ pub(super) fn find_bin_index(value: f64, edges: &[f64]) -> Option<usize> {
 }
 
 pub(super) fn validate_edges(edges: &[f64], axis: &str) -> BuiltinResult<()> {
-    if edges.len() < 2 {
+    if !runmat_builtins::shape_rules::histogram_control_length_valid(edges.len(), false) {
         return Err(builtin_error(format!(
             "{NAME}: {axis}BinEdges must contain at least two elements"
         )));

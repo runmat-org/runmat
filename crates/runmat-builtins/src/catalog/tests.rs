@@ -1073,6 +1073,24 @@ fn distributed_array_documentation_is_catalog_owned_and_executable() {
     }
 }
 
+fn input_probe_limit(forms: &[BuiltinSignatureDescriptor]) -> usize {
+    forms
+        .iter()
+        .map(|form| {
+            // A bounded option tail occupies a single declaration slot.
+            // Include its last complete pair, a dangling key and an extra pair.
+            let width = match form.inputs.last().map(|p| p.ty) {
+                Some(BuiltinParamType::BoundedNameValuePairs(limit)) => {
+                    form.inputs.len() - 1 + 2 * usize::from(limit)
+                }
+                _ => form.inputs.len(),
+            };
+            width + 2
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 #[test]
 fn positional_forms_check_input_and_output_counts_with_unknown_values() {
     use runmat_types::{
@@ -1083,22 +1101,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
     // longer tails as well as the boundaries of every declared signature.
     for entry in crate::builtin_catalog_entries() {
         let forms = entry.descriptor.signatures;
-        let inputs = forms
-            .iter()
-            .map(|form| {
-                // A bounded option tail occupies a single declaration slot.
-                // Include its last complete pair, a dangling key and an extra pair.
-                let width = match form.inputs.last().map(|p| p.ty) {
-                    Some(BuiltinParamType::BoundedNameValuePairs(limit)) => {
-                        form.inputs.len() - 1 + 2 * usize::from(limit)
-                    }
-                    _ => form.inputs.len(),
-                };
-                width + 2
-            })
-            .max()
-            .unwrap_or(0)
-            .max(20);
+        let inputs = input_probe_limit(forms).max(20);
         let outputs = forms
             .iter()
             .map(|f| f.outputs.len() + 1)
@@ -4037,3 +4040,6 @@ fn root_contracts_preserve_only_supported_storage_and_classes() {
     );
     assert_eq!(resident_result.outputs[0].residency, ResidencyFact::Unknown);
 }
+
+#[path = "tests/partial_dimensions.rs"]
+mod partial_dimensions;

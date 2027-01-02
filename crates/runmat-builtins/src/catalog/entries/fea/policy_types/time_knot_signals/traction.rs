@@ -91,7 +91,7 @@ policy_entry!(
             "id",
             StringScalar,
             "Stable signal identifier.",
-            PolicyArg::Text,
+            PolicyArg::Identifier,
         ),
         (
             "knots",

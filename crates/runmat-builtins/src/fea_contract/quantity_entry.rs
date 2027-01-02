@@ -146,6 +146,7 @@ pub struct QuantityForm {
 
 impl QuantityForm {
     pub(crate) const fn attach(self, mut entry: BuiltinCatalogEntry) -> BuiltinCatalogEntry {
+        entry.contract.maturity = crate::BuiltinContractMaturity::Complete;
         entry.contract.inference_rule = crate::BuiltinInferenceRule::Identity(
             crate::IdentityInferenceRule::with_quantity(infer, self),
         );
@@ -162,19 +163,9 @@ pub(crate) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         .expect("quantity inference requires a declared unit");
     match form.input {
         QuantityInput::Vector => infer_vector(request, entry, form.class),
-        QuantityInput::Scalar(_) => {
-            let (scale, offset) = form.unit.coefficients();
-            infer_scalar(
-                request,
-                entry,
-                ScalarQuantity {
-                    class: form.class,
-                    scale,
-                    offset,
-                    range: QuantityRange::for_class(form.class.display_name()),
-                },
-            )
-        }
+        QuantityInput::Scalar(_) => infer_scalar_with(request, entry, form.class, |x| {
+            QuantityRange::for_class(form.class.display_name()).admits(form.unit.convert(x))
+        }),
     }
 }
 
@@ -245,6 +236,27 @@ pub struct ScalarQuantity {
     pub range: QuantityRange,
 }
 
+/// Partial shapes stay admissible while at least one completion is scalar.
+pub fn possible_numeric_scalar(value: &ValueFact) -> bool {
+    possible_real_numeric(value) && !value.shape.is_definitely_nonscalar()
+}
+
+/// Use the same orientation and storage rules for a live value and a partial fact.
+pub fn possible_numeric_vector3(value: &ValueFact) -> bool {
+    possible_real_numeric(value) && super::policy_types::inference::possible_vector3(value)
+}
+
+fn scalar_literal(value: &runmat_types::LiteralValue) -> Option<f64> {
+    use runmat_types::{LiteralContext, LiteralValue};
+    let scalar = match value {
+        LiteralValue::Vector(items) if items.len() == 1 => &items[0],
+        LiteralValue::Matrix(rows) if rows.len() == 1 && rows[0].len() == 1 => &rows[0][0],
+        _ => value,
+    };
+    LiteralContext::numeric_from_literal(scalar)
+        .or_else(|| scalar.integer_value_i128().map(|n| n as f64))
+}
+
 fn possible_real_numeric(fact: &ValueFact) -> bool {
     !resident(fact)
         && !matches!(fact.residency, runmat_types::ResidencyFact::Remote { .. })
@@ -274,21 +286,34 @@ pub fn infer_scalar(
     entry: &BuiltinCatalogEntry,
     quantity: ScalarQuantity,
 ) -> CallInference {
+    infer_scalar_with(request, entry, quantity.class, |x| {
+        quantity.range.admits(x * quantity.scale + quantity.offset)
+    })
+}
+
+fn infer_scalar_with(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    class: StaticClassIdentity,
+    admits: impl FnOnce(f64) -> bool,
+) -> CallInference {
     let mut diagnostics = Vec::new();
     arity(request, &mut diagnostics);
     if let Some(value) = request.arguments.first() {
-        if !possible_real_numeric(value) || value.shape.is_definitely_nonscalar() {
+        if !possible_numeric_scalar(value) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FEA-QUANTITY",
                 "the value must be a real numeric scalar on the host",
                 0,
             ));
         }
-        if let Some(literal) = request.literals.numeric_at(0) {
-            if !quantity
-                .range
-                .admits(literal * quantity.scale + quantity.offset)
-            {
+        if let Some(literal) = request
+            .literals
+            .literal_args
+            .first()
+            .and_then(scalar_literal)
+        {
+            if !admits(literal) {
                 diagnostics.push(argument_error(
                     "RM-CATALOG-FEA-QUANTITY-RANGE",
                     "the value is outside the admissible range of this physical quantity",
@@ -297,10 +322,10 @@ pub fn infer_scalar(
             }
         }
     }
-    finish_fixed(entry, request, object_fact(quantity.class), diagnostics)
+    finish_fixed(entry, request, object_fact(class), diagnostics)
 }
 
-fn nonfinite_component(literal: &runmat_types::LiteralValue) -> bool {
+pub(crate) fn nonfinite_component(literal: &runmat_types::LiteralValue) -> bool {
     use runmat_types::{LiteralContext, LiteralValue};
     let invalid = |value: &LiteralValue| {
         LiteralContext::numeric_from_literal(value).is_some_and(|number| !number.is_finite())
@@ -308,7 +333,7 @@ fn nonfinite_component(literal: &runmat_types::LiteralValue) -> bool {
     match literal {
         LiteralValue::Vector(values) => values.iter().any(invalid),
         LiteralValue::Matrix(rows) => rows.iter().flatten().any(invalid),
-        _ => false,
+        value => invalid(value),
     }
 }
 
@@ -320,8 +345,7 @@ pub fn infer_vector(
     let mut diagnostics = Vec::new();
     arity(request, &mut diagnostics);
     if let Some(value) = request.arguments.first() {
-        if !possible_real_numeric(value)
-            || !super::policy_types::inference::possible_vector3(value)
+        if !possible_numeric_vector3(value)
             || request
                 .literals
                 .literal_args
@@ -446,6 +470,34 @@ mod tests {
             CELSIUS,
         );
         assert!(unknown.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn singleton_arrays_use_the_same_canonical_range_as_scalars() {
+        let entry = entry();
+        for (literal, valid) in [
+            (LiteralValue::Number(-300.), false),
+            (
+                LiteralValue::Vector(vec![LiteralValue::Number(-300.)]),
+                false,
+            ),
+            (
+                LiteralValue::Matrix(vec![vec![LiteralValue::Number(-300.)]]),
+                false,
+            ),
+            (LiteralValue::Vector(vec![LiteralValue::Unknown]), true),
+            (
+                LiteralValue::Matrix(vec![vec![LiteralValue::Number(-273.15)]]),
+                true,
+            ),
+        ] {
+            let result = infer_scalar(
+                &request(vec![real(NumericClass::Double)], vec![literal]),
+                &entry,
+                CELSIUS,
+            );
+            assert_eq!(result.diagnostics.is_empty(), valid);
+        }
     }
 
     #[test]

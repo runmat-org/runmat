@@ -747,3 +747,5 @@ mod float_comparison_tests {
         assert!(!floats_match(f64::NAN, f64::NAN, 1.0, 1.0));
     }
 }
+
+mod empty_controls;

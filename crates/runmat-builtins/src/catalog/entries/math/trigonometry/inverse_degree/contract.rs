@@ -1,6 +1,9 @@
 //! Shared metadata shape; every invocation remains an identity-owned catalog entry.
 macro_rules! define_degree_inverse_contract {
     ($name:literal, $upper:literal, $function:expr) => {
+        define_degree_inverse_contract!($name, $upper, $function, "Principal inverse-trigonometric angle in degrees, preserving the input shape.");
+    };
+    ($name:literal, $upper:literal, $function:expr, $result:literal) => {
         use crate::*;
         use runmat_types::{EffectKind, ExecutionStackRequirement};
 
@@ -19,7 +22,7 @@ macro_rules! define_degree_inverse_contract {
             ty: BuiltinParamType::NumericArray,
             arity: BuiltinParamArity::Required,
             default: None,
-            description: "Principal inverse-trigonometric angle in degrees, preserving the input shape.",
+            description: $result,
         }];
         const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
             label: concat!("Y = ", $name, "(X)"),
@@ -108,7 +111,7 @@ macro_rules! define_degree_inverse_contract {
                 overflow: BuiltinIntegerOverflowRule::Error,
                 backend: BuiltinIntegerBackendRule::GatherFallback,
                 overload: BuiltinIntegerOverloadKind::ElementwiseShapePreserving,
-                notes: "Integer storage remains authoritative until the explicit binary64 inverse-degree computation and resident output is restored through the input owner.",
+                notes: "Integer storage remains authoritative until the explicit binary64 computation and resident output is restored through the input owner.",
             }];
         const EFFECTS: [EffectKind; 2] = [EffectKind::MaySuspend, EffectKind::MayThrow];
 

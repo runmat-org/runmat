@@ -176,7 +176,7 @@ fn callable_signal<Q>(
             "too many output arguments",
         ));
     }
-    let id = scalar_string(&args[0], builtin, &ERROR_INPUT)?;
+    let id = super::signal_identifier(builtin, &args[0])?;
     let callable = portable_bound_callable(builtin, &args[1])?;
     let domain = super::super::generator_policies::domain_from_value(builtin, &args[2])?;
     let sampling = super::super::generator_policies::sampling_from_value(builtin, &args[3])?;
@@ -187,7 +187,7 @@ fn callable_signal<Q>(
     let mut extrapolation = SignalExtrapolation::Reject;
     let mut options = FunctionSignalOptions::default();
     for index in names {
-        let name = scalar_string(&args[index], builtin, &ERROR_INPUT)?;
+        let name = super::signal_text(builtin, &args[index])?;
         let option = options
             .select(&name)
             .map_err(|message| builtin_error(builtin, &ERROR_INPUT, message))?;
@@ -342,25 +342,31 @@ fn generator_argument(
     index: usize,
     value: &Value,
 ) -> BuiltinResult<GeneratorArgument> {
+    // Scalar integer tensors must keep their signedness and pass the
+    // same wire bound as immediate integers before any f64 conversion.
+    if matches!(value, Value::Int(_)) || matches!(value, Value::Tensor(t) if t.shape() == [1,1]) {
+        if let Some(integer) = crate::builtins::common::tensor::scalar_integer_value(value) {
+            return Ok(match &integer {
+                IntValue::I8(value) => GeneratorArgument::SignedInteger(i64::from(*value)),
+                IntValue::I16(value) => GeneratorArgument::SignedInteger(i64::from(*value)),
+                IntValue::I32(value) => GeneratorArgument::SignedInteger(i64::from(*value)),
+                IntValue::I64(value) => {
+                    GeneratorArgument::SignedInteger(wire_bounded(builtin, index, *value)?)
+                }
+                IntValue::U8(value) => GeneratorArgument::UnsignedInteger(u64::from(*value)),
+                IntValue::U16(value) => GeneratorArgument::UnsignedInteger(u64::from(*value)),
+                IntValue::U32(value) => GeneratorArgument::UnsignedInteger(u64::from(*value)),
+                IntValue::U64(value) => {
+                    GeneratorArgument::UnsignedInteger(wire_bounded(builtin, index, *value)?)
+                }
+            });
+        }
+    }
     let argument = match value {
         Value::Bool(_) | Value::LogicalArray(_) => GeneratorArgument::Boolean(logical_from_value(builtin,value)?),
-        Value::Int(value) => match value {
-            IntValue::I8(value) => GeneratorArgument::SignedInteger(i64::from(*value)),
-            IntValue::I16(value) => GeneratorArgument::SignedInteger(i64::from(*value)),
-            IntValue::I32(value) => GeneratorArgument::SignedInteger(i64::from(*value)),
-            IntValue::I64(value) => {
-                GeneratorArgument::SignedInteger(wire_bounded(builtin, index, *value)?)
-            }
-            IntValue::U8(value) => GeneratorArgument::UnsignedInteger(u64::from(*value)),
-            IntValue::U16(value) => GeneratorArgument::UnsignedInteger(u64::from(*value)),
-            IntValue::U32(value) => GeneratorArgument::UnsignedInteger(u64::from(*value)),
-            IntValue::U64(value) => {
-                GeneratorArgument::UnsignedInteger(wire_bounded(builtin, index, *value)?)
-            }
-        },
         Value::Num(value) if value.is_finite() => GeneratorArgument::Real(*value),
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) =>
-            GeneratorArgument::Text(scalar_string(value,builtin,&ERROR_INPUT)?),
+            GeneratorArgument::Text(super::signal_text(builtin,value)?),
         Value::Tensor(_) => GeneratorArgument::RealVector(finite_numeric_vector(
             builtin,
             value,
@@ -451,7 +457,13 @@ mod tests {
                     Value::Num(4.),
                     Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
                     Value::StringArray(StringArray::new_2d(vec!["test".into()], 1, 1).unwrap()),
-                    Value::Int(IntValue::I32(-2)),
+                    Value::Tensor(
+                        Tensor::new_integer(
+                            runmat_value::IntegerStorage::I32(vec![-2]),
+                            vec![1, 1],
+                        )
+                        .unwrap(),
+                    ),
                 ],
                 vec![2, 2],
             )
@@ -563,6 +575,11 @@ mod tests {
                     }
                 }
             };
+            for id in [Value::Num(7.), Value::Bool(false), text(" "), text("")] {
+                let mut invalid = base.clone();
+                invalid[0] = id;
+                check(&invalid, 1, false);
+            }
             let mut args = base.clone();
             args.extend_from_slice(&options);
             for count in 3..=10 {
@@ -570,6 +587,13 @@ mod tests {
             }
             check(&args, 0, true);
             check(&args, 2, false);
+            for option in [4, 6, 8] {
+                let mut invalid = args.clone();
+                invalid[option + 1] = Value::Bool(true);
+                check(&invalid, 1, false);
+                invalid[option] = Value::Num(1.);
+                check(&invalid, 1, false);
+            }
             args[8] = text("ARGUMENTS");
             args[9] = args[7].clone();
             check(&args, 1, false);
@@ -593,7 +617,30 @@ mod tests {
     fn generator_arguments_are_held_to_the_wire_bound_at_authoring() {
         let bound = runmat_types::wire_integer::MAX_WIRE_INTEGER;
         assert!(generator_argument("test", 0, &Value::Int(IntValue::U64(bound))).is_ok());
+        let unsigned = |n| {
+            Value::Tensor(
+                Tensor::new_integer(runmat_value::IntegerStorage::U64(vec![n]), vec![1, 1])
+                    .unwrap(),
+            )
+        };
+        let signed = |n| {
+            Value::Tensor(
+                Tensor::new_integer(runmat_value::IntegerStorage::I64(vec![n]), vec![1, 1])
+                    .unwrap(),
+            )
+        };
+        assert_eq!(
+            generator_argument("test", 0, &unsigned(bound)).unwrap(),
+            GeneratorArgument::UnsignedInteger(bound)
+        );
+        assert_eq!(
+            generator_argument("test", 0, &signed(-(bound as i64))).unwrap(),
+            GeneratorArgument::SignedInteger(-(bound as i64))
+        );
         for value in [
+            unsigned(bound + 1),
+            unsigned(u64::MAX),
+            signed(i64::MIN),
             Value::Int(IntValue::U64(bound + 1)),
             Value::Int(IntValue::U64(u64::MAX)),
             Value::Int(IntValue::I64(i64::MIN)),

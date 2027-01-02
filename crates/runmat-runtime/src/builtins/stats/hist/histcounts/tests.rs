@@ -650,3 +650,99 @@ fn histcounts_wgpu_roundtrip() {
     assert_eq!(values_from_tensor(counts_val), vec![1.0, 1.0, 1.0]);
     assert_eq!(values_from_tensor(edges_val), vec![0.0, 1.0, 2.0, 3.0]);
 }
+
+#[test]
+fn registered_histograms_reject_empty_edges_but_preserve_valid_counts() {
+    use runmat_builtins::{builtin_catalog_entry_by_name, infer_catalog_call};
+    use runmat_types::{
+        CallRequest, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
+    };
+    fn check(name: &str, args: Vec<Value>, valid: bool) {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        let request = CallRequest {
+            arguments: args.iter().map(crate::value_fact::value_fact).collect(),
+            literals: LiteralContext::new(
+                args.iter()
+                    .map(|v| match v {
+                        Value::String(runmat_value::StringElement::Text(s)) => {
+                            LiteralValue::String(s.as_str().to_owned())
+                        }
+                        Value::Num(n) => LiteralValue::Number(*n),
+                        _ => LiteralValue::Unknown,
+                    })
+                    .collect(),
+            ),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let inferred = infer_catalog_call(entry, &request);
+        let executed = block_on(crate::call_builtin_sequence_async_with_outputs(
+            name, &args, 1,
+        ));
+        assert_eq!(
+            inferred.diagnostics.is_empty(),
+            valid,
+            "{name} {:?}",
+            inferred.diagnostics
+        );
+        assert_eq!(
+            executed.is_ok(),
+            valid,
+            "{name} {:?}",
+            executed.as_ref().err()
+        );
+    }
+    let data = Value::Tensor(Tensor::new(vec![0.1, 0.9], vec![2, 1]).unwrap());
+    let edges = Value::Tensor(Tensor::new(vec![0., 0.5, 1.], vec![1, 3]).unwrap());
+    for dims in [[0, 0], [0, 1], [1, 0], [0, 4], [4, 0]] {
+        for empty in [
+            Value::Tensor(Tensor::new(vec![], dims.to_vec()).unwrap()),
+            Value::LogicalArray(runmat_value::LogicalArray::new(vec![], dims.to_vec()).unwrap()),
+        ] {
+            check("histcounts", vec![data.clone(), empty.clone()], false);
+            check(
+                "histcounts",
+                vec![data.clone(), Value::from("BinEdges"), empty.clone()],
+                false,
+            );
+            for option in ["XBinEdges", "YBinEdges"] {
+                check(
+                    "histcounts2",
+                    vec![
+                        data.clone(),
+                        data.clone(),
+                        Value::from(option),
+                        empty.clone(),
+                    ],
+                    false,
+                );
+            }
+            check(
+                "histcounts2",
+                vec![data.clone(), data.clone(), empty.clone(), edges.clone()],
+                false,
+            );
+            check(
+                "histcounts2",
+                vec![data.clone(), data.clone(), edges.clone(), empty],
+                false,
+            );
+        }
+    }
+    check("histcounts", vec![data.clone(), Value::Num(2.)], true);
+    check(
+        "histcounts",
+        vec![data.clone(), Value::from("BinEdges"), Value::Num(2.)],
+        false,
+    );
+    check("histcounts", vec![data.clone(), edges.clone()], true);
+    check(
+        "histcounts2",
+        vec![data.clone(), data.clone(), Value::Num(2.)],
+        true,
+    );
+    check(
+        "histcounts2",
+        vec![data.clone(), data, edges.clone(), edges],
+        true,
+    );
+}

@@ -60,6 +60,62 @@ pub(super) fn constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
         diagnostics,
     )
 }
+pub(super) fn elementwise(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use super::OptimizationOperand as Operand;
+    let first = request.arguments.first();
+    let operand = match first {
+        None => Operand::Unknown,
+        Some(arg)
+            if matches!(
+                arg.residency,
+                ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+            ) =>
+        {
+            Operand::Unsupported
+        }
+        Some(arg) => match &arg.kind {
+            ValueKindFact::Unknown | ValueKindFact::Never => Operand::Unknown,
+            ValueKindFact::Numeric(n) if n.domain == NumericDomain::Real => Operand::RealNumeric,
+            ValueKindFact::Object(obj) => obj
+                .runtime_class
+                .as_ref()
+                .map_or(Operand::Unknown, Operand::Object),
+            _ => Operand::Unsupported,
+        },
+    };
+    let inputs = request.arguments.len();
+    let mut diagnostics = Vec::new();
+    if let Err(message) = operand.elementwise_function(entry, inputs) {
+        let code = if entry.descriptor.accepts_input_count(inputs) {
+            "RM-CATALOG-OPTIMEXPR-OPERAND"
+        } else {
+            "RM-TYPE-CALL-ARITY"
+        };
+        diagnostics.push(argument_error(
+            code,
+            message,
+            inputs.saturating_sub(1).min(1),
+        ));
+    } else if request
+        .literals
+        .numeric_at(0)
+        .is_some_and(|value| !value.is_finite())
+    {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-OPTIMEXPR-OPERAND",
+            "model constants must be finite",
+            0,
+        ));
+    }
+    let shape = first.map_or(ShapeFact::Unknown, |arg| arg.shape.clone());
+    finish_fixed(
+        entry,
+        request,
+        object(standard::OPTIMIZATION_EXPRESSION, shape),
+        diagnostics,
+    )
+}
+
 pub(super) fn expression(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     finish_positional(
         entry,

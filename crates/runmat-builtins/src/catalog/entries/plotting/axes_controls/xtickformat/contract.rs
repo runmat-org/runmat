@@ -30,7 +30,7 @@ const INPUTS_AX: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::AxesHandle,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Target axes handle or array of axes handles.",
+    description: "Scalar target axes handle.",
 }];
 
 const INPUTS_AX_FORMAT: [BuiltinParamDescriptor; 2] = [

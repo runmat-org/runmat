@@ -23,5 +23,5 @@ pub const FEA_COORDINATE_FRAME_CARTESIAN_CATALOG_ENTRY: BuiltinCatalogEntry =
         "fea.CoordinateFrame.cartesian",
         DOCUMENTATION,
         &contract::CARTESIAN_FRAME_DESCRIPTOR,
-        super::super::entry::cartesian,
+        super::super::entry::CARTESIAN,
     );

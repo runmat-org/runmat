@@ -1,5 +1,36 @@
 use crate::Type;
 
+/// One positional scalar can supply a bin count. Explicit edges always
+/// need two or more values, even when there are no observations.
+pub fn histogram_control_length_valid(length: usize, scalar_count_allowed: bool) -> bool {
+    length >= 2 || (scalar_count_allowed && length == 1)
+}
+
+pub(crate) fn check_histogram_control(
+    shape: &runmat_types::ShapeFact,
+    scalar_count_allowed: bool,
+    position: usize,
+    diagnostics: &mut Vec<runmat_types::InferenceDiagnostic>,
+) {
+    let empty = matches!(shape, runmat_types::ShapeFact::Shaped { dims }
+        if dims.contains(&runmat_types::DimensionFact::Known(0)));
+    if empty
+        || shape
+            .element_count()
+            .is_some_and(|n| !histogram_control_length_valid(n, scalar_count_allowed))
+    {
+        diagnostics.push(crate::catalog::argument_error(
+            "RM-CATALOG-HISTOGRAM-EDGES",
+            if scalar_count_allowed {
+                "expected a bin count or at least two edges"
+            } else {
+                "expected at least two bin edges"
+            },
+            position,
+        ));
+    }
+}
+
 /// Only one known extent greater than one can specify a vector of edges.
 /// Empty, scalar, partially known and matrix shapes imply no fixed bin count.
 pub(crate) fn histogram_edge_bins(shape: &runmat_types::ShapeFact) -> Option<usize> {

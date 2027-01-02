@@ -3,7 +3,7 @@ use crate::fea_contract::policy_types::documentation::{
     example, faq, page, section, source, unit_test,
 };
 use crate::fea_contract::policy_types::entry::policy_entry;
-use crate::fea_contract::policy_types::inference::PolicyArg;
+use crate::fea_contract::policy_types::inference::{PolicyArg, VectorRule};
 use crate::fea_contract::policy_types::{classes, integer};
 use crate::BuiltinDocumentation;
 
@@ -85,7 +85,7 @@ policy_entry!(
             "points",
             NumericArray,
             "Strictly increasing finite sample coordinates in the domain's unit; at least two.",
-            PolicyArg::RealVector { minimum: 2 },
+            PolicyArg::RealVector { rule: VectorRule::SamplingPoints },
         ),
     ],
     output: ("sampling", "Typed fea.SignalSampling."),

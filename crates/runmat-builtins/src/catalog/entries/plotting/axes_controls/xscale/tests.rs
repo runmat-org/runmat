@@ -5,7 +5,7 @@ fn owned_contract_has_output_limit() {
     assert_eq!(XSCALE_CATALOG_ENTRY.identity.name, "xscale");
     assert!(matches!(
         XSCALE_CATALOG_ENTRY.contract.maturity,
-        BuiltinContractMaturity::Incomplete
+        BuiltinContractMaturity::Complete
     ));
     assert!(XSCALE_DESCRIPTOR
         .errors

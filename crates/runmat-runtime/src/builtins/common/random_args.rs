@@ -216,21 +216,8 @@ pub(crate) async fn extract_constructor_dimensions(
     }
 }
 
-pub(crate) fn normalize_constructor_shape(mut dimensions: Vec<usize>) -> Vec<usize> {
-    let mut shape = match dimensions.len() {
-        0 => vec![0, 0],
-        1 => vec![dimensions[0], dimensions[0]],
-        _ => {
-            while dimensions.len() > 2 && dimensions.last() == Some(&1) {
-                dimensions.pop();
-            }
-            dimensions
-        }
-    };
-    if shape.len() == 1 {
-        shape.push(1);
-    }
-    shape
+pub(crate) fn normalize_constructor_shape(dimensions: Vec<usize>) -> Vec<usize> {
+    runmat_builtins::semantics::creation::normalize_dimensions(dimensions, 0, 1)
 }
 
 fn parse_constructor_numeric_dimension(value: NumericScalar, label: &str) -> Result<usize, String> {
@@ -245,25 +232,9 @@ fn parse_constructor_integer_dimension(value: &IntValue, label: &str) -> Result<
     checked_constructor_integer_dimension(value).map_err(|error| error.message(label))
 }
 
-/// The selected-source path can inspect the same dimension policy without
-/// formatting an error before its host metadata admission. The ordinary
-/// constructor remains the owner of the source-level diagnostic text.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum ConstructorDimensionFailure {
-    NonIntegral,
-    OutOfRange,
-}
-
-impl ConstructorDimensionFailure {
-    fn message(self, label: &str) -> String {
-        match self {
-            Self::NonIntegral => format!("{label}: dimensions must be finite integer values"),
-            Self::OutOfRange => {
-                format!("{label}: dimension is outside the supported platform range")
-            }
-        }
-    }
-}
+pub(crate) use runmat_builtins::semantics::creation::{
+    checked_constructor_float_dimension, ConstructorDimensionFailure,
+};
 
 pub(crate) fn checked_constructor_numeric_dimension(
     value: NumericScalar,
@@ -277,21 +248,6 @@ pub(crate) fn checked_constructor_numeric_dimension(
                 .expect("nonfloating numeric scalar is an integer"),
         ),
     }
-}
-
-pub(crate) fn checked_constructor_float_dimension(
-    value: f64,
-) -> Result<usize, ConstructorDimensionFailure> {
-    if !value.is_finite() || value.fract() != 0.0 {
-        return Err(ConstructorDimensionFailure::NonIntegral);
-    }
-    if value <= 0.0 {
-        return Ok(0);
-    }
-    if value >= usize::MAX as f64 {
-        return Err(ConstructorDimensionFailure::OutOfRange);
-    }
-    Ok(value as usize)
 }
 
 pub(crate) fn checked_constructor_integer_dimension(

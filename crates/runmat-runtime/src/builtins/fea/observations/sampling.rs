@@ -1,27 +1,22 @@
 use super::*;
-use runmat_builtins::fea_contract::study_types::descriptors::{
-    observation_event::*, sampling_policy::*,
-};
+use runmat_builtins::fea_contract::study_types::descriptors::sampling_policy::*;
 
 macro_rules! sampling_no_arg {
-    ($function:ident, $name:literal, $descriptor:ident, $value:expr) => {
+    ($function:ident, $name:literal, $value:expr) => {
         #[runtime_builtin(name = $name, binding_variant = "default", builtin_path = "crate::builtins::fea::observations::sampling")]
         pub async fn $function() -> BuiltinResult<Value> {
-            study_outputs(&$descriptor, $name)?;
-            to_typed_value($name, SAMPLING_CLASS, $value)
+            to_typed_value($name, study_choice_class($name)?, $value)
         }
     };
 }
 sampling_no_arg!(
     sampling_final,
     "fea.SamplingPolicy.finalSample",
-    FEA_SAMPLING_POLICY_FINAL_SAMPLE_DESCRIPTOR,
     SamplingPolicy::Final
 );
 sampling_no_arg!(
     sampling_increment,
     "fea.SamplingPolicy.everyAcceptedIncrement",
-    FEA_SAMPLING_POLICY_EVERY_ACCEPTED_INCREMENT_DESCRIPTOR,
     SamplingPolicy::EveryAcceptedIncrement
 );
 macro_rules! sampling_values {
@@ -131,42 +126,36 @@ sampling_interval!(
 );
 
 macro_rules! event_choice {
-    ($function:ident, $name:literal, $descriptor:ident, $value:expr) => {
+    ($function:ident, $name:literal, $value:expr) => {
         #[runtime_builtin(name = $name, binding_variant = "default", builtin_path = "crate::builtins::fea::observations::sampling")]
         pub async fn $function() -> BuiltinResult<Value> {
-            study_outputs(&$descriptor, $name)?;
-            to_typed_value($name, EVENT_CLASS, $value)
+            to_typed_value($name, study_choice_class($name)?, $value)
         }
     };
 }
 event_choice!(
     event_first_yield,
     "fea.ObservationEvent.firstYield",
-    FEA_OBSERVATION_EVENT_FIRST_YIELD_DESCRIPTOR,
     ObservationEvent::Solver(SolverObservationEvent::FirstYield)
 );
 event_choice!(
     event_contact,
     "fea.ObservationEvent.contactStatusChange",
-    FEA_OBSERVATION_EVENT_CONTACT_STATUS_CHANGE_DESCRIPTOR,
     ObservationEvent::Solver(SolverObservationEvent::ContactStatusChange)
 );
 event_choice!(
     event_peak,
     "fea.ObservationEvent.peakResponse",
-    FEA_OBSERVATION_EVENT_PEAK_RESPONSE_DESCRIPTOR,
     ObservationEvent::Series(SeriesObservationEvent::PeakResponse)
 );
 event_choice!(
     event_failure,
     "fea.ObservationEvent.convergenceFailure",
-    FEA_OBSERVATION_EVENT_CONVERGENCE_FAILURE_DESCRIPTOR,
     ObservationEvent::Solver(SolverObservationEvent::ConvergenceFailure)
 );
 event_choice!(
     event_accuracy,
     "fea.ObservationEvent.accuracyCriterionCrossing",
-    FEA_OBSERVATION_EVENT_ACCURACY_CRITERION_CROSSING_DESCRIPTOR,
     ObservationEvent::Accuracy(AccuracyObservationEvent::CriterionCrossing)
 );
 #[runtime_builtin(

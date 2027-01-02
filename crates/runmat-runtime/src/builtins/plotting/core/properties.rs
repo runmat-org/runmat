@@ -8529,23 +8529,7 @@ enum TickMode {
     Manual,
 }
 
-fn ticks_from_value(value: &Value, builtin: &'static str) -> BuiltinResult<Vec<f64>> {
-    let tensor = super::axis_ticks::tick_tensor_from_value(value, builtin)?;
-    let ticks = tensor::tensor_values_f64(&tensor);
-    if ticks.iter().any(|value| !value.is_finite()) {
-        return Err(plotting_error(
-            builtin,
-            format!("{builtin}: tick values must be finite"),
-        ));
-    }
-    if ticks.windows(2).any(|pair| pair[1] <= pair[0]) {
-        return Err(plotting_error(
-            builtin,
-            format!("{builtin}: tick values must be strictly increasing"),
-        ));
-    }
-    Ok(ticks)
-}
+use super::axis_ticks::ticks_from_value;
 
 fn tick_mode_from_value(
     value: &Value,
@@ -8657,7 +8641,10 @@ fn tick_mode_value<T: ?Sized>(ticks: Option<&T>) -> Value {
     Value::String(if ticks.is_some() { "manual" } else { "auto" }.into())
 }
 
-fn tick_labels_from_value(value: &Value, builtin: &'static str) -> BuiltinResult<Vec<String>> {
+pub(super) fn tick_labels_from_value(
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<Vec<String>> {
     parse_tick_label_values(value, builtin, false)
 }
 
@@ -8720,7 +8707,24 @@ fn parse_tick_label_values(
 ) -> BuiltinResult<Vec<String>> {
     match value {
         Value::String(runmat_value::StringElement::Text(s)) => Ok(vec![s.as_str().to_owned()]),
-        Value::StringArray(strings) => strings.data().iter().map(|s| s.as_str().map(str::to_owned).ok_or_else(|| plotting_error(builtin, "tick labels must be text"))).collect(),
+        Value::StringArray(strings) => strings
+            .data()
+            .iter()
+            .map(|s| {
+                s.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| plotting_error(builtin, "tick labels must be text"))
+            })
+            .collect(),
+        Value::Object(object) if crate::builtins::table::is_categorical_operand(value) => {
+            Ok(crate::builtins::table::categorical_observation_labels(object)?
+                .into_iter()
+                .map(|label| label.unwrap_or_else(|| "<undefined>".to_owned()))
+                .collect())
+        }
+        Value::CharArray(chars) if chars.shape().iter().skip(2).any(|n| *n != 1) => Err(
+            plotting_error(builtin, "tick labels require a character matrix without additional pages"),
+        ),
         Value::CharArray(chars) => {
             // Canonical get returns a cell of char vectors. Unlike rows of
             // a padded char matrix, their trailing spaces are authored data.
@@ -8741,7 +8745,7 @@ fn parse_tick_label_values(
         Value::Tensor(tensor) if tensor::tensor_element_len(tensor) == 0 => Ok(Vec::new()),
         other => Err(plotting_error(
             builtin,
-            format!("{builtin}: tick labels must be a string array or cell array of text, got {__vt_other}", __vt_other = crate::value_text!(other)),
+            format!("{builtin}: expected text, categorical labels or an empty numeric array, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

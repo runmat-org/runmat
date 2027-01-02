@@ -44,7 +44,7 @@ const XTICKLABELS_INPUTS_LABELS: [BuiltinParamDescriptor; 1] = [BuiltinParamDesc
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "String array or cell array of character vectors for X-axis tick labels.",
+    description: "Text or categorical labels for X-axis tick labels.",
 }];
 
 const XTICKLABELS_INPUTS_MODE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -68,7 +68,7 @@ const XTICKLABELS_INPUTS_AX_LABELS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "String array or cell array of character vectors for X-axis tick labels.",
+        description: "Text or categorical labels for X-axis tick labels.",
     },
 ];
 

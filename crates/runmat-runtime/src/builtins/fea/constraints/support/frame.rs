@@ -40,7 +40,7 @@ const AXIAL_FIELDS: &[&str] = &["frame_id", "origin", "axis", "radial_reference"
 const SPHERICAL_FIELDS: &[&str] = &["frame_id", "origin", "polar_axis", "azimuth_reference"];
 
 macro_rules! simple_frame_builtin {
-    ($function:ident, $descriptor:ident, $name:literal, $class:expr) => {
+    ($function:ident, $name:literal) => {
         #[runtime_builtin(
                             name = $name,
                             binding_variant = "default",
@@ -50,11 +50,11 @@ macro_rules! simple_frame_builtin {
         pub async fn $function(
             runtime: Option<crate::context::RuntimeContext>,
         ) -> BuiltinResult<Value> {
-            crate::builtins::fea::constraints::fixed_outputs(&runmat_builtins::$descriptor, $name)?;
+            let class = crate::builtins::fea::choice_class($name, crate::builtins::fea::constraints::fixed_outputs)?;
             ensure_frame_classes_registered();
             let object = crate::execution::object::construct_object_from_borrowed_fields(
                 runtime.as_ref(),
-                $class,
+                class,
                 std::iter::empty::<(&str, &Value)>(),
             )?;
             Ok(object.into_value_and_lease().0)
@@ -64,27 +64,19 @@ macro_rules! simple_frame_builtin {
 
 simple_frame_builtin!(
     coordinate_frame_global_builtin,
-    FEA_COORDINATE_FRAME_GLOBAL_FRAME_DESCRIPTOR,
-    "fea.CoordinateFrame.globalFrame",
-    GLOBAL_FRAME_CLASS
+    "fea.CoordinateFrame.globalFrame"
 );
 simple_frame_builtin!(
     coordinate_frame_material_builtin,
-    FEA_COORDINATE_FRAME_MATERIAL_DESCRIPTOR,
-    "fea.CoordinateFrame.material",
-    MATERIAL_FRAME_CLASS
+    "fea.CoordinateFrame.material"
 );
 simple_frame_builtin!(
     coordinate_frame_element_builtin,
-    FEA_COORDINATE_FRAME_ELEMENT_DESCRIPTOR,
-    "fea.CoordinateFrame.element",
-    ELEMENT_FRAME_CLASS
+    "fea.CoordinateFrame.element"
 );
 simple_frame_builtin!(
     coordinate_frame_boundary_builtin,
-    FEA_COORDINATE_FRAME_BOUNDARY_NORMAL_TANGENT_DESCRIPTOR,
-    "fea.CoordinateFrame.boundaryNormalTangent",
-    BOUNDARY_FRAME_CLASS
+    "fea.CoordinateFrame.boundaryNormalTangent"
 );
 
 macro_rules! axis_frame_builtin {

@@ -69,7 +69,7 @@ pub(super) mod constant_radians_per_second_squared {
         result: crate::fea_contract::policy_types::classes::ANGULAR_ACCELERATION_SIGNAL,
         signature: "signal = fea.AngularAccelerationSignal.constantRadiansPerSecondSquared(id, components)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("components", NumericArray, "Finite 1-by-3 or 3-by-1 real vector of global components in radians per second squared.", PolicyArg::RealVector3),
         ],
         output: ("signal", "Typed fea.AngularAccelerationSignal object."),

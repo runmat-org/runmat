@@ -10,6 +10,8 @@ pub use exception::ExceptionProperty;
 pub mod fact;
 pub mod font;
 pub mod geometry;
+mod gpu_cache_policy;
+pub use gpu_cache_policy::GpuCachePolicy;
 pub mod identity;
 pub mod integer_literal;
 pub mod mpackage;

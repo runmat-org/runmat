@@ -5,7 +5,7 @@ fn owned_contract_has_output_limit() {
     assert_eq!(YTICKLABELS_CATALOG_ENTRY.identity.name, "yticklabels");
     assert!(matches!(
         YTICKLABELS_CATALOG_ENTRY.contract.maturity,
-        BuiltinContractMaturity::Incomplete
+        BuiltinContractMaturity::Complete
     ));
     assert!(YTICKLABELS_DESCRIPTOR
         .errors

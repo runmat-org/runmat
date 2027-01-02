@@ -54,6 +54,10 @@ pub(in crate::builtins::fea) fn study_outputs(
     crate::output_count::validate_fixed_outputs(descriptor, &FEA_STUDY_TYPE_ERROR_OUTPUTS, builtin)
 }
 
+pub(super) fn study_choice_class(name: &'static str) -> BuiltinResult<&'static str> {
+    super::choice_class(name, study_outputs)
+}
+
 /// Absent typed choice such as `fea.ReductionPolicy.none()`: the registered
 /// `value` property holds an empty double, so `isempty(policy.value)` is true
 /// and the object satisfies its immutable-value schema.

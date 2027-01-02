@@ -227,9 +227,10 @@ fn validate_signal_knot_object(object: &ObjectInstance) -> Result<(), String> {
 fn typed_knots<Q>(
     builtin: &'static str,
     value: &Value,
-    width: usize,
+    shape: SampleShape,
     convert: impl Fn(&[f64]) -> SignalOrdinate<Q>,
 ) -> BuiltinResult<Vec<SignalKnot<Q>>> {
+    let width = shape.components();
     runtime_knots(builtin, value)?
         .into_iter()
         .map(|knot| {
@@ -299,7 +300,7 @@ fn time_knot_signal<Q>(
 fn knot_form(name: &'static str) -> BuiltinResult<(&'static str, SampleShape)> {
     use runmat_builtins::fea_contract::policy_types::inference::PolicyArg;
     let call = super::policy_call(name, 4)?;
-    let [PolicyArg::Text, PolicyArg::SignalKnots(shape), PolicyArg::Typed(_), PolicyArg::Typed(_)] =
+    let [PolicyArg::Identifier, PolicyArg::SignalKnots(shape), PolicyArg::Typed(_), PolicyArg::Typed(_)] =
         call.arguments
     else {
         return Err(builtin_error(
@@ -314,11 +315,12 @@ fn knot_form(name: &'static str) -> BuiltinResult<(&'static str, SampleShape)> {
 macro_rules! time_knots_builtin {
     ($function:ident, $builtin:literal, $quantity:ty, $variant:path $(,)?) => {
         #[runtime_builtin(name = $builtin, binding_variant = "default", builtin_path = "crate::builtins::fea::signals::knots")]
-        pub async fn $function(id: String, knots: Value, interpolation: Value, extrapolation: Value) -> BuiltinResult<Value> {
+        pub async fn $function(id: Value, knots: Value, interpolation: Value, extrapolation: Value) -> BuiltinResult<Value> {
             let (class, shape) = knot_form($builtin)?;
+            let id=super::signal_identifier($builtin,&id)?;
             let (shape, knots) = match shape {
-                SampleShape::Scalar => (SignalShape::Scalar,typed_knots($builtin, &knots, 1, |value| SignalOrdinate::Real(SignalValue::Scalar(<$quantity>::new(value[0]))))?),
-                SampleShape::Vector3 => (SignalShape::Vector3,typed_knots($builtin, &knots, 3, |value| SignalOrdinate::Real(SignalValue::Vector3([<$quantity>::new(value[0]), <$quantity>::new(value[1]), <$quantity>::new(value[2])])))?),
+                SampleShape::Scalar => (SignalShape::Scalar,typed_knots($builtin, &knots, shape, |value| SignalOrdinate::Real(SignalValue::Scalar(<$quantity>::new(value[0]))))?),
+                SampleShape::Vector3 => (SignalShape::Vector3,typed_knots($builtin, &knots, shape, |value| SignalOrdinate::Real(SignalValue::Vector3([<$quantity>::new(value[0]), <$quantity>::new(value[1]), <$quantity>::new(value[2])])))?),
             };
             let (interpolation, extrapolation) = super::time_samples::policies($builtin, &interpolation, &extrapolation)?;
             signal_object($builtin, class, time_knot_signal(id, shape, knots, interpolation, extrapolation, $variant))

@@ -68,7 +68,7 @@ pub(super) mod constant_watts_per_square_meter {
         result: crate::fea_contract::policy_types::classes::HEAT_FLUX_SIGNAL,
         signature: "signal = fea.HeatFluxSignal.constantWattsPerSquareMeter(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in watts per square meter.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.HeatFluxSignal object."),

@@ -188,6 +188,10 @@ fn empty_histogram_edges_never_infer_a_wrapped_bin_count() {
                 2,
             ),
         ] {
+            assert!(result
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "RM-CATALOG-HISTOGRAM-EDGES"));
             assert_eq!(result.outputs[0].shape, ShapeFact::Unknown);
             assert_eq!(result.outputs[1].shape, ShapeFact::Unknown);
         }

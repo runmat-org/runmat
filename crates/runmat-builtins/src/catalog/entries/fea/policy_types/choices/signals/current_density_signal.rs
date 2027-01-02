@@ -68,7 +68,7 @@ pub(super) mod constant_amperes_per_square_meter {
         result: crate::fea_contract::policy_types::classes::CURRENT_DENSITY_SIGNAL,
         signature: "signal = fea.CurrentDensitySignal.constantAmperesPerSquareMeter(id, components)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("components", NumericArray, "Finite 1-by-3 or 3-by-1 real vector of global components in amperes per square meter.", PolicyArg::RealVector3),
         ],
         output: ("signal", "Typed fea.CurrentDensitySignal object."),

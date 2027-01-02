@@ -13,11 +13,11 @@ pub(crate) fn resident(fact: &ValueFact) -> bool {
 }
 
 fn known_non_scalar(fact: &ValueFact) -> bool {
-    matches!(fact.shape.element_count(), Some(count) if count != 1)
+    fact.shape.is_definitely_nonscalar()
 }
 
 pub(crate) fn host_text(fact: &ValueFact) -> bool {
-    if resident(fact) {
+    if resident(fact) || matches!(fact.residency, ResidencyFact::Remote { .. }) {
         return false;
     }
     match fact.kind {
@@ -28,6 +28,10 @@ pub(crate) fn host_text(fact: &ValueFact) -> bool {
         ValueKindFact::Character => match &fact.shape {
             ShapeFact::Shaped { dims } => {
                 !matches!(dims.first(), Some(DimensionFact::Known(rows)) if *rows != 1)
+                    && !dims
+                        .iter()
+                        .skip(2)
+                        .any(|d| matches!(d, DimensionFact::Known(n) if *n != 1))
             }
             ShapeFact::Scalar | ShapeFact::Ranked { rank: 2.. } | ShapeFact::Unknown => true,
             _ => false,
@@ -131,4 +135,28 @@ pub(crate) fn dynamic_object_fact() -> ValueFact {
     );
     fact.certainty = CertaintyFact::Dynamic(DynamicReason::RuntimeValue);
     fact
+}
+
+#[test]
+fn host_text_tracks_possible_rows_and_scalar_strings_with_partial_dimensions() {
+    for (dims, string, chars) in [
+        (vec![None, None], true, true),
+        (vec![Some(1), None], true, true),
+        (vec![None, Some(3)], false, true),
+        (vec![Some(2), None], false, false),
+        (vec![Some(1), Some(0)], false, true),
+        (vec![Some(1), None, Some(2)], false, false),
+        (vec![Some(1), Some(3), Some(1)], false, true),
+    ] {
+        let mut fact = ValueFact::proven(
+            ValueKindFact::String,
+            ShapeFact::from(dims.clone()),
+            StorageFact::Dense,
+        );
+        assert_eq!(host_text(&fact), string, "{dims:?}");
+        fact.kind = ValueKindFact::Character;
+        assert_eq!(host_text(&fact), chars, "{dims:?}");
+        fact.residency = ResidencyFact::Remote { pool: None };
+        assert!(!host_text(&fact));
+    }
 }

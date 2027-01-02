@@ -1,4 +1,4 @@
-//! Degree-valued principal inverse trigonometric functions.
+//! Inverse angles and reciprocal functions share shape, type and device handling.
 //!
 //! These routes deliberately use the numerical host owner. Resident inputs
 //! gather and publish through the original provider; no degree-specific
@@ -12,6 +12,13 @@ use crate::builtins::common::{random_args::complex_tensor_into_value, tensor};
 use crate::execution::RootedValueLease;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
+mod asec;
+mod acsc;
+mod acot;
+mod asech;
+mod acsch;
+mod acoth;
+mod csch;
 mod acosd;
 mod acotd;
 mod acscd;
@@ -31,6 +38,27 @@ pub(crate) use asecd::__runmat_wasm_register_builtin_asecd_builtin;
 pub(crate) use asind::__runmat_wasm_register_builtin_asind_builtin;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use atand::__runmat_wasm_register_builtin_atand_builtin;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use asec::__runmat_wasm_register_builtin_asec_builtin;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use acsc::__runmat_wasm_register_builtin_acsc_builtin;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use acot::__runmat_wasm_register_builtin_acot_builtin;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use asech::__runmat_wasm_register_builtin_asech_builtin;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use acsch::__runmat_wasm_register_builtin_acsch_builtin;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use acoth::__runmat_wasm_register_builtin_acoth_builtin;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use csch::__runmat_wasm_register_builtin_csch_builtin;
 
 const RAD_TO_DEG: f64 = 180.0 / std::f64::consts::PI;
 
@@ -52,10 +80,67 @@ pub(super) struct Spec {
     gpu_complex: &'static BuiltinExtensionDescriptor,
 }
 
+// Keep subnormal results when sinh(x) would overflow before inversion.
+fn csch_real(x: f64) -> f64 {
+    if x.abs() < 20.0 {
+        x.sinh().recip()
+    } else {
+        ((std::f64::consts::LN_2 - x.abs()).exp()).copysign(x)
+    }
+}
+
+fn reciprocal(z: Complex64) -> Complex64 {
+    let scale = z.re.abs().max(z.im.abs());
+    if scale.is_infinite() {
+        return Complex64::new(0.0f64.copysign(z.re), 0.0f64.copysign(-z.im));
+    }
+    let w = z / scale;
+    w.conj() / w.norm_sqr() / scale
+}
+
+// acosh(1/x) without overflowing the reciprocal near zero.
+fn inverse_magnitude(x: f64) -> f64 {
+    ((1.0 - x) * (1.0 + x)).sqrt().ln_1p() - x.abs().ln()
+}
+
 impl Evaluate for Function {
     fn evaluate_real(self, input: f64) -> Complex64 {
         if input.is_nan() {
             return Complex64::new(f64::NAN, 0.0);
+        }
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let real = |v| Complex64::new(v, 0.);
+        match self {
+            Self::Csch => return real(csch_real(input)),
+            Self::Arccot => {
+                return real(if input == 0. {
+                    FRAC_PI_2
+                } else {
+                    input.recip().atan()
+                })
+            }
+            Self::Arcsec if input.abs() >= 1. => return real(input.recip().acos()),
+            Self::Arcsec => {
+                return Complex64::new(if input < 0. { PI } else { 0. }, -inverse_magnitude(input))
+            }
+            Self::Arccsc if input.abs() >= 1. => return real(input.recip().asin()),
+            Self::Arccsc => {
+                return Complex64::new(
+                    FRAC_PI_2.copysign(input),
+                    inverse_magnitude(input).copysign(-input),
+                )
+            }
+            Self::Asech if input.abs() <= 1. => {
+                return Complex64::new(inverse_magnitude(input), if input < 0. { PI } else { 0. })
+            }
+            Self::Asech => return Complex64::new(0., input.recip().acos()),
+            Self::Acsch if input.abs() < 1. => {
+                return real(((1. + input.hypot(1.)).ln() - input.abs().ln()).copysign(input))
+            }
+            Self::Acsch => return real(input.recip().asinh()),
+            Self::Acoth if input.abs() < 1. => return Complex64::new(input.atanh(), FRAC_PI_2),
+            Self::Acoth => return real(input.recip().atanh()),
+            _ => {}
         }
         if matches!(self, Self::Acos | Self::Asec) {
             let cosine = if matches!(self, Self::Asec) {
@@ -90,7 +175,28 @@ impl Evaluate for Function {
     }
 
     fn evaluate(self, input: Complex64) -> Complex64 {
+        if input.im == 0.0
+            && matches!(
+                self,
+                Self::Arcsec
+                    | Self::Arccsc
+                    | Self::Arccot
+                    | Self::Asech
+                    | Self::Acsch
+                    | Self::Acoth
+                    | Self::Csch
+            )
+        {
+            return self.evaluate_real(input.re);
+        }
         let radians = match self {
+            Self::Arcsec => return reciprocal(input).acos(),
+            Self::Arccsc => return reciprocal(input).asin(),
+            Self::Arccot => return reciprocal(input).atan(),
+            Self::Asech => return reciprocal(input).acosh(),
+            Self::Acsch => return reciprocal(input).asinh(),
+            Self::Acoth => return reciprocal(input).atanh(),
+            Self::Csch => return reciprocal(input.sinh()),
             Self::Asin => input.asin(),
             Self::Acos => input.acos(),
             Self::Atan => input.atan(),
@@ -276,7 +382,10 @@ mod tests {
         use runmat_value::{IntValue, SparseTensor};
         let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
         let sparse = SparseTensor::new(2, 1, vec![0, 1], vec![0], vec![1.]).unwrap();
-        for name in ["acosd", "asind", "atand", "acotd", "asecd", "acscd"] {
+        for name in [
+            "acosd", "asind", "atand", "acotd", "asecd", "acscd", "asec", "acsc", "acot", "asech",
+            "acsch", "acoth", "csch",
+        ] {
             let entry = builtin_catalog_entry_by_name(name).unwrap();
             assert_eq!(entry.descriptor.signatures.len(), 1);
             {
@@ -358,7 +467,7 @@ mod tests {
                             panic!("unexpected {name} outputs")
                         };
                         if matches!(args[0], Value::Num(_) | Value::Complex(..))
-                            || matches!(name, "atand" | "acotd")
+                            || matches!(name, "atand" | "acotd" | "acot" | "acsch" | "csch")
                         {
                             assert_eq!(observed.kind, output.kind, "{name} {args:?}");
                         } else {
@@ -375,6 +484,13 @@ mod tests {
     #[test]
     fn canonical_scalars_and_complex_promotion() {
         for (spec, input, expected) in [
+            (&asec::SPEC, 2., std::f64::consts::FRAC_PI_3),
+            (&acsc::SPEC, 2., std::f64::consts::FRAC_PI_6),
+            (&acot::SPEC, -1., -std::f64::consts::FRAC_PI_4),
+            (&asech::SPEC, 0.5, 2.0f64.acosh()),
+            (&acsch::SPEC, -0.5, -2.0f64.asinh()),
+            (&acoth::SPEC, 2., 0.5f64.atanh()),
+            (&csch::SPEC, 1., 1. / 1.0f64.sinh()),
             (&asind::SPEC, 1.0, 90.0),
             (&acosd::SPEC, 0.0, 90.0),
             (&atand::SPEC, 1.0, 45.0),
@@ -422,5 +538,63 @@ mod tests {
         };
         assert_eq!(result.shape(), &[1, 2]);
         assert_eq!(result.numeric_dtype(), NumericDType::F32);
+    }
+
+    #[test]
+    fn reciprocal_functions_cover_limits_complex_values_and_shapes() {
+        use std::f64::consts::{FRAC_PI_2, PI};
+        use Function::*;
+        for (f, x, y) in [
+            (Arcsec, 2., PI / 3.),
+            (Arccsc, -2., -PI / 6.),
+            (Arccot, 0., FRAC_PI_2),
+            (Acsch, -1., -1f64.asinh()),
+            (Asech, 0.5, 2f64.acosh()),
+            (Acoth, 2., 0.5f64.atanh()),
+            (Csch, 1., 1f64.sinh().recip()),
+        ] {
+            assert!((f.evaluate_real(x) - Complex64::new(y, 0.)).norm() < 1e-14);
+            assert!(f.evaluate_real(f64::NAN).re.is_nan());
+        }
+        assert_eq!(Csch.evaluate_real(-0.).re, f64::NEG_INFINITY);
+        assert_eq!(Csch.evaluate_real(f64::INFINITY).re, 0.);
+        assert!(Csch.evaluate_real(720.).re > 0.);
+        assert!(Acsch.evaluate_real(f64::from_bits(1)).re.is_finite());
+        assert_eq!(Acoth.evaluate_real(1.).re, f64::INFINITY);
+        assert_eq!(Asech.evaluate_real(-1.).im, PI);
+        assert!(Arcsec.evaluate_real(0.5).im < 0.);
+        let z = Complex64::new(1.5, -0.75);
+        assert!((Csch.evaluate(z) * z.sinh() - 1.).norm() < 1e-12);
+        for value in [
+            Arcsec.evaluate(z).cos(),
+            Arccsc.evaluate(z).sin(),
+            Arccot.evaluate(z).tan(),
+            Asech.evaluate(z).cosh(),
+            Acsch.evaluate(z).sinh(),
+            Acoth.evaluate(z).tanh(),
+        ] {
+            assert!((value * z - 1.).norm() < 1e-12);
+        }
+        for spec in [
+            &asec::SPEC,
+            &acsc::SPEC,
+            &acot::SPEC,
+            &asech::SPEC,
+            &acsch::SPEC,
+            &acoth::SPEC,
+            &csch::SPEC,
+        ] {
+            for shape in [vec![2, 1, 3], vec![0, 3]] {
+                let input = Value::Tensor(
+                    Tensor::from_f32(vec![1.; shape.iter().product()], shape.clone()).unwrap(),
+                );
+                let Value::Tensor(t) = futures::executor::block_on(execute(spec, input)).unwrap()
+                else {
+                    panic!("{}", spec.name)
+                };
+                assert_eq!(t.shape(), shape.as_slice());
+                assert_eq!(t.numeric_dtype(), NumericDType::F32);
+            }
+        }
     }
 }

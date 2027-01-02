@@ -68,7 +68,7 @@ pub(super) mod constant_newtons_per_cubic_meter {
         result: crate::fea_contract::policy_types::classes::BODY_FORCE_SIGNAL,
         signature: "signal = fea.BodyForceSignal.constantNewtonsPerCubicMeter(id, components)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("components", NumericArray, "Finite 1-by-3 or 3-by-1 real vector of global components in newtons per cubic meter.", PolicyArg::RealVector3),
         ],
         output: ("signal", "Typed fea.BodyForceSignal object."),

@@ -14,7 +14,7 @@ pub(crate) use axes_reads::{
     axis_tick_angles_snapshot_for_axes_for_property,
     axis_tick_formats_snapshot_for_axes_for_property,
     axis_tick_labels_snapshot_for_axes_for_property, axis_ticks_snapshot_for_axes_for_property,
-    axis_z_limits_snapshot_for_axes_for_property,
+    axis_z_limits_snapshot_for_axes_for_property, tight_axis_bounds_for_property,
 };
 #[path = "property_mutation/current_axes.rs"]
 mod current_axes;

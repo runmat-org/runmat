@@ -69,7 +69,7 @@ pub(super) mod constant_coulombs_per_cubic_meter {
         result: crate::fea_contract::policy_types::classes::CHARGE_DENSITY_SIGNAL,
         signature: "signal = fea.ChargeDensitySignal.constantCoulombsPerCubicMeter(id, value)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("value", NumericScalar, "Finite real scalar in coulombs per cubic meter.", PolicyArg::RealScalar),
         ],
         output: ("signal", "Typed fea.ChargeDensitySignal object."),

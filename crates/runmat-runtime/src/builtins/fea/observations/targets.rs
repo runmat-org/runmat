@@ -133,13 +133,10 @@ id_target!(
     builtin_path = "crate::builtins::fea::observations::targets"
 )]
 pub async fn target_whole() -> BuiltinResult<Value> {
-    study_outputs(
-        &FEA_OBSERVATION_TARGET_WHOLE_MODEL_DESCRIPTOR,
-        "fea.ObservationTarget.wholeModel",
-    )?;
+    const NAME: &str = "fea.ObservationTarget.wholeModel";
     to_typed_value(
-        "fea.ObservationTarget.wholeModel",
-        TARGET_CLASS,
+        NAME,
+        study_choice_class(NAME)?,
         ObservationTarget::WholeModel,
     )
 }

@@ -11,6 +11,7 @@ pub(crate) mod polar;
 pub(crate) mod surface_composite;
 pub(crate) mod surface_inputs;
 pub(crate) mod text;
+pub(crate) mod tick_property;
 
 pub(crate) use axes_target::*;
 pub(crate) use text::*;

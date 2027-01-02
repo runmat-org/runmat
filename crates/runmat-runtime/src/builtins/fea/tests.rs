@@ -2479,11 +2479,23 @@ fn nullary_constructors_match_registered_calls_and_reject_extra_inputs_and_outpu
         let signature = &entry.descriptor.signatures[0];
         assert!(signature.inputs.is_empty(), "{name}");
         assert_eq!(signature.outputs.len(), 1, "{name}");
-        assert_eq!(
-            name.rsplit_once('.').map(|pair| pair.0),
-            Some(class),
-            "{name}"
-        );
+        // Selector factories return concrete subtypes of the declaring class.
+        let expected = match name {
+            "fea.StructuralDof.ux" | "fea.StructuralDof.uy" | "fea.StructuralDof.uz" => {
+                "fea.StructuralTranslationDof"
+            }
+            "fea.StructuralDof.rx" | "fea.StructuralDof.ry" | "fea.StructuralDof.rz" => {
+                "fea.StructuralRotationDof"
+            }
+            "fea.PeriodicPairing.matching" => "fea.MatchingPeriodicPairing",
+            "fea.PeriodicTransform.identity" => "fea.IdentityPeriodicTransform",
+            "fea.CoordinateFrame.globalFrame" => "fea.GlobalCoordinateFrame",
+            "fea.CoordinateFrame.material" => "fea.MaterialCoordinateFrame",
+            "fea.CoordinateFrame.element" => "fea.ElementCoordinateFrame",
+            "fea.CoordinateFrame.boundaryNormalTangent" => "fea.BoundaryNormalTangentFrame",
+            _ => name.rsplit_once('.').unwrap().0,
+        };
+        assert_eq!(class, expected, "{name}");
         count += 1;
         for (args, n, accepted) in [
             (vec![], 0, true),
@@ -2536,7 +2548,7 @@ fn nullary_constructors_match_registered_calls_and_reject_extra_inputs_and_outpu
             }
         }
     }
-    assert_eq!(count, 280, "review the policy constructor inventory");
+    assert_eq!(count, 315, "review the nullary constructor inventory");
 }
 
 #[test]
@@ -2607,15 +2619,46 @@ fn registered_policy_vectors_agree_on_scalar_storage_orientation_and_minimum() {
                 );
             }
         }
-        for invalid in [vec![1., 1.], vec![2., 1.], vec![1., f64::INFINITY]] {
-            let args = [Value::Tensor(Tensor::new(invalid, vec![2, 1]).unwrap())];
-            assert!(
-                block_on(crate::call_builtin_sequence_async_with_outputs(
-                    name, &args, 1
-                ))
-                .is_err(),
-                "{name}"
-            );
+        use runmat_types::LiteralValue as L;
+        for (values, valid) in [
+            (vec![1., 2.], true),
+            (vec![0., 1.], !singleton),
+            (vec![-2., -1.], !singleton),
+            (vec![1., 1.], false),
+            (vec![2., 1.], false),
+            (vec![1., f64::INFINITY], false),
+            (vec![f64::NAN, 1.], false),
+        ] {
+            for shape in [vec![1, 2], vec![2, 1]] {
+                let literal = if shape[0] == 1 {
+                    L::Vector(values.iter().copied().map(L::Number).collect())
+                } else {
+                    L::Matrix(values.iter().copied().map(|n| vec![L::Number(n)]).collect())
+                };
+                let args = [Value::Tensor(Tensor::new(values.clone(), shape).unwrap())];
+                for outputs in [0, 1] {
+                    let mut request = CallRequest {
+                        arguments: args.iter().map(value_fact).collect(),
+                        literals: LiteralContext::new(vec![literal.clone()]),
+                        outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                    };
+                    assert_eq!(
+                        infer_catalog_call(entry, &request).diagnostics.is_empty(),
+                        valid,
+                        "{name} {args:?}"
+                    );
+                    assert_eq!(
+                        block_on(crate::call_builtin_sequence_async_with_outputs(
+                            name, &args, outputs
+                        ))
+                        .is_ok(),
+                        valid,
+                        "{name} {args:?}"
+                    );
+                    request.literals = LiteralContext::default();
+                    assert!(infer_catalog_call(entry, &request).diagnostics.is_empty());
+                }
+            }
         }
     }
 }
@@ -2750,55 +2793,59 @@ fn registered_scalar_quantities_check_unit_conversions_and_ranges() {
         let name = entry.identity.name;
         let (class, unit) = name.rsplit_once('.').unwrap();
         assert_eq!(form.class.display_name(), class);
-        let check = |args: &[Value], outputs, expected: Option<f64>| {
-            let literals = args
-                .iter()
-                .map(|arg| match arg {
-                    Value::Num(n) => LiteralValue::Number(*n),
-                    _ => LiteralValue::Unknown,
-                })
-                .collect();
-            let request = CallRequest {
-                arguments: args.iter().map(value_fact).collect(),
-                literals: LiteralContext::new(literals),
-                outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
-            };
-            let inferred = infer_catalog_call(entry, &request);
-            let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
-                name, args, outputs,
-            ));
-            assert_eq!(
-                inferred.diagnostics.is_empty(),
-                expected.is_some(),
-                "{name} {args:?} {outputs} {:?}",
-                inferred.diagnostics
-            );
-            assert_eq!(
-                actual.is_ok(),
-                expected.is_some(),
-                "{name} {args:?} {outputs} {:?}",
-                actual.as_ref().err()
-            );
-            if let (Some(number), 1) = (expected, outputs) {
-                let ValueKindFact::Object(object_fact) = &inferred.outputs[0].kind else {
-                    panic!("{name} must infer the quantity class")
+        let check =
+            |args: &[Value], outputs, expected: Option<f64>| {
+                let literals =
+                    args.iter()
+                        .map(|arg| match arg {
+                            Value::Num(n) => LiteralValue::Number(*n),
+                            Value::Tensor(tensor) if tensor.len() == 1 => LiteralValue::Matrix(
+                                vec![vec![LiteralValue::Number(tensor.materialize_f64()[0])]],
+                            ),
+                            _ => LiteralValue::Unknown,
+                        })
+                        .collect();
+                let request = CallRequest {
+                    arguments: args.iter().map(value_fact).collect(),
+                    literals: LiteralContext::new(literals),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
                 };
+                let inferred = infer_catalog_call(entry, &request);
+                let actual = block_on(crate::call_builtin_sequence_async_with_outputs(
+                    name, args, outputs,
+                ));
                 assert_eq!(
-                    object_fact.runtime_class.as_ref().unwrap().display_name(),
-                    class
+                    inferred.diagnostics.is_empty(),
+                    expected.is_some(),
+                    "{name} {args:?} {outputs} {:?}",
+                    inferred.diagnostics
                 );
-                let result = actual.unwrap();
-                let value = result.value().iter().next().unwrap();
-                assert_object_class(value, class);
-                let Value::Object(object) = value else {
-                    unreachable!()
-                };
-                let Some(Value::Num(stored)) = object.properties().get(field) else {
-                    panic!("{name} missing {field}")
-                };
-                assert_eq!(*stored, number, "{name}");
-            }
-        };
+                assert_eq!(
+                    actual.is_ok(),
+                    expected.is_some(),
+                    "{name} {args:?} {outputs} {:?}",
+                    actual.as_ref().err()
+                );
+                if let (Some(number), 1) = (expected, outputs) {
+                    let ValueKindFact::Object(object_fact) = &inferred.outputs[0].kind else {
+                        panic!("{name} must infer the quantity class")
+                    };
+                    assert_eq!(
+                        object_fact.runtime_class.as_ref().unwrap().display_name(),
+                        class
+                    );
+                    let result = actual.unwrap();
+                    let value = result.value().iter().next().unwrap();
+                    assert_object_class(value, class);
+                    let Value::Object(object) = value else {
+                        unreachable!()
+                    };
+                    let Some(Value::Num(stored)) = object.properties().get(field) else {
+                        panic!("{name} missing {field}")
+                    };
+                    assert_eq!(*stored, number, "{name}");
+                }
+            };
         for n in [
             -274.0,
             -273.15,
@@ -2834,10 +2881,12 @@ fn registered_scalar_quantities_check_unit_conversions_and_ranges() {
                     _ => true,
                 };
             for outputs in 0..=2 {
+                let expected = (valid && outputs <= 1).then_some(canonical);
+                check(&[Value::Num(n)], outputs, expected);
                 check(
-                    &[Value::Num(n)],
+                    &[Value::Tensor(Tensor::new_2d(vec![n], 1, 1).unwrap())],
                     outputs,
-                    (valid && outputs <= 1).then_some(canonical),
+                    expected,
                 );
             }
         }
@@ -2924,6 +2973,11 @@ fn identifier_constructors_keep_text_and_reject_implicit_formatting() {
                 vec![Value::CharArray(
                     CharArray::from_unicode_scalars(vec!['x', 'y'], 2, 1).unwrap(),
                 )],
+                LiteralValue::Unknown,
+                false,
+            ),
+            (
+                vec![Value::CharArray(CharArray::new_row(""))],
                 LiteralValue::Unknown,
                 false,
             ),

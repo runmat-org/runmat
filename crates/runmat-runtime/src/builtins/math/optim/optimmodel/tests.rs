@@ -485,3 +485,147 @@ fn immutable_graph_roots_survive_collection_and_original_admission_stays_typed()
         ));
     });
 }
+
+#[test]
+fn registered_elementwise_expression_methods_retain_operand_shape_and_numerical_identity() {
+    use crate::value_fact::value_fact;
+    use runmat_builtins::{infer_catalog_call, OPTIMMODEL_NUMERICAL_METHODS};
+    use runmat_types::{
+        CallRequest, LiteralContext, OutputSelection, RequestedOutputCount, ValueKindFact,
+    };
+
+    block_on(async {
+        let runtime = crate::user_functions::test_support::exact_fixture_runtime();
+        let variable = call(
+            &runtime,
+            "optimvar",
+            &[Value::from("v"), Value::Num(2.), Value::Num(3.)],
+        )
+        .await;
+        let nested = call(
+            &runtime,
+            "optim.problemdef.OptimizationExpression.sin",
+            &[variable.value().clone()],
+        )
+        .await;
+        let mut count = 0;
+        for (method, entry) in OPTIMMODEL_NUMERICAL_METHODS {
+            let function = method.display_name();
+            if !matches!(
+                function,
+                "sqrt"
+                    | "log"
+                    | "exp"
+                    | "sin"
+                    | "cos"
+                    | "tan"
+                    | "sec"
+                    | "csc"
+                    | "cot"
+                    | "asin"
+                    | "acos"
+                    | "atan"
+                    | "asec"
+                    | "acsc"
+                    | "acot"
+                    | "sinh"
+                    | "cosh"
+                    | "tanh"
+                    | "sech"
+                    | "csch"
+                    | "coth"
+                    | "asinh"
+                    | "acosh"
+                    | "atanh"
+                    | "asech"
+                    | "acsch"
+                    | "acoth"
+            ) {
+                continue;
+            }
+            count += 1;
+            let name = entry.identity.name;
+            let start = match function {
+                "acosh" | "asec" | "acsc" | "acoth" => 1.25,
+                _ => 0.25,
+            };
+            let matrix = array(
+                (0..6).map(|i| start + f64::from(i) / 16.).collect(),
+                vec![2, 3],
+            );
+            for (args, outputs, ok) in [
+                (vec![], 1, false),
+                (vec![variable.value().clone()], 0, true),
+                (vec![variable.value().clone()], 1, true),
+                (vec![nested.value().clone()], 1, true),
+                (vec![matrix.clone()], 1, true),
+                (vec![matrix.clone()], 2, false),
+                (vec![matrix.clone(), Value::Num(1.)], 1, false),
+                (vec![Value::from("text")], 1, false),
+                (vec![Value::Bool(true)], 1, false),
+                (vec![Value::Complex(1., 1.)], 1, false),
+            ] {
+                let request = CallRequest {
+                    arguments: args.iter().map(value_fact).collect(),
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                };
+                let inferred = infer_catalog_call(entry, &request);
+                let result = crate::call_builtin_sequence_async_with_outputs_in_context(
+                    &runtime, name, &args, outputs,
+                )
+                .await;
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    ok,
+                    "{name} {outputs}: {:?}",
+                    inferred.diagnostics
+                );
+                assert_eq!(
+                    result.is_ok(),
+                    ok,
+                    "{name} {outputs}: {:?}",
+                    result.as_ref().err()
+                );
+                if ok && outputs == 1 {
+                    let result = result.unwrap();
+                    assert_eq!(result.value().len(), 1);
+                    let fact = value_fact(result.value().iter().next().unwrap());
+                    let expected = &inferred.outputs[0];
+                    assert_eq!(
+                        fact.shape.known_dims(),
+                        Some(vec![Some(2), Some(3)]),
+                        "{name}"
+                    );
+                    assert!(expected.shape.is_proven_equivalent(&fact.shape), "{name}");
+                    assert_eq!(fact.storage, expected.storage);
+                    let (ValueKindFact::Object(a), ValueKindFact::Object(b)) =
+                        (&fact.kind, &expected.kind)
+                    else {
+                        panic!("{name}")
+                    };
+                    assert_eq!(
+                        a.runtime_class,
+                        Some(standard::OPTIMIZATION_EXPRESSION.owned())
+                    );
+                    assert_eq!(a.runtime_class, b.runtime_class);
+                }
+            }
+            let expr = call(&runtime, name, &[variable.value().clone()]).await;
+            let point = Value::Struct(runmat_value::StructValue::from_fields_unbounded([(
+                "v".into(),
+                matrix.clone(),
+            )]));
+            let actual = call(&runtime, "evaluate", &[expr.value().clone(), point]).await;
+            let direct = call(&runtime, function, &[matrix]).await;
+            assert_eq!(numbers(&actual), numbers(&direct), "{name}");
+            assert!(
+                crate::call_builtin_async_in_context(&runtime, name, &[Value::Num(f64::INFINITY)])
+                    .await
+                    .is_err(),
+                "{name}"
+            );
+        }
+        assert_eq!(count, 27);
+    });
+}

@@ -146,6 +146,17 @@ mod tests {
                 let (selected, _) = kind.bind_scan(&slots, 1).unwrap();
                 assert_eq!(selected.label, form.label);
                 compare(kind, &args, &literals, true);
+                for index in 1..args.len() {
+                    for shape in [vec![0, 1], vec![1, 0], vec![0, 0]] {
+                        let mut bad = args.clone();
+                        let mut facts = literals.clone();
+                        bad[index] = Value::ComplexTensor(
+                            runmat_value::ComplexTensor::new(vec![], shape).unwrap(),
+                        );
+                        facts[index] = LiteralValue::Unknown;
+                        compare(kind, &bad, &facts, false);
+                    }
+                }
                 if args.len() > 1 {
                     args[1] = Value::Bool(true);
                     literals[1] = LiteralValue::Bool(true);

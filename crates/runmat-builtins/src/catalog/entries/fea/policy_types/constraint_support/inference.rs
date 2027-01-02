@@ -26,12 +26,18 @@ pub(super) fn direction(request: &CallRequest, entry: &BuiltinCatalogEntry) -> C
     finish_fixed(entry, request, object("fea.Direction"), diagnostics)
 }
 
-pub(super) fn matching(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+pub(super) fn choice(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let crate::BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        unreachable!("constraint choices use identity inference")
+    };
+    let class = rule
+        .nullary_object_class()
+        .expect("constraint choice class");
     finish_fixed(
         entry,
         request,
-        object("fea.MatchingPeriodicPairing"),
-        exact_arity(request, 0, "fea.PeriodicPairing.matching"),
+        object(class),
+        exact_arity(request, 0, entry.identity.name),
     )
 }
 
@@ -41,15 +47,6 @@ pub(super) fn geometric(request: &CallRequest, entry: &BuiltinCatalogEntry) -> C
         request,
         object("fea.GeometricPeriodicPairing"),
         exact_arity(request, 1, "fea.PeriodicPairing.geometric"),
-    )
-}
-
-pub(super) fn identity(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
-        entry,
-        request,
-        object("fea.IdentityPeriodicTransform"),
-        exact_arity(request, 0, "fea.PeriodicTransform.identity"),
     )
 }
 

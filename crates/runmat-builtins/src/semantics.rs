@@ -1,6 +1,10 @@
 use crate::{AccelTag, BuiltinFunction};
 use serde::{Deserialize, Serialize};
 
+pub mod axis_limits;
+pub mod creation;
+pub mod tick_property;
+pub mod ticks;
 pub mod executor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

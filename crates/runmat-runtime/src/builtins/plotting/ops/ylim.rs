@@ -4,8 +4,8 @@ use runmat_plot::plots::figure::AxisLimitAxis;
 use runmat_value::Value;
 
 use super::op_common::limits::{
-    limit_state_error, limit_value, prepare_limit_call, query_limit_method, set_limit_method,
-    LimitCommand,
+    limit_state_error, limit_value, prepare_limit_call, query_limit_method, resolve_spatial_limits,
+    set_limit_method, LimitCommand,
 };
 use super::state::{
     axes_metadata_snapshot_for_property, axis_display_bounds_snapshot_for_axes_for_property,
@@ -102,6 +102,7 @@ fn ylim_with_runtime(
             Ok(limit_value(Some(limits)))
         }
         LimitCommand::Set(limits) => {
+            let limits = resolve_spatial_limits("ylim", AxisLimitAxis::Y, &target, limits)?;
             let metadata = axes_metadata_snapshot_for_property(property, handle, index)
                 .map_err(|err| limit_state_error("ylim", err))?;
             set_axis_manual_limits_for_axes_for_property(

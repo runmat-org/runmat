@@ -68,7 +68,7 @@ pub(super) mod constant_newton_meters {
         result: crate::fea_contract::policy_types::classes::MOMENT_SIGNAL,
         signature: "signal = fea.MomentSignal.constantNewtonMeters(id, components)",
         inputs: [
-            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Text),
+            ("id", StringScalar, "Nonempty signal identifier.", PolicyArg::Identifier),
             ("components", NumericArray, "Finite 1-by-3 or 3-by-1 real vector of global components in newton-meters.", PolicyArg::RealVector3),
         ],
         output: ("signal", "Typed fea.MomentSignal object."),

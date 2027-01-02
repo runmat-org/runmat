@@ -13,6 +13,13 @@ pub enum Function {
     Asec,
     Acsc,
     Acot,
+    Arcsec,
+    Arccsc,
+    Arccot,
+    Asech,
+    Acsch,
+    Acoth,
+    Csch,
 }
 
 impl Function {
@@ -59,7 +66,10 @@ impl Function {
     }
 
     fn real_domain_is_closed(self) -> bool {
-        matches!(self, Self::Atan | Self::Acot)
+        matches!(
+            self,
+            Self::Atan | Self::Acot | Self::Arccot | Self::Csch | Self::Acsch
+        )
     }
 }
 
@@ -162,7 +172,13 @@ fn combine_domains(
 fn real_domain(value: f64, function: Function) -> NumericDomain {
     let real = match function {
         Function::Asin | Function::Acos => value.is_nan() || (-1.0..=1.0).contains(&value),
-        Function::Atan | Function::Acot => true,
+        Function::Atan | Function::Acot | Function::Arccot | Function::Acsch | Function::Csch => {
+            true
+        }
+        Function::Asech => value.is_nan() || (0.0..=1.0).contains(&value),
+        Function::Arcsec | Function::Arccsc | Function::Acoth => {
+            value.is_nan() || value.abs() >= 1.0
+        }
         Function::Asec | Function::Acsc => value.is_nan() || value.abs() >= 1.0,
     };
     if real {

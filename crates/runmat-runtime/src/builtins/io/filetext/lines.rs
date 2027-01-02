@@ -55,11 +55,16 @@ fn scalar_text<'a>(value: &'a Value, name: &str, arg: &str) -> BuiltinResult<Cow
     }
 }
 
-fn path_from_value(value: &Value, name: &str) -> BuiltinResult<PathBuf> {
+fn path_from_value<'a>(value: &'a Value, name: &str) -> BuiltinResult<(PathBuf, Cow<'a, str>)> {
     let text = scalar_text(value, name, "filename")?;
-    Ok(PathBuf::from(
-        expand_user_path(text.trim(), name).map_err(|err| line_error(name, err))?,
-    ))
+    let path = expand_user_path(text.trim(), name).map_err(|err| line_error(name, err))?;
+    Ok((PathBuf::from(path), text))
+}
+
+fn line_io_error(name: &str, filename: &str, source: std::io::Error) -> RuntimeError {
+    let mut error = line_error(name, format!("{name}: {filename:?}: {source}"));
+    error.source = Some(Box::new(source));
+    error
 }
 
 #[runtime_builtin(
@@ -76,11 +81,11 @@ async fn readlines_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult
     if args.is_empty() {
         return Err(line_error("readlines", "readlines: filename is required"));
     }
-    let path = path_from_value(&args[0], "readlines")?;
+    let (path, filename) = path_from_value(&args[0], "readlines")?;
     let (omit_empty, encoding) = read_options(args.view().range(1..)?)?;
     let bytes = vfs::read_async(&path)
         .await
-        .map_err(|err| line_error("readlines", format!("readlines: {err}")))?;
+        .map_err(|err| line_io_error("readlines", filename.trim(), err))?;
     let text = super::helpers::decode_text_bytes(&bytes, encoding, "readlines")?
         .into_iter()
         .collect::<String>();
@@ -135,7 +140,7 @@ async fn writelines_builtin(args: crate::call::BuiltinArguments) -> BuiltinResul
         ));
     }
     let lines = lines_from_value(&args[0])?;
-    let path = path_from_value(&args[1], "writelines")?;
+    let (path, filename) = path_from_value(&args[1], "writelines")?;
     use std::io::Write;
     let options = write_options(args.view().range(2..)?)?;
     let mut output = lines.join(options.newline);
@@ -146,7 +151,7 @@ async fn writelines_builtin(args: crate::call::BuiltinArguments) -> BuiltinResul
         .encoding
         .encode(&output)
         .map_err(|e| line_error("writelines", format!("writelines: {e}")))?;
-    let io_error = |err: std::io::Error| line_error("writelines", format!("writelines: {err}"));
+    let io_error = |err: std::io::Error| line_io_error("writelines", filename.trim(), err);
     if options.append {
         let mut open = vfs::OpenOptions::new();
         open.create(true).write(true).append(true);
@@ -211,6 +216,26 @@ mod tests {
 
     fn run(value: impl std::future::Future<Output = BuiltinResult<Value>>) -> BuiltinResult<Value> {
         futures::executor::block_on(value)
+    }
+
+    #[test]
+    fn line_io_errors_name_the_requested_file() {
+        let _guard = runmat_filesystem::provider_override_lock();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("absent").join("line input.csv");
+        let filename = Value::String(path.to_string_lossy().into_owned().into());
+        use crate::builtins::common::test_support::builtin_arguments;
+        for error in [
+            run(readlines_builtin(builtin_arguments(vec![filename.clone()]))).unwrap_err(),
+            run(writelines_builtin(builtin_arguments(vec![
+                Value::String("line".into()),
+                filename,
+            ])))
+            .unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("line input.csv"), "{error}");
+            assert!(error.source.is_some());
+        }
     }
 
     #[test]

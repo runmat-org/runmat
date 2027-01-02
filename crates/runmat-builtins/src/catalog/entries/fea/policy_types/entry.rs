@@ -14,41 +14,47 @@ const AXES: &[PolicyArg] = &[
     PolicyArg::Typed(&[FEA_DIRECTION_CLASS]),
 ];
 
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let BuiltinInferenceRule::Identity(rule) = entry.contract.inference_rule else {
+        unreachable!("constraint constructors use identity inference")
+    };
+    infer_policy(
+        request,
+        entry,
+        rule.policy_call()
+            .expect("constraint constructor declaration"),
+    )
+}
+
 macro_rules! constructor {
     ($name:ident, $class:ident, $args:expr) => {
-        pub(super) fn $name(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-            infer_policy(
-                request,
-                entry,
-                &PolicyCall {
-                    result: $class,
-                    arguments: $args,
-                },
-            )
-        }
+        pub(super) const $name: &PolicyCall = &PolicyCall {
+            result: $class,
+            arguments: $args,
+        };
     };
 }
 
-constructor!(cartesian, FEA_CARTESIAN_COORDINATE_FRAME_CLASS, AXES);
-constructor!(cylindrical, FEA_CYLINDRICAL_COORDINATE_FRAME_CLASS, AXES);
-constructor!(spherical, FEA_SPHERICAL_COORDINATE_FRAME_CLASS, AXES);
-constructor!(global_frame, FEA_GLOBAL_COORDINATE_FRAME_CLASS, &[]);
-constructor!(material_frame, FEA_MATERIAL_COORDINATE_FRAME_CLASS, &[]);
-constructor!(element_frame, FEA_ELEMENT_COORDINATE_FRAME_CLASS, &[]);
+constructor!(CARTESIAN, FEA_CARTESIAN_COORDINATE_FRAME_CLASS, AXES);
+constructor!(CYLINDRICAL, FEA_CYLINDRICAL_COORDINATE_FRAME_CLASS, AXES);
+constructor!(SPHERICAL, FEA_SPHERICAL_COORDINATE_FRAME_CLASS, AXES);
+constructor!(GLOBAL_FRAME, FEA_GLOBAL_COORDINATE_FRAME_CLASS, &[]);
+constructor!(MATERIAL_FRAME, FEA_MATERIAL_COORDINATE_FRAME_CLASS, &[]);
+constructor!(ELEMENT_FRAME, FEA_ELEMENT_COORDINATE_FRAME_CLASS, &[]);
 constructor!(
-    boundary_normal_tangent,
+    BOUNDARY_NORMAL_TANGENT,
     FEA_BOUNDARY_NORMAL_TANGENT_FRAME_CLASS,
     &[]
 );
 constructor!(
-    reference_point,
+    REFERENCE_POINT,
     FEA_REFERENCE_POINT_CLASS,
     &[PolicyArg::Text, PolicyArg::Typed(&[FEA_POSITION_CLASS])]
 );
-constructor!(translation, FEA_STRUCTURAL_TRANSLATION_DOF_CLASS, &[]);
-constructor!(rotation, FEA_STRUCTURAL_ROTATION_DOF_CLASS, &[]);
+constructor!(TRANSLATION, FEA_STRUCTURAL_TRANSLATION_DOF_CLASS, &[]);
+constructor!(ROTATION, FEA_STRUCTURAL_ROTATION_DOF_CLASS, &[]);
 constructor!(
-    translation_value,
+    TRANSLATION_VALUE,
     FEA_STRUCTURAL_TRANSLATION_DOF_VALUE_CLASS,
     &[
         PolicyArg::Typed(&[FEA_STRUCTURAL_TRANSLATION_DOF_CLASS]),
@@ -56,7 +62,7 @@ constructor!(
     ]
 );
 constructor!(
-    rotation_value,
+    ROTATION_VALUE,
     FEA_STRUCTURAL_ROTATION_DOF_VALUE_CLASS,
     &[
         PolicyArg::Typed(&[FEA_STRUCTURAL_ROTATION_DOF_CLASS]),
@@ -69,20 +75,21 @@ pub(super) const fn entry(
     name: &'static str,
     documentation: BuiltinDocumentation,
     descriptor: &'static BuiltinDescriptor,
-    inference: fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+    call: &'static PolicyCall,
 ) -> BuiltinCatalogEntry {
-    let mut entry = crate::fea_contract::catalog_entry::entry(
+    let mut entry = crate::fea_contract::catalog_entry::policy_entry(
         crate::fea_contract::catalog_entry::ConstructorEntryDefinition {
             provenance,
             name,
             documentation,
             descriptor,
-            inference,
+            inference: infer,
             integer_capabilities: &[],
             integer_audit: Some(&super::constraint_support::FEA_TYPED_CONSTRAINT_INTEGER_AUDIT),
             filesystem_read: false,
             distributed: BuiltinDistributedPolicy::Unsupported,
         },
+        call,
     );
     // Registration and validation remain observable runtime effects.
     entry.contract.compatibility = BuiltinCompatibility::Matlab;

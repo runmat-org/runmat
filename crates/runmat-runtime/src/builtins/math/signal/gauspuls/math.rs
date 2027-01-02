@@ -9,26 +9,26 @@ pub(crate) struct GauspulsParams {
 
 pub(crate) fn default_params() -> GauspulsParams {
     GauspulsParams {
-        fc: DEFAULT_FC,
-        bw: DEFAULT_BW,
-        bwr: DEFAULT_BWR,
+        fc: GAUSPULS_CONTROLS[0].default_value,
+        bw: GAUSPULS_CONTROLS[1].default_value,
+        bwr: GAUSPULS_CONTROLS[2].default_value,
     }
 }
 
 pub(crate) fn validate_params(params: GauspulsParams) -> Result<GauspulsParams, String> {
-    if !params.fc.is_finite() || params.fc <= 0.0 {
+    if !GAUSPULS_CONTROLS[0].accepts(params.fc) {
         return Err(format!(
             "carrier frequency must be positive and finite, got {}",
             params.fc
         ));
     }
-    if !params.bw.is_finite() || params.bw <= 0.0 {
+    if !GAUSPULS_CONTROLS[1].accepts(params.bw) {
         return Err(format!(
             "bandwidth must be positive and finite, got {}",
             params.bw
         ));
     }
-    if !params.bwr.is_finite() || params.bwr >= 0.0 {
+    if !GAUSPULS_CONTROLS[2].accepts(params.bwr) {
         return Err(format!(
             "bandwidth reference must be negative and finite, got {}",
             params.bwr
@@ -38,7 +38,7 @@ pub(crate) fn validate_params(params: GauspulsParams) -> Result<GauspulsParams, 
 }
 
 pub(crate) fn validate_tpe(tpe: f64) -> Result<f64, String> {
-    if !tpe.is_finite() || tpe >= 0.0 {
+    if !GAUSPULS_CONTROLS[3].accepts(tpe) {
         Err(format!(
             "cutoff envelope level must be negative and finite, got {tpe}"
         ))

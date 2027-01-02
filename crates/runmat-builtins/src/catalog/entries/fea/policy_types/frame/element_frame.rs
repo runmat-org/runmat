@@ -23,5 +23,5 @@ pub const FEA_COORDINATE_FRAME_ELEMENT_CATALOG_ENTRY: BuiltinCatalogEntry =
         "fea.CoordinateFrame.element",
         DOCUMENTATION,
         &contract::ELEMENT_FRAME_DESCRIPTOR,
-        super::super::entry::element_frame,
+        super::super::entry::ELEMENT_FRAME,
     );

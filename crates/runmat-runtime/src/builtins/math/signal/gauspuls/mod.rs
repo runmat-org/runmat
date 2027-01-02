@@ -25,10 +25,7 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{NumericDType, NumericStorage, Tensor, Value};
 use std::f64::consts::PI;
 const BUILTIN_NAME: &str = "gauspuls";
-const DEFAULT_FC: f64 = 1000.;
-const DEFAULT_BW: f64 = 0.5;
-const DEFAULT_BWR: f64 = -6.;
-const DEFAULT_TPE: f64 = -60.;
+use runmat_builtins::GAUSPULS_CONTROLS;
 #[runtime_builtin(
     name = "gauspuls",
     binding_variant = "default",
