@@ -320,3 +320,54 @@ async fn simple_provider_image_normalize_rejects_invalid_epsilon() {
         );
     }
 }
+
+#[cfg(all(feature = "wgpu", not(target_arch = "wasm32")))]
+#[test]
+fn concurrent_image_normalize_keeps_each_calls_bias() {
+    let _ = provider::register_wgpu_provider(WgpuProviderOptions::default()).expect("wgpu");
+    let p = runmat_accelerate_api::provider().expect("provider");
+    assert_eq!(p.precision(), runmat_accelerate_api::ProviderPrecision::F32);
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for bias in [-7.0, 11.0] {
+            let start = &start;
+            scope.spawn(move || {
+                start.wait();
+                pollster::block_on(async {
+                    let shape = [2, 2, 2];
+                    let input = p
+                        .upload_numeric_raw(&HostNumericTensorView {
+                            data: HostNumericDataView::F32(&[1.0; 8]),
+                            shape: &shape,
+                            storage: GpuTensorStorage::Real,
+                        })
+                        .expect("upload constant image");
+                    let desc = ImageNormalizeDescriptor {
+                        batch: 2,
+                        height: 2,
+                        width: 2,
+                        epsilon: 1e-3,
+                        gain: Some(1.0),
+                        bias: Some(bias),
+                        gamma: None,
+                        clamp_zero: false,
+                    };
+                    // A constant plane normalizes to zero. Only the bias survives.
+                    for iteration in 0..32 {
+                        let output = p.image_normalize(&input, &desc).await.expect("normalize");
+                        assert_eq!(output.shape(), shape);
+                        let host = p.download_numeric(&output).await.expect("read image");
+                        let HostNumericDataOwned::F32(actual) = host.data else {
+                            panic!("expected single output");
+                        };
+                        assert_eq!(
+                            actual.as_slice(),
+                            &[bias as f32; 8],
+                            "iteration {iteration}"
+                        );
+                    }
+                });
+            });
+        }
+    });
+}

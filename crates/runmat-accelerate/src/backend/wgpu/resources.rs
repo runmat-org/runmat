@@ -76,6 +76,9 @@ impl KernelResourceRegistry {
         let should_cache = !matches!(
             key,
             UniformBufferKey::MatmulParams
+                // A concurrent normalization can write its parameters before
+                // our dispatch submits. Only chunks of one call may share them.
+                | UniformBufferKey::ImageNormalizeUniforms
                 | UniformBufferKey::LenOpParams
                 | UniformBufferKey::BinaryBroadcastParams
                 | UniformBufferKey::ScalarParamsF32
