@@ -2634,27 +2634,6 @@ fn compiled_compatibility_release_queries_preserve_result_types_and_comparison_d
 }
 
 #[test]
-fn cleanup_in_caller_preserves_helper_source() {
-    let source = r#"
-        result = outer();
-        function out = outer()
-            guard = onCleanup(@() disp('finished'));
-            out = inner();
-        end
-        function path = inner()
-            path = mfilename('fullpath');
-        end
-    "#;
-    let bytecode = compile_source(source).expect("compile cleanup and helper");
-    let vars =
-        test_helpers::interpret_with_program_source(&bytecode, "/tmp/source_owner.m", source)
-            .expect("execute with a live cleanup owner");
-    assert!(vars.iter().any(|v| {
-        matches!(v, runmat_value::Value::CharArray(c) if c.row_string().as_deref() == Some("/tmp/source_owner"))
-    }), "expected the helper's file while cleanup was armed, got {vars:?}");
-}
-
-#[test]
 fn mfilename_reads_current_source_context() {
     let source = r#"
         name = mfilename();
@@ -5142,12 +5121,15 @@ fn classref_nonstatic_method_call_errors_with_identifier_contract() {
 }
 
 #[test]
-fn classref_unknown_static_method_call_remains_unresolved_with_identifier_contract() {
+fn classref_unknown_static_method_reports_missing_method() {
     let err = execute_source_result(
         "__register_test_classes(); classref('Point').definitely_missing(1);",
     )
     .expect_err("classref call to unknown static method should fail");
-    assert_eq!(err.identifier(), Some("RunMat:UndefinedFunction"));
+    assert_eq!(err.identifier(), Some("MATLAB:noSuchMethodOrField"));
+    assert!(err
+        .to_string()
+        .contains("Class 'Point' has no method 'definitely_missing'"));
 }
 
 #[test]
@@ -5821,34 +5803,11 @@ fn findobj_script_surface_finds_graphics_handles() {
         by_type = findobj('Type', 'line');
         by_name = findobj(gca(), 'DisplayName', 'series-a');
         flat = findobj(fig, 'flat');
+        assert(isscalar(by_type) && by_type == h);
+        assert(isscalar(by_name) && by_name == h);
+        assert(isscalar(flat) && flat == get(fig, 'Number'));
     "#;
-    let vars = execute_source(program);
-    let line_handle = vars
-        .iter()
-        .find_map(|value| match value {
-            runmat_value::Value::Num(value) if *value > 1.0e6 => Some(*value),
-            _ => None,
-        })
-        .expect("line handle");
-    let figure_handle = vars
-        .iter()
-        .find_map(|value| match value {
-            runmat_value::Value::Num(value) if *value > 0.0 && *value < 1.0e6 => Some(*value),
-            _ => None,
-        })
-        .expect("figure handle");
-
-    assert!(
-        vars.iter()
-            .filter(|value| matches!(
-                value,
-                runmat_value::Value::Tensor(tensor)
-                    if tensor.materialize_f64().len() == 1 && (tensor.materialize_f64()[0] - line_handle).abs() < 1e-9
-            ))
-            .count()
-            >= 2
-    );
-    assert!(has_numeric_tensor(&vars, &[figure_handle]));
+    execute_source(program);
 }
 
 #[test]

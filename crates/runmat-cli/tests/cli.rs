@@ -124,6 +124,33 @@ fn run_output_contract_script(source: &str, verbose: bool) -> std::process::Outp
 }
 
 #[test]
+fn cleanup_in_caller_preserves_helper_source() {
+    let source = r#"
+        result = outer();
+        [~,stem] = fileparts(result);
+        assert(strcmp(stem,'output_contract'));
+        disp('SOURCE_OK');
+        function out = outer()
+            guard = onCleanup(@() disp('CLEANUP_OK'));
+            out = inner();
+        end
+        function path = inner()
+            path = mfilename('fullpath');
+        end
+    "#;
+    let output = run_output_contract_script(source, false);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for marker in ["CLEANUP_OK", "SOURCE_OK"] {
+        assert_eq!(
+            stdout.lines().filter(|line| line.trim() == marker).count(),
+            1,
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
 fn script_output_contract_values_are_rendered_once() {
     for (source, expected) in [
         ("x = 42", "x = 42\n"),
