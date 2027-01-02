@@ -56,6 +56,12 @@ fn strip_input_spans(inputs: &FunctionInputDeclarations) -> FunctionInputDeclara
 
 #[test]
 fn parses_parallel_region_controls_without_erasing_syntax() {
+    for source in ["parfor i = 1:2, x; end", "parfor i = 1:2; x; end"] {
+        let single = parse(source).unwrap();
+        assert!(
+            matches!(&single.body[0], Stmt::ParFor {maximum_workers: None, body, ..} if body.len() == 1)
+        );
+    }
     let single = parse("parfor i = 1:4, x(i)=i; end").unwrap();
     assert!(
         matches!(&single.body[0], Stmt::ParFor {maximum_workers: None, body, ..} if body.len() == 1)
