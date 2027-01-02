@@ -5805,7 +5805,7 @@ fn findobj_script_surface_finds_graphics_handles() {
         flat = findobj(fig, 'flat');
         assert(isscalar(by_type) && by_type == h);
         assert(isscalar(by_name) && by_name == h);
-        assert(isscalar(flat) && flat == get(fig, 'Number'));
+        assert(isscalar(flat) && isequal(flat, fig));
     "#;
     execute_source(program);
 }
